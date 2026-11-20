@@ -88,10 +88,19 @@ local function applyGuidebook(pawn)
     return SETTINGS.guidebook and "guidebook lists every level" or nil
 end
 
+-- Grants only what is missing: each grant asks for a settings update, and each update multiplies Sparx's
+-- gem pickup sphere by 1.5 again (BP_Base_Playable's CheckSparxCollectRangePowerup scales the current
+-- radius rather than setting it; lib/invuln.lua). Items already owned were applied by the pawn's own
+-- settings update when it spawned.
+local COUNT_OUT = {}
 local function grant(gs, list, granted)
     for _, entry in ipairs(list) do
-        gs["set player inventory item count"](gs, entry.item, 1, true)
-        granted[#granted + 1] = entry.name
+        COUNT_OUT["item count"] = nil
+        gs["get player inventory item count"](gs, entry.item, false, COUNT_OUT)
+        if (COUNT_OUT["item count"] or 0) < 1 then
+            gs["set player inventory item count"](gs, entry.item, 1, true)
+            granted[#granted + 1] = entry.name
+        end
     end
 end
 

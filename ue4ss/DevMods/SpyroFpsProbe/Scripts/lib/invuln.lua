@@ -77,9 +77,18 @@ function invuln.health(pawn)
     return current, max
 end
 
+-- Writes only when the count is off, and never asks for a settings update (the setter's last argument):
+-- each update re-runs the pawn's UpdateSettingsSpyro3, whose CheckSparxCollectRangePowerup multiplies
+-- Sparx's gem pickup sphere by 1.5 every time instead of setting it. Writing with `true` every 2 s grew
+-- that sphere from 100 to 5e18 units in a 10-minute session (2026-11-19), so Sparx pulled gems from
+-- across the screen once Spyro 3's gem collect range power was owned. The lives count needs no update.
+local LIVES_OUT = {}
 local function topUpLives(pawn)
     local gs = UEHelpers.GetGameplayStatics():GetGameState(pawn)
-    gs["set player inventory item count"](gs, LIFE_ITEM, LIVES, true)
+    LIVES_OUT["item count"] = nil
+    gs["get player inventory item count"](gs, LIFE_ITEM, false, LIVES_OUT)
+    if LIVES_OUT["item count"] == LIVES then return end
+    gs["set player inventory item count"](gs, LIFE_ITEM, LIVES, false)
 end
 
 function invuln.update(pawn)
