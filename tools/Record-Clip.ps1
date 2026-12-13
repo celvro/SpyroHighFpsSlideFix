@@ -109,7 +109,8 @@ function Start-ClipRecording([string] $outPath) {
     try {
         $status = Invoke-Obs $ws 'GetRecordStatus'
         if ($status.outputActive) { throw 'OBS is already recording; not touching it' }
-        $before = Use-ObsClips $ws $rawDir $Fps 1280 720
+        $canvas = Get-ObsCanvasSize 720 # the game window's aspect: no bars in the clip or its sheet
+        $before = Use-ObsClips $ws $rawDir $Fps $canvas.width $canvas.height
         Start-Sleep -Milliseconds 500 # the window capture's first frames after a collection switch are black
         Invoke-Obs $ws 'StartRecord' | Out-Null
         $deadline = (Get-Date).AddSeconds(10)
