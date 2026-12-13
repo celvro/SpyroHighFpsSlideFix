@@ -133,8 +133,8 @@ function Start-GameDirect {
     # the window to the game's own settings.
     $launcher = Join-Path $GameDir 'Spyro.exe'
     if (Test-Path $launcher) {
-        # -nohmd: Steam adds it from the game's launch options. Without it a running SteamVR hands the game the
-        # headset, and the game switches itself to fullscreen a few seconds after start (and saves that).
+        # -nohmd: Steam adds it from the game's launch options, so the game starts the same either way. (It is not
+        # what kept the window: tools\tests\Test-WindowMode.ps1 showed the ini below is.)
         $mainArgs = @('-nohmd')
         $spec = if ($env:SPYRO_MAIN_WINDOW) { $env:SPYRO_MAIN_WINDOW } else { '8,31,640,480' }
         if ($spec -ne 'none') {
