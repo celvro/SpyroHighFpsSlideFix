@@ -17,7 +17,7 @@ Above ~80 FPS, Spyro keeps sliding at a constant low speed after a short step. T
 - **Stuck from a standstill at high FPS (reported 2026-09-16 at 320 FPS: Spyro turns but doesn't move; fixed and verified at 320 FPS).** The first frame's move from rest is MaxAcceleration·dt² per unit of heading: 0.048 at 144 FPS but 0.0098 at 320. That's under half the 1/32 spacing, so it rounds to 0 and velocity resets to 0 every frame. With full input it starts at ~253 FPS; with partial stick it happens at lower rates (e.g. 30% stick at ~140 FPS). Whether the unmodded game does it too is untested (the player suspects it may not have, so it isn't listed in the READMEs or Nexus description). `fixWalkingVelocity` returned early at zero velocity to save engine calls, so it never predicted from rest. Now it returns early only when acceleration is also zero.
 
 
-## Walking off from rest turns differently above 30 FPS (level replay, 2026-11-16; measured, not fixed)
+## Walking off from rest turns differently above 30 FPS (level replay, 2026-11-16; fix written 2026-12-13, `FIX_WALK_OFF_TURN`)
 
 Found by replaying 30 FPS takes uncapped (~250 FPS) with `tools/replay.lua`. The stick and camera are identical at every timestamp in both runs, so this is the game, not the harness (`docs/probe.md`, level replay).
 
@@ -34,4 +34,21 @@ Found by replaying 30 FPS takes uncapped (~250 FPS) with `tools/replay.lua`. The
   - Charge speed: 458.5 at both.
   - Jumps: the probe's `rise` tracker gave apex +84.68 uncapped against +84.64 at 30, with 0.263 s gravity-off hold.
   - A walking-only take (`223337`) stays within 5 units over 9.7 s, with facing ~1 deg off after turns.
-- **Not done:** whether the snap is worth fixing (it is the console's behaviour, so the target is to make high FPS do it too), and a minimal take that reproduces it without a charge first. A fix would have to hold the slow branch for whole 1/30 s windows, or evaluate the 201 threshold on 30 FPS boundaries.
+- **More of the Blueprint (2026-12-13).** The condition is `VSize2D(Velocity) >= 0.75 x` the `MaxWalkSpeed` attribute (201.375), `Velocity . ActorForward >= 0.9` (velocity not normalized, so: within ~90 deg) and `ActorForward . Forward(ControlRotation + atan2(X, Y)) >= -0.25`. It is first sent to `INotifyForwardVectorMovement` (BP_CPS1999_Playable: only the turn anims). The fast branch is `MoveAlongActorForwardVector(X, Y, 0, 5, ControlRotation, false)` (Ubergraph 9740 with CheckForGeo off): it only adds input along his yaw `RInterpTo`'d toward the stick's world yaw with that frame's dt. Neither branch sets his rotation; he turns to the acceleration at 750 deg/s (25 deg a 30 FPS frame in the traces). Called from the X axis event (11300) and the Y one (12691), so twice a frame.
+- **A second framerate dependence: the fast branch's `RInterpTo`** closes 5 x dt of the gap a call, 1/6 a frame at 30 FPS (an effective ~5.5/s) but 5/s at high FPS, so he also turns toward the stick later once he is in the fast branch.
+- **Knife edge on keys.** From rest on a key his speed is 33.3 x n after n 30 FPS frames: 200.0 after six, 1.4 under 201.375, so 30 FPS pushes along the snap for a seventh frame. A high-FPS frame that starts 1.4 ms after that 30 FPS frame's start already sees the fast branch. A reversal on S then ends 17 deg apart (in-game, 144 FPS, first fix version).
+- **Fix (`fixes/walkoff.lua`, `FIX_WALK_OFF_TURN`).** Above 30 FPS, the choice is sampled like 30 FPS: 1/30 s windows counted from the frame the stick leaves the dead zone. The window's first frame decides, with the speed test redone at the 30 FPS frame's start (speed extrapolated by its rate over the last frame); the rest of the window keeps the choice, and a frame whose Blueprint went the other way has its input swapped for the held branch's vector (`AddMovementInput(wanted - taken)`, `INotifyForwardVectorMovement` resent). The fast vector closes 1 - (5/6)^(30 dt) of the gap, 30 FPS's rate. Hooks `RequestGroundMovement` and `MoveAlongActorForwardVector` (filtered to the ground call: scale 0, speed 5, no geo check). `lib/lookup.lua`'s `watch` now keeps a list of states per class, since `fixes/charge.lua` watches the same component.
+- **Model** (`lua tools\tests\walkoff_test.lua`: both branches, the hooks, UE 4.19 walking at 750 deg/s; yaw over 0.5 s against 30 FPS, limit 2 deg):
+
+  | walk-off | 144 off | 144 on | 320 off | 320 on |
+  |---|---|---|---|---|
+  | analog -0.048,0.895 | 5.0 | 0.5 | 5.9 | 0.2 |
+  | analog 0.9,0.3 | 3.2 | 0.3 | 3.8 | 0.1 |
+  | analog -0.2,0.95, facing 30 | 4.0 | 1.3 | 4.7 | 0.2 |
+  | key S, facing 0 (reversal) | 19.6 | 1.7 | 18.8 | 0.6 |
+  | key D, W+D | 0.0 | 0.0 | 0.0 | 0.0 |
+
+  Without the speed test at the 30 FPS frame's start the reversal stays at 19.3 at 144. The rest at 144 is the window grid: a window opens up to half a 7 ms frame off 30 FPS's, 2.6 deg of turning.
+- **In game, first version** (no speed test at the frame start; take `LS102_20261213_120000`, eight walk-offs in a row, 2026-12-13): fixed 0.2-7 deg against unfixed 1.6-157. The 30 FPS repeat matched itself within 0.1 deg. Two flaws of that take: each walk-off started from the facing the last one left, so offsets carried over and late reversals turned the other way.
+- **Take `LS102_20261213_130000`** (`lua tools\tests\game\walkoff_take.lua` writes it; camera at yaw 45): ten walk-offs (analog and keys, 5 to 180 deg), each after a 1 s walk on W or S that leaves him facing exactly 45 or -135. The check is `tools\tests\game\walkoff_turn.ps1` (queue `-Level LS102 -Exclusive -Timeout 420`): 30 twice, 144, 320; worst yaw gap per walk-off over its first 0.5 s. **Not yet run in game**: the coordinator was paused when it was queued.
+- **Not fixed: releasing a diagonal.** On the release frame the X event still sees last frame's Y (the stick is (0, Y) for one call), and in the fast branch that one call turns him 1/6 of the way toward pure Y at 30 FPS (-6 deg) but 1/64 at 320 (-1 deg). It changes where he faces when he stops, not the walk-off.
