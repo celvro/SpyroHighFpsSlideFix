@@ -13,7 +13,10 @@ param(
     [string] $Caps = '30',
     [string] $Part = '',
     [int] $Budget = 0,
-    [string] $OutRoot = ''
+    [string] $OutRoot = '',
+    [string] $Stops = '',     # route ids (comma list): only these stops
+    [switch] $NoLead,         # leave out Spyro's own lead stops
+    [string] $Suffix = ''     # folder name suffix
 )
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path "$PSScriptRoot\..\..\..").Path
@@ -24,6 +27,7 @@ if ($Budget -le 0) { $Budget = 320 }   # the coordinator's 420 s (600 shared) in
 if (-not $OutRoot) { $OutRoot = Join-Path $root 'build\s3tour' }
 $tag = "{0}_{1}" -f ($Level -replace ",", "+"), ($Caps -replace ',', '-')
 if ($Part) { $tag += '_p' + ($Part -replace '/', 'of') }
+if ($Suffix) { $tag += '_' + $Suffix }
 $out = Join-Path $OutRoot $tag
 $null = New-Item -ItemType Directory -Force $out
 
@@ -39,6 +43,8 @@ if ($Part) {
     $options += " part=$Part"
     if ($Part -notmatch '^1/') { $options += ' nolead' }
 }
+if ($Stops) { $options += " stops=$Stops" }
+if ($NoLead -and $options -notmatch 'nolead') { $options += ' nolead' }
 Write-Host "tour: $options (budget $Budget s, game $GameDir)"
 & "$root\tools\Invoke-Probe.ps1" "trigger autotest $options" -Timeout 30
 if ($LASTEXITCODE -ne 0) { Write-Host "trigger failed ($LASTEXITCODE)"; exit 3 }

@@ -45,7 +45,13 @@ if (-not $dirs) { throw "No pieces with an autotest.csv under $Parts" }
 # Every (cap, pass) pair seen, for the global numbering.
 $pairs = @{}
 foreach ($d in $dirs) {
-    Import-Csv (Join-Path $d.FullName 'autotest.csv') | ForEach-Object { $pairs["$([int]$_.cap)|$([int]$_.pass)"] = $true }
+    $lines = [IO.File]::ReadAllLines((Join-Path $d.FullName 'autotest.csv'))
+    $cols = $lines[0] -split ','
+    $capAt = [array]::IndexOf($cols, 'cap'); $passAt = [array]::IndexOf($cols, 'pass')
+    for ($i = 1; $i -lt $lines.Count; $i++) {
+        $f = $lines[$i] -split ',', -1
+        if ($f.Count -eq $cols.Count) { $pairs["$([int]$f[$capAt])|$([int]$f[$passAt])"] = $true }
+    }
 }
 $order = @($pairs.Keys | Sort-Object { [int] ($_ -split '\|')[0] }, { [int] ($_ -split '\|')[1] })
 $map = @{}
