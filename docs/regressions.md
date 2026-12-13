@@ -88,5 +88,6 @@ Add `"all": true` to a check to judge the 30 FPS run with it too (absolute check
 | `20261212_222724_519_regressions-all` | all on | tub, step-up, jump-height, rams PASS; braking ERROR (harness: every replay of `223337` is now deflected at 4.5 s, so the harness was cut to 4.4 s; re-analysed with `-NoReplay`: PASS, 13.7 units) |
 | `20261212_223849_547_regressions-fixoff` | `FIX_STEP_UP` and `FIX_NPC_WALK` off | **tub FAIL** (285.9 units from the 30 FPS spot, limit 30), **step-up FAIL** (min charge speed 0 at 1.97 s; 279 units off at 3.0 s), **rams FAIL** (t90 +0.237 s, limit +0.033); braking PASS |
 | `20261212_225140_667_regressions-final` | all on | step-up (459 / 12.1 units), braking (13.9), jump-height (0.04), rams (−0.015 s) PASS; tub read 297 units off because the 320 replay's reset failed to restart Zephyr's dialogue (`game state 3 sent to 13 ... failed on Zoe_GlowFX_C_0`), so Tub was never sent off and did not move at all. `runMustMove` now reports that as ERROR (re-analysed), not FAIL |
+| `20261212_231052_364_regressions-final2` | all on | **all 5 PASS**, exit 0, 317 s: tub 4.2, step-up 459 / 14.8, braking 14.1, jump-height 0.04, rams −0.013 s |
 
 Known flakiness: the replay reset's dialogue restart (`lib/playerready.lua`) failed once in four LS213 runs. Re-run an ERROR before believing it.
