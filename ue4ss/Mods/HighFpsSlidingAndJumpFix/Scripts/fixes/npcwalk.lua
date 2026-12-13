@@ -20,7 +20,9 @@
 -- (Sheila in Buzz's fight, Buzz, the lava lizard) and the possessed pawn (walking.lua) are left out.
 --
 -- What it does, per at-risk walker, from the mod's tick:
---   rounding  While it starts walking, this keeps its unrounded velocity with the walking fix's model
+--   rounding  While it starts walking, or brakes from speed with nothing asking it to move (Lost Fleet's
+--             Hunter, MaxAcceleration 650 and braking 150, crept on at 14 units/s after a push at 320 FPS
+--             where 30 FPS stopped him in 4.7 units, 2026-12-13), this keeps its unrounded velocity with the walking fix's model
 --             (the requested move while its AI requests one, else input acceleration or braking) and
 --             writes it back whenever the engine's velocity differs only by rounding, as the walking fix
 --             does for Spyro. Once it walks at the asked speed it is "cruising": at speed a frame's
@@ -41,7 +43,7 @@
 -- Frames of 1/30 s or longer are left alone.
 --
 -- Cost (docs/findings/frame-rate-ceiling.md): an idle walker is touched every IDLE_RECHECK only (one
--- struct read, RequestedVelocity, and a float, AnalogInputModifier); a cruising one the same with Velocity;
+-- two struct reads, RequestedVelocity and Velocity, and a float, AnalogInputModifier); a cruising one Velocity;
 -- only a walker that is starting, blocked or stopping runs the full check every frame.
 
 local config = require("config")
@@ -64,6 +66,9 @@ local RISK_RECHECK = 0.25      -- seconds between looks at a walker that is not 
 local IDLE_RECHECK = util.REFERENCE_DT
 local CRUISE_SHARE = 0.98      -- share of the asked speed that counts as walking at it
 local CRUISE_DROP = 0.75       -- a cruising walker that slows under this share of its speed is checked again
+-- A walker left with speed and nothing asking it to move brakes (Hunter's creep); one that has not come to rest
+-- after this long is not braking (held against something, carried) and is left alone until it stops or is asked.
+local COAST_MAX = 3            -- seconds
 -- The 30 FPS portions, as in fixes/lizard.lua.
 local ASKED_BEFORE_JUDGING = 0.1 -- seconds of asking before slow progress counts (2048 reaches 100 in 0.05 s)
 local BLOCKED_FRAMES = 3       -- slow frames in a row before the portions start
@@ -280,10 +285,20 @@ local function correct(e, realDt, elapsed)
         else
             request, requestRead = liveRequest(e, cmc), true
             if not request and noInput(cmc) then
-                e.asked, e.x, e.noStep = 0, nil, nil
-                -- Counting this frame, so a frame of IDLE_RECHECK or longer looks again next frame.
-                e.wait = IDLE_RECHECK - realDt
-                return
+                -- Nothing asks it to move, but it may still be moving: pushed, or left with speed when a
+                -- move ended. Braking from there rounds like a start from rest (Lost Fleet's Hunter crept on
+                -- one 1/32 step a frame at 320 FPS, 2026-12-13), so a moving walker gets the full check.
+                local vel = cmc.Velocity
+                local still = vel.X == 0 and vel.Y == 0
+                if still or e.coasted then
+                    if still then e.coasted = nil end
+                    e.asked, e.x, e.noStep = 0, nil, nil
+                    -- Counting this frame, so a frame of IDLE_RECHECK or longer looks again next frame.
+                    e.wait = IDLE_RECHECK - realDt
+                    return
+                end
+            else
+                e.coasted = nil
             end
         end
     end
@@ -350,6 +365,17 @@ local function correct(e, realDt, elapsed)
     local s = tracked.stats
     s.time, s.frames = s.time + dt, s.frames + 1
     if request then s.requested = s.requested + 1 end
+    if request or ax ~= 0 or ay ~= 0 then
+        tracked.coast = 0
+    else
+        tracked.coast = (tracked.coast or 0) + dt
+        if tracked.coast > COAST_MAX then
+            e.coasted = true
+            endStint(e)
+            e.wait = IDLE_RECHECK - realDt
+            return
+        end
+    end
     if not util.aboveReferenceFps(dt) then
         tracked.x, tracked.y = vx, vy
         return

@@ -8,8 +8,8 @@
 --
 -- Checks: a low-acceleration walker (the rams, 512 / 180) and a default one (2048 / 100) reach walking
 -- speed at 320 FPS as at 30 (time to 90% within a 30 FPS frame), and stall without the fix; a walker below
--- its risk cap is not touched; an idle walker costs no UFunction calls and about one struct read per
--- 1/30 s; classes another module owns and the possessed pawn are left alone; a cruising default walker is
+-- its risk cap is not touched; an idle walker costs no UFunction calls and about two struct reads per
+-- 1/30 s; a walker braking from a push stops as at 30 FPS; classes another module owns and the possessed pawn are left alone; a cruising default walker is
 -- not looked at every frame.
 --
 --   lua tools\tests\npcwalk_test.lua
@@ -42,7 +42,7 @@ local function makeWalker(opts)
     nextAddress = nextAddress + 0x100
     local cmc = {
         MovementMode = 2, MaxAcceleration = opts.accel, MaxWalkSpeed = opts.speed, MinAnalogWalkSpeed = 0,
-        GroundFriction = 8, BrakingDecelerationWalking = opts.speed * 4, BrakingFriction = 0,
+        GroundFriction = 8, BrakingDecelerationWalking = opts.braking or opts.speed * 4, BrakingFriction = 0,
         BrakingFrictionFactor = 2, bUseSeparateBrakingFriction = false,
         bRequestedMoveUseAcceleration = true, bRequestedMoveWithMaxSpeed = false,
         AnalogInputModifier = 0,
@@ -92,6 +92,12 @@ local function engineTick(w, dt)
         local tx, ty = w.target[1] - w.x, w.target[2] - w.y
         cmc.req = { X = tx / d, Y = ty / d, Z = 0 }
         local vx, vy = movement.calcRequestedWalkingVelocity(w.cmcObj, cmc.vel.X, cmc.vel.Y, cmc.req, d)
+        local nx, ny = f32(w.x + vx * d), f32(w.y + vy * d)
+        cmc.vel = { X = (nx - w.x) / d, Y = (ny - w.y) / d, Z = 0 }
+        w.x, w.y = nx, ny
+    elseif w.coasting and d > 0 then
+        -- No request, no input: Walking braking from the velocity left over, then the same rounding.
+        local vx, vy = movement.calcWalkingVelocity(w.cmcObj, cmc.vel.X, cmc.vel.Y, 0, 0, d)
         local nx, ny = f32(w.x + vx * d), f32(w.y + vy * d)
         cmc.vel = { X = (nx - w.x) / d, Y = (ny - w.y) / d, Z = 0 }
         w.x, w.y = nx, ny
@@ -179,7 +185,7 @@ for _, c in ipairs({
     -- Idle: one second at 320 FPS standing still. The first look reads the location (one call);
     -- after that only property reads every 1/30 s.
     check(on.idle.calls <= 4, "%s idle: %d UFunction calls in 1 s at 320 FPS", c.name, on.idle.calls)
-    check(on.idle.structs <= 40, "%s idle: %d struct reads in 1 s at 320 FPS (about one per 1/30 s)", c.name, on.idle.structs)
+    check(on.idle.structs <= 70, "%s idle: %d struct reads in 1 s at 320 FPS (about two per 1/30 s)", c.name, on.idle.structs)
 end
 
 -- Cruising: a default walker at 320 FPS is at speed after a few frames; it must not be looked at every
@@ -203,6 +209,37 @@ do
     check(r.walk.calls == 0 and r.idle.calls == 0, "lava lizard (lizard.lua's) never touched")
     local p = run({ fps = 320, accel = 512, speed = 180, x = POS.x, y = POS.y, target = FAR, pawn = true })
     check(p.walk.calls == 0, "possessed pawn not corrected (%d calls)", p.walk.calls)
+end
+
+-- Braking from a push with nothing asking it to move (Lost Fleet's Hunter: 650 / 400, braking 150, pushed to
+-- (48, 36) by tools/tests/game/hunter_brake.ps1): 30 FPS comes to rest; 320 without the fix creeps on one
+-- step a frame; with it, it stops within a 30 FPS frame's travel of 30 FPS.
+local function push(fps, fixOn)
+    local fix = loadFix(fixOn)
+    local w = makeWalker({ accel = 650, speed = 400, braking = 150, x = POS.x, y = POS.y, class = "BP_CNS3707_HunterSkater_C" })
+    if fixOn then notify(w.actor) end
+    local ctx = { pc = PC }
+    local frames, pushAt = math.floor(2.5 * fps + 0.5), math.floor(0.5 * fps + 0.5)
+    local at05
+    for i = 1, frames do
+        world.dt = f32(1 / fps * (1 + 0.004 * math.sin(i * 1.7)))
+        if i == pushAt then w.coasting = true; w.cmc.vel = { X = 48, Y = 36, Z = 0 }; w.x0, w.y0 = w.x, w.y end
+        engineTick(w, world.dt)
+        if fix.enabled then fix.update(ctx) end
+        if i == pushAt + math.floor(0.5 * fps + 0.5) then at05 = math.sqrt(w.cmc.vel.X ^ 2 + w.cmc.vel.Y ^ 2) end
+    end
+    return math.sqrt((w.x - w.x0) ^ 2 + (w.y - w.y0) ^ 2), at05
+end
+do
+    local d30, v30 = push(30, true)
+    local doff, voff = push(320, false)
+    local don, von = push(320, true)
+    print(string.format("braking (Hunter) moved in 2 s: 30 FPS %.1f (speed at 0.5 s %.1f), 320 unfixed %.1f (%.1f), 320 fixed %.1f (%.1f)",
+        d30, v30, doff, voff, don, von))
+    check(v30 == 0, "braking at 30 FPS comes to rest within 0.5 s")
+    check(voff > 0, "braking at 320 FPS without the fix still moves at 0.5 s (the model reproduces the creep)")
+    -- The idle look notices the push up to 1/30 s late: one 30 FPS frame of the push (60 / 30 units), plus rounding.
+    check(von == 0 and math.abs(don - d30) <= 1.25 * 60 / 30, "braking at 320 FPS with the fix: at rest by 0.5 s, %.1f units against %.1f", don, d30)
 end
 
 -- At 30 FPS nothing is touched after the first looks.
