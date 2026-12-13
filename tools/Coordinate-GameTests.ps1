@@ -1,17 +1,22 @@
 <#
 .SYNOPSIS
-    Owns the game and runs queued in-game tests, one per restart, each with its own checkout deployed.
+    Owns the game (and its copies) and runs queued in-game tests, one per restart, each with its own checkout
+    deployed; one test per game copy at a time, in parallel.
 
 .DESCRIPTION
     Several sessions build things in their own worktrees but there is one game. Each queues a test with
-    tools\Request-GameTest.ps1; this loop takes the oldest, and:
+    tools\Request-GameTest.ps1. The coordinator has a slot per game: "main" (the Steam install) and one per
+    -Copies name (game copies made by tools\New-GameCopy.ps1, docs/multicopy.md). It hands the oldest request
+    to a free slot, and a child process of this script runs it there:
 
-      1. closes the game (Restart-Game.ps1), deploys that request's checkout while it is closed
-         (its tools\Install-UE4SS.ps1 -ModsOnly -Probe: never deploy into a running game, CLAUDE.md),
-         starts the game and waits for the probe's resume to put Spyro back in a level;
+      1. closes that slot's game (Restart-Game.ps1, which only touches processes started from that game
+         folder), deploys the request's checkout while it is closed (its tools\Install-UE4SS.ps1 -ModsOnly
+         -Probe with SPYRO_GAME_DIR set to the slot: never deploy into a running game, CLAUDE.md), starts the
+         game and waits for the probe's resume to put Spyro back in a level;
       2. travels to the request's -Level, if it gave one;
       3. runs the request's script from its checkout (working directory = that checkout, with
-         SPYRO_GAMETEST_ID set so its Invoke-Probe calls are let through), stopping it after its timeout;
+         SPYRO_GAMETEST_ID, SPYRO_GAMETEST_SLOT and SPYRO_GAME_DIR set, so its tools\Invoke-Probe.ps1 calls
+         reach this slot's game and are let through), stopping it after its timeout;
       4. writes build\gametest\done\<id>\result.json, output.txt and the UE4SS.log of that launch.
 
     Status: passed (exit 0), failed (non-zero exit), timeout, crashed (the game exited during or right after
@@ -21,40 +26,59 @@
     A test starts only once the level has settled: three probe `state` answers in a row, 4 s apart, in the
     level with travelling=false swapping=false, after the restart and again after any swap or travel.
 
-    Crash watch: while a script runs, the game process is checked every 2 s. A crash or hang stops the
-    script at once and saves crash.txt in the test's done folder: the new crash folders under
-    %LOCALAPPDATA%\Falcon\Saved\Crashes, DumpInfo's stack of their minidump (UE4SS frames named by
-    Resolve-Ue4ssStack.ps1 when its map exists) and the Windows Application Error events. The next test's
-    restart brings the game back. -MaxBadInARow crashes/hangs/failed restarts in a row pause the queue
-    (build\gametest\pause, with the reason inside), since the game probably no longer starts. While it runs, Install-UE4SS.ps1 and Restart-Game.ps1 refuse
-    anyone else, and Invoke-Probe.ps1 refuses anyone but the running test while a test runs.
+    Exclusive requests (Request-GameTest.ps1 -Exclusive: high caps, cap sweeps, frame-time measurements) run
+    in the main slot alone: the queue waits for every slot to finish, the copies' games are closed, and no
+    other test starts until it is done. A request from a checkout whose tools predate game copies (its
+    Config.ps1 has no Get-GameProcesses, so its Restart-Game.ps1 would close every copy's game too) is run
+    the same way. The queue is served in order: a waiting exclusive request holds back the ones behind it.
 
-    When the queue drains and the last test deployed another checkout, the main checkout's mods are put
-    back with one more restart (unless -NoRestore), so the game is left as main has it.
+    Crash watch: while a script runs, its slot's game process is checked every 2 s. A crash or hang stops
+    the script at once and saves crash.txt in the test's done folder: the new crash folders under that
+    game's Saved\Crashes (a copy has its own Saved folder), DumpInfo's stack of their minidump (UE4SS frames
+    named by Resolve-Ue4ssStack.ps1 when its map exists) and the Windows Application Error events for that
+    exe. The next test's restart brings the game back. -MaxBadInARow crashes/hangs/failed restarts in a row
+    pause the queue (build\gametest\pause, with the reason inside), since the game probably no longer starts.
+    While it runs, Install-UE4SS.ps1 and Restart-Game.ps1 refuse anyone else for the games in its slots,
+    and Invoke-Probe.ps1 refuses anyone but a slot's running test while one runs there.
+
+    When the queue drains, the copies' games are closed, and if the last test in the main slot deployed
+    another checkout, the main checkout's mods are put back with one more restart (unless -NoRestore), so
+    the game is left as main has it.
 
     Create build\gametest\pause to hold new tests (to play), build\gametest\stop to exit after the
-    current one. Run it in a terminal of its own; it keeps going until stopped.
+    current ones. Run it in a terminal of its own; it keeps going until stopped.
+
+.PARAMETER Copies
+    Names of game copies (tools\New-GameCopy.ps1 -Name <n>) to run tests in as well as the install.
 
 .PARAMETER DryRun
-    Skip the restart, deploy and travel; just run the scripts. For testing this loop without the game.
+    Skip the restart, deploy and travel; just run the scripts. For testing this loop without the game
+    (tools\tests\Test-Coordinator.ps1). Copies need not exist in a dry run.
 
 .PARAMETER Once
-    Exit when the queue is empty instead of waiting for more.
+    Exit when the queue is empty and every slot is idle instead of waiting for more.
 
 .PARAMETER NoRestore
     Leave the last tested checkout deployed when the queue drains.
 #>
 param(
+    [string[]] $Copies = @(),
+    [string] $CopiesRoot = $(if ($env:SPYRO_COPIES_ROOT) { $env:SPYRO_COPIES_ROOT } else { 'C:\SpyroCopies' }),
     [switch] $DryRun,
     [switch] $Once,
     [switch] $NoRestore,
-    [int] $Poll = 5,
+    [int] $Poll = 2,
     # Seconds the game may stay "Not Responding" during a test before it counts as hung (a dump is written).
     [int] $HangSeconds = 90,
     # After this many tests in a row end in a crash, hang or failed restart, the queue pauses itself.
     [int] $MaxBadInARow = 3,
-    # The process watched for crashes. Only for testing the loop with a stand-in process.
-    [string] $GameProcess = 'Spyro-Win64-Shipping'
+    # The process watched for crashes. Only for testing the loop with a stand-in process (watched by name).
+    [string] $GameProcess = 'Spyro-Win64-Shipping',
+    # Internal: run this one request (its running\ file) in the slot named -SlotName, then exit.
+    [string] $RunRequest,
+    [string] $SlotName = 'main',
+    # A child running longer than the request's timeout plus this is killed (restart, deploy, settle and travel).
+    [int] $ChildGrace = 900
 )
 
 $ErrorActionPreference = 'Stop'
@@ -62,39 +86,25 @@ $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\GameTest.ps1"
 
 $env:SPYRO_GAMETEST_COORDINATOR = '1'
-foreach ($d in 'queue', 'running', 'done') { New-Item -ItemType Directory -Force (Get-GameTestPath $d) | Out-Null }
-Remove-Item -LiteralPath (Get-GameTestPath 'stop') -ErrorAction SilentlyContinue
-
-$existing = Get-GameTestCoordinator
-if ($existing -and $existing.pid -ne $PID) { throw "Another coordinator is running (pid $($existing.pid))." }
-
-$state = @{ state = 'starting'; current = $null }
-$myStart = (Get-Process -Id $PID).StartTime.ToString('o')
-# Rewritten on every state change. Readers trust it while process $PID with this start time is alive.
-function Update-Heartbeat {
-    Write-JsonAtomic (Get-GameTestPath 'coordinator.json') ([ordered]@{
-        pid = $PID; processStart = $myStart; state = $state.state; current = $state.current
-        updated = (Get-Date -Format o); dryRun = [bool] $DryRun
-    })
-}
-Update-Heartbeat
-
-$ue4ssLog = Join-Path $GameDir 'Falcon\Binaries\Win64\ue4ss\UE4SS.log'
-$deployed = $null   # checkout whose mods are in the game now ($null: unknown, assume main)
-$badInARow = 0
-$crashRoot = Join-Path $env:LOCALAPPDATA 'Falcon\Saved\Crashes'
 $dumpInfo = Join-Path $MainRepoRoot 'build\DumpInfo\DumpInfo.exe'
 
-function Log([string] $text) { Write-Host ("[{0:HH:mm:ss}] {1}" -f (Get-Date), $text) }
+function Log([string] $text) { Write-Host ("[{0:HH:mm:ss}] [{1}] {2}" -f (Get-Date), $SlotName, $text) }
 
-# Closes the game, deploys $checkout's mods while it is closed, starts it and waits for the level.
+# This slot's game process ($GameDir's; a stand-in -GameProcess is found by name alone).
+function Get-SlotGame {
+    if ($GameProcess -ne 'Spyro-Win64-Shipping') { return Get-Process -Name $GameProcess -ErrorAction SilentlyContinue | Select-Object -First 1 }
+    return Get-GameProcesses -Names 'Spyro-Win64-Shipping' | Select-Object -First 1
+}
+
+# Closes $checkout's game, deploys its mods while it is closed, starts it and waits for the level.
 function Restart-WithCheckout([string] $checkout) {
-    if ($DryRun) { Log "(dry run) would restart with $checkout deployed"; return }
+    if ($DryRun) { Log "(dry run) would restart $GameDir with $checkout deployed"; return }
     $install = Join-Path $checkout 'tools\Install-UE4SS.ps1'
     if (-not (Test-Path $install)) { throw "No tools\Install-UE4SS.ps1 in $checkout" }
+    # SPYRO_GAME_DIR is this slot's game (set for the whole child process), so the checkout's own
+    # Install-UE4SS.ps1 deploys into it.
     $whileClosed = [scriptblock]::Create("& '$install' -ModsOnly -Probe")
     & (Join-Path $PSScriptRoot 'Restart-Game.ps1') -WhileClosed $whileClosed -Wait 240
-    $script:deployed = $checkout
 }
 
 # A swap or travel answers "done" as soon as the new level is named, while its sublevels are still streaming
@@ -152,6 +162,7 @@ public static class GameTestDump {
 
 # Collects what a crash left behind into crash.txt and returns a one-line summary.
 function Save-CrashReport([string] $doneDir, [datetime] $since, [string] $extraDump) {
+    $crashRoot = Join-Path $SavedDir 'Crashes'
     $lines = New-Object System.Collections.Generic.List[string]
     $dumps = @()
     foreach ($d in Get-ChildItem $crashRoot -Directory -ErrorAction SilentlyContinue | Where-Object { $_.CreationTime -ge $since }) {
@@ -171,8 +182,10 @@ function Save-CrashReport([string] $doneDir, [datetime] $since, [string] $extraD
         $stack | ForEach-Object { $lines.Add($_) }
         if (-not $summary) { $summary = ($stack | Where-Object { $_ -match '!|\+0x' } | Select-Object -First 1) }
     }
+    # Only this slot's exe: another copy's crash names its own path.
+    $exePath = $GameExe.ToLowerInvariant()
     $events = Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = 'Application Error'; StartTime = $since } -ErrorAction SilentlyContinue |
-        Where-Object { $_.Message -match $GameProcess }
+        Where-Object { $_.Message -match $GameProcess -and ($GameProcess -ne 'Spyro-Win64-Shipping' -or ($_.Message -replace '/', '\').ToLowerInvariant().Contains($exePath)) }
     foreach ($e in $events) {
         $lines.Add("== Application Error $($e.TimeCreated)")
         $lines.Add($e.Message)
@@ -183,23 +196,26 @@ function Save-CrashReport([string] $doneDir, [datetime] $since, [string] $extraD
     return $summary
 }
 
+# Runs one request in this process's slot ($GameDir) and writes its result.json.
 function Invoke-Request($request) {
     $id = $request.id
     $doneDir = Join-Path (Get-GameTestPath 'done') $id
     New-Item -ItemType Directory -Force $doneDir | Out-Null
     $out = Join-Path $doneDir 'output.txt'
     $started = Get-Date
-    $status = 'error'; $exitCode = $null; $note = $null
+    $status = 'error'; $exitCode = $null; $note = $null; $deployed = $null
     try {
-        Log "test $id ($($request.worker)): $($request.script)"
+        Log "test $id ($($request.worker)$(if ($request.exclusive) { ', exclusive' })): $($request.script)"
         Restart-WithCheckout $request.checkout
+        $deployed = $request.checkout
         if (-not $DryRun) {
             Wait-LevelSettled
             if ($request.level) { Enter-Level $request.level; Wait-LevelSettled $request.level }
         }
-        $game = Get-Process -Name $GameProcess -ErrorAction SilentlyContinue | Select-Object -First 1
+        $game = Get-SlotGame
         if (-not $game -and -not $DryRun) { throw 'the game is not running after the restart' }
         $env:SPYRO_GAMETEST_ID = $id
+        $env:SPYRO_GAMETEST_SLOT = $SlotName
         $argList = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$($request.script)`"") +
             @($request.arguments | ForEach-Object { if ($_ -match '\s') { "`"$_`"" } else { $_ } })
         $errFile = "$out.stderr"
@@ -262,9 +278,18 @@ function Invoke-Request($request) {
         $note = "$_"
         Add-Content -LiteralPath $out -Value "`n--- coordinator error ---`n$_"
         Log "  error: $_"
+        # A game that died during the restart, settle or travel is a crash, not just an error.
+        if (-not $DryRun -and $status -eq 'error' -and $deployed -and -not (Get-SlotGame)) {
+            $status = 'crashed'
+            $summary = Save-CrashReport $doneDir $started $null
+            $note = "the game exited before the script ran ($note)$(if ($summary) { "; $summary" })"
+            Log "  $note (crash.txt)"
+        }
     } finally {
         Remove-Item Env:\SPYRO_GAMETEST_ID -ErrorAction SilentlyContinue
+        Remove-Item Env:\SPYRO_GAMETEST_SLOT -ErrorAction SilentlyContinue
     }
+    $ue4ssLog = Join-Path $GameDir 'Falcon\Binaries\Win64\ue4ss\UE4SS.log'
     if (-not $DryRun -and (Test-Path $ue4ssLog)) {
         # UE4SS starts its log over each launch, so this is the whole launch the test ran in.
         try { Copy-Item -LiteralPath $ue4ssLog (Join-Path $doneDir 'ue4ss.log') } catch { }
@@ -272,51 +297,204 @@ function Invoke-Request($request) {
     Write-JsonAtomic (Join-Path $doneDir 'result.json') ([ordered]@{
         id = $id; worker = $request.worker; checkout = $request.checkout; script = $request.script
         status = $status; exitCode = $exitCode; note = $note
+        slot = $SlotName; gameDir = $GameDir; exclusive = [bool] $request.exclusive; deployed = $deployed
         started = $started.ToString('o'); seconds = [math]::Round(((Get-Date) - $started).TotalSeconds, 1)
     })
-    Log "  -> $status$(if ($exitCode -ne $null) { " (exit $exitCode)" })"
-    if ($status -in 'crashed', 'hung', 'error') { $script:badInARow++ } else { $script:badInARow = 0 }
+    Log "  -> $id $status$(if ($exitCode -ne $null) { " (exit $exitCode)" })"
+}
+
+# ---- child: one request in one slot ----
+if ($RunRequest) {
+    $request = Get-Content -LiteralPath $RunRequest -Raw | ConvertFrom-Json
+    Invoke-Request $request
+    exit 0
+}
+
+# ---- the coordinator ----
+foreach ($d in 'queue', 'running', 'done') { New-Item -ItemType Directory -Force (Get-GameTestPath $d) | Out-Null }
+Remove-Item -LiteralPath (Get-GameTestPath 'stop') -ErrorAction SilentlyContinue
+
+$existing = Get-GameTestCoordinator
+if ($existing -and $existing.pid -ne $PID) { throw "Another coordinator is running (pid $($existing.pid))." }
+
+# Slots: the game this was started for (the install, or SPYRO_GAME_DIR), then each copy.
+# -Copies a,b from powershell -File arrives as one string.
+$Copies = @($Copies | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+$slots = New-Object System.Collections.Generic.List[object]
+$slots.Add([pscustomobject]@{ name = 'main'; gameDir = $GameDir; proc = $null; request = $null; runningFile = $null; started = $null; deployed = $null; gameOpen = $true })
+foreach ($c in $Copies) {
+    if ($c -notmatch '^[A-Za-z0-9]{1,16}$' -or $c -eq 'main') { throw "Bad copy name '$c'." }
+    $dir = Join-Path $CopiesRoot $c
+    if (-not $DryRun -and -not (Test-Path -LiteralPath (Join-Path $dir 'gamecopy.json'))) {
+        throw "No game copy at $dir (make it with tools\New-GameCopy.ps1 -Name $c)."
+    }
+    $slots.Add([pscustomobject]@{ name = $c; gameDir = $dir; proc = $null; request = $null; runningFile = $null; started = $null; deployed = $null; gameOpen = $true })
+}
+
+$state = @{ state = 'starting' }
+$myStart = (Get-Process -Id $PID).StartTime.ToString('o')
+# Rewritten on every state change. Readers trust it while process $PID with this start time is alive.
+# "current" is the main slot's test, which is all a checkout from before slots existed reads.
+function Update-Heartbeat {
+    $main = $slots[0]
+    Write-JsonAtomic (Get-GameTestPath 'coordinator.json') ([ordered]@{
+        pid = $PID; processStart = $myStart; state = $state.state
+        current = $(if ($main.request) { $main.request.id } else { $null })
+        slots = @($slots | ForEach-Object { [ordered]@{ name = $_.name; gameDir = $_.gameDir; current = $(if ($_.request) { $_.request.id } else { $null }); exclusive = [bool]($_.request -and $_.request.exclusive) } })
+        updated = (Get-Date -Format o); dryRun = [bool] $DryRun
+    })
+}
+Update-Heartbeat
+
+$badInARow = 0
+$SlotName = 'coord'
+
+# Can this checkout's tools run a test in a game copy? Its Restart-Game.ps1 has to touch only its own
+# game's processes (Config.ps1's Get-GameProcesses came with that), or it would close every copy's game.
+function Test-CopyAware([string] $checkout) {
+    $cfg = Join-Path $checkout 'tools\Config.ps1'
+    return (Test-Path -LiteralPath $cfg) -and (Select-String -LiteralPath $cfg -Pattern 'function Get-GameProcesses' -Quiet)
+}
+
+function Close-SlotGame($slot) {
+    if ($DryRun) { $slot.gameOpen = $false; return }
+    $procs = @(Get-GameProcesses -Dir $slot.gameDir)
+    if ($procs.Count) { Log "closing the game in slot $($slot.name)" }
+    foreach ($p in $procs) { $null = $p.CloseMainWindow() }
+    foreach ($p in $procs) { if (-not $p.WaitForExit(20000)) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue } }
+    $slot.gameOpen = $false
+}
+
+function Start-SlotRequest($slot, $file, $request) {
+    $runningFile = Join-Path (Get-GameTestPath 'running') $file.Name
+    try { Move-Item -LiteralPath $file.FullName $runningFile -ErrorAction Stop } catch { return $false }
+    # The child reads the request from here, with any exclusive mark the coordinator added.
+    Write-JsonAtomic $runningFile $request
+    $slot.request = $request; $slot.runningFile = $runningFile; $slot.started = Get-Date; $slot.gameOpen = $true
+    Update-Heartbeat
+    $saved = $env:SPYRO_GAME_DIR
+    $env:SPYRO_GAME_DIR = $slot.gameDir
+    try {
+        $childArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"", '-RunRequest', "`"$runningFile`"",
+            '-SlotName', $slot.name, '-HangSeconds', $HangSeconds, '-GameProcess', $GameProcess)
+        if ($DryRun) { $childArgs += '-DryRun' }
+        $slot.proc = Start-Process powershell.exe -ArgumentList $childArgs -NoNewWindow -PassThru
+        $null = $slot.proc.Handle
+    } finally { $env:SPYRO_GAME_DIR = $saved }
+    Log "test $($request.id) -> slot $($slot.name)$(if ($request.exclusive) { ' (exclusive)' })"
+    return $true
+}
+
+# A finished child: its result, the bad-in-a-row count, the slot freed.
+function Complete-Slot($slot) {
+    $id = $slot.request.id
+    $doneDir = Join-Path (Get-GameTestPath 'done') $id
+    $resultFile = Join-Path $doneDir 'result.json'
+    if (-not (Test-Path -LiteralPath $resultFile)) {
+        New-Item -ItemType Directory -Force $doneDir | Out-Null
+        Write-JsonAtomic $resultFile ([ordered]@{
+            id = $id; worker = $slot.request.worker; checkout = $slot.request.checkout; script = $slot.request.script
+            status = 'error'; exitCode = $null; note = 'the coordinator child for this test died without a result'
+            slot = $slot.name; gameDir = $slot.gameDir; exclusive = [bool] $slot.request.exclusive; deployed = $null
+            started = $slot.started.ToString('o'); seconds = [math]::Round(((Get-Date) - $slot.started).TotalSeconds, 1)
+        })
+    }
+    $res = Get-Content -LiteralPath $resultFile -Raw | ConvertFrom-Json
+    if ($res.deployed) { $slot.deployed = $res.deployed }
+    Remove-Item -LiteralPath $slot.runningFile -ErrorAction SilentlyContinue
+    $slot.proc = $null; $slot.request = $null; $slot.runningFile = $null; $slot.started = $null
+    Update-Heartbeat
+    if ($res.status -in 'crashed', 'hung', 'error') { $script:badInARow++ } else { $script:badInARow = 0 }
     if ($script:badInARow -ge $MaxBadInARow) {
-        $why = "paused by the coordinator: $($script:badInARow) tests in a row crashed, hung or could not start (last: $id, $status, $note). Delete this file to resume."
+        $why = "paused by the coordinator: $($script:badInARow) tests in a row crashed, hung or could not start (last: $id in slot $($res.slot), $($res.status), $($res.note)). Delete this file to resume."
         [IO.File]::WriteAllText((Get-GameTestPath 'pause'), $why)
-        Log "  PAUSED: $why"
+        Log "PAUSED: $why"
         $script:badInARow = 0
     }
 }
 
-Log "coordinator up (pid $PID), queue $(Get-GameTestPath 'queue')$(if ($DryRun) { ' [dry run]' })"
+Log "coordinator up (pid $PID), slots $(($slots | ForEach-Object { "$($_.name)=$($_.gameDir)" }) -join ', '), queue $(Get-GameTestPath 'queue')$(if ($DryRun) { ' [dry run]' })"
+$restored = $false
 try {
     # A request left in running\ by a coordinator that died is put back at the head of the queue.
     foreach ($f in Get-ChildItem (Get-GameTestPath 'running') -Filter *.json) {
         Move-Item -LiteralPath $f.FullName (Join-Path (Get-GameTestPath 'queue') $f.Name) -Force
     }
-    while (-not (Test-Path (Get-GameTestPath 'stop'))) {
+    while ($true) {
+        # Reap finished children; kill one that outlived its test's timeout by far.
+        foreach ($slot in $slots) {
+            if (-not $slot.proc) { continue }
+            if ($slot.proc.HasExited) { Complete-Slot $slot; continue }
+            $limit = [int] $slot.request.timeout + $ChildGrace
+            if (((Get-Date) - $slot.started).TotalSeconds -gt $limit) {
+                Log "slot $($slot.name): test $($slot.request.id) still going after $limit s; stopping it"
+                & taskkill.exe /T /F /PID $slot.proc.Id | Out-Null
+                $null = $slot.proc.WaitForExit(10000)
+                Complete-Slot $slot
+            }
+        }
+        $busy = @($slots | Where-Object { $_.proc })
+        $stopping = Test-Path (Get-GameTestPath 'stop')
+        $paused = Test-Path (Get-GameTestPath 'pause')
+        if ($stopping) {
+            if (-not $busy.Count) { break }
+            Start-Sleep -Seconds $Poll; continue
+        }
+
         $next = $null
-        if (-not (Test-Path (Get-GameTestPath 'pause'))) {
+        if (-not $paused) {
             $head = Get-GameTestQueue | Select-Object -First 1
             $next = if ($head) { $head.File }
         }
-        if (-not $next) {
-            $state.state = if (Test-Path (Get-GameTestPath 'pause')) { 'paused' } else { 'idle' }
-            $state.current = $null
-            Update-Heartbeat
-            if (-not $NoRestore -and $deployed -and $deployed -ne $MainRepoRoot -and $state.state -eq 'idle') {
-                Log "queue empty: putting the main checkout's mods back"
-                try { Restart-WithCheckout $MainRepoRoot } catch { Log "  restore failed: $_" }
+        $exclusiveRunning = @($busy | Where-Object { $_.request.exclusive }).Count -gt 0
+        if ($next -and -not $exclusiveRunning) {
+            $request = $null
+            try { $request = Get-Content -LiteralPath $next.FullName -Raw | ConvertFrom-Json } catch { }
+            if ($request) {
+                $copyAware = Test-CopyAware $request.checkout
+                if (-not $copyAware -and $slots.Count -gt 1 -and -not $request.exclusive) {
+                    $request | Add-Member -NotePropertyName exclusive -NotePropertyValue $true -Force
+                    $request | Add-Member -NotePropertyName exclusiveWhy -NotePropertyValue 'checkout predates game copies' -Force
+                }
+                if ($request.exclusive -and $slots.Count -gt 1) {
+                    # Wait for every slot to finish, close the copies' games, then run it alone in main.
+                    if (-not $busy.Count) {
+                        foreach ($s in $slots | Select-Object -Skip 1) { if ($s.gameOpen) { Close-SlotGame $s } }
+                        $restored = $false
+                        $null = Start-SlotRequest $slots[0] $next $request
+                    }
+                } else {
+                    $free = $slots | Where-Object { -not $_.proc } | Select-Object -First 1
+                    if ($free) { $restored = $false; $null = Start-SlotRequest $free $next $request }
+                }
+            }
+        }
+
+        $busy = @($slots | Where-Object { $_.proc })
+        $queued = @(Get-ChildItem (Get-GameTestPath 'queue') -Filter *.json -ErrorAction SilentlyContinue).Count
+        $state.state = if ($busy.Count) { 'testing' } elseif ($paused) { 'paused' } else { 'idle' }
+        Update-Heartbeat
+        if (-not $busy.Count -and ($paused -or -not $queued)) {
+            # Drained: close the copies' games, and leave the main game as main has it.
+            if (-not $restored -and $state.state -eq 'idle') {
+                foreach ($s in $slots | Select-Object -Skip 1) { if ($s.gameOpen) { Close-SlotGame $s } }
+                $main = $slots[0]
+                if (-not $NoRestore -and $main.deployed -and $main.deployed -ne $MainRepoRoot) {
+                    Log "queue empty: putting the main checkout's mods back"
+                    $SlotName = 'main'
+                    try { Restart-WithCheckout $MainRepoRoot; $main.deployed = $MainRepoRoot } catch { Log "  restore failed: $_" }
+                    $SlotName = 'coord'
+                }
+                $restored = $true
             }
             if ($Once) { break }
-            Start-Sleep -Seconds $Poll
-            continue
         }
-        $runningFile = Join-Path (Get-GameTestPath 'running') $next.Name
-        try { Move-Item -LiteralPath $next.FullName $runningFile -ErrorAction Stop } catch { continue }
-        $request = Get-Content -LiteralPath $runningFile -Raw | ConvertFrom-Json
-        $state.state = 'testing'; $state.current = $request.id
-        Update-Heartbeat
-        Invoke-Request $request
-        Remove-Item -LiteralPath $runningFile -ErrorAction SilentlyContinue
+        Start-Sleep -Seconds $Poll
     }
 } finally {
+    foreach ($slot in $slots) {
+        if ($slot.proc -and -not $slot.proc.HasExited) { & taskkill.exe /T /F /PID $slot.proc.Id | Out-Null }
+    }
     Remove-Item -LiteralPath (Get-GameTestPath 'coordinator.json') -ErrorAction SilentlyContinue
     Log 'coordinator stopped'
 }

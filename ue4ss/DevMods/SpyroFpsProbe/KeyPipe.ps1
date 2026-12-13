@@ -52,7 +52,11 @@ public static class SpyroKeys {
 '@
 
 $ready = Join-Path $PSScriptRoot 'keypipe.ready'
-$game = Get-Process Spyro-Win64-Shipping -ErrorAction SilentlyContinue | Select-Object -First 1
+# This mod folder is Win64\ue4ss\Mods\SpyroFpsProbe: the game is the exe in that Win64, not another copy of
+# the game running next to it (tools\New-GameCopy.ps1).
+$exe = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..\..\Spyro-Win64-Shipping.exe'))
+$game = Get-Process Spyro-Win64-Shipping -ErrorAction SilentlyContinue |
+    Where-Object { try { $_.Path -ieq $exe } catch { $false } } | Select-Object -First 1
 if (-not $game) { exit 1 }
 $window = [SpyroKeys]::UnrealWindow([uint32]$game.Id)
 if ($window -eq [IntPtr]::Zero) { exit 2 }

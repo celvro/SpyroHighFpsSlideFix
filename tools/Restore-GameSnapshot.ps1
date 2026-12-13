@@ -25,7 +25,7 @@ if (-not $Name) {
 $src = Join-Path $SnapshotDir $Name
 $files = @(Get-ChildItem $src -File -Filter '*.sav' -ErrorAction SilentlyContinue)
 if (-not $files) { throw "Snapshot '$Name' not found (or empty) in $SnapshotDir." }
-if (Get-Process 'Spyro-Win64-Shipping' -ErrorAction SilentlyContinue) {
+if (@(Get-GameProcesses -Names 'Spyro-Win64-Shipping').Count) {
     throw 'Close the game first: it would overwrite the restored save with its in-memory state.'
 }
 
