@@ -223,6 +223,25 @@ function Invoke-Check($check, $ctx) {
             $w = $pairs | Sort-Object d -Descending | Select-Object -First 1
             return New-CheckResult (Format-Num $w.d '+0.000;-0.000') "<= +$($check.maxSlower)" ($w.d -le $check.maxSlower) ("{0} moves paired; worst {1} at {2} s: t90 {3} vs {4} at 30" -f $pairs.Count, $w.name, (Format-Num $w.t), (Format-Num $w.run '0.000'), (Format-Num $w.ref '0.000'))
         }
+        # How many moves from a standstill, by any character of a class (or name), reach 90% of their top
+        # speed within maxT90 s and start before 'until', in the run alone. For characters whose AI picks
+        # who moves at random, so no pair lines up with 30 FPS: Seashell Shore's diving ducks start one
+        # duck or another, or none in a run after a character switch, while without the fix none ever
+        # gets going at ~245 FPS (2026-12-13).
+        'actorStarts' {
+            $until = [double](Get-Prop $check 'until' 1e9)
+            $maxT90 = [double](Get-Prop $check 'maxT90' 1e9)
+            $min = [int](Get-Prop $check 'min' 1)
+            $who = @()
+            foreach ($name in $ctx.runActors.Keys) {
+                $ua = $ctx.runActors[$name]
+                if ($ua.class -notlike "*$($check.class)*" -and $name -notlike "*$($check.class)*") { continue }
+                foreach ($s in @(Get-Starts $ua)) {
+                    if ($s.t -le $until -and $null -ne $s.t90 -and $s.t90 -le $maxT90) { $who += "{0} at {1} s (t90 {2})" -f $name, (Format-Num $s.t), (Format-Num $s.t90 '0.000') }
+                }
+            }
+            return New-CheckResult $who.Count ">= $min" ($who.Count -ge $min) $(if ($who.Count) { $who -join '; ' } else { "no $($check.class) got to speed from a standstill" })
+        }
         # Where a character is at a moment (default: the end of the shorter run), against the 30 FPS run.
         'actorPosition' {
             $find = {

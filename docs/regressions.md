@@ -56,6 +56,7 @@ the take), unless marked absolute.
 | `spyroMinSpeed` | `from`, `to`, `min`, `charging` | absolute: Spyro's slowest speed in the window (charging frames only with `charging`); a stall |
 | `spyroJumps` | `until`, `maxRiseDiff` | each jump's rise (highest z minus the last grounded frame's), paired in order; also fails when the number of jumps differs |
 | `actorT90` | `class`, `maxSlower`, `until` | time from a standstill to 90% of top speed (`Compare-ReplayActors.ps1`'s definition), paired per character whose class (or name) contains `class`: its n-th start (before `until`) at each cap, when they begin within 0.5 s. Value: the worst pair. ERROR when no pair |
+| `actorStarts` | `class`, `until`, `maxT90`, `min` (default 1) | in the run alone: moves from a standstill by characters whose class (or name) contains `class`, starting before `until` and reaching 90% of top speed within `maxT90` s. For characters whose AI picks at random who moves (no pair lines up with 30 FPS); FAIL with fewer than `min` |
 | `actorPosition` | `class`, `at` (default the end), `max`, `minRefTravel`, `runMustMove` | where the first such character is; ERROR when it moved less than `minRefTravel` at 30 FPS, or (`runMustMove`) not at all in the other run: nothing sent it off, which is the harness, not the stall |
 
 Add `"all": true` to a check to judge the 30 FPS run with it too (absolute checks only make sense there).
