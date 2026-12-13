@@ -39,6 +39,46 @@ local nextWrite = 0
 local state = nil -- { level, game, slot, phase, started } while resuming
 local checked = false
 
+-- Loading faster while nobody plays: the engine spends at most a few ms a frame finishing async-loaded
+-- packages and adding streamed actors (s.AsyncLoadingTimeLimit, engine default 5; Falcon's DefaultEngine.ini
+-- sets s.LevelStreamingActorsUpdateTimeLimit 15 and s.PriorityAsyncLoadingExtraTime 5). Between the game
+-- pick and Spyro standing in the level there is nothing to keep smooth, so the budgets are raised for that
+-- stretch and put back to what they were when he is there (or the resume gives up). Experiment 2026-12-13
+-- (docs/restart-loop.md): whether Spyro 2's ~25-31 s load is bound by these budgets.
+local LOAD_BUDGETS = {
+    { "s.AsyncLoadingTimeLimit", 200 },
+    { "s.LevelStreamingActorsUpdateTimeLimit", 200 },
+    { "s.PriorityAsyncLoadingExtraTime", 200 },
+}
+local savedBudgets = nil
+
+local function console(pc, line)
+    pcall(function() UEHelpers.GetKismetSystemLibrary():ExecuteConsoleCommand(pc, line, pc) end)
+end
+
+local function boostLoading(pc)
+    if savedBudgets or not pc:IsValid() then return end
+    savedBudgets = {}
+    local ksl = UEHelpers.GetKismetSystemLibrary()
+    for _, b in ipairs(LOAD_BUDGETS) do
+        local ok, value = pcall(function() return ksl:GetConsoleVariableFloatValue(b[1]) end)
+        savedBudgets[#savedBudgets + 1] = { b[1], ok and type(value) == "number" and value or nil }
+        console(pc, string.format("%s %g", b[1], b[2]))
+    end
+    local was = {}
+    for _, s in ipairs(savedBudgets) do was[#was + 1] = string.format("%s %s", s[1], tostring(s[2])) end
+    log("resume: loading budgets raised to 200 ms (were %s)", table.concat(was, ", "))
+end
+
+local function restoreLoading(pc)
+    if not savedBudgets then return end
+    for _, s in ipairs(savedBudgets) do
+        if s[2] then console(pc, string.format("%s %g", s[1], s[2])) end
+    end
+    savedBudgets = nil
+    log("resume: loading budgets put back")
+end
+
 local function statics()
     return StaticFindObject("/Script/Falcon.Default__FalconGameplayStatics")
 end
@@ -104,6 +144,7 @@ function resume.update()
 
     if os.clock() - state.started > TIMEOUT then
         log("resume: gave up after %.0f s in phase %s", os.clock() - state.started, state.phase)
+        restoreLoading(pc)
         state = nil
         return
     end
@@ -124,8 +165,10 @@ function resume.update()
             return
         end
         if frontend.pickGame(state.game) then
-            log("resume: picked game %d from the menu after %.1f s", state.game, os.clock() - state.started)
+            log("resume: picked game %d from the menu after %.1f s (shown: %s)", state.game, os.clock() - state.started,
+                frontend.describe())
             state.phase, state.startedLoad, state.nextLoadNote = "loading", os.clock(), os.clock() + LOAD_NOTE_EVERY
+            boostLoading(pc)
             return
         end
         if os.clock() - state.menuStarted < MENU_PICK_TIMEOUT then return end
@@ -141,6 +184,7 @@ function resume.update()
         end
         log("resume: the menu never offered the game select; start game(%d, %d) called", state.game, state.slot)
         state.phase, state.startedLoad = "loading", os.clock()
+        boostLoading(pc)
         return
     end
     if state.phase == "loading" then
@@ -149,8 +193,8 @@ function resume.update()
             -- pawn yet and how many sublevels the world still wants loaded or shown.
             state.nextLoadNote = os.clock() + LOAD_NOTE_EVERY
             local pending, total = levels.pending(pc)
-            log("resume: loading %.0f s: pawn=%s sublevels pending %s of %s", os.clock() - state.startedLoad,
-                tostring(hasPawn == true), tostring(pending), tostring(total))
+            log("resume: loading %.0f s: pawn=%s sublevels pending %s of %s; shown: %s", os.clock() - state.startedLoad,
+                tostring(hasPawn == true), tostring(pending), tostring(total), frontend.describe())
         end
         if not hasPawn then return end
         local here = levels.current(pawn)
@@ -183,6 +227,7 @@ function resume.update()
     -- The menu goes away by itself once the level is in. Nothing is removed by hand (lib/frontend.lua):
     -- this only waits, and says so if it is still up.
     if state.phase == "closing" then
+        restoreLoading(pc)
         if os.clock() < state.nextClose then return end
         state.nextClose = os.clock() + 0.5
         state.closeTries = state.closeTries + 1
@@ -190,7 +235,8 @@ function resume.update()
             log("resume: the menu is gone; %s is playable after %.0f s", state.level, os.clock() - state.started)
             state = nil
         elseif state.closeTries >= CLOSE_TRIES then
-            log("resume: the menu is still up after %d checks; press through it by hand", state.closeTries)
+            log("resume: the menu is still up after %d checks (%s); press through it by hand", state.closeTries,
+                frontend.describe())
             state = nil
         end
     end
