@@ -55,6 +55,7 @@
       "switch": "FIX_NPC_WALK",
       "take": "LS305_20261213_040524",
       "what": "Seashell Shore (13.1 s, scripted with tools\\tests\\game\\npcwalk_take.ps1: Spyro stands near the ducks): Duck_02 walks off from rest at 1.9 s",
+      "warmup": true,
       "harness": { "until": 2.0, "max": 8, "why": "Spyro stops a walk at ~1.9 s and some 30 FPS runs end it 5-6 units off the recording; the duck starts at 1.9" },
       "checks": [
         { "kind": "actorT90", "class": "DivingDuck_C", "until": 3.0, "maxSlower": 0.033, "why": "Duck_02 at 1.9 s: t90 0.63 at 30 (5 runs of 5); fixed at 203-240 FPS 0.64-0.65 (2 of 3 runs started at 1.9 s; the third, on an earlier build, at 5.2) (npc-stalls.md, 2026-12-13)" },

@@ -150,6 +150,13 @@ foreach ($e in ($runnable | Sort-Object { if ($_.take.Substring(2, 1) -eq $game)
     try {
         if (-not $NoReplay) { Enter-Level $level }
         $traces = [ordered]@{}
+        # 'warmup': one 30 FPS replay first, thrown away. The first replay after a restart can play
+        # differently (the diving duck's take sent no duck in either suite run; every run after an earlier
+        # replay or the recording did, 2026-12-13).
+        if (-not $NoReplay -and (Get-Prop $e 'warmup' $false)) {
+            [void](Invoke-Replay $e.take 30 $timeout)
+            Write-Host "  warm-up replay at 30 done"
+        }
         foreach ($cap in $caps) {
             $traces["$cap"] = Invoke-Replay $e.take $cap $timeout
             Write-Host "  cap $cap -> $(Split-Path -Leaf $traces["$cap"])"
