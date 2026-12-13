@@ -38,6 +38,12 @@
 .PARAMETER Worker
     A name for this request in the queue listing (default: this checkout's folder name).
 
+.PARAMETER HighCap
+    The test needs a high framerate (uncapped or 320 FPS replays, cap checks) but not frame-time precision: it runs
+    in the main game while the copies go on with ordinary tests, one high-cap test at a time. The copies' tests,
+    mostly at 30 FPS, cost it some framerate (316 with one copy at 30, ~260-275 with four: docs/multicopy.md), so
+    report the framerate the test reached. Frame-time measurements, cap sweeps and video stay -Exclusive.
+
 .PARAMETER Async
     Queue and return the request id without waiting.
 
@@ -63,6 +69,7 @@ param(
     [int] $Timeout = 900,
     [int] $Priority = 0,
     [switch] $Exclusive,
+    [switch] $HighCap,
     [string] $Worker,
     [switch] $Async,
     [int] $Wait = 7200,
@@ -93,13 +100,13 @@ if ($Status) {
     if ($hb) {
         Write-Output "coordinator: pid $($hb.pid), $($hb.state)$(if ($hb.current) { ", running $($hb.current)" })"
         foreach ($s in @($hb.slots)) {
-            if ($s) { Write-Output ("  slot {0,-6} {1}  {2}" -f $s.name, $(if ($s.current) { "$($s.current)$(if ($s.exclusive) { ' (exclusive)' })" } else { 'free' }), $s.gameDir) }
+            if ($s) { Write-Output ("  slot {0,-6} {1}  {2}" -f $s.name, $(if ($s.current) { "$($s.current)$(if ($s.exclusive) { ' (exclusive)' } elseif ($s.highCap) { ' (high cap)' })" } else { 'free' }), $s.gameDir) }
         }
     }
     else { Write-Output 'coordinator: not running (queued tests wait until it starts)' }
     if (Test-Path (Get-GameTestPath 'pause')) { Write-Output 'paused: the pause file exists, no new test starts' }
     foreach ($q in Get-GameTestQueue) {
-        Write-Output ("queued  p{0,-4} {1}  {2}  {3}{4}" -f $q.Priority, $q.Id, $q.Request.worker, $q.Request.script, $(if ($q.Request.exclusive) { '  (exclusive)' }))
+        Write-Output ("queued  p{0,-4} {1}  {2}  {3}{4}" -f $q.Priority, $q.Id, $q.Request.worker, $q.Request.script, $(if ($q.Request.exclusive) { '  (exclusive)' } elseif ($q.Request.highCap) { '  (high cap)' }))
     }
     exit 0
 }
@@ -126,6 +133,7 @@ $request = [ordered]@{
     timeout   = $Timeout
     priority  = $Priority
     exclusive = [bool] $Exclusive
+    highCap   = [bool] $HighCap -and -not $Exclusive
     created   = (Get-Date -Format o)
 }
 Write-JsonAtomic (Join-Path $queue "$id.json") $request

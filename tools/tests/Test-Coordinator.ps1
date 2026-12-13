@@ -37,12 +37,12 @@ exit $Code
 '$GameDir = $env:SPYRO_GAME_DIR' | Set-Content (Join-Path $tmp 'legacy\tools\Config.ps1') -Encoding ascii
 
 $n = 0
-function Add-Request([string] $name, [int] $sleep, [int] $code, [switch] $exclusive, [string] $checkout = $repo, [int] $timeout = 60) {
+function Add-Request([string] $name, [int] $sleep, [int] $code, [switch] $exclusive, [string] $checkout = $repo, [int] $timeout = 60, [switch] $highCap) {
     $script:n++
     $id = '{0:D3}_{1}' -f $script:n, $name
     [ordered]@{ id = $id; worker = $name; checkout = $checkout; script = $script
         arguments = @('-Name', $name, '-Sleep', "$sleep", '-Code', "$code", '-LogDir', $log)
-        level = $null; timeout = $timeout; exclusive = [bool] $exclusive; created = (Get-Date -Format o)
+        level = $null; timeout = $timeout; exclusive = [bool] $exclusive; highCap = [bool] $highCap; created = (Get-Date -Format o)
     } | ConvertTo-Json | Set-Content (Join-Path "$gt\queue" "$id.json") -Encoding ascii
 }
 Add-Request 'p1' 5 0
@@ -97,6 +97,29 @@ Check ($runs.old6.Slot -eq 'main' -and $res.old6.exclusive -eq $true) 'an old ch
 Check (-not ($others + $runs.ex4 | Where-Object { $_.Name -ne 'old6' -and (Test-Overlap $_ $runs.old6) })) 'nothing ran alongside the old checkout'
 Check (-not (Test-Path "$gt\coordinator.json")) 'the heartbeat is gone after exit'
 Check (@(Get-ChildItem "$gt\running" -Filter *.json).Count -eq 0 -and @(Get-ChildItem "$gt\queue" -Filter *.json).Count -eq 0) 'queue and running are empty'
+
+# High-cap requests (second run, same queue): o1 takes a copy (ordinary requests leave main for high-cap ones),
+# hc2 takes main next to it, hc3 waits for main (one high-cap test at a time) while o4 and o5 behind it start in
+# copies, never in main.
+Add-Request 'o1' 6 0
+Add-Request 'hc2' 8 0 -highCap
+Add-Request 'hc3' 3 0 -highCap
+Add-Request 'o4' 3 0
+Add-Request 'o5' 3 0
+$env:SPYRO_GAMETEST_DIR = $gt
+try {
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'tools\Coordinate-GameTests.ps1') `
+        -DryRun -Once -Poll 1 -Copies 'a,b' -CopiesRoot $copies -GameProcess 'NoSuchProcessForTest' | ForEach-Object { Write-Host "    | $_" }
+} finally { Remove-Item Env:\SPYRO_GAMETEST_DIR }
+$h = @{}; foreach ($k in 'o1', 'hc2', 'hc3', 'o4', 'o5') { $h[$k] = Get-Run $k }
+$hr = @{}; foreach ($k in 'o1', 'hc2', 'hc3', 'o4', 'o5') { $hr[$k] = Get-Result $k }
+Check (@($hr.Values | Where-Object { $_.status -eq 'passed' }).Count -eq 5) 'high cap: every request passed'
+Check ($h.o1.Slot -ne 'main') 'high cap: an ordinary request takes a copy before main'
+Check ($h.hc2.Slot -eq 'main' -and $h.hc3.Slot -eq 'main' -and $hr.hc2.highCap -eq $true) 'high cap: high-cap requests run in main, marked in the result'
+Check (Test-Overlap $h.hc2 $h.o1) 'high cap: a high-cap request runs alongside a copy''s test'
+Check (-not (Test-Overlap $h.hc2 $h.hc3)) 'high cap: one high-cap request at a time'
+Check ($h.o4.Start -lt $h.hc3.Start -and $h.o5.Start -lt $h.hc3.Start) 'high cap: requests behind a waiting high-cap one start in free copies'
+Check ($h.o4.Slot -ne 'main' -and $h.o5.Slot -ne 'main') 'high cap: no ordinary request takes main from a waiting high-cap one'
 
 # Assert-GameFree per game folder, against a heartbeat naming this very process (so it counts as alive).
 $hbScript = Join-Path $tmp 'assert.ps1'

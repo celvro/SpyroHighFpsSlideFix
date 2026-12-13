@@ -1,0 +1,43 @@
+{
+  "_comment": "Config tweaks measured by tools/tests/game/ini_tweak.ps1 (docs/ini-tweaks.md). 'ini': file -> section -> key -> value, written into the test copy's user config before it starts (a restart per run). 'console': console commands applied live through the probe once the level is up (one launch: a warm-up run, then baseline/tweak alternating ABBA); 'reset' puts the shipped values back (the harness also re-applies every sg.* group from the copy's GameUserSettings.ini, which resets r.Streaming.* and shadows). Shipped values: Falcon/Config/DefaultEngine.ini (chunk0) over Engine/Config/BaseEngine.ini.",
+  "tweaks": [
+    { "name": "baseline", "note": "nothing changed (noise floor: baseline against itself)", "console": "", "reset": "" },
+    { "name": "gc-purge-120", "console": "gc.TimeBetweenPurgingPendingKillObjects 120",
+      "reset": "gc.TimeBetweenPurgingPendingKillObjects 30",
+      "note": "GC purge every 120 s instead of the game's 30 s" },
+    { "name": "no-gc-after-streamout", "console": "s.ForceGCAfterLevelStreamedOut 0",
+      "reset": "s.ForceGCAfterLevelStreamedOut 1",
+      "note": "no full garbage collection forced each time a sublevel streams out (UE default 1); the timed purge still runs" },
+    { "name": "gc-quiet", "console": "s.ForceGCAfterLevelStreamedOut 0; gc.TimeBetweenPurgingPendingKillObjects 120",
+      "reset": "s.ForceGCAfterLevelStreamedOut 1; gc.TimeBetweenPurgingPendingKillObjects 30",
+      "note": "both: no GC after a streamed-out sublevel, timed purge every 120 s" },
+    { "name": "stream-slice-small", "console": "s.AsyncLoadingTimeLimit 2; s.PriorityAsyncLoadingExtraTime 0; s.LevelStreamingActorsUpdateTimeLimit 2; s.UnregisterComponentsTimeLimit 0.5; s.LevelStreamingComponentsRegistrationGranularity 2",
+      "reset": "s.AsyncLoadingTimeLimit 5; s.PriorityAsyncLoadingExtraTime 5; s.LevelStreamingActorsUpdateTimeLimit 15; s.UnregisterComponentsTimeLimit 1; s.LevelStreamingComponentsRegistrationGranularity 5",
+      "note": "smaller per-frame time slices for streaming sublevels in and out (game: 5/5/15/1.0/5)" },
+    { "name": "stream-slice-big", "console": "s.AsyncLoadingTimeLimit 20; s.PriorityAsyncLoadingExtraTime 40; s.LevelStreamingActorsUpdateTimeLimit 30; s.LevelStreamingComponentsRegistrationGranularity 50",
+      "reset": "s.AsyncLoadingTimeLimit 5; s.PriorityAsyncLoadingExtraTime 5; s.LevelStreamingActorsUpdateTimeLimit 15; s.LevelStreamingComponentsRegistrationGranularity 5",
+      "note": "bigger time slices (sublevels in sooner, bigger single frames)" },
+    { "name": "texture-pool-3g", "console": "r.Streaming.PoolSize 3000; r.Streaming.LimitPoolSizeToVRAM 0",
+      "reset": "",
+      "note": "texture streaming pool 3 GB (TextureQuality 0 gives 400 MB, 3 gives 1000 MB)" },
+    { "name": "texture-streaming-off", "ini": { "Engine.ini": { "SystemSettings": { "r.TextureStreaming": "0" } } },
+      "note": "every texture fully loaded (needs a restart)" },
+    { "name": "one-frame-lag-off", "console": "r.OneFrameThreadLag 0", "reset": "r.OneFrameThreadLag 1",
+      "note": "the render thread may not run a frame behind the game thread (lower latency, usually lower FPS)" },
+    { "name": "create-shaders-on-load", "ini": { "Engine.ini": { "SystemSettings": { "r.CreateShadersOnLoad": "1" } } },
+      "note": "create shaders when a level loads instead of at first draw (needs a restart)" },
+    { "name": "async-loading-thread-off", "ini": { "Engine.ini": { "/Script/Engine.StreamingSettings": { "s.AsyncLoadingThreadEnabled": "False" } } },
+      "note": "control: the game ships with the async loading thread on; this turns it off (needs a restart)" },
+    { "name": "copy-graphics", "ini": {
+        "GameUserSettings.ini": { "ScalabilityGroups": { "sg.ResolutionQuality": "50.000000", "sg.AntiAliasingQuality": "0", "sg.ShadowQuality": "0", "sg.PostProcessQuality": "0", "sg.TextureQuality": "0" } },
+        "Engine.ini": { "SystemSettings": { "r.MotionBlurQuality": "0", "MotionBlur": "0", "r.BloomQuality": "0", "Bloom": "0", "r.SSR.Quality": "0", "SSR": "0", "r.AmbientOcclusionLevels": "0", "AmbientOcclusion": "0", "r.PostProcessAAQuality": "0", "r.DepthOfFieldQuality": "0", "ShadowQuality": "0", "TextureQuality": "0" } } },
+      "note": "what New-GameCopy.ps1 gives a test copy (-Graphics low): pixel work only; view distance, effects and foliage untouched" },
+    { "name": "lowest-graphics", "ini": {
+        "GameUserSettings.ini": { "ScalabilityGroups": { "sg.ResolutionQuality": "50.000000", "sg.ViewDistanceQuality": "0", "sg.AntiAliasingQuality": "0", "sg.ShadowQuality": "0", "sg.PostProcessQuality": "0", "sg.TextureQuality": "0", "sg.EffectsQuality": "0", "sg.FoliageQuality": "0" } },
+        "Engine.ini": { "SystemSettings": { "r.MotionBlurQuality": "0", "MotionBlur": "0", "r.BloomQuality": "0", "Bloom": "0", "r.SSR.Quality": "0", "SSR": "0", "r.AmbientOcclusionLevels": "0", "AmbientOcclusion": "0", "r.PostProcessAAQuality": "0", "r.DepthOfFieldQuality": "0", "ShadowQuality": "0", "TextureQuality": "0", "FoliageQuality": "0", "ViewDistanceQuality": "0" } } },
+      "note": "every graphics setting at its lowest, from the ini" },
+    { "name": "shadows-cheaper", "console": "r.Shadow.MaxCSMResolution 1024; r.Shadow.CSM.MaxCascades 2; r.Shadow.RadiusThreshold 0.06",
+      "reset": "",
+      "note": "cheaper shadows: changes how the game looks" }
+  ]
+}

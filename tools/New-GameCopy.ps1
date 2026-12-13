@@ -68,6 +68,9 @@ param(
     # The copy's window: x,y,width,height. Default: the next free third-of-the-screen tile (640x360 on a 1080p
     # screen) down the right column, then along the bottom row.
     [string] $Window,
+    # low (the default for a new copy; -Refresh keeps the copy's earlier choice): the lowest pixel-work graphics in
+    # its own user config, also before each launch (Restart-Game.ps1); keep: left as they are (seeded from the install's).
+    [ValidateSet('', 'low', 'keep')] [string] $Graphics,
     [string] $Root = $(if ($env:SPYRO_COPIES_ROOT) { $env:SPYRO_COPIES_ROOT } else { 'C:\SpyroCopies' })
 )
 
@@ -250,13 +253,17 @@ $want = [ordered]@{ FullscreenMode = '2'; LastConfirmedFullscreenMode = '2'; Pre
     ResolutionSizeX = "$($client[2])"; ResolutionSizeY = "$($client[3])"
     LastUserConfirmedResolutionSizeX = "$($client[2])"; LastUserConfirmedResolutionSizeY = "$($client[3])" }
 $section = $lines.IndexOf('[/Script/Engine.GameUserSettings]')
-if ($section -lt 0) { $lines.Insert(0, '[/Script/Engine.GameUserSettings]'); $lines.Insert(1, ''); $section = 0 }
-foreach ($k in $want.Keys) {
-    $at = -1
-    for ($i = $section + 1; $i -lt $lines.Count -and -not $lines[$i].StartsWith('['); $i++) { if ($lines[$i] -like "$k=*") { $at = $i } }
-    if ($at -ge 0) { $lines[$at] = "$k=$($want[$k])" } else { $lines.Insert($section + 1, "$k=$($want[$k])") }
-}
+if ($section -lt 0) { $lines.Insert(0, '[/Script/Engine.GameUserSettings]'); $lines.Insert(1, '') }
+Set-IniSection $lines '/Script/Engine.GameUserSettings' $want
 [IO.File]::WriteAllLines($userSettings, $lines)
+# -Graphics low: a copy runs tests next to other games, so it draws as little as it can without changing what the
+# game simulates (Config.ps1 Set-LowGraphics; docs/multicopy.md, "Copies at a high framerate"). Restart-Game.ps1
+# applies it again before each launch unless gamecopy.json says keep. Not given: the copy's earlier choice.
+if (-not $Graphics) {
+    $f0 = Join-Path $copy 'gamecopy.json'
+    $Graphics = if ((Test-Path -LiteralPath $f0) -and (Get-Content -LiteralPath $f0 -Raw | ConvertFrom-Json).graphics -eq 'keep') { 'keep' } else { 'low' }
+}
+if ($Graphics -eq 'low') { Set-LowGraphics (Split-Path -Parent $userSettings) }
 
 $info = [ordered]@{
     name     = $Name
@@ -264,6 +271,7 @@ $info = [ordered]@{
     savedDir = $savedDir
     args     = @("-saveddirsuffix=$Name", '-windowed', "-ResX=$($client[2])", "-ResY=$($client[3])", "-WinX=$($client[0])", "-WinY=$($client[1])")
     window   = ($win -join ',')
+    graphics = $Graphics
     created  = (Get-Date -Format o)
 }
 [IO.File]::WriteAllText((Join-Path $copy 'gamecopy.json'), ($info | ConvertTo-Json), [Text.UTF8Encoding]::new($false))
