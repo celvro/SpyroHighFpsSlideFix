@@ -23,6 +23,7 @@ param(
     [string] $IdleModes = 'full,replay,off,full,replay,off,full,replay,off',
     [int] $IdleSeconds = 6,
     [string] $ReplayModes = 'full,replay,full,replay,full,replay',
+    [string] $EvalFile, # Lua run once through `eval` after settling (lines starting with -- dropped)
     [switch] $ProfileLines
 )
 $ErrorActionPreference = 'Stop'
@@ -82,6 +83,10 @@ function Get-TraceFps([string] $path) {
 $logStart = if (Test-Path $ue4ssLog) { @(Get-Content -LiteralPath $ue4ssLog).Count } else { 0 }
 Write-Output (P 'state').Trim()
 Settle
+if ($EvalFile) {
+    $code = (Get-Content -LiteralPath $EvalFile | Where-Object { $_ -notmatch "^\s*--" }) -join " "
+    Write-Output "eval ${EvalFile}: $((P "eval $code").Trim())"
+}
 $i = 0
 foreach ($m in ($IdleModes -split ',' | Where-Object { $_ })) {
     $i++
