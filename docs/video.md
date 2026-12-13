@@ -18,7 +18,7 @@ regression failure or a Nexus reply.
   install, and OBS keeps the encoding on the GPU (NVENC).
 - **Its own profile and scene collection, both `SpyroClips`**, made through the API on first use and set up
   again before every clip (cheap, and puts back anything changed by hand): simple output, NVENC "high
-  quality", mkv (a crash mid-clip leaves a playable file), 1920x1080 at 60 FPS, one scene with the game window
+  quality", mkv (a crash mid-clip leaves a playable file), 1280x720 at 60 FPS, one scene with the game window
   (`window_capture` with Windows Graphics Capture, matched by exe, client area, no cursor, scaled to fit) and
   the game's own audio (`wasapi_process_output_capture`); the desktop and microphone of a new collection are
   muted. The user's profile and collection are switched back after each clip and never edited.
@@ -46,12 +46,35 @@ settings and, with `-Baseline`, the same replay's frame rate without OBS and `re
 
 ## Side by side
 
-`tools/Make-SideBySide.ps1 -Clips <left>, <right> [, ...]` scales each clip to 1/N of 1920 wide, labels it from
+`tools/Make-SideBySide.ps1 -Clips <left>, <right> [, ...]` scales each clip to 1/N of 1280 wide, labels it from
 its metadata ("cap 320 (ran 214 FPS)" and the `-Label` underneath), holds a clip that ends early on its last
 frame and runs as long as the longest. Every clip starts at replay time 0, so starting them together aligns
 them; replays are free-run, so after the first real difference the two diverge for good, which is the point.
 `-Slow 2` plays at half speed (a step-edge stall is over in a few frames), `-Title` adds a line on top. The
 output gets `<out>.json` with the clips and labels.
+
+## Size: what is kept and what Claude looks at
+
+Video is costly to hand around and costlier to look at, so the deliverables are small and a picture of a clip
+is a single sheet (the user's rule, roadmap item 13):
+
+- **Only the replayed span** is kept (the marks above). OBS records 1280x720 at 60 FPS with NVENC (capture and
+  encode on the GPU, off the game thread); that raw file is deleted once cut unless `-KeepRaw` (the full
+  quality original, only on request).
+- **The clip**: 854x480, 30 FPS, x264 CRF 30 `slow`, no audio (`-ClipHeight`, `-ClipFps`, `-Crf`). The
+  side by side: 1280 wide (two 640x360 cells, three 426x240), 30 FPS, CRF 30. Encoded after the replay, between
+  runs, so x264 costs the game nothing.
+- **One contact sheet per clip** (`tools/Make-ContactSheet.ps1`, written beside every clip and side by side as
+  `<clip>.sheet.jpg`): 9 frames in a 3x3 grid, 320 wide each, every tile stamped with its time (= replay time
+  for a Record-Clip clip; for a `-Slow` side by side, divide by the factor), the clip's take, cap, reached FPS
+  and label on top. `-At 1.5,1.6,1.7` or `-From 1.4 -To 2.4` put the tiles on the moment the trace diverges.
+  To review a clip, read the sheet, never the video or a run of frames.
+- **Token cost** (image tokens are about width x height / 750, after a resize to at most 1568 px on the long
+  edge): a 964x578 sheet is about 740 tokens; the same nine frames read one by one at 854x480 are about
+  9 x 550 = 4,900; one full 1920x1080 frame alone is about 1,840 (resized to 1568x882). A sheet of nine costs
+  about what 1.3 small frames cost.
+
+SIZES
 
 ## Setup (once)
 
