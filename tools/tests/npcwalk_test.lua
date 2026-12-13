@@ -9,7 +9,7 @@
 -- Checks: a low-acceleration walker (the rams, 512 / 180) and a default one (2048 / 100) reach walking
 -- speed at 320 FPS as at 30 (time to 90% within a 30 FPS frame), and stall without the fix; a walker below
 -- its risk cap is not touched; an idle walker costs no UFunction calls and about one struct read per
--- 1/60 s; classes another module owns and the possessed pawn are left alone; a cruising default walker is
+-- 1/30 s; classes another module owns and the possessed pawn are left alone; a cruising default walker is
 -- not looked at every frame.
 --
 --   lua tools\tests\npcwalk_test.lua
@@ -173,11 +173,13 @@ for _, c in ipairs({
     check(on.dilation == 1, "%s: no 30 FPS portions on open ground (dilation %.3f)", c.name, on.dilation)
     local dist30 = math.sqrt((ref.x - POS.x) ^ 2 + (ref.y - POS.y) ^ 2)
     local dist320 = math.sqrt((on.x - POS.x) ^ 2 + (on.y - POS.y) ^ 2)
-    check(math.abs(dist320 - dist30) <= 0.02 * dist30 + c.speed / 30, "%s: distance walked %.1f at 320 against %.1f at 30", c.name, dist320, dist30)
+    -- Two 30 FPS frames of slack: the fix sees a start up to one 1/30 s look late, and this model starts
+    -- 30 FPS exactly on a frame, where the game's 30 FPS starts on the frame after the AI decides.
+    check(math.abs(dist320 - dist30) <= 0.02 * dist30 + 2 * c.speed / 30, "%s: distance walked %.1f at 320 against %.1f at 30", c.name, dist320, dist30)
     -- Idle: one second at 320 FPS standing still. The first look reads the location (one call);
-    -- after that only property reads every 1/60 s.
+    -- after that only property reads every 1/30 s.
     check(on.idle.calls <= 4, "%s idle: %d UFunction calls in 1 s at 320 FPS", c.name, on.idle.calls)
-    check(on.idle.structs <= 70, "%s idle: %d struct reads in 1 s at 320 FPS (about one per 1/60 s)", c.name, on.idle.structs)
+    check(on.idle.structs <= 40, "%s idle: %d struct reads in 1 s at 320 FPS (about one per 1/30 s)", c.name, on.idle.structs)
 end
 
 -- Cruising: a default walker at 320 FPS is at speed after a few frames; it must not be looked at every

@@ -57,9 +57,11 @@ local LOGGED_STINTS = 2        -- stints logged per class (then only the 30 FPS 
 -- At risk: the first frame from rest moves under this many position steps.
 local RISK_STEPS = 2
 local RISK_RECHECK = 0.25      -- seconds between looks at a walker that is not at risk at this framerate
--- How long an idle or cruising walker goes between looks: half a 30 FPS frame, so a move start is still
--- seen inside the 30 FPS frame it falls in. Each look reads one struct (~260 B of garbage).
-local IDLE_RECHECK = util.REFERENCE_DT / 2
+-- How long an idle or cruising walker goes between looks: one 30 FPS frame. 30 FPS itself only starts a
+-- move on the frame after the AI decides, half a frame late on average, and so does a look every 1/30 s.
+-- Each look reads one struct (~260 B of garbage); half a frame doubled the cost for nothing (Zephyr, ~40
+-- walkers: 2.1 KB and ~0.06 ms a frame against 0.5 KB for the old class list, 2026-12-13).
+local IDLE_RECHECK = util.REFERENCE_DT
 local CRUISE_SHARE = 0.98      -- share of the asked speed that counts as walking at it
 local CRUISE_DROP = 0.75       -- a cruising walker that slows under this share of its speed is checked again
 -- The 30 FPS portions, as in fixes/lizard.lua.
@@ -246,10 +248,17 @@ end
 local function correct(e, realDt, elapsed)
     local actor = e.actor
     local cmc = movementOf(e, elapsed)
-    local mode = cmc:IsValid() and cmc.MovementMode
-    if mode ~= MOVE_WALKING and mode ~= MOVE_NAV_WALKING then return rest(e, IDLE_RECHECK) end
+    if not cmc:IsValid() then return rest(e, IDLE_RECHECK) end
     if not util.aboveReferenceFps(realDt) then return rest(e, RISK_RECHECK) end
     if e.riskDt and realDt >= e.riskDt then return rest(e, RISK_RECHECK) end
+    -- A walker last seen in another movement mode (swimming, flying, custom) is asked for its mode first;
+    -- a walking one only once it is doing something.
+    local mode
+    if e.offMode then
+        mode = cmc.MovementMode
+        if mode ~= MOVE_WALKING and mode ~= MOVE_NAV_WALKING then return rest(e, IDLE_RECHECK) end
+        e.offMode = nil
+    end
 
     -- Standing still or cruising with nothing going on, which is most walkers most of the time: property
     -- reads only (a UFunction call is 5-12 us), one struct among them.
@@ -272,6 +281,13 @@ local function correct(e, realDt, elapsed)
                 e.wait = IDLE_RECHECK - realDt
                 return
             end
+        end
+    end
+    if not mode then
+        mode = cmc.MovementMode
+        if mode ~= MOVE_WALKING and mode ~= MOVE_NAV_WALKING then
+            e.offMode = true
+            return rest(e, IDLE_RECHECK)
         end
     end
     if not cmc:IsComponentTickEnabled() or actor:IsPlayingRootMotion() then return rest(e, IDLE_RECHECK) end
