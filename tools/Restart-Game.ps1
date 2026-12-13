@@ -122,7 +122,7 @@ function Start-GameDirect {
         if (-not (Test-Path $launcher)) { throw "No Spyro.exe in the copy $GameDir (make it again: tools\New-GameCopy.ps1 -Name $($GameCopy.name) -Refresh)" }
         Write-Host "Starting $launcher $($GameArgs -join ' ')..."
         foreach ($k in $steamEnv.Keys) { Set-Item "Env:\$k" $steamEnv[$k] }
-        try { Start-Process -FilePath $launcher -ArgumentList $GameArgs -WorkingDirectory $GameDir }
+        try { Start-Process -FilePath $launcher -ArgumentList (@($GameArgs) + '-nohmd') -WorkingDirectory $GameDir }
         finally { foreach ($k in $steamEnv.Keys) { Remove-Item "Env:\$k" -ErrorAction SilentlyContinue } }
         return
     }
@@ -133,11 +133,13 @@ function Start-GameDirect {
     # the window to the game's own settings.
     $launcher = Join-Path $GameDir 'Spyro.exe'
     if (Test-Path $launcher) {
-        $mainArgs = @()
+        # -nohmd: Steam adds it from the game's launch options. Without it a running SteamVR hands the game the
+        # headset, and the game switches itself to fullscreen a few seconds after start (and saves that).
+        $mainArgs = @('-nohmd')
         $spec = if ($env:SPYRO_MAIN_WINDOW) { $env:SPYRO_MAIN_WINDOW } else { '8,31,640,480' }
         if ($spec -ne 'none') {
             $w = @($spec -split ',' | ForEach-Object { [int]$_.Trim() })
-            $mainArgs = @('-windowed', "-ResX=$($w[2])", "-ResY=$($w[3])", "-WinX=$($w[0])", "-WinY=$($w[1])")
+            $mainArgs += @('-windowed', "-ResX=$($w[2])", "-ResY=$($w[3])", "-WinX=$($w[0])", "-WinY=$($w[1])")
             # The arguments alone are not enough: the game applies its saved display settings once it is up,
             # and an ini without FullscreenMode (as it rewrites it) puts it back to fullscreen. Copies keep
             # FullscreenMode=2 in theirs (New-GameCopy.ps1), so the install's gets the same before each launch.

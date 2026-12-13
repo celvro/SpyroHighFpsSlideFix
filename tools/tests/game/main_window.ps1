@@ -2,10 +2,10 @@
 .SYNOPSIS
     Game-test script (queue with -Exclusive, so it runs in the install): is the coordinator's game in a window?
     Prints the game window's position, size and style and the user settings' FullscreenMode, waits -Wait
-    seconds (the game applies its saved settings after start) and checks again, and saves a desktop
+    seconds, checking every 5 s (the game applies its saved settings after start), and saves a desktop
     screenshot (build\multicopy\main_window_<time>.png). Fails if the window is not a captioned window.
 #>
-param([int] $Wait = 20)
+param([int] $Wait = 60, [string] $Expect = $(if ($env:SPYRO_MAIN_WINDOW) { $env:SPYRO_MAIN_WINDOW } else { '8,31,640,480' }))
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\..\..\Config.ps1"
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
@@ -28,14 +28,19 @@ $ini = Join-Path $SavedDir 'Config\WindowsNoEditor\GameUserSettings.ini'
 $game = @(Get-GameProcesses -Names 'Spyro-Win64-Shipping')[0]
 if (-not $game) { Write-Output 'game not running'; exit 1 }
 $ok = $true
-foreach ($pass in 1, 2) {
-    if ($pass -eq 2) { Start-Sleep -Seconds $Wait }
+$e = @($Expect -split ',' | ForEach-Object { [int]$_ })
+# Outer window = game area plus 8 px of frame each side and a 31 px title bar.
+$want = '{0},{1} {2}x{3}' -f ($e[0] - 8), ($e[1] - 31), ($e[2] + 16), ($e[3] + 39)
+$end = (Get-Date).AddSeconds($Wait)
+while ($true) {
     $wins = @([MainWin]::List([uint32]$game.Id))
     $mode = (Select-String -LiteralPath $ini -Pattern '^FullscreenMode=' | Select-Object -First 1).Line
     Write-Output ("[{0:HH:mm:ss}] {1}; {2}" -f (Get-Date), ($wins -join ' | '), $mode)
     # WS_CAPTION (0x00C00000) is set on a normal window, not on a fullscreen one (WS_POPUP).
     $captioned = @($wins | Where-Object { $_ -match 'style 0x([0-9A-F]{8})' -and (([Convert]::ToInt64($Matches[1], 16) -band 0x00C00000) -eq 0x00C00000) })
-    if (-not $captioned.Count) { $ok = $false }
+    if (-not @($captioned | Where-Object { $_.StartsWith("$want ") }).Count) { $ok = $false; Write-Output "  not the expected window $want (captioned)" }
+    if ((Get-Date) -ge $end) { break }
+    Start-Sleep -Seconds 5
 }
 $b = [System.Windows.Forms.SystemInformation]::VirtualScreen
 $bmp = New-Object Drawing.Bitmap $b.Width, $b.Height
