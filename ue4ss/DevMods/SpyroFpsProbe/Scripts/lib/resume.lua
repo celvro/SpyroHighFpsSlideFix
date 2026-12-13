@@ -32,6 +32,7 @@ local WRITE_INTERVAL = 5 -- seconds between notes
 local MENU_POLL = 0.1
 local MENU_PICK_TIMEOUT = 30 -- seconds of menu before falling back to calling "start game" directly
 local LOAD_NOTE_EVERY = 5    -- seconds between "still loading" lines while the level loads
+local TITLE_STREAM_WAIT = 5  -- seconds Continue waits for the front-end world's sublevels after the title is up
 local TIMEOUT = 300      -- seconds before the whole resume gives up
 local CLOSE_TRIES = 20   -- checks that the menu has gone from over the loaded level, 0.5 s apart
 
@@ -157,11 +158,22 @@ function resume.update()
         state.nextMenu = os.clock() + MENU_POLL
         state.menuStarted = state.menuStarted or os.clock()
         if not state.continued and frontend.title() then
+            local pending, total = levels.pending(pc)
             if not state.titleSeen then
-                state.titleSeen = true
-                log("resume: title screen up after %.1f s", os.clock() - state.started)
+                state.titleSeen = os.clock()
+                log("resume: title screen up after %.1f s (front-end sublevels pending %s of %s)",
+                    os.clock() - state.started, tostring(pending), tostring(total))
             end
+            -- Pressed through at 4.2 s instead of 8, a 4 s Spyro 1 load once ended with a front-end screen
+            -- still drawn over the level, which then broke the next game swap (2026-12-13, docs/restart-loop.md).
+            -- So the front-end world has to be done streaming too, and Continue waits at most
+            -- TITLE_STREAM_WAIT for that before going ahead as before.
+            if pending ~= 0 and os.clock() - state.titleSeen < TITLE_STREAM_WAIT then return end
             state.continued = frontend.continue()
+            if state.continued then
+                log("resume: Continue after %.1f s (front-end sublevels pending %s of %s)",
+                    os.clock() - state.started, tostring(pending), tostring(total))
+            end
             return
         end
         if frontend.pickGame(state.game) then
