@@ -18,7 +18,8 @@
 --
 -- Cost (Stone Hill, 27 characters, 2026-11-19): 0.11 ms a frame to read them all through properties
 -- (RootComponent.RelativeLocation, which for a character's root is its world location, and
--- CharacterMovement.Velocity); K2_GetActorLocation would double it. The list is taken once, when the take
+-- CharacterMovement.Velocity); K2_GetActorLocation would double it. Zephyr's 52 cost 0.57-0.69 ms
+-- (2026-12-12), which is why sample() below skips the reads for characters standing still. The list is taken once, when the take
 -- starts playing (one FindAllOf walk), so a character spawned later in the run is not in it.
 --
 -- Every character is IsValid-checked before every read: a sublevel streaming out frees its actors, and
@@ -64,15 +65,40 @@ function actortrace.open(path, origin, skip)
 end
 
 -- One row per character still alive.
+--
+-- A character standing still (velocity exactly zero, movement mode unchanged) gets the row it was last
+-- written with while standing, under the new time, without its location and rotation being read again:
+-- in Zephyr (52 characters, ~88% of rows standing) the full reads cost 0.57-0.69 ms a frame during a
+-- replay (2026-12-12, docs/findings/frame-rate-ceiling.md). The cached row is refreshed at least every
+-- IDLE_REFRESH of take time, so something that moves a character without giving it a velocity (a moving
+-- base, a teleport) shows up within one 30 FPS frame. The file format is unchanged.
+local IDLE_REFRESH = 1 / 30
+
 function actortrace.sample(st, t)
     if not st then return end
     local file, ox, oy = st.file, st.ox, st.oy
+    local tText = string.format("%.5f,", t)
     for _, e in ipairs(st.list) do
         if not e.dead then
             if e.actor:IsValid() and e.cmc:IsValid() and e.root:IsValid() then
-                local l, v, rot = e.root.RelativeLocation, e.cmc.Velocity, e.root.RelativeRotation
-                file:write(string.format("%.5f,%s,%.2f,%.2f,%.2f,%.1f,%.1f,%.1f,%d,%.2f\n", t, e.name,
-                    l.X - ox, l.Y - oy, l.Z, v.X, v.Y, v.Z, e.cmc.MovementMode or 0, rot.Yaw))
+                local cmc = e.cmc
+                local v = cmc.Velocity
+                local vx, vy, vz = v.X, v.Y, v.Z
+                local mode = cmc.MovementMode or 0
+                local still = vx == 0 and vy == 0 and vz == 0
+                if still and e.stillRow and mode == e.stillMode and t < e.refreshAt and t >= e.stillAt then
+                    file:write(tText, e.stillRow)
+                else
+                    local l, rot = e.root.RelativeLocation, e.root.RelativeRotation
+                    local tail = string.format("%s,%.2f,%.2f,%.2f,%.1f,%.1f,%.1f,%d,%.2f\n", e.name,
+                        l.X - ox, l.Y - oy, l.Z, vx, vy, vz, mode, rot.Yaw)
+                    file:write(tText, tail)
+                    if still then
+                        e.stillRow, e.stillMode, e.stillAt, e.refreshAt = tail, mode, t, t + IDLE_REFRESH
+                    else
+                        e.stillRow = nil
+                    end
+                end
             else
                 e.dead = true -- freed (killed, or its sublevel streamed out): never touched again
                 st.gone = st.gone + 1

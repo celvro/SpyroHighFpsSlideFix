@@ -22,7 +22,7 @@ param(
     [string] $Take = 'LS213_20261119_151147', # Zephyr, 39 s
     [string] $IdleModes = 'full,replay,off,full,replay,off,full,replay,off',
     [int] $IdleSeconds = 6,
-    [string] $ReplayModes = 'full,replay,full,replay,full,replay',
+    [string] $ReplayModes = 'full,replay,replay+noactors,full,replay,replay+noactors',
     [string] $EvalFile, # Lua run once through `eval` after settling (lines starting with -- dropped)
     [switch] $ProfileLines
 )
@@ -99,14 +99,16 @@ $null = P 'mode full'
 $i = 0
 foreach ($m in ($ReplayModes -split ',' | Where-Object { $_ })) {
     $i++
-    $null = P "mode $m"
+    # "replay+noactors": that mode with the other characters untraced (REPLAY_ACTORS off for the run)
+    $modeName, $actors = if ($m -match "^(\w+)\+noactors$") { $Matches[1], "off" } else { $m, "on" }
+    Write-Output "  $((P "mode $modeName actors=$actors").Trim())"
     $null = P "eval return 'replay $m $i'"
     $answer = P "replay take=$Take cap=0" 240
     $trace = if ($answer -match 'trace=(.+?\.csv)') { $Matches[1] } else { $null }
     Write-Output "[replay-$m-$i] $(($answer.Trim() -split "`n")[-1])"
     Write-Output "  trace: $(Get-TraceFps $trace)"
 }
-$null = P 'mode full'
+$null = P "mode full actors=on"
 if ($ProfileLines) {
     Write-Output "--- profile lines (UE4SS.log; the eval lines mark the phases)"
     Get-Content -LiteralPath $ue4ssLog | Select-Object -Skip $logStart |

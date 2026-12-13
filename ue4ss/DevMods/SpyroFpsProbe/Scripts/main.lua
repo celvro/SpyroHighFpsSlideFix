@@ -446,8 +446,15 @@ log("loaded; mode %s; trackers on: %s", mode.get(), #on > 0 and table.concat(on,
 -- `mode [full|replay|off]` (tools/Invoke-Probe.ps1 "mode replay"): lib/mode.lua. Refused while a tool
 -- that only full runs is in the middle of something, since it would sit frozen until switched back.
 cmd.register("mode", function(_, args)
+    -- actors=on|off: config.REPLAY_ACTORS, which tools/replay.lua reads when a run starts. The other
+    -- characters' trace is the biggest per-frame cost left in a replay (0.2-0.7 ms in Zephyr).
+    if args.actors then
+        if args.actors ~= "on" and args.actors ~= "off" then return "error", "actors=on|off" end
+        config.REPLAY_ACTORS = args.actors == "on"
+    end
+    local actorsText = " actors=" .. (config.REPLAY_ACTORS and "on" or "off")
     local name = args[1]
-    if not name then return "ok", "mode " .. mode.get() end
+    if not name then return "ok", "mode " .. mode.get() .. actorsText end
     name = name:lower()
     -- (The montage sweep, tools/animtest.lua, has no running() to ask: don't switch during one.)
     if name ~= "full" and (worldtour.running() or scansweep.running() or minigame.running()) then
@@ -457,8 +464,9 @@ cmd.register("mode", function(_, args)
     if not ok then return "error", why end
     -- The previous row may be a cut-down one, which full's row.build and trackers must not compare against.
     state.prevRow = nil
-    return "ok", "mode " .. name
-end, { help = "mode [full|replay|off] - how much of the probe runs each frame (lib/mode.lua); no argument: the current one" })
+    return "ok", "mode " .. name .. actorsText
+end, { help = "mode [full|replay|off] [actors=on|off] - how much of the probe runs each frame (lib/mode.lua), and whether replays trace the other characters (REPLAY_ACTORS); no argument: the current ones" })
+
 if config.TRACE then
     log("writing %s", paths.trace)
 else
