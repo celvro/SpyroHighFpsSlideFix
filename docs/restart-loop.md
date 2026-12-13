@@ -63,6 +63,14 @@ Notes from the measurement:
    (`lib/realkeys.lua`), once a second; a text box gets Enter (`dialogue.advance`). Nothing is ended or closed
    from Lua (the "drive the game like a player" rule). Log: `settle: <cinematic|text box> up in LS###; pressed ...`.
    No intro played in the measured runs (the save's levels are visited), so this path is untested in the queue.
+   **Spyro 2's level entry cutscene plays before the pawn exists**, so `settle` never saw it: it was most of Spyro 2's
+   ~31 s "load". The resume (`lib/resume.lua`) now presses a real Space once a second while it loads with no pawn and
+   no menu, from 3 s in (Spyro 1 loads in ~4). Zephyr (LS213): game pick to Spyro in 12.0 s with 8 presses, was ~31
+   (`tools/tests/game/intro_skip.ps1`, queued `-Level LS213`, 2026-12-13).
+   **Straight into a test's level.** A request with `-Level` has the coordinator write that level into the probe's
+   resume note while the game is closed, so the restart picks the right game and lands in the level: no game swap
+   and travel after the restart (that path crashed at exe+0x115F48B, 2026-12-13). The travel stays as a fallback
+   when the probe is not in the level after settling.
 5. **Steam settle (`tools/Restart-Game.ps1`).** Waits until Steam has logged `AppID 996580 no longer tracking PID <pid>`
    for each process it closed (read from the tail of `gameprocess_log.txt`, 0.25 s polls), plus 1 s, instead of a
    fixed 15 s. Not `Remove 996580 from running list`: game copies are tracked under the same app id, so that line

@@ -19,6 +19,7 @@ local levels = require("lib.levels")
 local log = require("lib.log")
 local paths = require("lib.paths")
 local quicksave = require("tools.quicksave")
+local realkeys = require("lib.realkeys")
 
 local resume = {}
 
@@ -35,6 +36,8 @@ local LOAD_NOTE_EVERY = 5    -- seconds between "still loading" lines while the 
 local TITLE_HOLD = 3         -- seconds the title is drawn before Continue is pressed (it takes presses after ~1)
 local TIMEOUT = 300      -- seconds before the whole resume gives up
 local CLOSE_TRIES = 20   -- checks that the menu has gone from over the loaded level, 0.5 s apart
+local INTRO_SKIP_AFTER = 3 -- seconds of loading with no pawn before Space is pressed (Spyro 1 loads in ~4)
+local INTRO_SKIP_EVERY = 1 -- seconds between those presses
 
 local nextWrite = 0
 local state = nil -- { level, game, slot, phase, started } while resuming
@@ -160,7 +163,24 @@ function resume.update()
             log("resume: loading %.0f s: pawn=%s sublevels pending %s of %s; shown: %s", os.clock() - state.startedLoad,
                 tostring(hasPawn == true), tostring(pending), tostring(total), frontend.describe())
         end
-        if not hasPawn then return end
+        if not hasPawn then
+            -- A Spyro 2 level plays its entry cutscene before the pawn exists (Zephyr: ~30 s of the ~31 s
+            -- "load", 2026-12-13), so `settle`, which waits for the pawn, never sees it. Skip it the way a
+            -- player does: a real Space (SkipCutscene) every INTRO_SKIP_EVERY s once the menu is gone.
+            -- Nothing is ended from Lua. A plain loading screen ignores Space.
+            local elapsed = os.clock() - state.startedLoad
+            if elapsed >= INTRO_SKIP_AFTER and os.clock() >= (state.nextSkip or 0) then
+                state.nextSkip = os.clock() + INTRO_SKIP_EVERY
+                realkeys.start()
+                if realkeys.ready() and not frontend.open() then
+                    realkeys.tap(realkeys.SPACE)
+                    state.skips = (state.skips or 0) + 1
+                    if state.skips == 1 then log("resume: no Spyro %.0f s into the load; pressing Space (skip) each %.0f s", elapsed, INTRO_SKIP_EVERY) end
+                end
+            end
+            return
+        end
+        if state.skips then log("resume: Spyro is in after %d skip press(es)", state.skips) end
         local here = levels.current(pawn)
         if here == state.level then
             log("resume: back in %s after %.0f s", state.level, os.clock() - state.started)

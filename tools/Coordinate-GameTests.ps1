@@ -107,13 +107,21 @@ function Get-SlotGame {
 }
 
 # Closes $checkout's game, deploys its mods while it is closed, starts it and waits for the level.
-function Restart-WithCheckout([string] $checkout) {
+# With $level (a test's -Level), the probe's resume note is set to that level while the game is closed, so the
+# restart loads straight into it (the right game picked from the menu): no game swap and travel after the
+# restart, which crashed at exe+0x115F48B (2026-12-13), and nothing is left for Enter-Level but a check.
+function Restart-WithCheckout([string] $checkout, [string] $level) {
     if ($DryRun) { Log "(dry run) would restart $GameDir with $checkout deployed"; return }
     $install = Join-Path $checkout 'tools\Install-UE4SS.ps1'
     if (-not (Test-Path $install)) { throw "No tools\Install-UE4SS.ps1 in $checkout" }
     # SPYRO_GAME_DIR is this slot's game (set for the whole child process), so the checkout's own
     # Install-UE4SS.ps1 deploys into it.
-    $whileClosed = [scriptblock]::Create("& '$install' -ModsOnly -Probe")
+    $note = ''
+    if ($level -match '^LS([123])\d\d$') {
+        $file = Join-Path $GameDir 'Falcon\Binaries\Win64\ue4ss\Mods\SpyroFpsProbe\resume.txt'
+        $note = "; [IO.File]::WriteAllText('$file', '$level $([int]$Matches[1] - 1) 0' + [char]13 + [char]10, [Text.UTF8Encoding]::new(`$false))"
+    }
+    $whileClosed = [scriptblock]::Create("& '$install' -ModsOnly -Probe$note")
     & (Join-Path $PSScriptRoot 'Restart-Game.ps1') -WhileClosed $whileClosed -Wait 240
 }
 
@@ -144,6 +152,12 @@ function Wait-LevelSettled([string] $level, [int] $timeoutSeconds = 120) {
         if ($LASTEXITCODE -eq 0 -and "$last " -match $want -and $last -match 'travelling=false swapping=false') { $settled++ } else { $settled = 0 }
     }
     Log "  level settled: $(($last -split ' ' | Where-Object { $_ -like 'level=*' }) -join '')"
+}
+
+# Whether the probe says Spyro is in $level now.
+function Test-InLevel([string] $level) {
+    $text = (@(& (Join-Path $PSScriptRoot 'Invoke-Probe.ps1') state -Timeout 30 -Quiet 2>&1 | ForEach-Object { "$_" }) -join ' ')
+    return ($LASTEXITCODE -eq 0 -and "$text " -match "level=$level ")
 }
 
 # LS1xx is Spyro 1, LS2xx Spyro 2, LS3xx Spyro 3. Travel only works inside the loaded game, so swap first.
@@ -225,11 +239,11 @@ function Invoke-Request($request) {
     $status = 'error'; $exitCode = $null; $note = $null; $deployed = $null; $scriptStarted = $null
     try {
         Log "test $id ($($request.worker)$(if ($request.exclusive) { ', exclusive' })): $($request.script)"
-        Restart-WithCheckout $request.checkout
+        Restart-WithCheckout $request.checkout $request.level
         $deployed = $request.checkout
         if (-not $DryRun) {
             Wait-LevelSettled
-            if ($request.level) { Enter-Level $request.level; Wait-LevelSettled $request.level }
+            if ($request.level -and -not (Test-InLevel $request.level)) { Enter-Level $request.level; Wait-LevelSettled $request.level }
         }
         $game = Get-SlotGame
         if (-not $game -and -not $DryRun) { throw 'the game is not running after the restart' }
