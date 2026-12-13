@@ -255,3 +255,61 @@ Every cowlek reaches walking speed within one 30 FPS frame at both framerates (2
 30: at ~212 FPS a cowlek moves 0.26 units a frame, and walking recomputes `Velocity` from a position on
 the 1/32 grid, so it carries a few units/s of rounding; the distance actually covered matches. Not added to
 `fixes/npcwalk.lua`.
+
+## One rule for every walker, no class list (2026-12-13, `fixes/npcwalk.lua`)
+
+The class list (Tub, the rams, Gulp, each added after a take) is gone. `npcwalk.lua` now registers every
+`PhasmidCharacter` from `NotifyOnNewObject` and decides per character, from its own values, whether a
+frame can stall it:
+
+- **At risk** when its first frame from rest moves under `RISK_STEPS` (2) position steps:
+  `MaxAcceleration·dt² < 2·step`, the step being the float spacing of its coarser horizontal coordinate,
+  read where it stands when a move starts. With step 1/32 that is above √(16·a) FPS: rams and Gulp ~90,
+  sheep 139, the default 2048 at 181. It starts below the predictor's onset (√(45·a), where the first step
+  rounds to nothing) because a slow start begins earlier, and it covers Tub's edge (measured from 220 FPS).
+  Logged once per class (`... (acceleration 512, step 1/32) corrected above 91 FPS`).
+- **Below its cap** a walker costs one comparison every 0.25 s. Frames of 1/30 s or longer are never touched.
+- **Left out**: classes another fix owns (`fix.OWNED_ELSEWHERE`: Sheila in Buzz's fight, Buzz, the lava
+  lizard) and the possessed pawn (`walking.lua`). Flying, Swimming and Custom mode are not corrected.
+- **Cruising** (new): once a walker moves at 98% of the requested speed and its acceleration wins a frame's
+  rounding back within the frame (`a·dt² ≥ step/2`), it is only looked at once per 30 FPS frame until it
+  drops under 75% of that speed or its Blueprint raises `MaxWalkSpeed` (Gulp's charge). A slower
+  accelerator (rams at 320) stays tracked, since it would lock a few units under its speed.
+- **Idle**: a walker with no live request (`RequestedVelocity` unchanged since the last look) and no input
+  (`AnalogInputModifier` 0) is looked at once per 30 FPS frame: one struct and one float, no UFunction. Half
+  a frame was tried first and cost Zephyr 2.1 KB and ~0.06 ms a frame. 30 FPS itself starts a move on the
+  frame after the AI decides, so a whole frame is no later on average.
+
+Offline model (`lua tools\tests\npcwalk_test.lua`: float32 rounding, jittered frame times, the engine's
+requested-move code): t90 at 320 FPS with the fix 0.350 / 0.069 / 0.184 s for a ram (512/180), a default
+walker (2048/100) and a sheep (1200/200), against 0.333 / 0.067 / 0.167 at 30; never reached without it.
+
+**Which classes** (`tools\Predict-Stalls.ps1`, the "covered" column now follows this rule;
+`stall-prediction.md`, "Coverage of the general fix"): at a 144 cap 6 classes are at risk (fish and both
+diving ducks covered, the octopus and both swimming rhynocs are Flying); at 240, 35 (26 covered, 8 Flying, 1
+Swimming); at 320, 564 (509 covered, 52 Flying, 1 Swimming, 2 owned by another fix).
+
+**Measured in game** (regression suite, `tools/regressions.json`):
+
+| entry | class (acceleration) | 30 FPS | fixed (cap 320, ~225-250 FPS) | unfixed |
+|---|---|---|---|---|
+| `rams` | `BP_CES1015_Ram_C` (512) | t90 0.333 s | 0.325 (PASS, after the idle change) | 0.44-0.46 (2026-11-19) |
+| `tub` | `CNS2140_SergeantTub_C` (2048) | at the cannon's foot | 3.7 and 16.2 units off (PASS, limit 30) | never leaves the cannon |
+| `diving-duck` | `BP_CFS3339_DivingDuck_C` (100) | t90 0.63 s | 0.64-0.69 (3 runs) | no walking duck moves (3 runs of 3) |
+
+The diving ducks are a new class for this fix (Seashell Shore, `LS305_20261120_010846`, a hand take
+recorded for the sand blocks). Their AI picks at random which duck walks off, or none: across 5 runs at
+30 FPS, 3 sent Duck_03 and/or Duck_06 off and 2 sent none. So the entry uses a new check, `actorStarts`,
+judged against the 30 FPS run of the same request: ERROR (not exercised) when that run had no start, FAIL
+when it did and the high-cap run has none. With the fix off: FAIL (30 FPS 1 start, 320 none). The swimming
+ducks (`_Swimmer_C`, Custom mode) move the same at both framerates and are not corrected.
+
+Not provable from existing takes: sheep reach speed within one 30 FPS frame (t90 0.03, launched, not
+accelerated), and at 320 two of three in the rams take never start, with or without this fix, so that is
+something else. Zephyr's breezebuilder falcons and caterpillars (2048) reach speed within a 30 FPS frame at
+both caps (their stall only begins above ~300 FPS, beyond what a replay reaches here). Scripted takes for
+the low-acceleration walkers (Water Worker LS207, young earthshaper LS217, goon LS101, spearmen and coward
+rhynocs LS302) produced no move from rest: these seekers and fleers react to the player in ways a scripted
+stand or approach does not trigger. They need hand takes.
+
+Video (`tools/Record-Clip.ps1`): CLIPS_PLACEHOLDER

@@ -141,8 +141,12 @@ local function updateRisk(e, cmc, loc)
     local riskDt = accel > 0 and math.sqrt(RISK_STEPS * step / accel) or 0
     if not e.cls.logged then
         e.cls.logged = true
-        log("%s: %s (acceleration %.0f, step 1/%.0f) corrected above %.0f FPS", fix.name, e.cls.name, accel,
-            1 / step, riskDt > 0 and 1 / riskDt or math.huge)
+        if riskDt > 0 then
+            log("%s: %s (acceleration %.0f, step 1/%.0f) corrected above %.0f FPS", fix.name, e.cls.name, accel,
+                1 / step, 1 / riskDt)
+        else
+            log("%s: %s has no acceleration (moved some other way): never corrected", fix.name, e.cls.name)
+        end
     end
     e.riskDt, e.step = riskDt, step
 end
