@@ -49,6 +49,10 @@ return {
         -- Off: the survey is done (docs/findings/npc-stalls.md). It looks at every NPC and enemy in
         -- the level every frame, so turn it on for a survey run and off again afterwards.
         stalls = false,      -- stall / stallsummary
+
+        -- On: Lost Fleet race checkpoints (docs/findings/s3-reports-2026-11.md, solo laps). Costs nothing
+        -- outside a race: one native hook, a line per race checkpoint Spyro touches.
+        skaterace = true,    -- skaterace
     },
 
     -- trace_<stamp>.csv, one row per frame (columns in lib/trace.lua). A string.format of 60 fields

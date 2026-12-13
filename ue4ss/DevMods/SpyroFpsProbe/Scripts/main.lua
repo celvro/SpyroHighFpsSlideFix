@@ -141,6 +141,7 @@ local turtle = tracker("turtle")
 local gemthief = tracker("gemthief")
 local nanspeed = tracker("nanspeed")
 local walkin = tracker("walkin")
+local skaterace = tracker("skaterace")
 local resume = require("lib.resume")
 local gameswap = require("lib.gameswap")
 local quicksave = profile.wrap("quicksave", require("tools.quicksave"))
@@ -309,6 +310,7 @@ local function sample()
     end
     if measureLevel then
         walkin.update(pc, cmc, r, prev)
+        skaterace.update(pawn, r)
         flight.update(pawn, cmc, r, prev)
         hits.update(r, prev)
     end
