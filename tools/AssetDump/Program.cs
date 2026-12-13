@@ -1,11 +1,32 @@
 using System.Text;
 using AssetDump;
 
-// Usage: AssetDump <file.uasset> [--export <name-substring>] [--no-props] [--code]
+// Usage: AssetDump <file.uasset> [--export <name-substring>] [--no-props] [--code] [--hex]
+//        AssetDump --scan <steps|events|all> [--out <file.tsv>] [--only <path text>] <dir or file>...  (docs/scanners.md)
 if (args.Length == 0)
 {
-    Console.Error.WriteLine("Usage: AssetDump <file.uasset> [--export <name-substring>] [--no-props] [--code]");
+    Console.Error.WriteLine("Usage: AssetDump <file.uasset> [--export <name-substring>] [--no-props] [--code] [--hex]");
+    Console.Error.WriteLine("       AssetDump --scan <steps|events|all> [--out <file.tsv>] [--only <path text>] <dir or file>...");
     return 1;
+}
+
+// Scan mode (docs/scanners.md): AssetDump --scan <steps|events|all> [--out <file.tsv>] [--only <path text>] <dir or file>...
+if (args[0] == "--scan")
+{
+    if (args.Length < 3 || args[1] is not ("steps" or "events" or "all"))
+    {
+        Console.Error.WriteLine("Usage: AssetDump --scan <steps|events|all> [--out <file.tsv>] [--only <path text>] <dir or file>...");
+        return 1;
+    }
+    string? outPath = null, only = null;
+    var roots = new List<string>();
+    for (int i = 2; i < args.Length; i++)
+    {
+        if (args[i] == "--out" && i + 1 < args.Length) outPath = args[++i];
+        else if (args[i] == "--only" && i + 1 < args.Length) only = args[++i];
+        else roots.Add(args[i]);
+    }
+    return Scanner.Run(args[1], outPath, roots, only);
 }
 
 string path = args[0];
