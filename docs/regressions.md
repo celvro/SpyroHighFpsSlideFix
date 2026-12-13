@@ -56,7 +56,7 @@ the take), unless marked absolute.
 | `spyroMinSpeed` | `from`, `to`, `min`, `charging` | absolute: Spyro's slowest speed in the window (charging frames only with `charging`); a stall |
 | `spyroJumps` | `until`, `maxRiseDiff` | each jump's rise (highest z minus the last grounded frame's), paired in order; also fails when the number of jumps differs |
 | `actorT90` | `class`, `maxSlower`, `until` | time from a standstill to 90% of top speed (`Compare-ReplayActors.ps1`'s definition), paired per character whose class (or name) contains `class`: its n-th start (before `until`) at each cap, when they begin within 0.5 s. Value: the worst pair. ERROR when no pair |
-| `actorPosition` | `class`, `at` (default the end), `max`, `minRefTravel` | where the first such character is; ERROR when it moved less than `minRefTravel` at 30 FPS |
+| `actorPosition` | `class`, `at` (default the end), `max`, `minRefTravel`, `runMustMove` | where the first such character is; ERROR when it moved less than `minRefTravel` at 30 FPS, or (`runMustMove`) not at all in the other run: nothing sent it off, which is the harness, not the stall |
 
 Add `"all": true` to a check to judge the 30 FPS run with it too (absolute checks only make sense there).
 
@@ -80,7 +80,13 @@ Add `"all": true` to a check to judge the 30 FPS run with it too (absolute check
 6. A new check kind goes in `Invoke-Check` in `tools/RegressionMeasures.ps1`, returning value, limit and
    pass (`$null` for "could not measure").
 
-## Proven (2026-12-12)
+## Proven (2026-12-12, through the coordinator)
 
-Through the coordinator, see the report in the commit that added the suite:
-<!-- filled in below after the runs -->
+| test id | fix mod | result |
+|---|---|---|
+| `20261212_220346_713_regressions-all` | all on | **crashed** before any entry: a replay reset 0.2 s after `swap 1` reported done, while LS102 was still streaming (native AV at `Spyro-Win64-Shipping.exe+0x115F48B`). Led to the settle wait. |
+| `20261212_222724_519_regressions-all` | all on | tub, step-up, jump-height, rams PASS; braking ERROR (harness: every replay of `223337` is now deflected at 4.5 s, so the harness was cut to 4.4 s; re-analysed with `-NoReplay`: PASS, 13.7 units) |
+| `20261212_223849_547_regressions-fixoff` | `FIX_STEP_UP` and `FIX_NPC_WALK` off | **tub FAIL** (285.9 units from the 30 FPS spot, limit 30), **step-up FAIL** (min charge speed 0 at 1.97 s; 279 units off at 3.0 s), **rams FAIL** (t90 +0.237 s, limit +0.033); braking PASS |
+| `20261212_225140_667_regressions-final` | all on | step-up (459 / 12.1 units), braking (13.9), jump-height (0.04), rams (−0.015 s) PASS; tub read 297 units off because the 320 replay's reset failed to restart Zephyr's dialogue (`game state 3 sent to 13 ... failed on Zoe_GlowFX_C_0`), so Tub was never sent off and did not move at all. `runMustMove` now reports that as ERROR (re-analysed), not FAIL |
+
+Known flakiness: the replay reset's dialogue restart (`lib/playerready.lua`) failed once in four LS213 runs. Re-run an ERROR before believing it.

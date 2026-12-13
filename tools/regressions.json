@@ -45,7 +45,7 @@
       "what": "Zephyr: Tub's intro plays, the take's Space presses close it, Tub walks off the cannon",
       "harness": { "until": 2.0, "max": 5, "why": "recorded while the bug held Tub, so the run parts from the recording at ~2.5 s by design (probe.md)" },
       "checks": [
-        { "kind": "actorPosition", "class": "SergeantTub", "max": 30, "minRefTravel": 100, "why": "fixed runs stop at (-3661, 1482) against 30 FPS's (-3665, 1480); unfixed he stays on the cannon ~300 units away (npc-stalls.md)" }
+        { "kind": "actorPosition", "class": "SergeantTub", "max": 30, "minRefTravel": 100, "runMustMove": true, "why": "fixed runs stop at (-3661, 1482) against 30 FPS's (-3665, 1480); unfixed he stays on the cannon ~300 units away (npc-stalls.md)" }
       ]
     },
     {

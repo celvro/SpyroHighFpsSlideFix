@@ -241,6 +241,16 @@ function Invoke-Check($check, $ctx) {
             if ($travel -lt $minTravel) {
                 return New-CheckResult $null $check.max $null ("{0} moved only {1} units by {2} s at 30 FPS (needs {3}): the take does not exercise it" -f $rn, (Format-Num $travel '0'), (Format-Num $at '0.0'), $minTravel)
             }
+            # Not moving at all is not the stall (unfixed Tub still creeps ~16 units): nothing asked it to
+            # move, e.g. the replay's reset failed to restart the level's dialogue (2026-12-12: "game state
+            # 3 ... failed on Zoe_GlowFX_C_0", so Tub's intro never played and he was never sent off).
+            if ([bool](Get-Prop $check 'runMustMove' $false)) {
+                $moved = 0.0
+                for ($i = 0; $i -lt $ua.t.Count; $i++) { $moved = [Math]::Max($moved, (Get-Distance @($ua.x[0], $ua.y[0], $ua.z[0]) @($ua.x[$i], $ua.y[$i], $ua.z[$i]))) }
+                if ($moved -lt 1) {
+                    return New-CheckResult $null $check.max $null ("{0} never moved in this run: what sends it off did not happen (check the replay: lines for a failed reset step)" -f $un)
+                }
+            }
             $d = Get-Distance $a $b
             return New-CheckResult (Format-Num $d '0.0') "<= $($check.max)" ($d -le $check.max) ("{0} at {1} s" -f $un, (Format-Num $at '0.0'))
         }
