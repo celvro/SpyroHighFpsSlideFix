@@ -350,7 +350,9 @@ $rows = foreach ($c in $classInfo.Keys) {
     $onset = Get-Cap $accel $speed ([math]::Sqrt($sx * $sx + $sy * $sy) / 2)
     $all = Get-Cap $accel $speed ([math]::Min($sx, $sy) / 2)
     $exempt = if (-not $reqAccel) { 'velocity set directly' } elseif ($accel -le 0) { 'no acceleration' } else { '' }
-    $walker = $land -in 'Walking', '(Walking)', 'NavWalking'
+    # npcwalk.lua acts on the live movement mode, so a class whose land mode is None or Falling (Moneybags,
+    # the TNT dinos) is covered whenever it walks.
+    $walker = $land -notin 'Flying', 'Swimming'
     $npcwalkFrom = if ($NpcWalkRiskSteps -gt 0 -and $walker -and $reqAccel -and $accel -gt 0 -and -not $NpcWalkOwned[$c]) {
         [math]::Round([math]::Sqrt($accel / ($NpcWalkRiskSteps * [math]::Max($sx, $sy))))
     } else { $null }

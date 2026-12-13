@@ -1,0 +1,77 @@
+# Game-test script (npcwalk generalization): records a short 30 FPS take next to one character, so its
+# moves from rest can be replayed at 30 and at a high cap (tools\Compare-ReplayActors.ps1).
+#
+# Spyro is teleported -Distance units from the character (on the side of the level start, where he stood),
+# facing it, the cap set to 30, then the take records -Seconds: optionally holding W (real key events, as
+# a player) for the first -Walk seconds. With -Replay, it replays the new take at each cap listed and prints
+# the actor comparison for -Target.
+#
+#   Request-GameTest.ps1 -Script tools\tests\game\npcwalk_take.ps1 -Level LS302 -Arguments 'Spearmen','700','12','2'
+param(
+    [Parameter(Mandatory)] [string] $Target,   # character name or class text (probe `characters <text>`)
+    [double] $Distance = 700,
+    [double] $Seconds = 12,
+    [double] $Walk = 0,
+    [string] $Replay = '30,320,320',          # caps to replay at afterwards (queue -Exclusive for high caps)
+    [string] $Pick = ''                       # a particular character's name; default the nearest
+)
+$ErrorActionPreference = 'Stop'
+$probe = "$PSScriptRoot\..\..\Invoke-Probe.ps1"
+function P([string] $command, [int] $timeout = 60) {
+    $out = & $probe $command -Timeout $timeout 2>&1 | Out-String
+    if ($LASTEXITCODE -ne 0) { throw "probe '$command' -> exit $LASTEXITCODE $($out.Trim())" }
+    return $out.Trim()
+}
+
+P 'settle' 90 | Out-Null
+$state = P 'state'
+Write-Host $state
+if ($state -notmatch 'rel=(-?[\d.]+),(-?[\d.]+),(-?[\d.]+)') { throw "no rel= in state" }
+$sx, $sy = [double]$Matches[1], [double]$Matches[2]
+
+$list = P "characters $Target"
+Write-Host $list
+$chars = foreach ($line in $list -split "`n") {
+    if ($line -match '^(\S+) (\S+) rel=(-?[\d.]+),(-?[\d.]+),(-?[\d.]+) dist=([\d.]+)') {
+        [pscustomobject]@{ Name = $Matches[1]; Class = $Matches[2]; X = [double]$Matches[3]; Y = [double]$Matches[4]; Z = [double]$Matches[5]; Dist = [double]$Matches[6] }
+    }
+}
+$c = if ($Pick) { $chars | Where-Object Name -eq $Pick | Select-Object -First 1 } else { $chars | Sort-Object Dist | Select-Object -First 1 }
+if (-not $c) { throw "no character matches $Target" }
+# Stand on the line from the character to where Spyro is now (open ground he walked over), facing it.
+$dx, $dy = $sx - $c.X, $sy - $c.Y
+$len = [math]::Max([math]::Sqrt($dx * $dx + $dy * $dy), 1)
+$tx, $ty = $c.X + $dx / $len * [math]::Min($Distance, $len), $c.Y + $dy / $len * [math]::Min($Distance, $len)
+$yaw = [math]::Atan2(-$dy, -$dx) * 180 / [math]::PI
+Write-Host ("target {0} ({1}) at rel {2:0},{3:0},{4:0}; Spyro to {5:0},{6:0} yaw {7:0}" -f $c.Name, $c.Class, $c.X, $c.Y, $c.Z, $tx, $ty, $yaw)
+P ("teleport {0:0} {1:0} {2:0} yaw={3:0} rel" -f $tx, $ty, ($c.Z + 60), $yaw) | Write-Host
+P 'cap 30' | Out-Null
+Start-Sleep -Seconds 3
+
+if ($Walk -gt 0) {
+    P "eval local k = require('lib.realkeys'); k.start(); return k.ready()" | Out-Null
+    for ($i = 0; $i -lt 20; $i++) {
+        if ((P "eval return require('lib.realkeys').ready()") -match 'true') { break }
+        Start-Sleep -Milliseconds 500
+    }
+}
+P 'replay-record start' | Write-Host
+if ($Walk -gt 0) {
+    P "eval return require('lib.realkeys').down(87)" | Out-Null   # W
+    Start-Sleep -Milliseconds ([int]($Walk * 1000))
+    P "eval return require('lib.realkeys').up(87)" | Out-Null
+}
+Start-Sleep -Milliseconds ([int](($Seconds - $Walk) * 1000))
+$stop = P 'replay-record stop'
+Write-Host $stop
+if ($stop -notmatch '(LS\d{3}_\d{8}_\d{6})') { throw "no take id in '$stop'" }
+$take = $Matches[1]
+Write-Host "TAKE $take"
+
+foreach ($cap in ($Replay -split ',' | Where-Object { $_ })) {
+    P "replay take=$take cap=$cap" 300 | Write-Host
+}
+if ($Replay) {
+    & "$PSScriptRoot\..\..\Compare-ReplayActors.ps1" -Take $take -Class $Target -All 2>&1 | Out-Host
+}
+exit 0
