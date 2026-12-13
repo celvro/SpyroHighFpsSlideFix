@@ -18,8 +18,10 @@
         eight times leaves nine CSVs. They have one header shape, so they are concatenated into one
         autotest.csv and one autotest_anims.csv -- which is what Compare-Autotest.ps1 and
         Compare-Anims.ps1 need, since each takes a single file.
-      * Both comparisons are run at the end and their reports saved next to the CSVs, worst stop first.
-        Read those, not the log.
+      * Both comparisons are run at the end and their reports saved next to the CSVs, worst stop first,
+        with their per-stop verdicts as findings-*.csv. When an earlier tour is in build\tour, the run
+        is then compared with the newest one by Compare-Tours.ps1 (compare-tours.txt): findings new,
+        gone, worse or better since. Read those, not the log.
 
     Everything lands in build\tour\<stamp>\. Nothing here needs the game to be in any particular state
     to begin with.
@@ -330,13 +332,31 @@ foreach ($extra in 'autotest_deaths.txt', 'autotest_nohit.txt', 'autotest_progre
 # all. (The same trap as Restart-Game.ps1's output; see CLAUDE.md.)
 if ($tourCsv) {
     Write-Step 'comparing positions and camera (Compare-Autotest.ps1)'
-    & (Join-Path $PSScriptRoot 'Compare-Autotest.ps1') -Path $tourCsv -Baseline $baseline *>&1 |
+    & (Join-Path $PSScriptRoot 'Compare-Autotest.ps1') -Path $tourCsv -Baseline $baseline `
+        -OutCsv (Join-Path $runDir 'findings-autotest.csv') *>&1 |
         Tee-Object -FilePath (Join-Path $runDir 'compare-autotest.txt')
 }
 if ($animCsv) {
     Write-Step 'comparing animations (Compare-Anims.ps1)'
-    & (Join-Path $PSScriptRoot 'Compare-Anims.ps1') -Path $animCsv -Baseline $baseline *>&1 |
+    & (Join-Path $PSScriptRoot 'Compare-Anims.ps1') -Path $animCsv -Baseline $baseline `
+        -OutCsv (Join-Path $runDir 'findings-anims.csv') *>&1 |
         Tee-Object -FilePath (Join-Path $runDir 'compare-anims.txt')
+}
+
+# Against the tour before this one: what is new, gone, worse or better. Only a report -- a failure here
+# must not make a finished night's run look like it failed.
+$previous = @(Get-ChildItem (Split-Path $runDir) -Directory |
+    Where-Object { $_.Name -lt $runStamp -and
+        ((Test-Path (Join-Path $_.FullName 'autotest.csv')) -or (Test-Path (Join-Path $_.FullName 'findings-autotest.csv'))) } |
+    Sort-Object Name -Descending | Select-Object -First 1)
+if (($tourCsv -or $animCsv) -and $previous.Count -gt 0) {
+    Write-Step "comparing with the previous tour $($previous[0].Name) (Compare-Tours.ps1)"
+    try {
+        & (Join-Path $PSScriptRoot 'Compare-Tours.ps1') -Old $previous[0].FullName -New $runDir -Baseline $baseline *>&1 |
+            Tee-Object -FilePath (Join-Path $runDir 'compare-tours.txt')
+    } catch {
+        Write-Step "  Compare-Tours.ps1 failed: $($_.Exception.Message)"
+    }
 }
 
 Write-Host ''
@@ -344,6 +364,9 @@ Write-Host "Tour $outcome in $([int]((Get-Date) - $started).TotalMinutes) min. E
 Write-Host "  $runDir"
 Write-Host '    compare-autotest.txt   stops worst first: how far each pass ends up from the baseline'
 Write-Host '    compare-anims.txt      the same for what the characters were animating'
+if (Test-Path (Join-Path $runDir 'compare-tours.txt')) {
+    Write-Host "    compare-tours.txt      against $($previous[0].Name): findings new, gone, worse, better"
+}
 Write-Host '    autotest.csv           every sample of every pass, joined'
 Write-Host '    UE4SS_launch*.log      each launch, for the trackers own lines'
 # Only a run that could not be driven is a failure: one stopped on purpose with tourall.stop is not.
