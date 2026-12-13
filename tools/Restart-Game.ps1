@@ -122,7 +122,7 @@ function Start-GameDirect {
         if (-not (Test-Path $launcher)) { throw "No Spyro.exe in the copy $GameDir (make it again: tools\New-GameCopy.ps1 -Name $($GameCopy.name) -Refresh)" }
         Write-Host "Starting $launcher $($GameArgs -join ' ')..."
         foreach ($k in $steamEnv.Keys) { Set-Item "Env:\$k" $steamEnv[$k] }
-        try { Start-Process -FilePath $launcher -ArgumentList $GameArgs -WorkingDirectory $GameDir }
+        try { Start-Process -FilePath $launcher -ArgumentList (@($GameArgs) + '-nohmd') -WorkingDirectory $GameDir }
         finally { foreach ($k in $steamEnv.Keys) { Remove-Item "Env:\$k" -ErrorAction SilentlyContinue } }
         return
     }
@@ -133,11 +133,17 @@ function Start-GameDirect {
     # the window to the game's own settings.
     $launcher = Join-Path $GameDir 'Spyro.exe'
     if (Test-Path $launcher) {
-        $mainArgs = @()
+        # -nohmd: Steam adds it from the game's launch options, so the game starts the same either way. (It is not
+        # what kept the window: tools\tests\Test-WindowMode.ps1 showed the ini below is.)
+        $mainArgs = @('-nohmd')
         $spec = if ($env:SPYRO_MAIN_WINDOW) { $env:SPYRO_MAIN_WINDOW } else { '8,31,640,480' }
         if ($spec -ne 'none') {
             $w = @($spec -split ',' | ForEach-Object { [int]$_.Trim() })
-            $mainArgs = @('-windowed', "-ResX=$($w[2])", "-ResY=$($w[3])", "-WinX=$($w[0])", "-WinY=$($w[1])")
+            $mainArgs += @('-windowed', "-ResX=$($w[2])", "-ResY=$($w[3])", "-WinX=$($w[0])", "-WinY=$($w[1])")
+            # The arguments alone are not enough: the game applies its saved display settings once it is up,
+            # and an ini without FullscreenMode (as it rewrites it) puts it back to fullscreen. Copies keep
+            # FullscreenMode=2 in theirs (New-GameCopy.ps1), so the install's gets the same before each launch.
+            Set-WindowedUserSettings (Join-Path $SavedDir 'Config\WindowsNoEditor\GameUserSettings.ini') $w[2] $w[3]
         }
         Write-Host "Starting $launcher $($mainArgs -join ' ')..."
         foreach ($k in $steamEnv.Keys) { Set-Item "Env:\$k" $steamEnv[$k] }
@@ -149,6 +155,25 @@ function Start-GameDirect {
     }
     Write-Host "Starting $exe..."
     Start-Process -FilePath $exe -WorkingDirectory (Split-Path -Parent $exe)
+}
+# FullscreenMode 2 (windowed) at width x height in a GameUserSettings.ini, other lines kept.
+function Set-WindowedUserSettings([string] $path, [int] $width, [int] $height) {
+    New-Item -ItemType Directory -Force (Split-Path -Parent $path) | Out-Null
+    $lines = New-Object System.Collections.Generic.List[string]
+    if (Test-Path -LiteralPath $path) { $lines.AddRange([string[]](Get-Content -LiteralPath $path)) }
+    $want = [ordered]@{ FullscreenMode = '2'; LastConfirmedFullscreenMode = '2'; PreferredFullscreenMode = '2'
+        ResolutionSizeX = "$width"; ResolutionSizeY = "$height"
+        LastUserConfirmedResolutionSizeX = "$width"; LastUserConfirmedResolutionSizeY = "$height" }
+    $section = $lines.IndexOf('[/Script/Engine.GameUserSettings]')
+    if ($section -lt 0) { $lines.Insert(0, '[/Script/Engine.GameUserSettings]'); $lines.Insert(1, ''); $section = 0 }
+    $changed = $false
+    foreach ($k in $want.Keys) {
+        $at = -1
+        for ($i = $section + 1; $i -lt $lines.Count -and -not $lines[$i].StartsWith('['); $i++) { if ($lines[$i] -like "$k=*") { $at = $i } }
+        if ($at -ge 0) { if ($lines[$at] -ne "$k=$($want[$k])") { $lines[$at] = "$k=$($want[$k])"; $changed = $true } }
+        else { $lines.Insert($section + 1, "$k=$($want[$k])"); $changed = $true }
+    }
+    if ($changed) { [IO.File]::WriteAllLines($path, $lines); Write-Host "Display settings set to windowed ${width}x$height in $path" }
 }
 function Wait-GameUp([int] $seconds = 30) {
     for ($i = 0; $i -lt $seconds; $i++) {
