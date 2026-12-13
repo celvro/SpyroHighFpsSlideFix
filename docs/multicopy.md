@@ -4,7 +4,24 @@ The game test coordinator (`docs/gametest.md`) used to own one game, and every q
 
 ## Feasibility (2026-12-12)
 
-FEASIBILITY_RESULTS
+Measured with `tools\tests\game\multicopy_feasibility.ps1`, queued through the coordinator while its game (the install, probe loaded) stood in LS102. The FPS figures come from the probe's frame counter (`ping`, 10 s apart in both games at once).
+
+| Question | Answer |
+|---|---|
+| Does Steam allow a second copy, started directly? | **Only with `steam_appid.txt`** (996580) next to the copy's exe. Without it the exe quits within 4 s with exit code 53 and UE4SS's pattern scan fails (SteamStub never decrypted `.text`). With it, it starts at once: no Steam dialog, no "game already running", and Steam did not start the install instead. It started 5 s after the failed launch, while the install was running, so a copy needs none of the install's 15 s Steam settle wait. |
+| Does SteamStub decrypt it? | Yes: `PS scan successful` 3 s after launch, mods loaded, and the probe's resume took it from the title screen into LS102 in 38 s. |
+| Can each copy keep its own Saved state? | Yes: `-saveddirsuffix=<name>` (a string in the exe; UE 4.19 `FPaths::ProjectSavedDir`) moves everything to `%LOCALAPPDATA%\Falcon\Saved_<name>`. The copy wrote its save (`SaveGames\FalconSave.106.sav`), every user `.ini` and its crash-reporter config there, and **nothing** in the real `Saved` folder changed while it ran. `-userdir=` is also in the exe but was not needed. The real save was backed up first anyway (`build\saves\pre-multicopy-*`). |
+| Disk | Creating a copy takes 1.2 s and 221 MB of real data; the 36 GB of paks are hard links (`fsutil hardlink list` shows both names). |
+
+| FPS (probe loaded, 2560x1440 monitor, windowed 1366x768) | main (install) | copy |
+|---|---|---|
+| main alone, uncapped | 316.6 | — |
+| both uncapped | 262.4 | 257.6 |
+| main uncapped, copy at 30 | 317.1 | 30.0 |
+| main at 30, copy uncapped | 30.0 | 317.2 |
+| both at 30 | 30.0 | (no answer to the 10 s ping that once) |
+
+So a game at 30 costs the other nothing measurable (317 against 317 alone; 320 is the driver cap, `docs/findings/frame-rate-ceiling.md`), while two uncapped games each lose ~17%. Tests at 30 FPS can share the machine; anything that measures frame time or runs uncapped should not, hence `-Exclusive`.
 
 ## Making a copy: `tools\New-GameCopy.ps1`
 
@@ -18,7 +35,7 @@ FEASIBILITY_RESULTS
 - **Layout.** `C:\SpyroCopies\<name>` (`-Root`, or `$env:SPYRO_COPIES_ROOT`; it must be on the install's volume). Hard links: `Falcon\Content\Paks\pakchunk*.pak` (36 GB), `Falcon\Content\Movies`, `Engine\` (third-party DLLs; the exe finds `steam_api64.dll` at `..\..\..\Engine\...`). Real copies: the shipping exe, `dwmapi.dll`, `ue4ss\` with its mods (the probe's `Scripts` only, not its 13 GB of traces), the mod paks in `~mods` and `LogicMods`. The unpacked `chunk0..2` reference folders and `Win64\backup` are left out. A copy takes about a second and ~0.2 GB.
 - **The probe's data.** A copy's probe folder is seeded with what the probe is driven by: `routes.txt`, `replay_takes.txt`, every take's `_inputs.csv`, `_ref.csv` and `_ref_actors.csv`, and `resume.txt`. Replays write their runs into the copy's own probe folder; a take recorded in a copy stays there.
 - **Its own Saved folder.** A copy is started with `-saveddirsuffix=<name>` (in `gamecopy.json` at its root), which UE 4.19 turns into `%LOCALAPPDATA%\Falcon\Saved_<name>` (only letters and digits survive, hence the name rule). Saves, user config, logs and crash reports go there. It is seeded with the real save and user config.
-- **`steam_appid.txt`** (996580) is written next to the copy's exe (`-NoSteamAppId` leaves it out). STEAM_APPID_NOTE
+- **`steam_appid.txt`** (996580) is written next to the copy's exe (`-NoSteamAppId` leaves it out). Without it SteamStub refuses the copy (exit code 53). It changes nothing for the install, which never sees the file.
 - **Removing** checks the folder has `gamecopy.json`, lies under the root, does not overlap the install, runs no game and holds no junction or symbolic link, then deletes file by file: deleting a hard link removes that name only. It checks the install's pak sizes afterwards, and deletes `Saved_<name>`.
 - **After a game update**, recreate every copy (`-Refresh`): the exe and the hard-linked paks are the old ones.
 

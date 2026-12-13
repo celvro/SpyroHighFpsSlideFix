@@ -278,6 +278,13 @@ function Invoke-Request($request) {
         $note = "$_"
         Add-Content -LiteralPath $out -Value "`n--- coordinator error ---`n$_"
         Log "  error: $_"
+        # A game that died during the restart, settle or travel is a crash, not just an error.
+        if (-not $DryRun -and $status -eq 'error' -and $deployed -and -not (Get-SlotGame)) {
+            $status = 'crashed'
+            $summary = Save-CrashReport $doneDir $started $null
+            $note = "the game exited before the script ran ($note)$(if ($summary) { "; $summary" })"
+            Log "  $note (crash.txt)"
+        }
     } finally {
         Remove-Item Env:\SPYRO_GAMETEST_ID -ErrorAction SilentlyContinue
         Remove-Item Env:\SPYRO_GAMETEST_SLOT -ErrorAction SilentlyContinue
