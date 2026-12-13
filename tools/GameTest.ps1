@@ -51,9 +51,15 @@ function Assert-GameFree([string] $Action, [switch] $IdleOk) {
     if ($env:SPYRO_GAMETEST_COORDINATOR) { return }
     $hb = Get-GameTestCoordinator
     if (-not $hb) { return }
-    if ($hb.current -and $env:SPYRO_GAMETEST_ID -eq $hb.current) { return }
-    if ($IdleOk -and -not $hb.current) { return }
-    $what = if ($hb.current) { "running test $($hb.current)" } else { 'idle' }
+    # The coordinator owns only the games in its slots (the install, and the game copies it runs:
+    # docs/multicopy.md); a heartbeat from before slots existed owns the install alone. A game folder it
+    # doesn't own is free.
+    $slots = if ($hb.slots) { @($hb.slots) } else { @([pscustomobject]@{ gameDir = $InstallDir; current = $hb.current }) }
+    $slot = $slots | Where-Object { "$($_.gameDir)".TrimEnd('\') -ieq $GameDir.TrimEnd('\') } | Select-Object -First 1
+    if (-not $slot) { return }
+    if ($slot.current -and $env:SPYRO_GAMETEST_ID -eq $slot.current) { return }
+    if ($IdleOk -and -not $slot.current) { return }
+    $what = if ($slot.current) { "running test $($slot.current) in $GameDir" } else { 'idle' }
     throw ("The game test coordinator (pid $($hb.pid), $what) owns the game, so '$Action' is refused. " +
         "Queue a test with tools\Request-GameTest.ps1 instead (see docs/gametest.md), or stop the coordinator " +
         "by creating $(Get-GameTestPath 'stop').")

@@ -30,6 +30,11 @@
     Higher runs sooner (default 0; ties run first come). A session can also hold a standing priority in
     build\gametest\priorities.json (docs/gametest.md).
 
+.PARAMETER Exclusive
+    Run with every other game copy closed (docs/multicopy.md): for anything framerate-sensitive, such as high
+    caps, cap sweeps and frame-time measurements. The coordinator waits for the running tests to finish,
+    closes the copies' games and runs this one alone in the main game (the Steam install).
+
 .PARAMETER Worker
     A name for this request in the queue listing (default: this checkout's folder name).
 
@@ -57,6 +62,7 @@ param(
     [string] $Level,
     [int] $Timeout = 900,
     [int] $Priority = 0,
+    [switch] $Exclusive,
     [string] $Worker,
     [switch] $Async,
     [int] $Wait = 7200,
@@ -75,8 +81,8 @@ function Show-Result([string] $id) {
     # Write-Host: anything written to the output stream would become part of the return value.
     if (Test-Path $out) { Get-Content -LiteralPath $out | ForEach-Object { Write-Host $_ } }
     Write-Host ''
-    Write-Host ("== test {0}: {1} (exit {2}, {3:N0} s){4}" -f $id, $res.status, $res.exitCode, $res.seconds,
-        $(if ($res.note) { " - $($res.note)" } else { '' }))
+    Write-Host ("== test {0}: {1} (exit {2}, {3:N0} s{5}){4}" -f $id, $res.status, $res.exitCode, $res.seconds,
+        $(if ($res.note) { " - $($res.note)" } else { '' }), $(if ($res.slot) { ", slot $($res.slot)" } else { '' }))
     Write-Host "== UE4SS log lines from the test: $(Join-Path $dir 'ue4ss.log')"
     if ($res.status -eq 'passed' -or $res.status -eq 'failed') { return [int] $res.exitCode }
     return 3
@@ -84,11 +90,16 @@ function Show-Result([string] $id) {
 
 if ($Status) {
     $hb = Get-GameTestCoordinator
-    if ($hb) { Write-Output "coordinator: pid $($hb.pid), $($hb.state)$(if ($hb.current) { ", running $($hb.current)" })" }
+    if ($hb) {
+        Write-Output "coordinator: pid $($hb.pid), $($hb.state)$(if ($hb.current) { ", running $($hb.current)" })"
+        foreach ($s in @($hb.slots)) {
+            if ($s) { Write-Output ("  slot {0,-6} {1}  {2}" -f $s.name, $(if ($s.current) { "$($s.current)$(if ($s.exclusive) { ' (exclusive)' })" } else { 'free' }), $s.gameDir) }
+        }
+    }
     else { Write-Output 'coordinator: not running (queued tests wait until it starts)' }
     if (Test-Path (Get-GameTestPath 'pause')) { Write-Output 'paused: the pause file exists, no new test starts' }
     foreach ($q in Get-GameTestQueue) {
-        Write-Output ("queued  p{0,-4} {1}  {2}  {3}" -f $q.Priority, $q.Id, $q.Request.worker, $q.Request.script)
+        Write-Output ("queued  p{0,-4} {1}  {2}  {3}{4}" -f $q.Priority, $q.Id, $q.Request.worker, $q.Request.script, $(if ($q.Request.exclusive) { '  (exclusive)' }))
     }
     exit 0
 }
@@ -114,6 +125,7 @@ $request = [ordered]@{
     level     = $Level
     timeout   = $Timeout
     priority  = $Priority
+    exclusive = [bool] $Exclusive
     created   = (Get-Date -Format o)
 }
 Write-JsonAtomic (Join-Path $queue "$id.json") $request

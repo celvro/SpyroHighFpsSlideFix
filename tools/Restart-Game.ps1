@@ -51,17 +51,19 @@ $ErrorActionPreference = 'Stop'
 Assert-GameFree 'Restart-Game.ps1'
 
 # The Steam entry starts "Spyro.exe", which launches the game itself as "Spyro-Win64-Shipping.exe";
-# both have to go, or Steam thinks the game is still running and the relaunch does nothing.
-$processNames = @('Spyro-Win64-Shipping', 'Spyro')
+# both have to go, or Steam thinks the game is still running and the relaunch does nothing. Only this
+# game folder's processes: a game copy (tools\New-GameCopy.ps1) runs under the same names.
 $probeDir = Join-Path $GameDir "Falcon\Binaries\Win64\ue4ss\Mods\$ModName"
 if (-not (Test-Path $probeDir)) { throw "Probe not deployed: $probeDir (run tools\Install-UE4SS.ps1 -Probe)" }
+# Steam's store entry starts the install, never a copy.
+if ($GameCopy -and $ViaSteam) { throw "-ViaSteam starts the Steam install, not the game copy in $GameDir." }
 
 # Closing the game sometimes faults in Steam's crashhandler64.dll on the way out, which looks like a crash
 # to tools\Watch-Game.ps1; this stamp tells it the restart was meant.
 $stamp = Join-Path $probeDir 'restart.stamp'
 Set-Content -Path $stamp -Value (Get-Date -Format o) -Encoding ascii
 
-$running = @(Get-Process -Name $processNames -ErrorAction SilentlyContinue)
+$running = @(Get-GameProcesses)
 if ($running) {
     foreach ($p in $running) {
         Write-Host "Closing $($p.ProcessName) (pid $($p.Id))..."
@@ -82,47 +84,55 @@ if ($running) {
 # The exe asks Steam to launch it, and Steam keeps the game marked as running for a while after the
 # process is gone; launching in that window fails with "Game already running" and nothing starts. So wait
 # for the processes to disappear and then give Steam time to let go.
-while (Get-Process -Name $processNames -ErrorAction SilentlyContinue) { Start-Sleep -Seconds 1 }
+while (@(Get-GameProcesses).Count) { Start-Sleep -Seconds 1 }
 Write-Host "Waiting ${SteamSettle}s for Steam to release the game session..."
 Start-Sleep -Seconds $SteamSettle
 if ($WhileClosed) { & $WhileClosed }
 
 $note = Join-Path $probeDir 'resume.txt'
-if ($NoResume) {
-    Remove-Item (Join-Path $probeDir 'resume.go') -ErrorAction SilentlyContinue
-} elseif (Test-Path $note) {
-    Write-Host "Resuming: $(Get-Content $note -TotalCount 1)"
-    Set-Content -Path (Join-Path $probeDir 'resume.go') -Value '' -Encoding utf8
-} else {
-    Write-Warning "No $note yet, so the game will stop at the title screen."
+function Set-ResumeArmed {
+    if ($NoResume) {
+        Remove-Item (Join-Path $probeDir 'resume.go') -ErrorAction SilentlyContinue
+    } elseif (Test-Path $note) {
+        Set-Content -Path (Join-Path $probeDir 'resume.go') -Value '' -Encoding utf8
+    }
 }
+if ($NoResume) { Set-ResumeArmed }
+elseif (Test-Path $note) { Write-Host "Resuming: $(Get-Content $note -TotalCount 1)"; Set-ResumeArmed }
+else { Write-Warning "No $note yet, so the game will stop at the title screen." }
 
 # The shipping exe directly, so a restart doesn't wait on Steam finishing with the last run (Steam itself
 # stays running, and Steam's own overlay and cloud sync are skipped). -ViaSteam goes through the store
-# entry instead, which is what a player does.
-$exe = Join-Path $GameDir 'Falcon\Binaries\Win64\Spyro-Win64-Shipping.exe'
+# entry instead, which is what a player does. A game copy passes its own arguments ($GameArgs: its own
+# Saved folder) and is always started directly.
+$exe = $GameExe
 $direct = -not $ViaSteam -and (Test-Path $exe)
+function Start-GameDirect {
+    Write-Host "Starting $exe $($GameArgs -join ' ')..."
+    if ($GameArgs.Count) { Start-Process -FilePath $exe -ArgumentList $GameArgs -WorkingDirectory (Split-Path -Parent $exe) }
+    else { Start-Process -FilePath $exe -WorkingDirectory (Split-Path -Parent $exe) }
+}
+function Wait-GameUp([int] $seconds = 30) {
+    for ($i = 0; $i -lt $seconds; $i++) {
+        Start-Sleep -Seconds 1
+        if (@(Get-GameProcesses -Names 'Spyro-Win64-Shipping').Count) { return $true }
+    }
+    return $false
+}
 # The launch can still land in Steam's "Game already running" window and do nothing at all, so this checks
 # that the process actually came up and tries again if it didn't.
 for ($try = 1; $try -le 3; $try++) {
     if ($direct) {
-        Write-Host "Starting $exe..."
-        Start-Process -FilePath $exe -WorkingDirectory (Split-Path -Parent $exe)
+        Start-GameDirect
     } else {
         Write-Host "Starting the game (steam://rungameid/$AppId)..."
         Start-Process "steam://rungameid/$AppId"
     }
-    $up = $null
-    for ($i = 0; $i -lt 30; $i++) {
-        Start-Sleep -Seconds 1
-        $up = Get-Process -Name 'Spyro-Win64-Shipping' -ErrorAction SilentlyContinue
-        if ($up) { break }
-    }
-    if ($up) { break }
+    if (Wait-GameUp) { break }
     Write-Warning "The game did not start (attempt $try); Steam may still think it is running."
     Start-Sleep -Seconds $SteamSettle
 }
-if (-not (Get-Process -Name 'Spyro-Win64-Shipping' -ErrorAction SilentlyContinue)) {
+if (-not @(Get-GameProcesses -Names 'Spyro-Win64-Shipping').Count) {
     throw 'The game would not start. Close any Steam "Game already running" dialog and try again.'
 }
 Set-Content -Path $stamp -Value (Get-Date -Format o) -Encoding ascii
@@ -132,25 +142,33 @@ $log = Join-Path $GameDir 'Falcon\Binaries\Win64\ue4ss\UE4SS.log'
 # Steam's DRM wrapper is what decrypts the game's code, and a direct launch sometimes gets going before
 # that has happened: every UE4SS pattern scan then fails ("[PS] Scan failed" with nothing found) and the
 # game sits there with no mods and no level. Watch for the scan result and, if it never succeeds, start
-# over through Steam, which always decrypts first.
+# over through Steam, which always decrypts first. A copy can't go through Steam: it is started directly
+# again, up to twice more.
 if ($direct) {
-    $scanDeadline = (Get-Date).AddSeconds(60)
-    $scanned = $false
-    while ((Get-Date) -lt $scanDeadline) {
-        Start-Sleep -Seconds 3
-        if (-not (Test-Path $log)) { continue }
-        if (Select-String -Path $log -Pattern 'PS scan successful' -Quiet) { $scanned = $true; break }
-    }
-    if (-not $scanned) {
-        Write-Warning 'UE4SS found none of its patterns (the game code was still encrypted); restarting through Steam.'
-        Get-Process -Name $processNames -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-        while (Get-Process -Name $processNames -ErrorAction SilentlyContinue) { Start-Sleep -Seconds 1 }
-        Start-Sleep -Seconds $SteamSettle
-        if (-not $NoResume -and (Test-Path $note)) {
-            Set-Content -Path (Join-Path $probeDir 'resume.go') -Value '' -Encoding utf8
+    $attempts = if ($GameCopy) { 3 } else { 1 }
+    for ($scanTry = 1; $scanTry -le $attempts; $scanTry++) {
+        $scanDeadline = (Get-Date).AddSeconds(60)
+        $scanned = $false
+        while ((Get-Date) -lt $scanDeadline) {
+            Start-Sleep -Seconds 3
+            if (-not (Test-Path $log)) { continue }
+            if (Select-String -Path $log -Pattern 'PS scan successful' -Quiet) { $scanned = $true; break }
         }
-        Write-Host "Starting the game (steam://rungameid/$AppId)..."
-        Start-Process "steam://rungameid/$AppId"
+        if ($scanned) { break }
+        Get-GameProcesses | Stop-Process -Force -ErrorAction SilentlyContinue
+        while (@(Get-GameProcesses).Count) { Start-Sleep -Seconds 1 }
+        Start-Sleep -Seconds $SteamSettle
+        Set-ResumeArmed
+        if ($GameCopy) {
+            if ($scanTry -eq $attempts) { throw "UE4SS found none of its patterns in $attempts launches of the copy (the game code stayed encrypted)." }
+            Write-Warning "UE4SS found none of its patterns (the game code was still encrypted); starting the copy again."
+            Start-GameDirect
+            $null = Wait-GameUp
+        } else {
+            Write-Warning 'UE4SS found none of its patterns (the game code was still encrypted); restarting through Steam.'
+            Write-Host "Starting the game (steam://rungameid/$AppId)..."
+            Start-Process "steam://rungameid/$AppId"
+        }
     }
 }
 

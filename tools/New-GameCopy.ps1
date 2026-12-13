@@ -1,0 +1,214 @@
+<#
+.SYNOPSIS
+    Makes (or removes) a second copy of the game that can run next to the Steam install, for parallel tests.
+
+.DESCRIPTION
+    A copy lives in <Root>\<Name> (default C:\SpyroCopies\<Name>) and costs about 200 MB: the 36 GB of
+    paks and the movies are hard links to the install's files (so the root must be on the install's
+    volume), and only what differs per copy is a real copy:
+
+      Falcon\Content\Paks\pakchunk*.pak, Falcon\Content\Movies\**, Engine\**   hard links
+      Falcon\Content\Paks\~mods\**, LogicMods\**                                copies (mod paks)
+      Falcon\Binaries\Win64\Spyro-Win64-Shipping.exe, dwmapi.dll, ue4ss\**       copies (not the probe's
+                                                                                  data, nor Win64\backup)
+      Falcon\Binaries\Win64\steam_appid.txt                                       996580 (-NoSteamAppId: none)
+      gamecopy.json                                                               name, launch arguments
+
+    The probe folder gets the files it is driven by from the install's probe (routes.txt, the level
+    replay takes and their recordings, resume.txt), then this checkout's mods are deployed into the copy
+    (Install-UE4SS.ps1 -ModsOnly -Probe with SPYRO_GAME_DIR set to it).
+
+    Its saves, user config, logs and crash reports are its own: it is launched with
+    -saveddirsuffix=<Name>, which moves the game's Saved folder to %LOCALAPPDATA%\Falcon\Saved_<Name>.
+    That folder is seeded with a copy of the real save and user config. Every tool that dot-sources
+    Config.ps1 honours it once $env:SPYRO_GAME_DIR points at the copy (Restart-Game.ps1 passes the
+    arguments, Save-GameSnapshot.ps1 snapshots the copy's save).
+
+    -Remove deletes the copy and its Saved_<Name> folder. It checks first that the folder is a copy (it
+    has gamecopy.json, lies under -Root, is not the install), that no game runs from it and that it holds
+    no junction or symbolic link; deleting a hard link only removes that name, so the install's paks are
+    left as they were (their sizes are checked afterwards).
+
+    After a game update, remove and recreate every copy: its exe and the hard-linked paks would be the
+    old ones.
+
+.PARAMETER Name
+    Letters and digits only (the game drops anything else from -saveddirsuffix).
+
+.PARAMETER Remove
+    Delete the copy instead of making it.
+
+.PARAMETER List
+    List the copies under -Root.
+
+.PARAMETER Refresh
+    Make the copy again over an existing one (exe, UE4SS, seed files, deploy); the saved folder is kept.
+
+.PARAMETER NoDeploy
+    Don't deploy this checkout's mods into the copy.
+
+.PARAMETER NoSteamAppId
+    Don't write steam_appid.txt next to the copy's exe.
+
+.EXAMPLE
+    .\tools\New-GameCopy.ps1 -Name b
+    $env:SPYRO_GAME_DIR = 'C:\SpyroCopies\b'; .\tools\Restart-Game.ps1
+    .\tools\New-GameCopy.ps1 -Name b -Remove
+#>
+param(
+    [string] $Name,
+    [switch] $Remove,
+    [switch] $List,
+    [switch] $Refresh,
+    [switch] $NoDeploy,
+    [switch] $NoSteamAppId,
+    [string] $Root = $(if ($env:SPYRO_COPIES_ROOT) { $env:SPYRO_COPIES_ROOT } else { 'C:\SpyroCopies' })
+)
+
+$ErrorActionPreference = 'Stop'
+# The source is always the real install, whatever SPYRO_GAME_DIR says.
+$savedGameDir = $env:SPYRO_GAME_DIR
+$env:SPYRO_GAME_DIR = $null
+try { . "$PSScriptRoot\Config.ps1" } finally { $env:SPYRO_GAME_DIR = $savedGameDir }
+
+$Root = [IO.Path]::GetFullPath($Root).TrimEnd('\')
+$install = [IO.Path]::GetFullPath($InstallDir).TrimEnd('\')
+
+if ($List) {
+    foreach ($d in Get-ChildItem -LiteralPath $Root -Directory -ErrorAction SilentlyContinue) {
+        $f = Join-Path $d.FullName 'gamecopy.json'
+        if (-not (Test-Path -LiteralPath $f)) { continue }
+        $c = Get-Content -LiteralPath $f -Raw | ConvertFrom-Json
+        $running = @(Get-GameProcesses -Dir $d.FullName).Count -gt 0
+        Write-Output ("{0,-10} {1}  saved: {2}{3}" -f $c.name, $d.FullName, $c.savedDir, $(if ($running) { '  [running]' }))
+    }
+    return
+}
+
+if ($Name -notmatch '^[A-Za-z0-9]{1,16}$') { throw "-Name must be 1-16 letters or digits (got '$Name')." }
+$copy = Join-Path $Root $Name
+$savedDir = Join-Path $env:LOCALAPPDATA "Falcon\Saved_$Name"
+
+function Assert-SafeCopyPath([string] $path) {
+    $full = [IO.Path]::GetFullPath($path).TrimEnd('\')
+    if (-not $full.StartsWith("$Root\", [StringComparison]::OrdinalIgnoreCase)) { throw "$full is not under $Root" }
+    if ($install.StartsWith("$full\", [StringComparison]::OrdinalIgnoreCase) -or $full -ieq $install -or
+        $full.StartsWith("$install\", [StringComparison]::OrdinalIgnoreCase)) {
+        throw "$full overlaps the install $install"
+    }
+}
+
+if ($Remove) {
+    if (-not (Test-Path -LiteralPath $copy)) { Write-Host "No copy at $copy"; }
+    else {
+        Assert-SafeCopyPath $copy
+        if (-not (Test-Path -LiteralPath (Join-Path $copy 'gamecopy.json'))) { throw "$copy has no gamecopy.json: not a game copy, not touching it." }
+        if (@(Get-GameProcesses -Dir $copy).Count) { throw "The game is running from $copy; close it first." }
+        $links = @(Get-ChildItem -LiteralPath $copy -Recurse -Force -Attributes ReparsePoint -ErrorAction SilentlyContinue)
+        if ($links.Count) { throw "$copy holds a junction or symbolic link ($($links[0].FullName)); delete it by hand." }
+        $paks = @(Get-ChildItem (Join-Path $install 'Falcon\Content\Paks') -Filter '*.pak' | ForEach-Object { [pscustomobject]@{ Path = $_.FullName; Length = $_.Length } })
+        # Files one by one ([IO.File]::Delete removes this name of a hard link, never the data behind the
+        # install's name), then the empty folders, deepest first.
+        foreach ($f in Get-ChildItem -LiteralPath $copy -Recurse -Force -File) {
+            if ($f.IsReadOnly) { $f.IsReadOnly = $false }
+            [IO.File]::Delete($f.FullName)
+        }
+        Get-ChildItem -LiteralPath $copy -Recurse -Force -Directory | Sort-Object { $_.FullName.Length } -Descending |
+            ForEach-Object { [IO.Directory]::Delete($_.FullName) }
+        [IO.Directory]::Delete($copy)
+        foreach ($p in $paks) {
+            $now = Get-Item -LiteralPath $p.Path -ErrorAction SilentlyContinue
+            if (-not $now -or $now.Length -ne $p.Length) { throw "After removing the copy, $($p.Path) changed: check the install!" }
+        }
+        Write-Host "Removed $copy (the install's paks are intact)"
+    }
+    $savedFull = [IO.Path]::GetFullPath($savedDir)
+    if ((Test-Path -LiteralPath $savedFull) -and (Split-Path -Leaf $savedFull) -eq "Saved_$Name") {
+        Remove-Item -LiteralPath $savedFull -Recurse -Force
+        Write-Host "Removed $savedFull"
+    }
+    return
+}
+
+# ---- create ----
+if ([IO.Path]::GetPathRoot($Root) -ine [IO.Path]::GetPathRoot($install)) {
+    throw "$Root is not on the install's volume ($([IO.Path]::GetPathRoot($install))): the paks are hard links, which can't cross volumes."
+}
+Assert-SafeCopyPath $copy
+if ((Test-Path -LiteralPath (Join-Path $copy 'gamecopy.json')) -and -not $Refresh) { throw "$copy exists (use -Refresh to make it again, -Remove to delete it)." }
+if (@(Get-GameProcesses -Dir $copy).Count) { throw "The game is running from $copy; close it first." }
+New-Item -ItemType Directory -Force $copy | Out-Null
+
+function New-Link([string] $target, [string] $link) {
+    $existing = Get-Item -LiteralPath $link -ErrorAction SilentlyContinue
+    if ($existing) {
+        if ($existing.Length -eq (Get-Item -LiteralPath $target).Length) { return }
+        [IO.File]::Delete($link)
+    }
+    New-Item -ItemType Directory -Force (Split-Path -Parent $link) | Out-Null
+    New-Item -ItemType HardLink -Path $link -Target $target | Out-Null
+}
+function Copy-Tree([string] $from, [string] $to, [string[]] $excludeDirs = @()) {
+    if (-not (Test-Path -LiteralPath $from)) { return }
+    $rc = @($from, $to, '/E', '/NFL', '/NDL', '/NJH', '/NJS', '/NP', '/R:1', '/W:1')
+    if ($excludeDirs) { $rc += '/XD'; $rc += $excludeDirs }
+    & robocopy.exe @rc | Out-Null
+    if ($LASTEXITCODE -ge 8) { throw "robocopy $from -> $to failed ($LASTEXITCODE)" }
+}
+
+# Hard links: the paks, movies and the engine's third-party DLLs, none of which the game writes.
+$links = 0
+foreach ($f in @(Get-ChildItem (Join-Path $install 'Falcon\Content\Paks') -Filter 'pakchunk*.pak') +
+               @(Get-ChildItem (Join-Path $install 'Falcon\Content\Movies') -Recurse -File -ErrorAction SilentlyContinue) +
+               @(Get-ChildItem (Join-Path $install 'Engine') -Recurse -File)) {
+    New-Link $f.FullName (Join-Path $copy $f.FullName.Substring($install.Length + 1))
+    $links++
+}
+# Copies: mod paks, the exe and UE4SS with its mods (the probe's Scripts only: its 13 GB of traces stay).
+$srcWin64 = Join-Path $install 'Falcon\Binaries\Win64'
+$dstWin64 = Join-Path $copy 'Falcon\Binaries\Win64'
+foreach ($d in '~mods', 'LogicMods') {
+    Copy-Tree (Join-Path $install "Falcon\Content\Paks\$d") (Join-Path $copy "Falcon\Content\Paks\$d")
+}
+New-Item -ItemType Directory -Force $dstWin64 | Out-Null
+foreach ($f in 'Spyro-Win64-Shipping.exe', 'dwmapi.dll') { Copy-Item -LiteralPath (Join-Path $srcWin64 $f) (Join-Path $dstWin64 $f) -Force }
+$srcProbe = Join-Path $srcWin64 'ue4ss\Mods\SpyroFpsProbe'
+Copy-Tree (Join-Path $srcWin64 'ue4ss') (Join-Path $dstWin64 'ue4ss') @($srcProbe)
+$dstProbe = Join-Path $dstWin64 'ue4ss\Mods\SpyroFpsProbe'
+New-Item -ItemType Directory -Force $dstProbe | Out-Null
+Remove-Item -LiteralPath (Join-Path $dstWin64 'ue4ss\UE4SS.log') -ErrorAction SilentlyContinue
+# What the probe is driven by: the tour's stops, the replay index, the takes and their recordings, the
+# last level (so a first restart resumes somewhere).
+$seeded = 0
+if (Test-Path -LiteralPath $srcProbe) {
+    foreach ($f in Get-ChildItem -LiteralPath $srcProbe -File | Where-Object {
+            $_.Name -in 'routes.txt', 'replay_takes.txt', 'resume.txt' -or
+            $_.Name -match '^replay_LS\d+_\d{8}_\d{6}_(inputs|ref|ref_actors)\.csv$' }) {
+        Copy-Item -LiteralPath $f.FullName (Join-Path $dstProbe $f.Name) -Force
+        $seeded++
+    }
+}
+if ($NoSteamAppId) { Remove-Item -LiteralPath (Join-Path $dstWin64 'steam_appid.txt') -ErrorAction SilentlyContinue }
+else { [IO.File]::WriteAllText((Join-Path $dstWin64 'steam_appid.txt'), '996580', [Text.Encoding]::ASCII) }
+
+# Its own Saved folder, seeded with the real save and user config.
+$realSaved = Join-Path $env:LOCALAPPDATA 'Falcon\Saved'
+foreach ($d in 'SaveGames', 'Config') {
+    $to = Join-Path $savedDir $d
+    if (-not (Test-Path -LiteralPath $to)) { Copy-Tree (Join-Path $realSaved $d) $to }
+}
+
+$info = [ordered]@{
+    name     = $Name
+    source   = $install
+    savedDir = $savedDir
+    args     = @("-saveddirsuffix=$Name")
+    created  = (Get-Date -Format o)
+}
+[IO.File]::WriteAllText((Join-Path $copy 'gamecopy.json'), ($info | ConvertTo-Json), [Text.UTF8Encoding]::new($false))
+Write-Host "Copy $Name at $copy ($links hard links, $seeded probe seed files, saved folder $savedDir)"
+
+if (-not $NoDeploy) {
+    $env:SPYRO_GAME_DIR = $copy
+    try { & (Join-Path $PSScriptRoot 'Install-UE4SS.ps1') -ModsOnly -Probe } finally { $env:SPYRO_GAME_DIR = $savedGameDir }
+}

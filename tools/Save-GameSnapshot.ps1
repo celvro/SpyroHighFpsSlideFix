@@ -28,7 +28,7 @@ if (Test-Path $dest) {
 New-Item -ItemType Directory -Force $dest | Out-Null
 $files | Copy-Item -Destination $dest
 
-if (Get-Process 'Spyro-Win64-Shipping' -ErrorAction SilentlyContinue) {
+if (@(Get-GameProcesses -Names 'Spyro-Win64-Shipping').Count) {
     Write-Warning 'The game is running: this copies the last save it wrote, not the current moment.'
 }
 foreach ($f in $files) { Write-Host ("Saved {0} ({1:N0} KB, written {2})" -f $f.Name, ($f.Length / 1KB), $f.LastWriteTime) }
