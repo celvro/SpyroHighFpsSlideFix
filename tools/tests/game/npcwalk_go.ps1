@@ -20,7 +20,12 @@ function Go-Level([string] $level) {
         Start-Sleep -Seconds 5
         Wait-Settled
     }
-    Write-Host (Invoke-P "travel $level" 240)
+    # travel waits for Spyro to stand in the level, which never happens where he starts swimming
+    # (LS305): a timeout is fine if state then names the level.
+    try { Write-Host (Invoke-P "travel $level" 240) } catch {
+        if ((Invoke-P 'state') -notmatch "level=$level") { throw }
+        Write-Host "travel timed out, but in $level"
+    }
     Start-Sleep -Seconds 3
     Wait-Settled
 }
