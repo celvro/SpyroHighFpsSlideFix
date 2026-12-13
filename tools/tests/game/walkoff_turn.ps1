@@ -23,8 +23,8 @@ New-Item -ItemType Directory -Force $out | Out-Null
 
 $runs = [ordered]@{}
 foreach ($cap in @(30) + $capList) {
-    $text = (& $probe -Quiet -Timeout 240 replay "take=$take" "cap=$cap" 2>&1 | ForEach-Object { "$_" }) -join ' '
-    if ($LASTEXITCODE -ne 0 -or $text -notmatch 'trace=(\S+)') { Write-Output "replay at $cap failed: $text"; exit 1 }
+    $text = (& $probe -Quiet -Timeout 240 replay "take=$take" "cap=$cap" 2>&1 | ForEach-Object { "$_" }) -join "`n"
+    if ($LASTEXITCODE -ne 0 -or $text -notmatch '(?m)trace=(.+?)\s*$') { Write-Output "replay at $cap failed: $text"; exit 1 }
     $path = $Matches[1]; if (-not [IO.Path]::IsPathRooted($path)) { $path = Join-Path $ProbeDir $path }
     $key = if ($runs.Contains("$cap")) { "${cap}b" } else { "$cap" }
     Copy-Item $path (Join-Path $out "run$key.csv")
