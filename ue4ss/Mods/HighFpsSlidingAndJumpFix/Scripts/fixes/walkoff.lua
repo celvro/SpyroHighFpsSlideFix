@@ -16,13 +16,17 @@
 -- Above 30 FPS this samples the choice the way 30 FPS does: the Blueprint's own choice on the first
 -- frame of each 1/30 s window (counted from the frame the stick leaves the dead zone) is held for the
 -- rest of the window, and a later frame whose Blueprint chose the other way has its input swapped for
--- the held way's (the same vector the Blueprint would have added).
+-- the held way's (the same vector the Blueprint would have added). The window's first frame starts up to
+-- half a frame off the 30 FPS frame's start, and walking off on keys reaches 200.0 u/s after six 30 FPS
+-- frames, 1.4 short of 201.375: a frame starting 1.4 ms late already sees the fast branch where 30 FPS
+-- pushes along the snap for one more frame (a reversal on S then ends 17 deg apart). So the speed test
+-- is redone at the 30 FPS frame's start, the speed extrapolated by its rate over the last frame.
 --
 -- The fast branch's RInterpTo is per call too: 30 FPS closes 1/6 of the gap to the stick each frame
 -- (~5.5/s), high FPS 5 x dt a frame (5/s), so he also turns toward the stick a little later. Its vector
 -- is replaced with one that closes 1 - (5/6)^(30 dt), 30 FPS's rate. In a model of both branches and the
--- walking physics (tools/tests/walkoff_test.lua) the snap alone left up to 1.4 deg of 2-7, and both
--- together leave under 0.6. At 30 FPS or lower it changes nothing.
+-- walking physics (tools/tests/walkoff_test.lua) walk-offs end 1-20 deg from 30 FPS within 0.5 s unfixed,
+-- and within 1.7 deg at 144 FPS, 0.6 at 320 fixed. At 30 FPS or lower it changes nothing.
 
 local config = require("config")
 local engine = require("lib.engine")
@@ -51,7 +55,12 @@ local s = {
     windowFrame = -1,  -- engine.frame that opened the current 1/30 s window
     windowStart = 0,   -- clock at that frame
     held = nil,        -- the window's choice: true fast, false slow
+    speedFrame = -1,   -- engine.frame of the last speed reading
+    speed = 0,         -- his 2D speed at that frame's start
+    speedRate = nil,   -- its change per second over the frame before (nil: unknown)
+    velX = 0, velY = 0,
 }
+local thresholdLogged = false
 
 local INPUT = { X = 0, Y = 0, Z = 0 }
 
@@ -89,19 +98,54 @@ local function fastVector(x, y, ctrlYaw, actorYaw, fraction)
     return math.cos(r) * len, math.sin(r) * len
 end
 
--- Control and actor yaw, read once a frame: both stick events of a frame see the same.
-local angles = { frame = -1, ctrlYaw = 0, actorYaw = 0 }
+-- Control and actor rotation, read once a frame: both stick events of a frame see the same.
+local angles = { frame = -1, ctrlYaw = 0, ctrlPitch = 0, actorYaw = 0 }
+
+local function readAngles(component, pawn)
+    if angles.frame == engine.frame then return true end
+    local pc = component.PlayerController
+    if not pc:IsValid() then return false end
+    local ctrl = pc:GetControlRotation()
+    angles.frame, angles.ctrlYaw, angles.ctrlPitch, angles.actorYaw = engine.frame, ctrl.Yaw, ctrl.Pitch, pawn:K2_GetActorRotation().Yaw
+    return true
+end
+
+-- His 2D speed as the frame starts (the velocity the Blueprint reads), once a frame, and its rate.
+local function readSpeed(pawn)
+    local frame = engine.frame
+    if s.speedFrame == frame then return end
+    local v = pawn:GetVelocity()
+    local speed = math.sqrt(v.X * v.X + v.Y * v.Y)
+    s.speedRate = (s.speedFrame == frame - 1 and engine.dt > 0) and (speed - s.speed) / engine.dt or nil
+    s.speedFrame, s.speed, s.velX, s.velY = frame, speed, v.X, v.Y
+end
+
+-- The choice 30 FPS makes at the start of its frame, `lead` seconds before this frame starts: the
+-- Blueprint's, unless his speed crosses 0.75 x MaxWalkSpeed in between.
+local function sampledChoice(component, pawn, x, y, fast, lead)
+    if lead == 0 or s.speedRate == nil then return fast end
+    local threshold = 0.75 * pawn.CharacterMovement.MaxWalkSpeed
+    if not thresholdLogged then
+        thresholdLogged = true
+        log("walk-off turn: fast branch from %.3f u/s", threshold)
+    end
+    local atStart = s.speed - s.speedRate * lead
+    if fast then return atStart >= threshold end
+    if s.speed >= threshold or atStart < threshold then return false end
+    -- Crossed by the 30 FPS frame's start: the Blueprint's other two tests, moving forward (velocity
+    -- dot facing >= 0.9, the velocity not normalized) and the stick within ~105 deg of his facing.
+    if not readAngles(component, pawn) then return fast end
+    local a = math.rad(angles.actorYaw)
+    local fx, fy = math.cos(a), math.sin(a)
+    if s.velX * fx + s.velY * fy < 0.9 then return false end
+    local stick = math.rad(angles.ctrlYaw + math.deg(math.atan(x, y)))
+    return math.cos(math.rad(angles.ctrlPitch)) * (math.cos(stick) * fx + math.sin(stick) * fy) >= -0.25
+end
 
 -- Swaps the input this request added (`tookFast`: the Blueprint's choice) for the held choice's, with the
 -- fast branch's turn at the 30 FPS rate.
-local function swapInput(component, x, y, tookFast, wantFast)
-    local pawn = component.ControlledPawn
-    if not pawn:IsValid() then return end
-    if angles.frame ~= engine.frame then
-        local pc = component.PlayerController
-        if not pc:IsValid() then return end
-        angles.frame, angles.ctrlYaw, angles.actorYaw = engine.frame, pc:GetControlRotation().Yaw, pawn:K2_GetActorRotation().Yaw
-    end
+local function swapInput(component, pawn, x, y, tookFast, wantFast)
+    if not readAngles(component, pawn) then return end
     local dt = component.DeltaSeconds
     if dt <= 0 then return end
     local tx, ty, wx, wy
@@ -137,6 +181,10 @@ local function onRequest(context)
     local x, y = component.InputAxisLeftStickX, component.InputAxisLeftStickY
     if math.abs(x) <= STICK_DEAD_ZONE and math.abs(y) <= STICK_DEAD_ZONE then return end
 
+    local pawn = component.ControlledPawn
+    if not pawn:IsValid() then return end
+    readSpeed(pawn)
+
     local frame = engine.frame
     if frame ~= s.lastFrame then
         if s.lastFrame ~= frame - 1 or s.held == nil then
@@ -150,9 +198,9 @@ local function onRequest(context)
         end
         s.lastFrame = frame
     end
-    -- The window's first frame takes the Blueprint's choice; the rest of the window keeps it.
-    if frame == s.windowFrame then s.held = fast end
-    if fast or s.held then swapInput(component, x, y, fast, s.held) end
+    -- The window's first frame takes the choice 30 FPS makes; the rest of the window keeps it.
+    if frame == s.windowFrame then s.held = sampledChoice(component, pawn, x, y, fast, s.clock - s.windowStart) end
+    if fast or s.held then swapInput(component, pawn, x, y, fast, s.held) end
 end
 
 -- A hook error would repeat every frame, so the first one turns the fix off.
@@ -188,7 +236,7 @@ function fix.update(ctx)
 end
 
 function fix.reset()
-    s.on, s.held, s.lastFrame, s.fastSeen = false, nil, -1, false
+    s.on, s.held, s.lastFrame, s.fastSeen, s.speedFrame = false, nil, -1, false, -1
 end
 
 if fix.enabled then

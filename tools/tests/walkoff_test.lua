@@ -4,7 +4,7 @@
 --     MoveAlongActorForwardVector, his yaw RInterpTo'd toward the stick at speed 5) or the slow one (the stick
 --     snapped to 8 ways by the signs of its axes). X then Y event per frame, each adding one vector.
 --   * UE 4.19 walking: CalcVelocity with MaxAcceleration 1000, GroundFriction 8, MaxWalkSpeed 268.5 x the
---     analog modifier, and bOrientRotationToMovement at 440 deg/s.
+--     analog modifier, and bOrientRotationToMovement at 750 deg/s (25 deg a 30 FPS frame in the game's traces).
 -- Spyro walks off from a standstill with several sticks at 30, 144 and 320 FPS, fix off and on, and his yaw
 -- over the first 0.5 s is compared with 30 FPS. The fixed runs must stay within LIMIT degrees; the unfixed
 -- ones show the size of the bug in the model.
@@ -15,8 +15,8 @@
 local here = debug.getinfo(1, "S").source:match("^@(.*)[/\\]tools[/\\]tests[/\\]") or "."
 package.path = here .. "\\ue4ss\\Mods\\HighFpsSlidingAndJumpFix\\Scripts\\?.lua;" .. package.path
 
-local LIMIT = 1.0 -- degrees
-local MAX_WALK, ACCEL, FRICTION, ROT_RATE = 268.5, 1000, 8, 440
+local LIMIT = 2.0 -- degrees: at 144 FPS a window opens up to half a 7 ms frame off 30 FPS's, 2.6 deg of turning
+local MAX_WALK, ACCEL, FRICTION, ROT_RATE = 268.5, 1000, 8, 750
 
 local engine = { frame = 0, dt = 1 / 60 }
 local hooks = {}
@@ -42,6 +42,8 @@ local function newWorld(ctrlYaw, startYaw)
         K2_GetActorRotation = function() return { Pitch = 0, Yaw = w.yaw, Roll = 0 } end,
         AddMovementInput = function(_, v, scale) w.ix = w.ix + v.X * scale; w.iy = w.iy + v.Y * scale end,
         INotifyForwardVectorMovement = function() end,
+        GetVelocity = function() return { X = w.vx, Y = w.vy, Z = 0 } end,
+        CharacterMovement = { MaxWalkSpeed = MAX_WALK },
     }
     w.pc = { IsValid = function() return true end, GetControlRotation = function() return { Pitch = -9, Yaw = w.ctrlYaw, Roll = 0 } end }
     w.component = { InputAxisLeftStickX = 0, InputAxisLeftStickY = 0, ControlledPawn = w.pawn, PlayerController = w.pc, DeltaSeconds = 0 }
@@ -134,7 +136,10 @@ local cases = {
     { "analog 0.5,0.75 facing 0", 0.5, 0.75, 0 },
     { "analog 0.9,0.3 facing 0", 0.9, 0.3, 0 },
     { "analog -0.2,0.95 facing 30", -0.2, 0.95, 30 },
-    { "key S facing 0", 0, -1, 0 },
+    { "key S facing 0 (reversal)", 0, -1, 0 },
+    { "key W facing 180 (reversal)", 0, 1, 180 },
+    { "key D facing 0", 1, 0, 0 },
+    { "analog -0.5,0.75 facing 180", -0.5, 0.75, 180 },
     { "key W+D facing -90", 1, 1, -90 },
     { "analog 0.3,-0.9 facing 0", 0.3, -0.9, 0 },
 }

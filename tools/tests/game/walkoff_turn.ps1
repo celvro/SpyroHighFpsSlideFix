@@ -1,8 +1,7 @@
 # Walk-off turn check (fixes/walkoff.lua, docs/findings/sliding-walking.md): replays the synthetic take
-# tools\takes\replay_LS102_20261213_120000_inputs.csv (camera held at yaw 45; after a 1 s walk to open
-# ground, eight walk-offs from a standstill, 0.6 s each: analog (-0.048, 0.895), keyboard S, analog
-# (0.5, 0.75) and (-0.5, -0.75), keyboard W+D and S+A, analog (0.9, 0.3) and (-0.9, -0.3)) at 30 twice
-# and at each other cap, and prints Spyro's largest yaw difference from the first 30 FPS run over the first
+# tools\takes\replay_LS102_20261213_130000_inputs.csv (written by walkoff_take.lua: camera held at yaw
+# 45; ten walk-offs from a standstill, 0.6 s each, every one after a 1 s walk on W or S that sets his
+# facing to 45 or -135: analog and keyboard, turns of 5 to 180 deg) at 30 twice and at each other cap, and prints Spyro's largest yaw difference from the first 30 FPS run over the first
 # 0.5 s of each walk-off. Queue it -Exclusive with -Level LS102. The traces are copied to build\walkoff\.
 param([string] $Caps = '30,144,320', [double] $Max = 2.0)
 
@@ -10,9 +9,9 @@ $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\..\..\Config.ps1"
 . "$PSScriptRoot\..\..\RegressionMeasures.ps1"
 
-$take = 'LS102_20261213_120000'
-$starts = @(1.0, 3.4, 5.4, 7.4, 9.4, 11.4, 13.4, 15.4, 17.4)
-$labels = @('W 1.0 s', 'analog -0.048,0.895', 'key S', 'analog 0.5,0.75', 'analog -0.5,-0.75', 'key W+D', 'key S+A', 'analog 0.9,0.3', 'analog -0.9,-0.3')
+$take = 'LS102_20261213_130000'
+$starts = @(3.0, 6.6, 10.2, 13.8, 17.4, 21.0, 24.6, 28.2, 31.8, 35.4)
+$labels = @('analog -0.048,0.895', 'key W (reversal)', 'analog 0.5,0.75', 'analog -0.5,0.75', 'key W+D', 'key S+A', 'analog 0.9,0.3', 'analog -0.9,-0.3', 'key S (reversal)', 'key D')
 $windows = @($starts | ForEach-Object { , @($_, ($_ + 0.5)) })
 $capList = @($Caps -split ',' | ForEach-Object { [int]$_ })
 
