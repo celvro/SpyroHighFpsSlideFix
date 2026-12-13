@@ -126,5 +126,10 @@ Notes
 - The wizard fix also applies to the same wizard spell in the other Magic Crafters levels, but was only
   tested in Alpine Ridge.
 
+Reporting a bug
+- Post in the Bugs tab with: the game and level, what happens and how to make it happen, your FPS cap
+  (and the FPS you actually get), whether vsync is on, controller or mouse and keyboard, and the mod
+  version from UE4SS.log. Most framerate bugs only show at some settings, so these details matter.
+
 Uninstall
 - Delete the Falcon\Binaries\Win64\ue4ss\Mods\HighFpsSlidingAndJumpFix folder.
