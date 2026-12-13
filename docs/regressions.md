@@ -55,7 +55,7 @@ the take), unless marked absolute.
 | `spyroMaxGap` | `from`, `to` (default whole take), `max` | the largest such distance over a window |
 | `spyroMinSpeed` | `from`, `to`, `min`, `charging` | absolute: Spyro's slowest speed in the window (charging frames only with `charging`); a stall |
 | `spyroJumps` | `until`, `maxRiseDiff` | each jump's rise (highest z minus the last grounded frame's), paired in order; also fails when the number of jumps differs |
-| `actorT90` | `class`, `maxSlower`, `until` | median time from a standstill to 90% of top speed over every start (before `until`) of characters whose class (or name) contains `class` (`Compare-ReplayActors.ps1`'s definition); slow starts |
+| `actorT90` | `class`, `maxSlower`, `until` | time from a standstill to 90% of top speed (`Compare-ReplayActors.ps1`'s definition), paired per character whose class (or name) contains `class`: its n-th start (before `until`) at each cap, when they begin within 0.5 s. Value: the worst pair. ERROR when no pair |
 | `actorPosition` | `class`, `at` (default the end), `max`, `minRefTravel` | where the first such character is; ERROR when it moved less than `minRefTravel` at 30 FPS |
 
 Add `"all": true` to a check to judge the 30 FPS run with it too (absolute checks only make sense there).

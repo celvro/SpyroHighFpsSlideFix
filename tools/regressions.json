@@ -8,6 +8,7 @@
       "doc": "docs/findings/sliding-walking.md",
       "take": "LS102_20261116_223337",
       "what": "keyboard walking take (A, W, A; 9.7 s) with stops after running: braking and acceleration from rest",
+      "harness": { "until": 4.4, "max": 5, "why": "since 2026-12-12 (first seen) every replay, 30 FPS included, is deflected at 4.5 s by something the traces do not show (no character near; likely a breakable the chest reset puts back), so only the start is held to the recording. The 30/320 comparison stays valid: both runs part at the same frame" },
       "checks": [
         { "kind": "spyroMaxGap", "max": 20, "why": "a walking-only take stays within ~5-9 units uncapped with the fix (sliding-walking.md; 9.2 on 2026-11-16); an unfixed braking slide runs on for tens of units" }
       ]
@@ -32,7 +33,7 @@
       "what": "Stone Hill: a ram walks from a standstill at ~1.5 s",
       "harness": { "until": 4, "max": 5, "why": "the ram moves at ~1.5 s; later the take meets enemies, which do not repeat" },
       "checks": [
-        { "kind": "actorT90", "class": "Ram_C", "until": 4, "maxSlower": 0.033, "why": "t90 0.33 s at 30, 0.32 fixed, 0.44-0.46 unfixed; slow = a 30 FPS frame or more (npc-stalls.md)" }
+        { "kind": "actorT90", "class": "Ram_C", "until": 12, "maxSlower": 0.033, "why": "t90 0.33 s at 30, 0.32 fixed, 0.44-0.46 unfixed; slow = a 30 FPS frame or more (npc-stalls.md)" }
       ]
     },
     {

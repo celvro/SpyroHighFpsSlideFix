@@ -200,23 +200,28 @@ function Invoke-Check($check, $ctx) {
             for ($i = 0; $i -lt $rj.Count; $i++) { $d = [Math]::Abs($uj[$i].rise - $rj[$i].rise); if ($d -gt $worst) { $worst = $d; $wi = $i } }
             return New-CheckResult (Format-Num $worst) "<= $($check.maxRiseDiff)" ($worst -le $check.maxRiseDiff) ("{0} jumps; worst #{1}: {2} vs {3}" -f $rj.Count, ($wi + 1), (Format-Num $uj[$wi].rise), (Format-Num $rj[$wi].rise))
         }
-        # Median time to 90% of top speed from a standstill, for a class (or one actor): slow starts.
+        # Time to 90% of top speed from a standstill, for a class (or one actor): slow starts. Paired per
+        # character: each one's starts (before 'until') in order, the n-th at the other cap against the n-th
+        # at 30 when they begin within 0.5 s of each other. A character that moved in only one run (its AI
+        # reacted to something else) is left out. The value is the worst pair: how much slower it got going.
         'actorT90' {
-            $med = @{}
-            foreach ($side in 'refActors', 'runActors') {
-                $all = @(); $actors = $ctx.$side
-                foreach ($name in $actors.Keys) {
-                    $a = $actors[$name]
-                    if ($a.class -notlike "*$($check.class)*" -and $name -notlike "*$($check.class)*") { continue }
-                    $all += @(Get-Starts $a | Where-Object { $_.t -le [double](Get-Prop $check "until" 1e9) } | ForEach-Object { $_.t90 })
+            $until = [double](Get-Prop $check 'until' 1e9)
+            $pairs = @()
+            foreach ($name in $ctx.refActors.Keys) {
+                $ra = $ctx.refActors[$name]; $ua = $ctx.runActors[$name]
+                if (-not $ua -or ($ra.class -notlike "*$($check.class)*" -and $name -notlike "*$($check.class)*")) { continue }
+                $rs = @(Get-Starts $ra | Where-Object { $_.t -le $until -and $null -ne $_.t90 })
+                $us = @(Get-Starts $ua | Where-Object { $_.t -le $until -and $null -ne $_.t90 })
+                for ($i = 0; $i -lt [Math]::Min($rs.Count, $us.Count); $i++) {
+                    if ([Math]::Abs($rs[$i].t - $us[$i].t) -gt 0.5) { break }
+                    $pairs += [pscustomobject]@{ name = $name; t = $rs[$i].t; ref = $rs[$i].t90; run = $us[$i].t90; d = $us[$i].t90 - $rs[$i].t90 }
                 }
-                $med[$side] = @{ m = (Get-Median $all); n = @($all | Where-Object { $null -ne $_ }).Count }
             }
-            if ($med.refActors.n -eq 0 -or $med.runActors.n -eq 0) {
-                return New-CheckResult $null $check.maxSlower $null "starts $($med.refActors.n)|$($med.runActors.n): the take did not move $($check.class) from rest in both"
+            if ($pairs.Count -eq 0) {
+                return New-CheckResult $null $check.maxSlower $null "no $($check.class) moved from rest at the same moment in both runs: the take does not exercise it"
             }
-            $d = $med.runActors.m - $med.refActors.m
-            return New-CheckResult (Format-Num $d '+0.000;-0.000') "<= +$($check.maxSlower)" ($d -le $check.maxSlower) ("t90 {0} vs {1} s at 30 ({2}|{3} starts)" -f (Format-Num $med.runActors.m '0.000'), (Format-Num $med.refActors.m '0.000'), $med.runActors.n, $med.refActors.n)
+            $w = $pairs | Sort-Object d -Descending | Select-Object -First 1
+            return New-CheckResult (Format-Num $w.d '+0.000;-0.000') "<= +$($check.maxSlower)" ($w.d -le $check.maxSlower) ("{0} moves paired; worst {1} at {2} s: t90 {3} vs {4} at 30" -f $pairs.Count, $w.name, (Format-Num $w.t), (Format-Num $w.run '0.000'), (Format-Num $w.ref '0.000'))
         }
         # Where a character is at a moment (default: the end of the shorter run), against the 30 FPS run.
         'actorPosition' {
