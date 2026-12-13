@@ -99,7 +99,7 @@ function Start-CopyAttempt([string] $label) {
     $results["launch $label"] = $desc
     Say "  $desc"
     if (Test-Path -LiteralPath $copyLog) { Get-Content -LiteralPath $copyLog -TotalCount 12 | ForEach-Object { Say "  log| $_" } }
-    return ($scan -eq 'successful' -and $alive.Count -gt 0)
+    $script:copyUp = ($scan -eq 'successful' -and $alive.Count -gt 0)
 }
 
 try {
@@ -122,12 +122,12 @@ try {
     $copySavedExisted = Test-Path -LiteralPath $copySaved
     $launchStart = Get-Date
 
-    $up = Start-CopyAttempt 'no steam_appid.txt'
+    Start-CopyAttempt 'no steam_appid.txt'; $up = $script:copyUp
     if (-not $up) {
         Stop-Copy
         Start-Sleep -Seconds 5
         [IO.File]::WriteAllText((Join-Path $copy 'Falcon\Binaries\Win64\steam_appid.txt'), '996580', [Text.Encoding]::ASCII)
-        $up = Start-CopyAttempt 'steam_appid.txt 996580'
+        Start-CopyAttempt 'steam_appid.txt 996580'; $up = $script:copyUp
     }
     $results['copy came up'] = $up
     if (-not $up) { throw 'the copy did not come up with a working UE4SS' }

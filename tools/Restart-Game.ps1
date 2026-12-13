@@ -57,6 +57,9 @@ $probeDir = Join-Path $GameDir "Falcon\Binaries\Win64\ue4ss\Mods\$ModName"
 if (-not (Test-Path $probeDir)) { throw "Probe not deployed: $probeDir (run tools\Install-UE4SS.ps1 -Probe)" }
 # Steam's store entry starts the install, never a copy.
 if ($GameCopy -and $ViaSteam) { throw "-ViaSteam starts the Steam install, not the game copy in $GameDir." }
+# A copy starts directly with steam_appid.txt and never waits on Steam's session (it started 5 s after a
+# failed launch while the install ran, 2026-12-12, docs/multicopy.md), so it needs no long settle.
+if ($GameCopy -and -not $PSBoundParameters.ContainsKey('SteamSettle')) { $SteamSettle = 3 }
 
 # Closing the game sometimes faults in Steam's crashhandler64.dll on the way out, which looks like a crash
 # to tools\Watch-Game.ps1; this stamp tells it the restart was meant.
