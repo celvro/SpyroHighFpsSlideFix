@@ -65,8 +65,8 @@ param(
     [switch] $Refresh,
     [switch] $NoDeploy,
     [switch] $NoSteamAppId,
-    # The copy's window: x,y,width,height. Default: the next free 1280x720 tile of a 2560x1440 screen after the
-    # top-left one (the install's), then cascading.
+    # The copy's window: x,y,width,height. Default: the next free third-of-the-screen tile (640x360 on a 1080p
+    # screen) down the right column, then along the bottom row.
     [string] $Window,
     [string] $Root = $(if ($env:SPYRO_COPIES_ROOT) { $env:SPYRO_COPIES_ROOT } else { 'C:\SpyroCopies' })
 )
@@ -186,6 +186,14 @@ Copy-Tree (Join-Path $srcWin64 'ue4ss') (Join-Path $dstWin64 'ue4ss') @($srcProb
 $dstProbe = Join-Path $dstWin64 'ue4ss\Mods\SpyroFpsProbe'
 New-Item -ItemType Directory -Force $dstProbe | Out-Null
 Remove-Item -LiteralPath (Join-Path $dstWin64 'ue4ss\UE4SS.log') -ErrorAction SilentlyContinue
+# No UE4SS console window per copy: one more window each on the screen, and nothing reads it (the probe is
+# driven through files, UE4SS.log has the same lines).
+$ue4ssIni = Join-Path $dstWin64 'ue4ss\UE4SS-settings.ini'
+if (Test-Path -LiteralPath $ue4ssIni) {
+    $ini = [IO.File]::ReadAllText($ue4ssIni)
+    $ini = $ini -replace '(?m)^ConsoleEnabled = .*$', 'ConsoleEnabled = 0' -replace '(?m)^GuiConsoleEnabled = .*$', 'GuiConsoleEnabled = 0' -replace '(?m)^GuiConsoleVisible = .*$', 'GuiConsoleVisible = 0'
+    [IO.File]::WriteAllText($ue4ssIni, $ini)
+}
 # What the probe is driven by: the tour's stops, the replay index, the takes and their recordings, the
 # last level (so a first restart resumes somewhere).
 $seeded = 0
@@ -217,7 +225,14 @@ if (-not $Window) {
     else {
         $taken = @(Get-ChildItem -LiteralPath $Root -Directory -ErrorAction SilentlyContinue | Where-Object { $_.FullName -ne $copy } |
             ForEach-Object { $j = Join-Path $_.FullName 'gamecopy.json'; if (Test-Path $j) { (Get-Content $j -Raw | ConvertFrom-Json).window } })
-        $tiles = @('1280,0,1280,720', '0,720,1280,720', '1280,720,1280,720') + @(1..12 | ForEach-Object { '{0},{1},1280,720' -f (40 * $_), (40 * $_) })
+        # A third of the primary screen each (640x360 on 1920x1080): down the right column, then along the
+        # bottom row, leaving the top-left two thirds to the install's game; then cascading.
+        Add-Type -AssemblyName System.Windows.Forms
+        $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+        $tw = [int]($screen.Width / 3); $th = [int]($screen.Height / 3)
+        $tiles = @(
+            "$(2 * $tw),0,$tw,$th", "$(2 * $tw),$th,$tw,$th", "$(2 * $tw),$(2 * $th),$tw,$th",
+            "0,$(2 * $th),$tw,$th", "$tw,$(2 * $th),$tw,$th") + @(1..12 | ForEach-Object { '{0},{1},{2},{3}' -f (40 * $_), (40 * $_), $tw, $th })
         $Window = $tiles | Where-Object { $taken -notcontains $_ } | Select-Object -First 1
     }
 }
