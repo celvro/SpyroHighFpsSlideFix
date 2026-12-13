@@ -65,12 +65,12 @@ $Only = @($Only | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() 
 $known = @($m.entries | ForEach-Object { $_.name })
 foreach ($n in $Only) { if ($known -notcontains $n) { throw "-Only: no entry '$n' in $Manifest (entries: $($known -join ', '))" } }
 
-$runnable = @($m.entries | Where-Object { $_.take -and -not $_.needsTake -and (-not $Only.Count -or $Only -contains $_.name) })
+$runnable = @($m.entries | Where-Object { ($_.take -or $_.probe) -and -not $_.needsTake -and (-not $Only.Count -or $Only -contains $_.name) })
 $todo = @($m.entries | Where-Object { $_.needsTake -and (-not $Only.Count -or $Only -contains $_.name) })
 
 if ($List) {
     Write-Output 'Runnable:'
-    $runnable | ForEach-Object { Write-Output ("  {0,-22} {1,-24} {2}" -f $_.name, $_.take, $_.fix) }
+    $runnable | ForEach-Object { Write-Output ("  {0,-22} {1,-24} {2}" -f $_.name, $(if ($_.take) { $_.take } else { "regress $($_.probe.measure) ($($_.probe.level))" }), $_.fix) }
     Write-Output 'Needs a take (record by hand):'
     $todo | ForEach-Object { Write-Output ("  {0,-22} {1}" -f $_.name, $_.needsTake) }
     exit 0
@@ -110,6 +110,70 @@ function Enter-Level([string] $level) {
 
 function Resolve-ProbeFile([string] $p) { if ([IO.Path]::IsPathRooted($p)) { $p } else { Join-Path $ProbeDir $p } }
 
+# Takes kept in the repo (tools\takes\, hand-written ones from tools\New-ReplayTake.ps1 and copies of recorded
+# ones) are put into the probe folder when it lacks them: a game copy or a fresh install has only what was there.
+$TakesDir = Join-Path $PSScriptRoot 'takes'
+function Sync-Take([string] $take) {
+    foreach ($suffix in '_inputs.csv', '_ref.csv') {
+        $src = Join-Path $TakesDir "replay_$take$suffix"
+        $dst = Join-Path $ProbeDir "replay_$take$suffix"
+        if ((Test-Path -LiteralPath $src) -and -not (Test-Path -LiteralPath $dst)) { Copy-Item -LiteralPath $src $dst; Write-Host "  seeded $(Split-Path -Leaf $dst) from tools\takes" }
+    }
+    $index = Join-Path $ProbeDir 'replay_takes.txt'
+    $line = "$($take.Substring(0, 5)) $take"
+    $have = if (Test-Path -LiteralPath $index) { @(Get-Content -LiteralPath $index | ForEach-Object { $_.Trim([char]0xFEFF).Trim() }) } else { @() }
+    if ($have -notcontains $line) { [IO.File]::AppendAllText($index, "$line`r`n", [Text.UTF8Encoding]::new($false)) }
+}
+
+# A probe measurement (tools\regress.lua in the probe): value from "value=<number>".
+function Invoke-Measure($probe, [int] $cap) {
+    if ($NoReplay) { throw 'probe entries need the game (-NoReplay has nothing to re-read)' }
+    $r = Invoke-ProbeCmd 30 @('cap', "$cap")
+    if ($r.code -ne 0) { throw "cap $cap failed: $($r.text)" }
+    Start-Sleep -Seconds 3 # the frame time settles (and the fixes' frame-time averages with it)
+    $words = @('regress', $probe.measure) + @(([string](Get-Prop $probe 'args' '')) -split '\s+' | Where-Object { $_ })
+    $r = Invoke-ProbeCmd ([double](Get-Prop $probe 'timeout' 120)) $words
+    if ($r.code -ne 0) { return New-CheckResult $null $null $null "regress $($probe.measure) at $cap failed: $($r.text)" }
+    if ($r.text -notmatch 'value=(-?[\d.]+(?:[eE][-+]?\d+)?)') { return New-CheckResult $null $null $null "no value in: $($r.text)" }
+    $st = Invoke-ProbeCmd 30 @('state')
+    $fps = if ($st.text -match 'fps=([\d.]+)') { $Matches[1] } else { '?' }
+    @{ value = [double]::Parse($Matches[1], $inv); text = $r.text; fps = $fps }
+}
+
+# One probe entry: the measure at every cap, then each check on each value (probeValue in RegressionMeasures.ps1).
+function Invoke-ProbeEntry($e, [int[]] $caps) {
+    $probe = $e.probe
+    $level = $probe.level
+    $argText = [string](Get-Prop $probe 'args' '')
+    if ($argText -match 'take=(LS\d{3}_\d{8}_\d{6})') { Sync-Take $Matches[1]; if (-not $level) { $level = $Matches[1].Substring(0, 5) } }
+    if ($level) { Enter-Level $level }
+    $values = [ordered]@{}
+    foreach ($cap in $caps) {
+        # Set-up the measure needs before each run (egg-reset ...), then a fresh load of the level (travel to
+        # `fresh` and back) for fights and quest states a probe reset cannot put back.
+        foreach ($c in @(([string](Get-Prop $probe 'before' '')) -split ';' | ForEach-Object { $_.Trim() } | Where-Object { $_ })) {
+            $r = Invoke-ProbeCmd 60 @($c -split '\s+')
+            Write-Host "  $c -> $($r.text -replace "`n", ' | ')"
+            if ($r.code -ne 0) { Add-Row $e.name $cap 'before' (New-CheckResult $null $null $null "$c failed: $($r.text)"); return }
+        }
+        $fresh = Get-Prop $probe 'fresh' $null
+        if ($fresh) { Enter-Level $fresh; Enter-Level $level }
+        $v = Invoke-Measure $probe $cap
+        if ($v -is [hashtable] -and $v.ContainsKey('fps')) {
+            $values["$cap"] = $v
+            Write-Host "  cap $cap (fps $($v.fps)): $($v.text)"
+        } else { Add-Row $e.name $cap 'measure' $v; return }
+    }
+    foreach ($cap in $caps) {
+        foreach ($c in $e.checks) {
+            if ($cap -eq 30 -and -not (Get-Prop $c 'all' $false)) { continue }
+            $res = Test-ProbeValue $c $values["$cap"].value $values['30'].value
+            $res.note = "fps $($values["$cap"].fps); $($res.note)"
+            Add-Row $e.name $cap $c.kind $res
+        }
+    }
+}
+
 # One replay at one cap; returns the trace path.
 function Invoke-Replay([string] $take, [int] $cap, [double] $timeout) {
     if ($NoReplay) {
@@ -139,22 +203,39 @@ if (-not $NoReplay) {
     $st = Invoke-ProbeCmd 150 @('state')
     if ($st.code -eq 0 -and $st.text -match 'level=LS(\d)') { $game = $Matches[1] }
 }
-foreach ($e in ($runnable | Sort-Object { if ($_.take.Substring(2, 1) -eq $game) { 0 } else { 1 } }, { $_.take })) {
-    $level = $e.take.Substring(0, 5)
+function Get-EntryLevel($e) { if ($e.take) { $e.take } elseif ($e.probe.level) { $e.probe.level } elseif ([string](Get-Prop $e.probe 'args' '') -match 'take=(LS\d{3}\S*)') { $Matches[1] } else { 'LS999' } }
+foreach ($e in ($runnable | Sort-Object { if ((Get-EntryLevel $_).Substring(2, 1) -eq $game) { 0 } else { 1 } }, { Get-EntryLevel $_ })) {
     $caps = if ($Caps) { $Caps } else { @(Get-Prop $e 'caps' $m.defaults.caps) }
     $caps = @(@(30) + @($caps | Where-Object { $_ -ne 30 }))
+    if ($e.probe) {
+        Write-Host ''
+        Write-Host "== $($e.name): regress $($e.probe.measure) ($($e.fix))"
+        try { Invoke-ProbeEntry $e $caps } catch { Add-Row $e.name '-' 'run' (New-CheckResult $null $null $null $_.Exception.Message) }
+        continue
+    }
+    $level = $e.take.Substring(0, 5)
     $harness = Get-Prop $e 'harness' $m.defaults.harness
     $timeout = [double](Get-Prop $e 'replayTimeout' $m.defaults.replayTimeout)
     Write-Host ''
     Write-Host "== $($e.name): $($e.take) ($($e.fix))"
     try {
-        if (-not $NoReplay) { Enter-Level $level }
+        if (-not $NoReplay) { Sync-Take $e.take; Enter-Level $level }
         $traces = [ordered]@{}
+        # A hand-written take has no recording: the first 30 FPS run becomes it (kept in tools\takes too),
+        # and a second 30 FPS run is the harness check against it.
+        $recPath = Join-Path $ProbeDir "replay_$($e.take)_ref.csv"
+        if (-not $NoReplay -and -not (Test-Path -LiteralPath $recPath)) {
+            $first = Invoke-Replay $e.take 30 $timeout
+            Copy-Item -LiteralPath $first $recPath
+            Copy-Item -LiteralPath $first (Join-Path $TakesDir "replay_$($e.take)_ref.csv")
+            $firstActors = $first -replace '\.csv$', '_actors.csv'
+            if (Test-Path -LiteralPath $firstActors) { Copy-Item -LiteralPath $firstActors ($recPath -replace '\.csv$', '_actors.csv') }
+            Write-Host "  no recording: the first 30 FPS run ($(Split-Path -Leaf $first)) is kept as it"
+        }
         foreach ($cap in $caps) {
             $traces["$cap"] = Invoke-Replay $e.take $cap $timeout
             Write-Host "  cap $cap -> $(Split-Path -Leaf $traces["$cap"])"
         }
-        $recPath = Join-Path $ProbeDir "replay_$($e.take)_ref.csv"
         $ref = Import-SpyroTrace $traces["30"]
         # Harness: the 30 FPS run must repeat the recording, or nothing below means anything.
         $rec = Import-SpyroTrace $recPath

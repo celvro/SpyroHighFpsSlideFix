@@ -157,6 +157,7 @@ local scan = require("tools.scan")
 local scansweep = require("tools.scansweep")
 local replaytest = profile.wrap("replay", require("tools.replay"))
 local originTool = require("tools.origin") -- world-origin rebasing experiment: origin/originreport/origincheck commands
+local regressTool = require("tools.regress") -- regress <measure>: level-actor measurements for tools/Test-Regressions.ps1
 local playas = require("lib.playas")
 local dumpstate = require("tools.dumpstate")
 local debugunlock = require("tools.debugunlock")
