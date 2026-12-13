@@ -161,7 +161,7 @@ public delegate bool EnumProc(IntPtr hWnd, IntPtr lParam);
 # The window-capture source's window string, "title:class:exe" with ':' in a part written as '#3A'.
 function Get-ObsGameWindowSpec {
     $title = 'Spyro Reignited Trilogy'
-    $p = Get-Process ($ObsGameExe -replace '\.exe$') -ErrorAction SilentlyContinue | Select-Object -First 1
+    $p = Get-GameProcesses @($ObsGameExe -replace '\.exe$') | Select-Object -First 1
     if ($p -and $p.MainWindowTitle) { $title = $p.MainWindowTitle }
     return '{0}:{1}:{2}' -f ($title -replace ':', '#3A'), 'UnrealWindow', $ObsGameExe
 }

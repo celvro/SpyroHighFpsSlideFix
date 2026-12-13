@@ -100,6 +100,10 @@ function Resolve-ClipPath([string] $path, [string] $default) {
 function Get-RecordSeconds($ws) { [double](Invoke-Obs $ws 'GetRecordStatus').outputDuration / 1000.0 }
 
 function Start-ClipRecording([string] $outPath) {
+    # Every game copy's window has the same title, class and exe, so OBS could capture any of them: record
+    # only with one game running (a coordinator test requested with -Exclusive, docs/multicopy.md).
+    $games = @(Get-Process ($ObsGameExe -replace '\.exe$') -ErrorAction SilentlyContinue)
+    if ($games.Count -gt 1) { throw "$($games.Count) games are running and OBS cannot tell their windows apart; request the test with -Exclusive" }
     $launched = Start-ObsIfNeeded
     $ws = Connect-Obs
     try {
