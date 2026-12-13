@@ -91,7 +91,11 @@ function Disconnect-Obs($ws) {
 }
 
 # One request; returns responseData. Throws on a failed request unless -AllowFail (then returns $null).
+# Code 207 (NotReady) is retried for up to 20 s: a freshly started OBS answers its websocket before it has
+# loaded its profile and scenes.
 function Invoke-Obs($ws, [string] $type, $data = $null, [switch] $AllowFail, [int] $timeoutMs = 15000) {
+    $readyBy = (Get-Date).AddSeconds(20)
+    :retry while ($true) {
     $id = [guid]::NewGuid().ToString('n')
     $d = @{ requestType = $type; requestId = $id }
     if ($null -ne $data) { $d.requestData = $data }
@@ -100,11 +104,13 @@ function Invoke-Obs($ws, [string] $type, $data = $null, [switch] $AllowFail, [in
         $msg = Receive-ObsMessage $ws $timeoutMs
         if ($msg.op -ne 7 -or $msg.d.requestId -ne $id) { continue }
         if (-not $msg.d.requestStatus.result) {
+            if ($msg.d.requestStatus.code -eq 207 -and (Get-Date) -lt $readyBy) { Start-Sleep -Milliseconds 250; continue retry }
             if ($AllowFail) { return $null }
             throw "OBS $type failed: $($msg.d.requestStatus.code) $($msg.d.requestStatus.comment)"
         }
         return $msg.d.responseData
     }
+  }
 }
 
 function Test-ObsRunning { [bool](Get-Process obs64 -ErrorAction SilentlyContinue) }
