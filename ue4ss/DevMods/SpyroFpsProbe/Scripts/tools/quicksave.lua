@@ -20,6 +20,7 @@ local asString, tryCall, describeOut = util.asString, util.tryCall, util.describ
 local RELOAD_TIMEOUT = 60 -- seconds before a stuck reload gives up and puts everything back
 local RELOAD_SETTLE = 0.5 -- seconds after the sublevels are back (or the travel arrives) before Spyro is put down
 local TRAVEL_TIMEOUT = 90 -- seconds before a travel that never arrives is given up on (first visits play an intro cutscene)
+local IN_LEVEL_FALLBACK = 8 -- seconds in the target level, motionless, that count as arrived when he never walks (LS305)
 local STREAM_DATA_TABLE = "/GameplayCommon/LevelMechanics/LevelStreaming/StreamingData/LevelStreams/SpyroStreamData.SpyroStreamData"
 local LEVEL_OFFSET = 300000 -- GlobalTransporter LevelOffset: levels are placed on this grid
 -- The sublevels L reloads. Art, lighting, audio and the Transport levels are left alone.
@@ -308,9 +309,19 @@ local function updateTravel(pawn, pc, cmc, r)
     end
     if levels.current(pawn) ~= s.level then return end
     s.settled = (r.mode == 1 and not r.rootMotion) and s.settled + r.dt or 0
-    if s.settled < RELOAD_SETTLE then return end
+    -- Some level starts never put him down walking: Seashell Shore (LS305) holds him in Flying (mode 5)
+    -- at its entry, motionless, until he is moved (2026-12-13), and every travel there used to wait out
+    -- TRAVEL_TIMEOUT. In the level and motionless for IN_LEVEL_FALLBACK seconds counts as arrived too.
+    local still = math.abs(r.vx or 0) + math.abs(r.vy or 0) + math.abs(r.vz or 0) < 1
+    s.inLevel = still and (s.inLevel or 0) + r.dt or 0
+    if s.settled < RELOAD_SETTLE and s.inLevel < IN_LEVEL_FALLBACK then return end
     travel = nil
-    log("travel: arrived in %s after %.1f s", s.level, os.clock() - s.started)
+    if s.settled < RELOAD_SETTLE then
+        log("travel: arrived in %s after %.1f s (not walking: mode %s, still for %.0f s)", s.level,
+            os.clock() - s.started, tostring(r.mode), s.inLevel)
+    else
+        log("travel: arrived in %s after %.1f s", s.level, os.clock() - s.started)
+    end
     if s.teleport then teleportToSpot(pawn, pc, cmc, "quickload") end
 end
 

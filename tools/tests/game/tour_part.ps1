@@ -20,7 +20,7 @@ $root = (Resolve-Path "$PSScriptRoot\..\..\..").Path
 . "$root\tools\Config.ps1"
 
 # The coordinator stops a script at 420 s (exclusive) or 600 s; keep a margin for the copy-out.
-if ($Budget -le 0) { $Budget = 380 }   # pass -Budget 540 for a request that is not -Exclusive
+if ($Budget -le 0) { $Budget = 320 }   # the coordinator's 420 s (600 shared) includes the ~60 s restart; pass -Budget 480 when not -Exclusive
 if (-not $OutRoot) { $OutRoot = Join-Path $root 'build\s3tour' }
 $tag = "{0}_{1}" -f ($Level -replace ",", "+"), ($Caps -replace ',', '-')
 if ($Part) { $tag += '_p' + ($Part -replace '/', 'of') }
