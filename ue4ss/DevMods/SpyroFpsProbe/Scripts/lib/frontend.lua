@@ -88,4 +88,19 @@ function frontend.open()
     return false
 end
 
+-- Which front-end screens are drawn now, with their `active` flags, for a log line ("" when none).
+function frontend.describe()
+    local parts = {}
+    for _, class in ipairs(SCREENS) do
+        local widget = shown(class)
+        if widget then
+            local active, chosen = "?", ""
+            pcall(function() active = tostring(widget.active) end)
+            if class == "UI_Main_C" then pcall(function() chosen = " chosen=" .. tostring(widget.GameChosen) end) end
+            parts[#parts + 1] = string.format("%s(active=%s%s)", class, active, chosen)
+        end
+    end
+    return table.concat(parts, " ")
+end
+
 return frontend

@@ -344,7 +344,10 @@ rules), and answers in a file, so a script or a Claude session gets a result ins
   level-relative position, yaw, speed, mode, replay/travel/swap state), `cap <fps>`, `key <name> ...`
   and `keys`, `teleport x y z [yaw=] [rel]`, `quicksave save|load|reload|transporter`, `reload`,
   `travel LS###` (same game only; `swap 1|2|3` changes game through the title, as the world tour
-  does), `replay [take=<id>|newest] [cap=<fps>]`, `replay-reset`, `replay-abort`, `egg-reset <egg> [state=] [target= targetstate=] [record=] [save]` (see "Resetting a Spyro 3 egg"),
+  does), `settle [level=LS###] [quiet=<s>] [skip=0] [timeout=<s>]` (done once the level is loaded, streamed in and free of
+  cutscenes and text boxes for `quiet` s; presses through a cutscene with a real Space, a text box with Enter;
+  `docs/restart-loop.md`), `replay [take=<id>|newest] [cap=<fps>] [from=<s>] [to=<s>]` (from/to: only part of
+  the take, `docs/restart-loop.md` "Trimmed replays"), `replay-reset`, `replay-abort`, `egg-reset <egg> [state=] [target= targetstate=] [record=] [save]` (see "Resetting a Spyro 3 egg"),
   `replay-record start|stop` (stop answers with the take id), `takes [LS###]`,
   `trigger <tool> [options]` (writes `autotest`/`review`/`animtest`/`scansweep`/`spawntest`/
   `dumpstate`/`minigame`/`scan` `.txt` for that tool), `unlock` (`tools/debugunlock.lua`'s `apply`,

@@ -35,7 +35,10 @@ end
 -- The recording's start state: { names = { [name] = class }, dead = { [name] = true }, first = { [name] = row },
 -- count, dt }, or nil when the take has no character trace (takes recorded before 2026-11-19). Takes from
 -- before the dead/alive field count everyone listed as alive.
-function actorstart.read(takeId)
+-- `at` (seconds, optional): the rows of the first recorded frame at or after it instead of the first frame,
+-- for a replay trimmed to start part way (tools/replay.lua, from=). Who counts as dead is still the
+-- take's start: the trace has no per-frame dead flag.
+function actorstart.read(takeId, at)
     local path = string.format("%s\\replay_%s_ref_actors.csv", paths.modDir, takeId)
     local file = io.open(path, "r")
     if not file then return nil end
@@ -52,6 +55,7 @@ function actorstart.read(takeId)
             local t, name, x, y, z, vx, vy, vz, mode, yaw =
                 line:match("^([^,]*),([^,]*),([^,]*),([^,]*),([^,]*),([^,]*),([^,]*),([^,]*),([^,]*),?([^,]*)")
             t = tonumber(t)
+            if at and t and t < at - 1e-6 then name = nil; t = nil end -- a frame before the trimmed start
             if t then
                 t0 = t0 or t
                 if t ~= t0 and not dt then dt = t - t0 end

@@ -35,6 +35,29 @@ function levels.each(pawn, fn)
     end)
 end
 
+-- How many of the world's streaming levels are still on their way: wanted loaded but not loaded yet, or
+-- wanted visible but not shown yet. Returns pending, total (nil, nil when the world cannot be read).
+-- `context` is anything in the world (the pawn, or the player controller before there is a pawn).
+-- Levels on their way OUT are not counted: the game keeps some loaded but unwanted for a while.
+function levels.pending(context)
+    local pending, total = nil, nil
+    pcall(function()
+        local world = context:GetWorld()
+        if not world:IsValid() then return end
+        pending, total = 0, 0
+        world.StreamingLevels:ForEach(function(_, element)
+            local sl = element:get()
+            if not sl:IsValid() then return end
+            total = total + 1
+            local wantLoaded, wantVisible = sl.bShouldBeLoaded == true, sl.bShouldBeVisible == true
+            if (wantLoaded and not sl:IsLevelLoaded()) or (wantVisible and not sl:IsLevelVisible()) then
+                pending = pending + 1
+            end
+        end)
+    end)
+    return pending, total
+end
+
 -- The level prefix and sublevel suffix of a streamed package, e.g. /LS104_Townsquare/Maps/LS104_design
 -- -> "LS104", "design". Anything that isn't an LS### sublevel (GlobalPersistentLevel, LS104_ART_MASTER)
 -- comes back nil.
