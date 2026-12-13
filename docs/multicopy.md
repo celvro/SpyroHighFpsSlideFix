@@ -66,11 +66,23 @@ Windows asks "allow on public and private networks?" the first time an exe at a 
 .\tools\Add-GameCopyFirewallRules.ps1 -RemoveOthers
 ```
 
+Which socket: a copy holds `udp 0.0.0.0:11111` (plus a loopback-only TCP listener, which needs no permission) from its launch, and neither `-nosteam` nor `-nomessaging -nosteam` removes it (`tools\tests\game\multicopy_nolisten.ps1`: the copy stays up and scans fine with either, the socket stays). The install, started by Steam, holds `udp 0.0.0.0:27015` (Steam's game-server port) and ~30 more UDP ports instead. So the prompt cannot be avoided with a launch switch; a rule per copy path is the fix.
 It adds an inbound **Block** rule for copies `a`..`h` (both exes; `-Names` for others), replaces the rules the prompts made for those paths, and with `-RemoveOthers` deletes the rules left by experiment copies that no longer exist. Outgoing traffic (Steam) and the install's own rules are untouched. `New-GameCopy.ps1` warns when the copy's exe has no rule. Sessions cannot do this themselves: firewall rules need administrator.
 
 ## How many at once
 
-MAX_RESULTS
+`tools\tests\game\multicopy_max.ps1` (exclusive test, 2026-12-13) caps the coordinator's game at 30, then starts copies one at a time into LS102 at 30 and measures every game's framerate over the same 10 s after each:
+
+| Games | FPS at cap 30 | Free RAM | Games' working set |
+|---|---|---|---|
+| 1 | 30.1 | 15.5 GB | 1.8 GB |
+| 2 | 30, 30 | 14.0 GB | 3.1 GB |
+| 3 | 30.2, 29.9, 29.9 | 13.0 GB | 4.3 GB |
+| 4 | 30.1, 29.8, 30.1, 29.8 | 11.5 GB | 5.7 GB |
+| 5 | 29.9, 30, 30, 30, 30 | 10.2 GB | 7.0 GB |
+| 6 | 30.1, 30.1, 30.1, 30.1, 29.8, 30.1 | 8.8 GB | 8.3 GB |
+
+**Six games (the install and five copies) all hold 30**, every copy reached its level 20 s after launch and all lived past the 75 s DRM check (`build\multicopy\max_20261213_005107.png`: five tiles plus the main game). The test stopped at the five copy names it had, not at a limit. Each game takes ~1.3 GB of RAM, so this 32 GB machine has room for a few more; the five default tiles (right column, bottom row) fill the screen around a 1280x688 main window. The test only stood still in a level: tests that restart and load levels at the same time compete for the disk and CPU (the 2-game bench above lost a few seconds per test), so how far the speed-up scales past two is not measured.
 ## Coordinator slots
 
 ```powershell
