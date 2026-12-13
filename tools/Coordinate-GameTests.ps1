@@ -113,6 +113,15 @@ function Restart-WithCheckout([string] $checkout) {
 # after a plain restart) with travelling=false swapping=false.
 function Wait-LevelSettled([string] $level, [int] $timeoutSeconds = 120) {
     $probe = Join-Path $PSScriptRoot 'Invoke-Probe.ps1'
+    # A probe with the `settle` command (2026-12-13, docs/restart-loop.md) judges this itself every 0.2 s: the
+    # level loaded and streamed in, no travel, swap, resume, cutscene or text box, for 1.5 s (it presses through
+    # a cutscene with a real Space). 1.6-1.8 s instead of >= 12 s of state answers. An older checkout's probe
+    # answers "unknown command" and gets the loop below.
+    $text = (@(& $probe "settle$(if ($level) { " level=$level" }) timeout=$timeoutSeconds" -Timeout ($timeoutSeconds + 15) -Quiet 2>&1 | ForEach-Object { "$_" }) -join ' ').Trim()
+    if ($LASTEXITCODE -eq 0) { Log "  $text"; return }
+    if ($text -notmatch 'unknown command') {
+        throw "the level did not settle$(if ($level) { " in $level" }): $text, so the test did not run"
+    }
     $want = if ($level) { "level=$level " } else { 'level=LS\d+ ' }
     $deadline = (Get-Date).AddSeconds($timeoutSeconds)
     $settled = 0; $last = ''
@@ -203,7 +212,7 @@ function Invoke-Request($request) {
     New-Item -ItemType Directory -Force $doneDir | Out-Null
     $out = Join-Path $doneDir 'output.txt'
     $started = Get-Date
-    $status = 'error'; $exitCode = $null; $note = $null; $deployed = $null
+    $status = 'error'; $exitCode = $null; $note = $null; $deployed = $null; $scriptStarted = $null
     try {
         Log "test $id ($($request.worker)$(if ($request.exclusive) { ', exclusive' })): $($request.script)"
         Restart-WithCheckout $request.checkout
@@ -219,6 +228,7 @@ function Invoke-Request($request) {
         $argList = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$($request.script)`"") +
             @($request.arguments | ForEach-Object { if ($_ -match '\s') { "`"$_`"" } else { $_ } })
         $errFile = "$out.stderr"
+        $scriptStarted = Get-Date   # for tools\Measure-GameTestTimes.ps1
         $p = Start-Process powershell.exe -ArgumentList $argList -WorkingDirectory $request.checkout -NoNewWindow `
             -RedirectStandardOutput $out -RedirectStandardError $errFile -PassThru
         # Without touching the handle now, Windows PowerShell never reports the exit code.
@@ -299,6 +309,7 @@ function Invoke-Request($request) {
         status = $status; exitCode = $exitCode; note = $note
         slot = $SlotName; gameDir = $GameDir; exclusive = [bool] $request.exclusive; deployed = $deployed
         started = $started.ToString('o'); seconds = [math]::Round(((Get-Date) - $started).TotalSeconds, 1)
+        scriptStarted = if ($scriptStarted) { $scriptStarted.ToString('o') } else { $null }
     })
     Log "  -> $id $status$(if ($exitCode -ne $null) { " (exit $exitCode)" })"
 }

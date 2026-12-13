@@ -61,12 +61,52 @@ if ($GameCopy -and $ViaSteam) { throw "-ViaSteam starts the Steam install, not t
 # failed launch while the install ran, 2026-12-12, docs/multicopy.md), so it needs no long settle.
 if ($GameCopy -and -not $PSBoundParameters.ContainsKey('SteamSettle')) { $SteamSettle = 3 }
 
+# Steam logs in logs\gameprocess_log.txt when it stops tracking each of the game's processes, "AppID 996580 no
+# longer tracking PID <pid>", about 9 s after the process has gone; a launch before that lands in Steam's "Game
+# already running" window and one after it works (seen 5-6 s after, 2026-12-13, docs/restart-loop.md). Game
+# copies are tracked under the same app id, so the line to wait for is the closed processes' own, not "Remove
+# 996580 from running list", which only comes once every copy is gone. The fixed -SteamSettle is the fallback
+# when the log cannot be read (at most -SteamSettle + 10 s either way). A copy keeps its short fixed settle.
+$steamLog = Join-Path (Split-Path (Split-Path (Split-Path $GameDir))) 'logs\gameprocess_log.txt'
+$STEAM_MARGIN = 1.0
+# How many of $pids Steam has not yet logged as no longer tracked, or -1 if the log is unreadable.
+function Get-SteamStillTracked([int[]] $pids) {
+    if (-not (Test-Path -LiteralPath $steamLog)) { return -1 }
+    try {
+        $fs = [IO.File]::Open($steamLog, 'Open', 'Read', 'ReadWrite')
+        try {
+            $fs.Seek([Math]::Max(0, $fs.Length - 65536), 'Begin') | Out-Null
+            $tail = (New-Object IO.StreamReader($fs)).ReadToEnd()
+        } finally { $fs.Close() }
+    } catch { return -1 }
+    return @($pids | Where-Object { $tail -notmatch "AppID $AppId no longer tracking PID $_\b" }).Count
+}
+function Wait-SteamRelease([int[]] $pids) {
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    if ($GameCopy -or -not $pids -or (Get-SteamStillTracked $pids) -lt 0) {
+        Write-Host "Waiting ${SteamSettle}s for Steam to release the game session..."
+        Start-Sleep -Seconds $SteamSettle
+        return
+    }
+    Write-Host 'Waiting for Steam to stop tracking the game (logs\gameprocess_log.txt)...'
+    while ((Get-SteamStillTracked $pids) -gt 0) {
+        if ($sw.Elapsed.TotalSeconds -gt $SteamSettle + 10) {
+            Write-Warning "Steam still tracks the game after $([int] $sw.Elapsed.TotalSeconds) s; starting anyway."
+            return
+        }
+        Start-Sleep -Milliseconds 250
+    }
+    Start-Sleep -Seconds $STEAM_MARGIN
+    Write-Host ("Steam let go after {0:N1} s." -f $sw.Elapsed.TotalSeconds)
+}
+
 # Closing the game sometimes faults in Steam's crashhandler64.dll on the way out, which looks like a crash
 # to tools\Watch-Game.ps1; this stamp tells it the restart was meant.
 $stamp = Join-Path $probeDir 'restart.stamp'
 Set-Content -Path $stamp -Value (Get-Date -Format o) -Encoding ascii
 
 $running = @(Get-GameProcesses)
+$closedPids = @($running | ForEach-Object Id)
 if ($running) {
     foreach ($p in $running) {
         Write-Host "Closing $($p.ProcessName) (pid $($p.Id))..."
@@ -87,10 +127,10 @@ if ($running) {
 # The exe asks Steam to launch it, and Steam keeps the game marked as running for a while after the
 # process is gone; launching in that window fails with "Game already running" and nothing starts. So wait
 # for the processes to disappear and then give Steam time to let go.
-while (@(Get-GameProcesses).Count) { Start-Sleep -Seconds 1 }
-Write-Host "Waiting ${SteamSettle}s for Steam to release the game session..."
-Start-Sleep -Seconds $SteamSettle
+while (@(Get-GameProcesses).Count) { Start-Sleep -Milliseconds 250 }
+# The deploy goes first: the processes are gone, and the wait for Steam usually covers it.
 if ($WhileClosed) { & $WhileClosed }
+Wait-SteamRelease $closedPids
 
 $note = Join-Path $probeDir 'resume.txt'
 function Set-ResumeArmed {
@@ -222,14 +262,15 @@ if ($direct) {
         $scanDeadline = (Get-Date).AddSeconds(60)
         $scanned = $false
         while ((Get-Date) -lt $scanDeadline) {
-            Start-Sleep -Seconds 3
+            Start-Sleep -Milliseconds 500
             if (-not (Test-Path $log)) { continue }
             if (Select-String -Path $log -Pattern 'PS scan successful' -Quiet) { $scanned = $true; break }
         }
         if ($scanned) { break }
+        $scanPids = @(Get-GameProcesses | ForEach-Object Id)
         Get-GameProcesses | Stop-Process -Force -ErrorAction SilentlyContinue
-        while (@(Get-GameProcesses).Count) { Start-Sleep -Seconds 1 }
-        Start-Sleep -Seconds $SteamSettle
+        while (@(Get-GameProcesses).Count) { Start-Sleep -Milliseconds 250 }
+        Wait-SteamRelease $scanPids
         Set-ResumeArmed
         if ($GameCopy) {
             if ($scanTry -eq $attempts) { throw "UE4SS found none of its patterns in $attempts launches of the copy (the game code stayed encrypted)." }
@@ -252,7 +293,7 @@ $before = if (Test-Path $log) { (Get-Content $log | Measure-Object -Line).Lines 
 $deadline = (Get-Date).AddSeconds($Wait)
 Write-Host "Waiting up to $Wait s for the level..."
 while ((Get-Date) -lt $deadline) {
-    Start-Sleep -Seconds 5
+    Start-Sleep -Seconds 1
     if (-not (Test-Path $log)) { continue }
     $all = Get-Content $log
     $new = if ($all.Count -lt $before) { $all } else { $all | Select-Object -Skip $before }
