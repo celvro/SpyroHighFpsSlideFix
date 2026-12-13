@@ -23,7 +23,7 @@ $copiesRoot = if ($env:SPYRO_COPIES_ROOT) { $env:SPYRO_COPIES_ROOT } else { 'C:\
 $stamp = Get-Date -Format yyyyMMdd_HHmmss
 $outRoot = Join-Path $RepoRoot "build\multicopy\bench_$stamp"
 New-Item -ItemType Directory -Force $outRoot | Out-Null
-function Say([string] $t) { [Console]::WriteLine("[{0:HH:mm:ss}] {1}" -f (Get-Date), $t) }
+function Say([string] $t) { [Console]::WriteLine(("[{0:HH:mm:ss}] {1}" -f (Get-Date), $t)) }
 
 $mainState = (@(& $probe state -Quiet 2>&1) -join ' ')
 $mainCap = if ($mainState -match 'cap=(\d+)') { $Matches[1] } else { '0' }

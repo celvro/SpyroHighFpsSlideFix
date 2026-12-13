@@ -228,23 +228,27 @@ if (-not $Window) {
         # A third of the primary screen each (640x360 on 1920x1080): down the right column, then along the
         # bottom row, leaving the top-left two thirds to the install's game; then cascading.
         Add-Type -AssemblyName System.Windows.Forms
-        $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-        $tw = [int]($screen.Width / 3); $th = [int]($screen.Height / 3)
+        $area = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+        $tw = [int]($area.Width / 3); $th = [int]($area.Height / 3)
+        $x2 = $area.X + 2 * $tw; $y1 = $area.Y + $th; $y2 = $area.Y + 2 * $th
         $tiles = @(
-            "$(2 * $tw),0,$tw,$th", "$(2 * $tw),$th,$tw,$th", "$(2 * $tw),$(2 * $th),$tw,$th",
-            "0,$(2 * $th),$tw,$th", "$tw,$(2 * $th),$tw,$th") + @(1..12 | ForEach-Object { '{0},{1},{2},{3}' -f (40 * $_), (40 * $_), $tw, $th })
+            "$x2,$($area.Y),$tw,$th", "$x2,$y1,$tw,$th", "$x2,$y2,$tw,$th",
+            "$($area.X),$y2,$tw,$th", "$($area.X + $tw),$y2,$tw,$th") + @(1..12 | ForEach-Object { '{0},{1},{2},{3}' -f (40 * $_), (40 * $_), $tw, $th })
         $Window = $tiles | Where-Object { $taken -notcontains $_ } | Select-Object -First 1
     }
 }
 $win = @($Window -split ',' | ForEach-Object { [int]$_.Trim() })
+# -WinX/-WinY/-ResX/-ResY place and size the game's client area, not the window: inside the tile, leave room
+# for the frame (8 px each side) and the title bar (31 px), as measured on Windows 11 at 100% scaling.
+$client = @(($win[0] + 8), ($win[1] + 31), ($win[2] - 16), ($win[3] - 39))
 if ($win.Count -ne 4) { throw "-Window must be x,y,width,height (got '$Window')." }
 $userSettings = Join-Path $savedDir 'Config\WindowsNoEditor\GameUserSettings.ini'
 New-Item -ItemType Directory -Force (Split-Path -Parent $userSettings) | Out-Null
 $lines = New-Object System.Collections.Generic.List[string]
 if (Test-Path -LiteralPath $userSettings) { $lines.AddRange([string[]](Get-Content -LiteralPath $userSettings)) }
 $want = [ordered]@{ FullscreenMode = '2'; LastConfirmedFullscreenMode = '2'; PreferredFullscreenMode = '2'
-    ResolutionSizeX = "$($win[2])"; ResolutionSizeY = "$($win[3])"
-    LastUserConfirmedResolutionSizeX = "$($win[2])"; LastUserConfirmedResolutionSizeY = "$($win[3])" }
+    ResolutionSizeX = "$($client[2])"; ResolutionSizeY = "$($client[3])"
+    LastUserConfirmedResolutionSizeX = "$($client[2])"; LastUserConfirmedResolutionSizeY = "$($client[3])" }
 $section = $lines.IndexOf('[/Script/Engine.GameUserSettings]')
 if ($section -lt 0) { $lines.Insert(0, '[/Script/Engine.GameUserSettings]'); $lines.Insert(1, ''); $section = 0 }
 foreach ($k in $want.Keys) {
@@ -258,7 +262,7 @@ $info = [ordered]@{
     name     = $Name
     source   = $install
     savedDir = $savedDir
-    args     = @("-saveddirsuffix=$Name", '-windowed', "-ResX=$($win[2])", "-ResY=$($win[3])", "-WinX=$($win[0])", "-WinY=$($win[1])")
+    args     = @("-saveddirsuffix=$Name", '-windowed', "-ResX=$($client[2])", "-ResY=$($client[3])", "-WinX=$($client[0])", "-WinY=$($client[1])")
     window   = ($win -join ',')
     created  = (Get-Date -Format o)
 }
