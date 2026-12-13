@@ -35,19 +35,22 @@ Notes from the measurement:
 
 ## What changed
 
-1. **Menu (probe, `lib/resume.lua`).** No fixed wait: the title is checked every 0.1 s and Continue pressed as
-   soon as `UI_Title.active` (set by its `OnLoadGameAsyncCompleteFn` once the buttons exist) and the front-end
-   world has no sublevels streaming (at most 5 s); the game is picked as soon as `UI_Main` takes it. Title up
-   3.1 s after the resume arms, Continue 1.0 s later, game picked at 4.2 s (was 8.0 s). Each step is logged
-   with its time (`resume: title screen up after`, `resume: Continue after`, `resume: picked game ... (shown: ...)`,
-   `resume: loading N s: ...` every 5 s).
-   - One quick Spyro 1 load (4 s) pressed at 4.2 s ended with a front-end screen still drawn over the level
-     (`resume: the menu is still up after 20 checks`), and the coordinator's later swap to Spyro 2 then waited
-     for a title screen that never came (test `20261212_235222_373`). Not seen in 20+ runs at 8 s. Continue now
-     also waits for the front-end world's streaming, and the "still up" line names the screens (see Results).
-2. **Loading budgets (probe, experiment).** Between the game pick and Spyro standing in the level the resume
-   raises `s.AsyncLoadingTimeLimit`, `s.LevelStreamingActorsUpdateTimeLimit` and `s.PriorityAsyncLoadingExtraTime`
-   to 200 ms and puts back the values it read (`GetConsoleVariableFloatValue`) once he is there (see Results).
+1. **Menu (probe, `lib/resume.lua`).** No fixed 8 s wait: the title is checked every 0.1 s, it is drawn 3.1 s
+   after the resume arms, and takes Continue (`UI_Title.active`, set by its `OnLoadGameAsyncCompleteFn` once the
+   buttons exist) 1.0 s later; the game is picked as soon as `UI_Main` takes it (0.1 s). Each step is logged with
+   its time (`resume: title screen up after`, `resume: Continue after`, `resume: picked game ... (shown: ...)`,
+   `resume: loading N s: ...` every 5 s, and `the menu is still up ... (<screens>)`).
+   - **Pressed as soon as possible (Continue at 4.1 s), 1 of 10 runs went wrong:** a 4 s Spyro 1 load ended with
+     a front-end screen still drawn over the level (`resume: the menu is still up after 20 checks`), and the
+     coordinator's swap to Spyro 2 then waited 2 min for a title screen that never came (test
+     `20261212_235222_373`, status error). Never seen in 25+ runs at the old 8 s. Which screen it was is unknown
+     (the line names them since). The front-end world has no streaming levels (0 of 0) at that point, so that
+     is not the signal. **So the title is now held 3 s after it is drawn (Continue at ~6.1 s):** 4 of 4 queued runs (3 Spyro 1, 1 Spyro 2, `fastloop-hold`, 2026-12-13) logged "the menu is gone" right after the level, and the menu phase is 8.0-8.6 s, still ~2.5 s under the old fixed wait.
+2. **Loading budgets: tried and dropped.** Raising `s.AsyncLoadingTimeLimit`, `s.LevelStreamingActorsUpdateTimeLimit`
+   and `s.PriorityAsyncLoadingExtraTime` to 200 ms between the game pick and Spyro standing in the level left
+   Spyro 2's load where it was (LS213: 30.9 s from the pick, against 25-33 s without; LS102 3.6 s either way).
+   `GetConsoleVariableFloatValue` also answered nothing for those names. Spyro 2's load is not bound by those
+   per-frame budgets.
 3. **Settle (probe `settle` command, coordinator).** `settle [level=LS###] [quiet=1.5] [skip=0] [timeout=180]`
    answers `done` once, continuously for `quiet` seconds, the resume, travel and swap are finished, Spyro is in
    the level, no streaming level is still wanted-but-not-loaded/shown (`levels.pending`), he is not falling, and
@@ -111,4 +114,29 @@ from a checkout of `main` (before) and from this branch (after), back to back on
 still `main`'s, so the after runs have the probe's changes (menu) but not items 3 and 5, which only take effect
 once the coordinator runs this branch's tools; those are given from their own measurements.
 
-RESULTS_TABLE
+Per step, medians (`tools/Measure-GameTestTimes.ps1 -Id *fastloop*`):
+
+| step | before (3 runs) | after, probe changes only (10 runs) | after, with this branch's coordinator (projected) |
+|---|---|---|---|
+| close (incl. Steam) | 20.4 | 19.9 | ~15 (Steam's release line ~10 s + 1 s instead of 15 s, deploy inside that wait) |
+| ue4ss | 10.6 | 9.8 | same |
+| menu | 10.9 | **6.7** (4.1 s Continue; 3 s title hold: 8.0-8.6, 4 of 4 runs clean) | same |
+| load, Spyro 1 / Spyro 2 | 3.8 / 31.4 | 3.7 / 25-33 | same |
+| settle after the restart | 13-16 (three state answers 4 s apart) | same (`main`'s coordinator) | **1.6-1.8** (`settle`, measured) |
+| settle after a travel or swap | 13-16 again | same | 1.6-1.8 again |
+| **before the script, no swap/travel, Spyro 1 / Spyro 2** | ~60 / ~87 | **55 / 80** (797, 916, 163, 538 / 859) | **~37 / ~63** |
+
+The three tests, whole run (`result.json` seconds; which level the restart resumed into depends on the test
+before it, so a swap or a travel to `-Level` adds to some):
+
+| test | before | after (probe only) |
+|---|---|---|
+| LS102 bench (resumed in Spyro 2, swap) | 131.6 (`080`) | 114.9 (`317`) |
+| LS213 bench | 116.4 (`197`, resumed LS102, swap) | 120.5 (`752`, resumed LS102, swap + a 40 s travel) / 107.3 (`859`, resumed LS213) |
+| LS224 bench | 148.2 (`255`, resumed LS213, travel) | 90.6 (`426`, resumed LS102, swap) |
+| LS102 bench, resumed LS102 (no swap) | - | 90.3 / 89.6 / 90.8 / 90.0 |
+
+What is left, per test: ~10 s for the engine and UE4SS, the Spyro 2 level load (~30 s, the content itself), ~4 s
+of Steam beyond the process exit plus the close, ~6 s of menu. The rest of a test's time is its replays: trim them
+(`from=`/`to=`) to the part a test checks. A further cut would be not restarting at all between tests from the
+same checkout (the deploy only matters when the checkout changes), which is the coordinator's call.
