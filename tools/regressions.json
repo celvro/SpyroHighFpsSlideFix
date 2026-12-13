@@ -61,6 +61,37 @@
         { "kind": "spyroGap", "at": 3.0, "max": 25, "why": "fixed runs match 30 FPS within ~15 units at 3.0 s" }
       ]
     },
+    {
+      "name": "falling-rocks",
+      "fix": "rockfall.lua (FIX_FALLING_ROCKS)",
+      "doc": "docs/findings/dino-mines-rocks.md",
+      "switch": "FIX_FALLING_ROCKS",
+      "probe": {
+        "level": "LS332",
+        "setup": [ "tickwatch class=BP_CES3332_FallingRock_Base_C goto=800 seconds=0" ],
+        "measure": "tickwatch class=BP_CES3332_FallingRock_Base_C comp=DefaultSceneRoot what=relloc call=TriggerAvalanche forcetick=1 seconds=3.5"
+      },
+      "what": "Dino Mines: Spyro 800 units from the first rock row, the nearest rock's TriggerAvalanche called; its fall speed while it moves (no replay: the avalanche box is walked into, and a rock touching Spyro resets the tunnel)",
+      "harness": { "field": "activePerSec", "expect": 390, "tolerance": 0.05, "why": "13 units per tick at 30 FPS: 390 u/s (dino-mines-rocks.md)" },
+      "checks": [
+        { "kind": "probeValue", "field": "activePerSec", "maxRatio": 1.1, "why": "fall speed while moving: 390 u/s at 30, 4049 at 314 unfixed (x10.4); fixed matches 30 (dino-mines-rocks.md)" }
+      ]
+    },
+    {
+      "name": "rocket-camera",
+      "fix": "balloon.lua (FIX_BALLOON_CAMERA_SPIN), S3RocketTransporter_C",
+      "doc": "docs/findings/balloon-camera.md",
+      "switch": "FIX_BALLOON_CAMERA_SPIN",
+      "probe": {
+        "level": "LS319",
+        "measure": "tickwatch class=S3RocketTransporter_C comp=SpringArm_0 what=relrot start=Timeline_0_0 forcetick=1 seconds=3"
+      },
+      "what": "Evening Lake home: Moneybags' rocket's camera timeline started by hand, the spring arm's yaw rate (no replay: the ride is a cutscene and a load)",
+      "harness": { "field": "absPerSec", "expect": 15, "tolerance": 0.05, "why": "0.5 deg per tick at 30 FPS: 15 deg/s (balloon-camera.md)" },
+      "checks": [
+        { "kind": "probeValue", "field": "absPerSec", "maxRatio": 1.1, "why": "arm yaw rate: 15 deg/s at 30, 142.3 at 285 unfixed (x9.5); fixed matches 30 (balloon-camera.md)" }
+      ]
+    },
 
     { "name": "wall-slide", "fix": "walking.lua (FIX_WALL_SLIDE)", "doc": "docs/findings/charge-wall-stall.md",
       "needsTake": "Stone Hill or any level: charge along a wall at a shallow angle for 2-3 s, then charge head-on into a wall. 30 FPS.",
