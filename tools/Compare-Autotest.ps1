@@ -15,6 +15,12 @@
 .PARAMETER Path
     The CSV. Without it, the newest autotest_*.csv in the deployed probe folder.
 
+.PARAMETER OutCsv
+    Also write one row per stop (level, stop, script) with the category the report put it in -- crossed
+    or single (a finding), fought (held back by the hit count), wandered, granular, quiet, still,
+    unmeasured or nofloor -- and the numbers behind it. tools/Compare-Tours.ps1 reads it to compare two
+    tours without parsing this report.
+
 .EXAMPLE
     .\tools\Compare-Autotest.ps1 -Tolerance 20
 #>
@@ -24,7 +30,8 @@ param(
     [int] $Baseline = 30,
     [int] $Top = 40,
     [double] $FloorFactor = 3,
-    [string] $Anims
+    [string] $Anims,
+    [string] $OutCsv
 )
 
 $ErrorActionPreference = 'Stop'
@@ -383,6 +390,32 @@ if ($floorOf.Count -eq 0) {
         Write-Host (("{0} stop(s) have no floor (the repeat pass never played them) and are not " +
             'ranked: {1}') -f $unmeasured.Count, (($spots | Select-Object -First 12) -join ', '))
     }
+}
+
+# The same verdicts as a table, one row per stop, for tools/Compare-Tours.ps1. The category is decided by
+# exactly the tests above, in the same order, so a stop's row says which part of the report it is in.
+if ($OutCsv) {
+    $export = foreach ($row in @($graded) + @($still) + @($unmeasured)) {
+        $cat = $(
+            if ($null -eq $row.Floor) { $(if ($floorOf.Count -eq 0) { 'nofloor' } else { 'unmeasured' }) }
+            elseif ($row.BaseMove -lt $MIN_BASE_MOVE) { 'still' }
+            elseif ($row.Least -gt $floorUnits -and $row.Least -gt ($row.Floor * $FloorFactor)) {
+                if ($row.Spread -gt ($AGREE * $row.Least)) { 'wandered' }
+                elseif ($row.Fought) { 'fought' }
+                elseif ($row.Fast -ge 2) { 'crossed' }
+                else { 'single' }
+            }
+            elseif ($row.Least -gt $Tolerance -and $row.Least -gt ($row.Floor * $FloorFactor)) { 'granular' }
+            else { 'quiet' })
+        [pscustomobject] @{
+            Level = $row.Level; Stop = $row.Stop; Script = $row.Script; Note = $row.Note
+            Category = $cat; Caps = $row.Caps; Fast = $row.Fast; BaseMove = $row.BaseMove
+            Floor = $row.Floor; Least = $row.Least; Worst = $row.Worst; Spread = $row.Spread
+            Hits = $row.Hits; FloorUnits = [math]::Round($floorUnits, 1)
+        }
+    }
+    @($export) | Sort-Object Level, Stop, Script | Export-Csv -Path $OutCsv -NoTypeInformation -Encoding UTF8
+    Write-Host "Wrote $(@($export).Count) stop verdict(s) to $OutCsv"
 }
 
 $bad = $results | Where-Object { $_.MaxDist -gt $Tolerance }

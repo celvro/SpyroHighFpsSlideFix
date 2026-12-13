@@ -20,6 +20,11 @@
     strolled off gives a large move distance with nothing wrong. Read this as a screen for stops worth
     looking at (and re-running), not as a verdict; tools/Compare-Animtest.ps1 is the controlled measurement.
 
+.PARAMETER OutCsv
+    Also write one row per stop and character (level, stop, script, who) with its category -- finding,
+    quiet (inside the repeat passs own share) or unmeasured (no repeat pass) -- and the shares behind
+    it. tools/Compare-Tours.ps1 reads it to compare two tours without parsing this report.
+
 .PARAMETER Path
     The CSVs, wildcards allowed. Without it, the newest autotest_anims_*.csv in the deployed probe
     folder. A whole run is several files, one per game segment: pass them all.
@@ -37,7 +42,8 @@ param(
     [double] $PosTolerance = 0.05,
     [double] $MoveTolerance = 10,
     [int] $Baseline = 30,
-    [int] $Top = 40
+    [int] $Top = 40,
+    [string] $OutCsv
 )
 
 $ErrorActionPreference = 'Stop'
@@ -232,14 +238,14 @@ foreach ($r in $results) {
     $byStop[$k] += $r
 }
 $anim = @()
+$verdicts = @()
 foreach ($k in $byStop.Keys) {
     $fast = $byStop[$k]
-    if (-not $floorOf.ContainsKey($k)) { continue }    # the repeat pass never played it: unmeasured
-    $floor = $floorOf[$k]
+    $measured = $floorOf.ContainsKey($k)               # the repeat pass never played it: unmeasured
+    $floor = $(if ($measured) { $floorOf[$k] } else { $null })
     $least = ($fast | Measure-Object Differ -Minimum).Minimum
-    if ($least -le $floor + 10) { continue }           # inside what the same framerate does to itself
     $caps = @($fast | ForEach-Object { $_.Cap } | Sort-Object -Unique)
-    $anim += [pscustomobject] @{
+    $row = [pscustomobject] @{
         Stop = $fast[0].Stop; Script = $fast[0].Script; Who = $fast[0].Who; Class = $fast[0].Class
         Caps = $caps -join '/'
         Floor = $floor
@@ -251,6 +257,18 @@ foreach ($k in $byStop.Keys) {
                   else { "{0}pp" -f (($fast | Measure-Object Differ -Maximum).Maximum - $least) })
         Drift = $fast[0].Drift
     }
+    # Inside what the same framerate does to itself is quiet; the rest is a finding.
+    $cat = $(if (-not $measured) { 'unmeasured' } elseif ($least -le $floor + 10) { 'quiet' } else { 'finding' })
+    if ($cat -eq 'finding') { $anim += $row }
+    $verdicts += [pscustomobject] @{
+        Level = $fast[0].Level; Stop = $fast[0].Number; Script = $row.Script; Who = $row.Who
+        Class = $row.Class; Category = $cat; Caps = $row.Caps; Fast = $caps.Count
+        Floor = $floor; Least = $least; Worst = $row.Worst; Agree = $row.Agree; Drift = $row.Drift
+    }
+}
+if ($OutCsv) {
+    $verdicts | Sort-Object Level, Stop, Script, Who | Export-Csv -Path $OutCsv -NoTypeInformation -Encoding UTF8
+    Write-Host "Wrote $($verdicts.Count) stop/character verdict(s) to $OutCsv"
 }
 Write-Host ''
 Write-Host (("ANIMATION FINDINGS: {0} of {1} stop/character pairs play something the baseline did not, " +
