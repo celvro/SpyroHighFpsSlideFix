@@ -60,6 +60,67 @@ the take), unless marked absolute.
 
 Add `"all": true` to a check to judge the 30 FPS run with it too (absolute checks only make sense there).
 
+| kind | fields | measures |
+|---|---|---|
+| `actorStartsT90` | `class`, `minPeak`, `max`, `maxRatio` | unpaired, for AI that does not repeat across caps (bosses): the median t90 of every move from a standstill reaching `minPeak`, for the class, in this run; `max` absolute, `maxRatio` against the same median at 30 |
+| `probeValue` | `min`, `max`, `ratioMin`, `ratioMax`, `maxDiff` | a probe entry's number (below): absolute (`min`/`max`) and/or against the 30 FPS value (ratio, difference) |
+
+## Probe entries (`"probe"`, added 2026-12-13)
+
+Fixes on level actors, assets or effects leave nothing in Spyro's trace or the character trace. Their entries
+name a measurement of the probe's `regress` command (`ue4ss/DevMods/SpyroFpsProbe/Scripts/tools/regress.lua`)
+instead of a take: `{ "measure", "level", "args", "timeout", "fresh", "before" }`. The suite gets into `level`,
+then for each cap sets it, waits 3 s and runs `regress <measure> <args>`, which answers `value=<number> ...`
+measured frame by frame in the game thread. `before` (commands separated by `;`) runs first at every cap, and
+`fresh` is a level to travel to and back from, for a fresh load (a fight or quest state a replay reset cannot
+put back). A measure given `take=<id>` plays that take itself and measures during it.
+
+| measure | level | what | 30 FPS / fixed vs unfixed |
+|---|---|---|---|
+| `barrel` | LS314 | PandaRock1 rolled from Lua, Spyro beside it; capsule yaw rate | 300 deg/s vs 3184 |
+| `laser` | LS321 | roof laser aimed at the clubber rhynoc from Lua; first hit to LaserDamage 10 (it dies at 30, so it survives the next cap) | ~0.3 s vs ~10x faster |
+| `druid` | LS114 | Energize notify time of the green druid's up-cast montage | 0.24986 vs 0.25089 |
+| `flame` | any | the flame muzzle emitter's StartVelocity (the fix scales it by (1/30)/dt) | ratio ~cap/30 vs 1 |
+| `dust` | take | dust effects that emit per grounded charge second during a charge take | ~30 vs the framerate |
+| `sand` | LS305 | B11 switched off with its own `ChangeState`, B12's drop time | 0.87 s vs 0.27 |
+| `nan` | LS101 | the gem thief's anim `Speed` set to NaN; time until it is a number | < 0.25 s vs never |
+| `camera` | take | camrepro's cold 33 deg preset inside a charge-only take with the camera free; gap after 3 s | caught up vs ~82 deg |
+| `dragon` | take | mean horizontal link between fire-dragon segments at head speed 650+ | ~60 vs ~13 |
+| `gulp` | LS219 fresh | W and Space as real keys start the fight; Gulp's top speed over 30 s | 196-442 vs <= 141 |
+| `readjust` | LS301 fresh | egg-reset (saved), scripted head bash; time to the quest walk's spot | ~1.0-1.5 s vs ~5.5 |
+
+`regress` acts on level actors and assets through Lua (switching a laser on, rolling a rock, dropping a block):
+never on HUD or dialogue widgets. Spyro's own inputs are a replay's, real keys, or his input component's events.
+
+## Takes in the repo (`tools\takes\`)
+
+Takes used to live only in the deployed probe folder. The suite now copies `replay_<id>_inputs.csv` and
+`_ref.csv` from `tools\takes\` into the probe folder when it lacks them and adds the take to
+`replay_takes.txt`, so a game copy or a fresh install can run the whole suite. Keep a copy of every take the
+manifest names there.
+
+**Hand-written takes** (`tools\New-ReplayTake.ps1`): an input script such as `'1; 1.2:ly=0.3; 1; 2:ly=1,charge'`
+(seconds, then the inputs held) on a known start spot. They have no recording: the suite keeps the first
+30 FPS run as `_ref.csv` (in the probe folder and in `tools\takes\`, to be committed) and judges a second
+30 FPS run against it as the harness. Keep sticks on an axis for walk-offs from rest: an off-axis start hits the
+8-way snap that is decided per frame and not fixed (`sliding-walking.md`), which would fail with the fix on.
+
+## Takes to record by hand
+
+`tools\Record-RegressionTakes.ps1 [names]` walks through them in one sitting: it pauses the coordinator (and
+waits for the running test), travels to each level in game order, sets 30 FPS and prints what to play; Home
+starts and stops each take, and the script copies it into `tools\takes\` and lists the ids at the end.
+
+| name | level | play | covers |
+|---|---|---|---|
+| `wall-slide` | LS204 | charge along a wall at a shallow angle 2-3 s, then head-on into a wall | `FIX_WALL_SLIDE` |
+| `lava-lizard` | LS212 | Home just before starting the orb mission, start it, stand still ~15 s | `FIX_LIZARD_STEPS` |
+| `buzz` | LS308 | Home just before the fight, ~40 s of it, dodging | `FIX_BUZZ_CHARGE_RUN`, `FIX_SHEILA_BUZZ_WALK` |
+| `fire-dragon` | LS322 | Home just before the fight, start it, watch a dragon ~15 s | `FIX_DRAGON_SEGMENTS` |
+
+Not coverable yet: `balloon-camera` (the ride starts from a FreeLook conversation, which replays never send,
+and ends in a level transition) and the mouse half of `charge-turn` (a replay writes the stored right stick the
+mouse fix computes, so it bypasses the fix).
 ## Adding an entry
 
 1. **Record a take** that goes straight at the fix, at 30 FPS, from a fresh level entry (`level-replay`
