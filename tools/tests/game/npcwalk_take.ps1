@@ -16,6 +16,15 @@ param(
     [string] $Pick = ''                       # a particular character's name; default the nearest
 )
 $ErrorActionPreference = 'Stop'
+# The coordinator hands a bash-quoted argument list over as one comma string: 'Spearmen,1200,15,1.5'.
+if ($Target -match ',') {
+    $parts = $Target -split ','
+    $Target = $parts[0]
+    if ($parts.Count -gt 1) { $Distance = [double]$parts[1] }
+    if ($parts.Count -gt 2) { $Seconds = [double]$parts[2] }
+    if ($parts.Count -gt 3) { $Walk = [double]$parts[3] }
+    if ($parts.Count -gt 4) { $Replay = ($parts[4..($parts.Count - 1)] | Where-Object { $_ -notmatch '^[A-Za-z]' }) -join ',' }
+}
 $probe = "$PSScriptRoot\..\..\Invoke-Probe.ps1"
 function P([string] $command, [int] $timeout = 60) {
     $out = & $probe $command -Timeout $timeout 2>&1 | Out-String
