@@ -47,9 +47,10 @@ local checked = false
 -- stretch and put back to what they were when he is there (or the resume gives up). Experiment 2026-12-13
 -- (docs/restart-loop.md): whether Spyro 2's ~25-31 s load is bound by these budgets.
 local LOAD_BUDGETS = {
-    { "s.AsyncLoadingTimeLimit", 200 },
-    { "s.LevelStreamingActorsUpdateTimeLimit", 200 },
-    { "s.PriorityAsyncLoadingExtraTime", 200 },
+    -- name, raised value, the value to put back when it cannot be read (engine default, DefaultEngine.ini)
+    { "s.AsyncLoadingTimeLimit", 200, 5 },
+    { "s.LevelStreamingActorsUpdateTimeLimit", 200, 15 },
+    { "s.PriorityAsyncLoadingExtraTime", 200, 5 },
 }
 local savedBudgets = nil
 
@@ -63,11 +64,11 @@ local function boostLoading(pc)
     local ksl = UEHelpers.GetKismetSystemLibrary()
     for _, b in ipairs(LOAD_BUDGETS) do
         local ok, value = pcall(function() return ksl:GetConsoleVariableFloatValue(b[1]) end)
-        savedBudgets[#savedBudgets + 1] = { b[1], ok and type(value) == "number" and value or nil }
+        savedBudgets[#savedBudgets + 1] = { b[1], ok and type(value) == "number" and value or b[3], read = ok and type(value) == "number" }
         console(pc, string.format("%s %g", b[1], b[2]))
     end
     local was = {}
-    for _, s in ipairs(savedBudgets) do was[#was + 1] = string.format("%s %s", s[1], tostring(s[2])) end
+    for _, s in ipairs(savedBudgets) do was[#was + 1] = string.format("%s %s%s", s[1], tostring(s[2]), s.read and "" or " (unreadable: config value)") end
     log("resume: loading budgets raised to 200 ms (were %s)", table.concat(was, ", "))
 end
 
