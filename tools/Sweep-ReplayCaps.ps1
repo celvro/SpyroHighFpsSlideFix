@@ -54,6 +54,10 @@
 .PARAMETER Analyze
     Replay nothing: use the newest trace on disk for each cap (works with the game closed).
 
+.PARAMETER FromRuns
+    Replay nothing: judge the traces listed in an earlier sweep's runs.csv (or its folder) again, in the same
+    order, for example with another -Metric, -Threshold or -Window.
+
 .PARAMETER Actors
     Also run tools\Compare-ReplayActors.ps1 for each cap against the reference, into the output folder.
 
@@ -81,6 +85,7 @@ param(
     [int] $MaxBisect = 4,
     [ValidateSet('Run30', 'Recording')] [string] $Reference = 'Run30',
     [switch] $Analyze,
+    [string] $FromRuns,
     [switch] $Actors,
     [int] $Timeout = 900,
     [string] $Out
@@ -129,15 +134,19 @@ function Read-Trace([string] $path) {
 
 # The framerate a run reached: frames over the time they took. Rows before the first input (the settle)
 # are part of the trace too and run at the same cap.
-function Get-Ran($tr) {
-    $sum = 0.0; foreach ($d in $tr.dt) { $sum += $d }
-    if ($sum -le 0) { return 0 }
-    $tr.dt.Count / $sum
+function Get-Pace($tr) {
+    $sum = 0.0; $worst = 0.0
+    foreach ($d in $tr.dt) { $sum += $d; if ($d -gt $worst) { $worst = $d } }
+    if ($sum -le 0) { return @{ ran = 0; med = 0; worst = 0 } }
+    $sorted = [double[]] $tr.dt.ToArray(); [Array]::Sort($sorted)
+    $mid = $sorted[[int][Math]::Floor($sorted.Length / 2)]
+    @{ ran = $tr.dt.Count / $sum; med = $(if ($mid -gt 0) { 1 / $mid } else { 0 }); worst = $worst }
 }
+function Get-Ran($tr) { (Get-Pace $tr).ran }
 
 # Spyro in `run` against `ref` at the same time, ref interpolated at every run frame up to the horizon.
 function Compare-Trace($ref, $run) {
-    $res = [ordered]@{ gap = 0.0; gapAt = $null; first5 = $null; first25 = $null; first100 = $null; final = 0.0; stall = 0.0; span = 0.0; short = $false; length = 0.0 }
+    $res = [ordered]@{ gap = 0.0; gapAt = $null; first5 = $null; first25 = $null; first100 = $null; final = 0.0; stall = 0.0; stallAt = $null; span = 0.0; short = $false; length = 0.0 }
     $end = [Math]::Min([Math]::Min($ref.t[$ref.t.Count - 1], $run.t[$run.t.Count - 1]), $horizon)
     $j = 0
     for ($i = 0; $i -lt $run.t.Count; $i++) {
@@ -156,7 +165,7 @@ function Compare-Trace($ref, $run) {
         if ($null -eq $res.first5 -and $g -gt 5) { $res.first5 = $t }
         if ($null -eq $res.first25 -and $g -gt 25) { $res.first25 = $t }
         if ($null -eq $res.first100 -and $g -gt 100) { $res.first100 = $t }
-        if ($run.s[$i] -lt 20 -and $rs -gt 150) { $res.stall += $run.dt[$i] }
+        if ($run.s[$i] -lt 20 -and $rs -gt 150) { $res.stall += $run.dt[$i]; if ($null -eq $res.stallAt) { $res.stallAt = $t } }
         $res.final = $g; $res.span = $t
     }
     $res.short = $run.t[$run.t.Count - 1] -lt [Math]::Min($ref.t[$ref.t.Count - 1], $horizon) - 0.5
@@ -225,6 +234,13 @@ function Get-ActorsPath([string] $trace) { $trace -replace '\.csv$', '_actors.cs
 $used = @{} # traces already taken by an -Analyze run, so -Repeat picks older ones
 
 function Invoke-Run([int] $cap) {
+    if ($FromRuns) {
+        $row = $fromRows | Where-Object { [int]$_.cap -eq $cap -and -not $used[$_.trace] } | Select-Object -First 1
+        if (-not $row) { return @{ cap = $cap; error = "no more runs at cap $cap in $FromRuns" } }
+        $used[$row.trace] = $true
+        if ($row.error) { return @{ cap = $cap; error = $row.error } }
+        return @{ cap = $cap; trace = $row.trace; reason = $row.reason }
+    }
     if ($Analyze) {
         $found = @(Get-ChildItem $ProbeDir -Filter "replay_${Take}_run${cap}_*.csv" |
             Where-Object { $_.Name -notmatch '_actors\.csv$' -and -not $used[$_.FullName] } | Sort-Object LastWriteTime -Descending)
@@ -243,6 +259,12 @@ function Invoke-Run([int] $cap) {
     @{ cap = $cap; trace = $trace; reason = $reason }
 }
 
+$fromRows = $null
+if ($FromRuns) {
+    if (Test-Path -LiteralPath $FromRuns -PathType Container) { $FromRuns = Join-Path $FromRuns 'runs.csv' }
+    $fromRows = @(Import-Csv -LiteralPath $FromRuns)
+    $Analyze = $true # no new runs, no bisect
+}
 $refTrace = $null; $refActors = $null; $refRan = 30
 if ($Reference -eq 'Recording') {
     $path = Join-Path $ProbeDir "replay_${Take}_ref.csv"
@@ -259,7 +281,8 @@ function Measure-Run($run) {
                      npc = $null; npcWho = ''; npcParted = $null; value = $null; fail = $false; span = 0.0 }
     if ($run.error) { $r.fail = $true; return $r }
     $tr = Read-Trace $run.trace
-    $r.ran = Get-Ran $tr
+    $pace = Get-Pace $tr
+    $r.ran = $pace.ran; $r.med = $pace.med; $r.worstMs = $pace.worst * 1000
     if (-not $script:refTrace) { # the first 30 FPS run is the reference
         $script:refTrace = $tr; $script:refRan = $r.ran
         $script:refActors = Read-Actors (Get-ActorsPath $run.trace)
@@ -282,8 +305,10 @@ function Measure-Run($run) {
 }
 
 function Invoke-Cap([int] $cap) {
-    for ($k = 0; $k -lt $Repeat; $k++) {
+    $n = if ($FromRuns) { @($fromRows | Where-Object { [int]$_.cap -eq $cap }).Count } else { $Repeat }
+    for ($k = 0; $k -lt $n; $k++) {
         $r = Measure-Run (Invoke-Run $cap)
+        $r.seq = $results.Count
         $results.Add([pscustomobject] $r)
         $v = if ($null -ne $r.value) { '{0:N2}{1}' -f $r.value, $unit } else { '-' }
         Write-Host ("    {0}: {1} {2}{3}" -f (Get-CapLabel $r), $Metric.ToLower(), $v, $(if ($r.error) { " ERROR $($r.error)" } elseif ($r.fail) { ' FAIL' } else { '' }))
@@ -291,6 +316,7 @@ function Invoke-Cap([int] $cap) {
 }
 
 # The 30 FPS run first: it is the reference.
+if ($FromRuns) { $Caps = @($fromRows | ForEach-Object { [int]$_.cap }) }
 $order = @($Caps | Sort-Object { Get-CapKey $_ } -Unique)
 if ($Reference -eq 'Run30') { $order = @(30) + @($order | Where-Object { $_ -ne 30 }) }
 Write-Host "Sweeping $Take at $($order -join ', ') ($Metric > $Threshold$unit fails)"
@@ -337,7 +363,7 @@ $th = Find-Threshold
 Say "Cap sweep of $Take ($(Get-Date -Format 'yyyy-MM-dd HH:mm'))"
 Say ("Reference: {0}, ran {1:N0} FPS{2}" -f $(if ($Reference -eq 'Recording') { 'the recording' } else { 'the 30 FPS run' }), $refRan,
     $(if ($Window -gt 0) { "; first $Window s only" } else { '' }))
-Say "Metric: $Metric, fails above $Threshold$unit. Gaps in units (time-aligned), times in seconds into the take."
+Say "Metric: $Metric, fails above $Threshold$unit. Gaps in units (time-aligned), times in seconds into the take. med: median FPS, worst: longest frame."
 if ($Reference -eq 'Run30') {
     $rec = Join-Path $ProbeDir "replay_${Take}_ref.csv"
     if ($script:refTrace -and (Test-Path -LiteralPath $rec)) {
@@ -346,13 +372,14 @@ if ($Reference -eq 'Run30') {
     }
 }
 Say ''
-Say ('{0,-18} {1,9} {2,7} {3,7} {4,7} {5,7} {6,9} {7,7} {8,9} {9,6}  {10}' -f 'cap', 'gap', 'at', '>5', '>25', '>100', 'final', 'stall', 'npc', 'parted', 'result')
-foreach ($r in ($results | Sort-Object { Get-CapKey $_.cap })) {
+Say ('{0,-18} {1,5} {2,6} {3,8} {4,6} {5,6} {6,6} {7,6} {8,8} {9,6} {10,6} {11,8} {12,6}  {13}' -f 'cap', 'med', 'worst', 'gap', 'at', '>5', '>25', '>100', 'final', 'stall', 'from', 'npc', 'parted', 'result')
+foreach ($r in ($results | Sort-Object { Get-CapKey $_.cap }, seq)) {
     $verdict = if ($r.error) { "ERROR: $($r.error)" } elseif ($r.fail) { 'FAIL' } else { 'pass' }
     if ($r.reason -and $r.reason -notin @('completed', 'on disk') -and -not $r.error) { $verdict += " ($($r.reason))" }
     if ($r.short) { $verdict += (" (trace ends at {0:N1} s)" -f $r.length) }
-    Say ('{0,-18} {1,9} {2,7} {3,7} {4,7} {5,7} {6,9} {7,7} {8,9} {9,6}  {10}' -f (Get-CapLabel $r), (Fmt $r.gap), (Fmt $r.gapAt '{0:N2}'),
-        (Fmt $r.first5 '{0:N2}'), (Fmt $r.first25 '{0:N2}'), (Fmt $r.first100 '{0:N2}'), (Fmt $r.final), (Fmt $r.stall '{0:N2}'),
+    Say ('{0,-18} {1,5} {2,6} {3,8} {4,6} {5,6} {6,6} {7,6} {8,8} {9,6} {10,6} {11,8} {12,6}  {13}' -f (Get-CapLabel $r), (Fmt $r.med '{0:N0}'), (Fmt $r.worstMs '{0:N0}ms'),
+        (Fmt $r.gap), (Fmt $r.gapAt '{0:N2}'), (Fmt $r.first5 '{0:N2}'), (Fmt $r.first25 '{0:N2}'), (Fmt $r.first100 '{0:N2}'), (Fmt $r.final),
+        (Fmt $r.stall '{0:N2}'), (Fmt $r.stallAt '{0:N2}'),
         (Fmt $r.npc), (Fmt $r.npcParted '{0}'), $verdict)
 }
 Say ''
@@ -370,6 +397,6 @@ $top = ($results | Where-Object { $_.ran -gt 0 } | Measure-Object ran -Maximum).
 if ($top) { Say ("Highest framerate reached: {0:N0} FPS" -f $top) }
 
 $report | Set-Content -Encoding utf8 (Join-Path $Out 'report.txt')
-$results | Select-Object cap, ran, reason, gap, gapAt, first5, first25, first100, final, stall, npc, npcParted, npcWho, value, fail, error, trace |
+$results | Select-Object cap, ran, med, worstMs, reason, gap, gapAt, first5, first25, first100, final, stall, stallAt, npc, npcParted, npcWho, value, fail, error, trace |
     Export-Csv -NoTypeInformation -Encoding utf8 (Join-Path $Out 'runs.csv')
 Write-Output "Report: $(Join-Path $Out 'report.txt')"
