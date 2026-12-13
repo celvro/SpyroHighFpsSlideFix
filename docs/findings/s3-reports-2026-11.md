@@ -112,6 +112,26 @@ there he slowly slides around."
   egg is the skateboard race against him, so the talk follows the race and he is the skater
   (`BP_CNS3707_HunterSkater_C`, braking 150). Not measured: the race could not be started by script ("Lost Fleet
   solo laps" below), and the talk tested on 2026-11-19 was before any race.
+- **Cause and fix (2026-12-13, `fixes/npcwalk.lua`, `FIX_NPC_WALK`): braking creep, not a stall from rest.** Whatever
+  leaves the skater with a little velocity and no move requested (the end of the race, a bump), Walking braking takes
+  `150 * dt` off his speed each frame; on the 300,000 grid of Lost Fleet a position step is 1/32, and once
+  `150 * dt^2` drops under half of it (above ~100 FPS) the frame's move rounds back to whole steps and the speed the
+  CMC derives from it is restored. He then creeps one step per frame on each axis, 10 units/s per axis at 320 FPS,
+  for as long as nothing else moves him. Measured with `tools/tests/game/hunter_brake.ps1` (Spyro put 250 units from
+  him, his `Velocity` set to (48, 36), no input), LS320:
+
+  | run | cap (reached) | moved at 0.5 s | speed at 0.5 s | at 1 s |
+  |---|---|---|---|---|
+  | fix off | 30 (30) | 4.7 | 0 | 4.7 |
+  | fix off | 320 (320) | 24.5 | 14.1 | 25.9, still 14.1 |
+  | fix on | 320 (320) | 6.5 | 0 | 6.5 |
+  | fix on | 320 (~287) | 6.1 | 0 | 6.1 |
+  | fix on | 30 (30) | 4.7 | 0 | 4.7 |
+
+  The fix adds the class to `WALKERS`: the module keeps his unrounded velocity with the walking model (here,
+  braking) and writes it back whenever the engine's velocity differs from it only by rounding, so he brakes to rest
+  as at 30 FPS. Regression entry `hunter-braking` (`tools/regressions.json`) waits on a hand take of the race and the talk after
+  it; until then `hunter_brake.ps1` is the A/B.
 - **Built (2026-11-19): `egg-reset`** (`lib/eggreset.lua`, `docs/probe.md` "Resetting a Spyro 3 egg"). In memory it
   undoes everything but the rock; with `save` and a restart the rock is whole too. Verified on slot 0: reset, restart,
   head bash, egg taken again. The stuck moment itself is still not reproduced: the scripted head bash collects the egg

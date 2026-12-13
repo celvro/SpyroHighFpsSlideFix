@@ -263,6 +263,30 @@ The code is in `tools/worldtour/`: `worldtour.lua` starts and stops a run and st
     is 0 for free. Those are listed apart, as weaker. It is not a rare case: a crash costs a level its
     later passes, and that is most of what games 2 and 3 lost (game 1 finished all four passes on ~460
     stops; game 2 had 227 stops at 30 FPS but 87 at 160, game 3 535 against 168).
+- **Through the game test coordinator, in pieces (2026-12-13, the Spyro 3 run in `docs/findings/s3-tour-2026-12.md`).**
+  The coordinator stops a script after 600 s (420 exclusive, counted from the start of its ~55 s restart), so a
+  tour goes in one level at a time: `tools/tests/game/tour_part.ps1 -Level LS305 -Caps 320 [-Part 3/4] [-Stops
+  1190,1193] [-NoLead] [-Suffix x]` triggers `autotest restart ...`, follows the log to `autotest: done`, stops the
+  tour itself at `-Budget` seconds (default 320; 480 for a shared 30 FPS run) and copies that run's two CSVs to
+  `build\s3tour\<Level>_<caps>[_p<K>of<N>][_<Suffix>]\`. The tour options it uses: `part=K/N` (the K-th of N equal
+  slices of the planned stops, in route order) and `stops=<ids>` (only those route ids, to re-run flagged stops at
+  another cap). `tools/Merge-TourParts.ps1 -Name s3` joins the pieces into `build\tour\<stamp>_s3\`: passes
+  renumbered by (cap, pass), lowest cap first, rows whose field count does not match the header dropped (a crash
+  can cut the last one short, and a half row with cap `3` became a pass of its own), then both comparisons. Their
+  output files are UTF-16 there (`*>`). Run 30 FPS pieces without `-Exclusive` so they fill game copies, high caps
+  with it.
+  - **A level where Spyro never walks after a travel waited out the 90 s timeout on every visit** (LS305 Seashell
+    Shore starts him in Flying). `tools/quicksave.lua` now also counts a travel as arrived after 8 s motionless in
+    the target level, and logs `arrived ... (not walking: mode N, still for 8 s)`.
+  - **The tour's stop at the end of a text box can freeze the next travel.** Twice in a row, leaving LS320 for
+    LS321 right after the Zoe `enterPlay` stop 1490 hung the game thread at `Spyro-Win64-Shipping.exe+0x64CC1C`,
+    the TSet reset loop of "Touching a text box during a replay" below; once more in LS312. Splitting the levels
+    into separate requests (a restart between) got round it; the cause is the known one.
+  - **Not measurable this way:** LS306 (Sheila's Alp, play-as Sheila: every stop ends "still falling") and LS333
+    (Agent 9's Lab: the teleports never land and the level keeps the input, so it is given up on).
+  - One crash on a game copy (an access violation in a UE4SS hook callback during an LS305 reload) came after the
+    balloon fix's level hook had been registered 25 times in that process; level hooks are re-registered per load
+    and never unregistered. Not followed up here.
 - **Comparing.** `tools/Compare-Autotest.ps1` joins the passes on (stop, script, t) and reports, per stop and framerate, the largest and final distance from the 30 FPS pass and the largest camera yaw/pitch difference, worst first.
 - **Restarting from outside the game.** `tools/Restart-Game.ps1` closes the game, arms `resume.go` and starts it again. `lib/resume.lua` notes the level, game index and save slot to `resume.txt` every 5 s (the game itself only records the loaded level at an autosave or a menu quit, so Alt+F4 or a kill loses it); with `resume.go` set it waits out the title screen, calls `"start game"(game, slot)` and travels back to the noted level.
 
