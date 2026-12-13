@@ -500,11 +500,42 @@ end, { help = "swap <1|2|3> - change game through the title screen (as the world
 -- replay.onFinish only ever adds listeners, so there is one, registered on first use, handing each run's
 -- summary to the replay command waiting for it (one replay runs at a time).
 local waitingReplay = nil
+
+-- `replay ... record=1`: mark the run's start (replay time 0, after the reload and settle) and its end
+-- in record_marks.txt, for tools/Record-Clip.ps1, which resumes and stops the OBS recording on them so
+-- the clip covers the replayed part only (docs/video.md). One line per mark, written and closed at once:
+--   start TAB take=<id> TAB cap=<fps> TAB trace=<path>
+--   end   TAB take=<id> TAB cap=<fps> TAB reason=<text> TAB elapsed=<s> TAB frames=<n>
+-- The reader empties the file before each replay. Nothing is written for a replay without record=1.
+local MARKS = paths.modDir .. "\\record_marks.txt"
+local markRun = false -- the running replay was asked to mark its start and end
+local function mark(fields)
+    local file = io.open(MARKS, "a")
+    if not file then
+        log("cmd: could not open %s", MARKS)
+        return
+    end
+    file:write(table.concat(fields, "\t"), "\n")
+    file:close()
+end
+
 local function watchReplay()
     if cmd.replayWatched then return end
     cmd.replayWatched = true
-    require("tools.replay").onFinish(function(summary)
+    local replay = require("tools.replay")
+    replay.onFinish(function(summary)
+        if markRun and not summary.resetOnly then
+            markRun = false
+            mark({ "end", "take=" .. tostring(summary.id), "cap=" .. tostring(summary.cap),
+                   "reason=" .. oneLine(summary.reason), string.format("elapsed=%.4f", summary.elapsed or 0),
+                   "frames=" .. tostring(summary.frames or 0) })
+        end
         if waitingReplay then waitingReplay(summary) end
+    end)
+    replay.onPlay(function(info)
+        if markRun then
+            mark({ "start", "take=" .. tostring(info.id), "cap=" .. tostring(info.cap), "trace=" .. tostring(info.path) })
+        end
     end)
 end
 
@@ -528,22 +559,26 @@ cmd.register("replay", function(ctx, args)
     watchReplay()
     local summary, startedAt, sawRun = nil, os.clock(), false
     waitingReplay = function(s) if not summary then summary = s end end
+    markRun = args.record == "1" or args.record == "true"
     replay.requestPlay(take, trim)
     return "started", string.format("replaying %s%s", take or "the newest take", args.cap and (" at " .. args.cap .. " FPS") or ""), function()
         if summary then
             waitingReplay = nil
             if summary.failed then return "error", summary.reason end
             local status = summary.reason == "completed" and "done" or "error"
-            return status, string.format("take=%s cap=%s %s after %.1f of %.1f s%s trace=%s", tostring(summary.id),
-                tostring(summary.cap), summary.reason, summary.elapsed or 0, summary.length or 0, summary.from and string.format(" from=%.3f", summary.from) or "", tostring(summary.path))
+            local fps = (summary.frames or 0) > 0 and (summary.elapsed or 0) > 0 and summary.frames / summary.elapsed or 0
+            return status, string.format("take=%s cap=%s %s after %.1f of %.1f s%s fps=%.1f trace=%s", tostring(summary.id),
+                tostring(summary.cap), summary.reason, summary.elapsed or 0, summary.length or 0,
+                summary.from and string.format(" from=%.3f", summary.from) or "", fps, tostring(summary.path))
         end
         if replay.running() then sawRun = true end
         if not sawRun and os.clock() - startedAt > 5 then
             waitingReplay = nil
+            markRun = false
             return "error", "the replay did not start (no take for this level, or see the replay: lines in the log)"
         end
     end, 3600
-end, { pawn = true, help = "replay [take=<id>|newest] [cap=<fps>] [from=<s>] [to=<s>] - play a take (from its start, or from the quiet frame at or before from=, stopping after to=), as End does; done when it ends" })
+end, { pawn = true, help = "replay [take=<id>|newest] [cap=<fps>] [from=<s>] [to=<s>] [record=1] - play a take (from its start, or from the quiet frame at or before from=, stopping after to=), as End does; done when it ends (record=1 marks start and end in record_marks.txt for Record-Clip.ps1)" })
 
 cmd.register("replay-reset", function(_, args)
     local replay = require("tools.replay")

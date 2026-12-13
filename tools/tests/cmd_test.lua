@@ -56,6 +56,7 @@ package.preload["lib.gameswap"] = function()
              finished = function() local r = world.swapResult world.swapResult = nil return r end }
 end
 local finishListeners = {}
+local playListeners = {}
 package.preload["tools.replay"] = function()
     return {
         running = function() return world.replayRunning end,
@@ -67,10 +68,14 @@ package.preload["tools.replay"] = function()
         requestReplay = function() world.endPressed = true end,
         requestRecord = function() world.recordToggled = true end,
         onFinish = function(fn) finishListeners[#finishListeners + 1] = fn end,
+        onPlay = function(fn) playListeners[#playListeners + 1] = fn end,
     }
 end
 local function finishReplay(summary)
     for _, fn in ipairs(finishListeners) do fn(summary) end
+end
+local function playReplay(info)
+    for _, fn in ipairs(playListeners) do fn(info) end
 end
 
 Key = { F5 = 116, END = 35, O = 79 }
@@ -225,6 +230,39 @@ frames(10)
 finishReplay({ id = "LS102_zzz", reason = "unknown take", failed = true })
 frames(1)
 check(last("r3").status == "error" and last("r3").text:match("unknown take"), "an unknown take is an error")
+
+-- replay record=1: the start (replay time 0) and the end go to record_marks.txt; without it nothing does.
+local function readMarks()
+    local mf = io.open(tmp .. "\\record_marks.txt", "r")
+    if not mf then return {} end
+    local lines = {}
+    for line in mf:lines() do lines[#lines + 1] = line end
+    mf:close()
+    return lines
+end
+os.remove(tmp .. "\\record_marks.txt")
+write("@m1 replay take=LS102_a cap=320 record=1\n")
+frames(10)
+world.replayRunning = true
+frames(2)
+check(#readMarks() == 0, "record=1 marks nothing before the take starts playing")
+playReplay({ id = "LS102_a", cap = 320, path = "x.csv" })
+local marks = readMarks()
+check(#marks == 1 and marks[1] == "start\ttake=LS102_a\tcap=320\ttrace=x.csv", "record=1 marks the start: " .. tostring(marks[1]))
+world.replayRunning = false
+finishReplay({ id = "LS102_a", cap = 320, reason = "completed", elapsed = 2.5, frames = 800, length = 2, path = "x.csv" })
+frames(1)
+marks = readMarks()
+check(#marks == 2 and marks[2] == "end\ttake=LS102_a\tcap=320\treason=completed\telapsed=2.5000\tframes=800",
+    "record=1 marks the end: " .. tostring(marks[2]))
+check(last("m1").status == "done" and last("m1").text:match("fps=320%.0"), "the done line gives the run's real fps")
+os.remove(tmp .. "\\record_marks.txt")
+write("@m2 replay take=LS102_a cap=30\n")
+frames(10)
+playReplay({ id = "LS102_a", cap = 30, path = "y.csv" })
+finishReplay({ id = "LS102_a", cap = 30, reason = "completed", elapsed = 2.5, frames = 75, length = 2, path = "y.csv" })
+frames(1)
+check(#readMarks() == 0, "a replay without record=1 marks nothing")
 
 -- replay-record stop answers with the saved take.
 world.recording = true
