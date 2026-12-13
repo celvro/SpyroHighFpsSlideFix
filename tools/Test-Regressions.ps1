@@ -43,10 +43,11 @@
     tools\Test-Regressions.ps1 -Only rams,step-up
 
 .EXAMPLE
-    tools\Request-GameTest.ps1 -Script tools\Test-Regressions.ps1 -Arguments '-Only','step-up' -Timeout 1800
+    tools\Request-GameTest.ps1 -Script tools\Test-Regressions.ps1 -Arguments 'step-up' -Timeout 1800
 #>
+[CmdletBinding()]
 param(
-    [string[]] $Only,
+    [Parameter(Position = 0)] [string[]] $Only,
     [int[]] $Caps,
     [switch] $NoReplay,
     [switch] $List,

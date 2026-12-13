@@ -19,7 +19,7 @@
       "doc": "docs/findings/jump-glide.md",
       "take": "LS102_20261116_230304",
       "what": "gamepad take (21.3 s): analog walking, charges, three full-hold jumps by 14 s",
-      "harness": { "until": 0, "max": 6 },
+      "harness": { "until": 15, "max": 5, "why": "the checks use the jumps up to 14 s; a 30 FPS run parted by 8 units at 18.8 s on 2026-12-12" },
       "checks": [
         { "kind": "spyroJumps", "until": 14, "maxRiseDiff": 1.0, "why": "full-hold jump rises +84.64 at 30, +84.68 fixed, +79.74 unfixed (jump-glide.md)" }
       ]

@@ -10,11 +10,11 @@ library (`lib/util.lua`, `lib/movement.lua`, ...), so a fix that breaks is caugh
 While the game test coordinator runs (the usual case, `docs/gametest.md`), queue it:
 
 ```powershell
-.\tools\Request-GameTest.ps1 -Script tools\Test-Regressions.ps1 -Level LS102 -Timeout 2400
-.\tools\Request-GameTest.ps1 -Script tools\Test-Regressions.ps1 -Arguments '-Only','rams,step-up' -Level LS102 -Timeout 1200
+.\tools\Request-GameTest.ps1 -Script tools\Test-Regressions.ps1 -Timeout 2400
+.\tools\Request-GameTest.ps1 -Script tools\Test-Regressions.ps1 -Arguments 'rams,step-up' -Timeout 1200
 ```
 
-`-Level LS102` saves a travel: the entries run sorted by take, so Spyro 1 first. Without a coordinator,
+The entries for the game that is loaded run first, then the rest by take; after a swap or travel the suite waits until Spyro has stood in the level for ~12 s (a replay reset started while a swapped-in level was still streaming crashed the game, 2026-12-12). Pass entry names **positionally** (`-Arguments 'rams,step-up'`): the coordinator starts the script with `powershell -File`, which takes `'-Only','a,b'` sent from bash as one token `-Only,a,b`; that is now refused as an unknown parameter rather than running everything. Without a coordinator,
 with the game running and the probe deployed, run it directly: `.\tools\Test-Regressions.ps1 [-Only ...]`.
 
 | Option | Does |
