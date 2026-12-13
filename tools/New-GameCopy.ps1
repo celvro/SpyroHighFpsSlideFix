@@ -269,6 +269,16 @@ $info = [ordered]@{
 [IO.File]::WriteAllText((Join-Path $copy 'gamecopy.json'), ($info | ConvertTo-Json), [Text.UTF8Encoding]::new($false))
 Write-Host "Copy $Name at $copy, window $($win -join ',') ($links hard links, $seeded probe seed files, saved folder $savedDir)"
 
+# Windows Firewall asks about every new exe path the first time it listens; Add-GameCopyFirewallRules.ps1 (run
+# once, elevated) puts a rule on the names a..h so it never asks. Reading the rules needs no elevation.
+try {
+    $exe = (Join-Path $copy 'Falcon\Binaries\Win64\Spyro-Win64-Shipping.exe').ToLowerInvariant()
+    $ruled = @(Get-NetFirewallApplicationFilter -ErrorAction Stop | Where-Object { $_.Program -and $_.Program.ToLowerInvariant() -eq $exe })
+    if ($ruled.Count -eq 0) {
+        Write-Warning "No firewall rule for this copy's exe: Windows will ask about it on the first launch. Run once from an elevated PowerShell: tools\Add-GameCopyFirewallRules.ps1 -Names $Name (or use one of the names a..h after running it with its defaults)."
+    }
+} catch { }
+
 if (-not $NoDeploy) {
     $env:SPYRO_GAME_DIR = $copy
     try { & (Join-Path $PSScriptRoot 'Install-UE4SS.ps1') -ModsOnly -Probe } finally { $env:SPYRO_GAME_DIR = $savedGameDir }

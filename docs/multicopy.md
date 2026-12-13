@@ -9,12 +9,12 @@ Measured with `tools\tests\game\multicopy_feasibility.ps1`, queued through the c
 | Question | Answer |
 |---|---|
 | Does Steam allow a second copy, started directly? | **Only with `steam_appid.txt`** (996580) next to the copy's exe. Without it the exe quits within 4 s with exit code 53 and UE4SS's pattern scan fails (SteamStub never decrypted `.text`). With it, it starts at once: no Steam dialog, no "game already running", and Steam did not start the install instead. It started 5 s after the failed launch, while the install was running, so a copy needs none of the install's 15 s Steam settle wait. |
-| Does it keep running? | **Only when started through its own `Spyro.exe`.** Started as the shipping exe itself, a copy dies **75 s after launch, every time** (5 of 5, title screen or in a level): access violation at `Spyro-Win64-Shipping.exe+0x2623`, no UE crash folder. The faulting code is a SHA-1 block routine (SHA-NI instructions, read from the decrypted exe in `build\exe`) restoring registers from a corrupted `rax`: a DRM check that breaks the process on purpose. Steam's launch environment (`SteamAppId`, `SteamGameId`, `SteamClientLaunch`, `SteamEnv`) did not help, nor did `-nosteam`. The copy's own `Spyro.exe` (the bootstrap the Steam entry runs; copied into the copy's root) with that environment kept it alive past 150 s (`tools\tests\game\multicopy_crash.ps1`). Whether the environment is needed with the launcher was not tested; `Restart-Game.ps1` sets it. The install has always been running from `Spyro.exe` too (its game process is that launcher's child), so this check probably bit the install's direct launches as well. |
+| Does it keep running? | **Only when started through its own `Spyro.exe`.** Started as the shipping exe itself, a copy dies **75 s after launch, every time** (5 of 5, title screen or in a level): access violation at `Spyro-Win64-Shipping.exe+0x2623`, no UE crash folder. The faulting code is a SHA-1 block routine (SHA-NI instructions, read from the decrypted exe in `build\exe`) restoring registers from a corrupted `rax`: a DRM check that breaks the process on purpose. Steam's launch environment (`SteamAppId`, `SteamGameId`, `SteamClientLaunch`, `SteamEnv`) did not help, nor did `-nosteam`. The copy's own `Spyro.exe` (the bootstrap the Steam entry runs; copied into the copy's root) with that environment kept it alive past 150 s (`tools\tests\game\multicopy_crash.ps1`). Through the launcher a copy runs even without `steam_appid.txt` (alive past 100 s, `multicopy_launcher_noappid.ps1`), which is how the install runs; whether Steam's environment is needed with the launcher was not tested, `Restart-Game.ps1` sets it. The install has always been running from `Spyro.exe` too (its game process is that launcher's child), so this check probably bit the install's direct launches as well. |
 | Does SteamStub decrypt it? | Yes, with `steam_appid.txt`: `PS scan successful` 3 s after launch, mods loaded, and the probe's resume took it from the title screen into LS102 in 38 s. |
 | Can each copy keep its own Saved state? | Yes: `-saveddirsuffix=<name>` (a string in the exe; UE 4.19 `FPaths::ProjectSavedDir`) moves everything to `%LOCALAPPDATA%\Falcon\Saved_<name>`. The copy wrote its save (`SaveGames\FalconSave.106.sav`), every user `.ini` and its crash-reporter config there, and **nothing** in the real `Saved` folder changed while it ran. `-userdir=` is also in the exe but was not needed. The real save was backed up first anyway (`build\saves\pre-multicopy-*`). |
 | Disk | Creating a copy takes 1.2 s and 221 MB of real data; the 36 GB of paks are hard links (`fsutil hardlink list` shows both names). |
 
-| FPS (probe loaded, 2560x1440 monitor, windowed 1366x768) | main (install) | copy |
+| FPS (probe loaded, 1920x1080 screen) | main (install) | copy |
 |---|---|---|
 | main alone, uncapped | 316.6 | — |
 | both uncapped | 262.4 | 257.6 |
@@ -46,6 +46,31 @@ Every tool that dot-sources `tools\Config.ps1` works on a copy once `$env:SPYRO_
 
 Still install-only (they find the game by process name): `Tour-Unattended.ps1`, `Sweep-AllGames.ps1`, `Test-EnemyAnims.ps1`, `Watch-Game.ps1`, `Capture-FlameParticles.ps1`, `Measure-FrameTime.ps1` (PresentMon by process name). Run them in the install, as exclusive tests.
 
+## Windows: every game in a window, tiled
+
+On a 1920x1080 screen a fullscreen game hides the others, so every game runs in a window.
+
+- **Copies.** `gamecopy.json` holds the copy's tile (`window`, outer x,y,width,height; `New-GameCopy.ps1 -Window x,y,w,h` sets it, `-Refresh` keeps it). By default the tiles are thirds of the primary screen's work area (taskbar excluded): the right column top to bottom, then the bottom row left to right, then a cascade. The launch arguments are `-windowed -ResX -ResY -WinX -WinY` for the client area inside that tile: Windows adds 8 px of frame on each side and 31 px of title bar, so `-WinX`/`-WinY` are the tile's corner plus 8/31 and the game area is 16x39 smaller (a 640x344 tile is a 624x305 game). The copy's `GameUserSettings.ini` is also set to windowed at that size, so the menu agrees. A copy's UE4SS has no console window (`ConsoleEnabled = 0`, `GuiConsoleEnabled = 0` in its `UE4SS-settings.ini`); its log is still written. Display settings are per copy (they live in `Saved_<name>\Config`), so changing them in a copy's menu sticks to that copy.
+- **The install.** It came up fullscreen because the old `Restart-Game.ps1` started its shipping exe directly, which quits at once (exit 53, no `steam_appid.txt`), and only the `steam://rungameid` fallback a minute later brought it up, with the game's own settings (`FullscreenMode=0` in the real `GameUserSettings.ini`). `Restart-Game.ps1` now starts the install the way Steam does, through its own `Spyro.exe` with Steam's environment, with window arguments from `$env:SPYRO_MAIN_WINDOW` (x,y,width,height of the game area; default `8,31,640,480`, the top-left corner; `none` leaves the window to the game's settings). Until the live coordinator runs this version, Steam's launch options (`-windowed -ResX=640 -ResY=480 -WinX=8 -WinY=31`) do the same.
+- `tools\tests\game\multicopy_tiles.ps1` starts copies a and b next to the coordinator's game and saves a desktop screenshot with every game window's position (`build\multicopy\tiles_*.png`): three games at once, a at 1280,0 and b at 1280,344, 640x344 each.
+
+## Logs
+
+Nothing is shared: each copy has its own `UE4SS.log` (`<copy>\Falcon\Binaries\Win64\ue4ss\`), its own engine log and crash folder (`Saved_<name>\Logs`, `Saved_<name>\Crashes`) and its own probe folder, where its CSVs, replays and `cmd_result.txt` go. A coordinator test's `output.txt` names its slot and game folder (`result.json`: `slot`, `gameDir`).
+
+## Windows Firewall
+
+Windows asks "allow on public and private networks?" the first time an exe at a new path listens, and every copy is a new path, so a new copy name means a new prompt (the game keeps running whatever the answer; tests need no incoming connections). Answering it, either way, writes a rule for that path and the question never comes back for that name. To never see it, run once from an **elevated** PowerShell:
+
+```powershell
+.\tools\Add-GameCopyFirewallRules.ps1 -RemoveOthers
+```
+
+It adds an inbound **Block** rule for copies `a`..`h` (both exes; `-Names` for others), replaces the rules the prompts made for those paths, and with `-RemoveOthers` deletes the rules left by experiment copies that no longer exist. Outgoing traffic (Steam) and the install's own rules are untouched. `New-GameCopy.ps1` warns when the copy's exe has no rule. Sessions cannot do this themselves: firewall rules need administrator.
+
+## How many at once
+
+MAX_RESULTS
 ## Coordinator slots
 
 ```powershell
@@ -62,8 +87,22 @@ Still install-only (they find the game by process name): `Tour-Unattended.ps1`, 
 
 ## Measured speed-up
 
-BENCH_RESULTS
+`tools\tests\game\multicopy_bench.ps1` (queued as one test, 2026-12-13) runs the same four level replays at cap 30 (LS102, LS224, LS301, LS320; 75–111 s each) through two private coordinators on copies a and b: first one slot, then two.
+
+| | wall time | per test |
+|---|---|---|
+| one game (serial) | 345 s | 75, 78, 111, 75 s |
+| two games (`-Copies b`) | 221 s | 84, 111, 82, 99 s |
+
+**1.56x** with two games; all 8 tests passed. A test costs a little more with a neighbour (restarts and level loads share the disk and CPU), and the remainder is the four tests not splitting evenly. Outputs in `build\multicopy\bench_20261213_002738`.
 
 ## Switching the live coordinator
 
-SWITCH_NOTE
+The coordinator runs from the main checkout, so switching means merging this branch there and restarting it:
+
+1. Create `build\gametest\stop` in the main checkout; the running coordinator finishes its current test and exits.
+2. Merge the branch into `main` (the main checkout).
+3. Make the copies once (`.\tools\New-GameCopy.ps1 -Name a`, `-Name b`) and, elevated, `.\tools\Add-GameCopyFirewallRules.ps1`.
+4. Start `.\tools\Coordinate-GameTests.ps1 -Copies a,b`.
+
+Requests already queued keep working; requests from checkouts that are not rebased run exclusive in `main`.
