@@ -73,4 +73,31 @@ Runs from `.\tools\Summarize-IniTweaks.ps1`; the mean, with the range over the r
 
 ## Results: level entry (`-Workload travel`)
 
-TRAVEL_RESULTS
+`-Workload travel` travels to one level and then to another of the same game, and times each travel from the command until Spyro stands in the new level. For the 8 s after each arrival it counts the copy's own frames over 50 ms, judged against the main game as above. The baseline against itself (3 runs, `build\gametest\done\20261213_092944_670_*`, Zephyr → Summer Forest → Zephyr; the test hit the 420 s limit before its fourth run):
+
+| Travel | seconds (3 runs) | own frames >50 ms in the 8 s after | longest frame after | FPS after |
+|---|---|---|---|---|
+| LS213 Zephyr → LS201 Summer Forest | 8.82, 8.82, 8.88 | 0, 0, 0 | 166 (a machine stall), 27, 29 ms | 268–277 |
+| LS201 → LS213 | 32.47, 32.52, 32.47 | 0, 0, 0 | 21, 22, 40 ms | 226–247 |
+
+- **A level entry is clean.** Nothing of the game's own over 50 ms right after arriving, and nothing over 40 ms apart from one machine stall.
+- **Travel time is fixed, not loading.** It repeats to ±0.06 s, and the way into Zephyr is a constant 32.5 s, so the fades and the arrival sequence set it (Spyro 2 plays a level entry cutscene, which a travel waits out), not the disk. The paks sit in the file cache after the first load. Loading tweaks have nothing to win here, on a machine with this much RAM. A cold first load after boot was not measured.
+- The harness now travels LS201 ↔ LS202 (`-TravelTo`, `-TravelBack`) so a run fits the time limit. Two runs with that pair were queued and had not run when the coordinator was paused (10:05): `create-shaders-on-load` and `async-loading-thread-off` (`20261213_100553_646`/`_783`). `.\tools\Summarize-IniTweaks.ps1` shows them once they have run.
+
+## Verdict
+
+**No player-facing ini recommendation.** On this game and this PC:
+- The game is CPU-bound (~3.6 ms CPU against ~1.2 ms GPU per frame at 1280x720), so GPU-side settings change little.
+- The loading and GC settings the usual mods set are already in the shipped `DefaultEngine.ini`.
+- Neither the levels nor the level entries show hitches of the game's own.
+
+The only measurable gain is lower graphics settings (`copy-graphics`: +5% FPS, half the GPU time). That changes how the game looks, which the game's own menu already offers. None of the tweaks touches gameplay timing.
+
+Not run, because everything above landed in the noise: `stream-slice-big`, `one-frame-lag-off` (a latency setting, not a framerate one), `texture-streaming-off` and `shadows-cheaper` (in `tools\ini-tweaks.json`, one request each). Worth a look on a slower machine, where GPU and disk matter more: the same harness, with a cold file cache for the travel workload.
+
+## Files
+
+- `tools\tests\game\ini_tweak.ps1`: the test (`-Tweak`, `-Workload replay|travel`, `-Take`, `-Repeat`, `-TweakFirst`, `-Copy`, `-Window`)
+- `tools\ini-tweaks.json`: the tweaks
+- `tools\Summarize-IniTweaks.ps1`: the tables, recomputed from the kept PresentMon CSVs (replays) and `results.jsonl` (travel)
+- probe `console` verb (`lib/cmd.lua`)
