@@ -8,6 +8,13 @@
 -- says which): turn one back on to re-measure its fix, to check a regression, or to pick the
 -- investigation back up. The load line in UE4SS.log lists what was on for the run.
 return {
+    -- How much of the probe runs each frame (lib/mode.lua): "full" (everything below), "replay" (only
+    -- what a level replay needs: no trackers, no trace CSV, no trigger-file tools) or "off" (the command
+    -- channel only). `mode <name> [actors=on|off]` through tools/Invoke-Probe.ps1 switches it at runtime. A Zephyr
+    -- replay, uncapped: full 234-242 FPS, replay 250-253, replay with actors=off 262-285
+    -- (docs/findings/frame-rate-ceiling.md, 2026-12-12).
+    MODE = "full",
+
     TRACKERS = {
         -- On: cheap, and the general movement log every other measurement is read against.
         movement = true,     -- seg / drift / rise      jump height, glide distance, braking slide

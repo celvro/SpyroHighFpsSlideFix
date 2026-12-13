@@ -85,7 +85,7 @@ local profile = require("lib.profile")
 local levels = require("lib.levels")
 local igc = require("lib.igc")
 local dialogue = require("lib.dialogue")
-local invuln = require("lib.invuln")
+local invuln = profile.wrap("invuln", require("lib.invuln"))
 local mouse = require("lib.mouse")
 local paths = require("lib.paths")
 local row = profile.wrap("row", require("lib.row"))
@@ -97,6 +97,8 @@ local util = require("lib.util")
 local cmd = require("lib.cmd")
 -- The player controller kept between frames: UEHelpers.GetPlayerController() walks the object array.
 local controller = require("lib.controller")
+-- How much of sample() runs: config.MODE, or `mode full|replay|off` through cmd.txt (lib/mode.lua).
+local mode = require("lib.mode")
 
 -- Which trackers run is config.lua, because each one costs frame time on the game thread (see the
 -- comments there). A tracker that is off is still loaded, so its constants still read as themselves
@@ -141,7 +143,7 @@ local nanspeed = tracker("nanspeed")
 local walkin = tracker("walkin")
 local resume = require("lib.resume")
 local gameswap = require("lib.gameswap")
-local quicksave = require("tools.quicksave")
+local quicksave = profile.wrap("quicksave", require("tools.quicksave"))
 local glidetest = require("tools.glidetest")
 local spawntest = require("tools.spawntest")
 local slide = require("tools.slide")
@@ -152,7 +154,7 @@ local animtest = require("tools.animtest")
 local routes = require("tools.routes")
 local scan = require("tools.scan")
 local scansweep = require("tools.scansweep")
-local replaytest = require("tools.replay")
+local replaytest = profile.wrap("replay", require("tools.replay"))
 local originTool = require("tools.origin") -- world-origin rebasing experiment: origin/originreport/origincheck commands
 local playas = require("lib.playas")
 local dumpstate = require("tools.dumpstate")
@@ -168,12 +170,20 @@ local requestRecord = false -- P: record this spot as a tour stop (tools/routes.
 local requestClose = false -- F3: press Continue on the text box that is up (lib/dialogue.lua)
 
 local function sample()
-    mouse.register()
-    hits.register()
-    flames.beforeSample()
+    local current = mode.get()
+    if current == "off" then
+        cmd.update(setFpsCap) -- so `mode full` can still be sent
+        return
+    end
+    local full = current == "full" -- else "replay": lib/mode.lua says what that leaves out
+    if full then
+        mouse.register()
+        hits.register()
+        flames.beforeSample()
+    end
     resume.update()     -- also runs with no pawn: it drives the title screen after a restart
     gameswap.update()   -- the same, for a tour swapping games through the title (lib/gameswap.lua)
-    dumpstate.update()  -- the dumpstate.txt diagnostic, also with no pawn
+    if full then dumpstate.update() end -- the dumpstate.txt diagnostic, also with no pawn
     cmd.update(setFpsCap) -- cmd.txt commands (lib/cmd.lua); also at the title and while paused
     local pc = controller.get()
     if not pc:IsValid() then return end
@@ -182,7 +192,7 @@ local function sample()
     if not pawn:IsValid() then return end
     local cmc = pawn.CharacterMovement
     if not cmc:IsValid() then return end
-    glide.register() -- after the pawn exists: its abilities are loaded by then
+    if full then glide.register() end -- after the pawn exists: its abilities are loaded by then
     debugunlock.update(pawn) -- once per pawn: guidebook to any level, Spyro 2/3 moves (config DEBUG_UNLOCKS)
     -- A character switch (play-as, a replay of a take recorded as someone else): before the pause check,
     -- since leaving a minigame goes through the pause menu (lib/playas.lua keeps its own clock).
@@ -205,6 +215,17 @@ local function sample()
     profile.beginFrame(pc, statics)
 
     local prev = state.prevRow
+    if not full then
+        -- "replay": the replay tool, the reload it starts with and Sparx kept full, on the cut-down
+        -- row. Nothing called here may read a row field buildLite leaves out.
+        local r = row.buildLite(pc, pawn, cmc, statics, time)
+        if KEEP_SPARX_FULL then invuln.update(pawn) end
+        quicksave.update(pawn, pc, cmc, r)
+        replaytest.update(pawn, pc, cmc, r, setFpsCap)
+        state.prevRow = r
+        profile.endFrame(r.dt)
+        return
+    end
     local r = row.build(pc, pawn, cmc, statics, time, prev)
     r.superStage, r.superDetectedBy = supercharge.stage(pawn, r)
 
@@ -422,7 +443,32 @@ for name, enabled in pairs(config.TRACKERS) do
     if enabled then on[#on + 1] = name end
 end
 table.sort(on)
-log("loaded; trackers on: %s", #on > 0 and table.concat(on, " ") or "none")
+log("loaded; mode %s; trackers on: %s", mode.get(), #on > 0 and table.concat(on, " ") or "none")
+
+-- `mode [full|replay|off]` (tools/Invoke-Probe.ps1 "mode replay"): lib/mode.lua. Refused while a tool
+-- that only full runs is in the middle of something, since it would sit frozen until switched back.
+cmd.register("mode", function(_, args)
+    -- actors=on|off: config.REPLAY_ACTORS, which tools/replay.lua reads when a run starts. The other
+    -- characters' trace is the biggest per-frame cost left in a replay (0.2-0.7 ms in Zephyr).
+    if args.actors then
+        if args.actors ~= "on" and args.actors ~= "off" then return "error", "actors=on|off" end
+        config.REPLAY_ACTORS = args.actors == "on"
+    end
+    local actorsText = " actors=" .. (config.REPLAY_ACTORS and "on" or "off")
+    local name = args[1]
+    if not name then return "ok", "mode " .. mode.get() .. actorsText end
+    name = name:lower()
+    -- (The montage sweep, tools/animtest.lua, has no running() to ask: don't switch during one.)
+    if name ~= "full" and (worldtour.running() or scansweep.running() or minigame.running()) then
+        return "error", "a world tour, scan sweep or minigame run needs mode full; stop it first"
+    end
+    local ok, why = mode.set(name)
+    if not ok then return "error", why end
+    -- The previous row may be a cut-down one, which full's row.build and trackers must not compare against.
+    state.prevRow = nil
+    return "ok", "mode " .. name .. actorsText
+end, { help = "mode [full|replay|off] [actors=on|off] - how much of the probe runs each frame (lib/mode.lua), and whether replays trace the other characters (REPLAY_ACTORS); no argument: the current ones" })
+
 if config.TRACE then
     log("writing %s", paths.trace)
 else

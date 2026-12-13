@@ -1,4 +1,4 @@
-# Frame-rate ceiling: what the mods cost (2026-11-19)
+# Frame-rate ceiling: what the mods cost (2026-11-19, replays 2026-12-12)
 
 Uncapped replays reached only ~196–265 FPS (Stone Hill ~250–265, Zephyr ~200–220) with both mods and the
 probe's trace on. Question: how much of that is the two Lua mods?
@@ -178,3 +178,94 @@ What it costs until then:
 - **`StaticFindObject` misses**: none per frame in either mod. The probe's `FindAllOf` calls outside the two
   `GetPlayerController` calls run once per run or per level (`actortrace.open`, `invuln` once per pawn,
   `playerready`/`actorstart` at resets).
+
+## Replays toward the real cap: probe run modes and a cheaper actor trace (2026-12-12)
+
+The roadmap's tool 8. The question was how fast a level replay can run with the probe loaded. With
+everything on, Cloud Temples had reached only ~186 FPS (`jump-glide.md`), hiding thresholds above that.
+
+**Answer: the probe's cost during a Zephyr replay is now ~0.45 ms a frame, down from ~1.2 ms, and the
+replay runs at 262–285 FPS, up from 202–225.** That is with `mode replay actors=off`; it is 250–253 FPS
+with the actor trace kept. What is left is the game itself moving through the level: with the fix mod
+switched off as well, the same replay ran at 267–268. Standing still, the game reaches 348 FPS in replay
+mode. So 320 is reachable idle, but not as an average along a Zephyr route on this machine. The 320 FPS
+driver cap of 2026-11-19 was not in force this time (frames went past 3.125 ms in Independent Flip).
+
+### Method
+
+- **Everything went through the game test coordinator**: `tools\tests\game\frame_ceiling.ps1`, queued
+  with `tools\Request-GameTest.ps1 -Level LS213`.
+  - One launch per configuration. A test that closes the game is reported as a crash, so `PROFILE` on and
+    the fix mod off were separate requests, each made with that change uncommitted in the worktree.
+  - Each request resets to the start of the take `LS213_20261119_151147` (Zephyr, 39 s, `replay-reset`)
+    and waits until Spyro stands still, uncapped (`cap 0`).
+- **Replay framerate comes from the run's own trace**: rows over summed `dt`. Same take, `cap=0` every
+  run, the modes alternated within a launch.
+- **The probe's share comes from `PROFILE` windows of 10 s.**
+  - `main.lua` now wraps `replay`, `quicksave` and `invuln` in profile buckets as well.
+  - `replay_timers.lua`, sent with `-EvalFile`, gives a bucket of its own to each per-frame function the
+    replay tool calls through a module table.
+  - Profiling itself costs a little (two clock reads per bucket per frame), so these are upper bounds.
+- **PresentMon is unreliable here.** From the second window of a launch on, most windows wrote no CSV,
+  even with a retry. Windows where the game was not in front ("Composed: Flip") ran 20–40% slower than
+  "Hardware: Independent Flip" ones. Idle numbers below come from the few clean windows; replay numbers
+  do not depend on PresentMon.
+- **Noise.** Other sessions were busy on the same machine (AssetDump scans and the like), and the same
+  configuration varied by ±15 FPS between runs. Read the replay rows as ranges, not points.
+
+### Where the probe's time went (`PROFILE`, ms per frame, Zephyr)
+
+| Phase | full mode | replay mode | replay, actors off |
+|---|---|---|---|
+| Idle at the take's start | 0.22–0.24 (row 0.18, trace 0.03, replay 0.02) | 0.09 (row 0.08) | — |
+| Replay, before the actor-trace change | 1.20–1.26 | 1.11–1.17 | — |
+| of which `actortrace.sample` (52 characters) | | 0.57–0.69 | |
+| of which `anim.state` / `input.apply` / `input.sendLeftStick` / overlay | | 0.08–0.10 / 0.06 / 0.05–0.06 / 0.01 | |
+| Replay, after the actor-trace change | 0.92–0.99 | 0.73–0.82 (actor trace 0.31–0.40) | **0.42–0.47** |
+
+- **The rest of `replay` is about 0.2 ms**: its own code and local helpers.
+  - `writeTraceRow`'s `inputDiagnostics`: three UFunction calls a frame.
+  - `driveCamera` and `gameTurnedCamera`.
+  - The trace row's `string.format` and write.
+  - These were left alone: the trace columns are the replay's result, and `tools/replay.lua` is being
+    edited by another session.
+- **`anim.state` (0.1 ms) pays for failed `pcall`s on Spyro every frame**: `FalconEnemy` is absent on him,
+  and each failure builds an error message. A cache of "this actor has no FalconEnemy" would save most of
+  it. Not done: `lib/anim.lua` is shared with the tour.
+
+### Replay framerate (PROFILE off, uncapped, trace rows over summed dt)
+
+| Launch | full | replay | replay, actors off |
+|---|---|---|---|
+| Before (old actor trace, 2026-12-12 22:41–23:01; the last two of each with PROFILE on) | 202, 211, 218, 217 | 222, 192, 221, 232 | — |
+| After, fix mod on | 242, 234 | 250, 253 | 262, 285 |
+| After, fix mod **off** | 220 | 238 | 268, 267 |
+
+- The fix mod's cost does not show at this noise level: 0.2 ms a frame in Zephyr when measured
+  (above), which is ~15 FPS at 270.
+- Idle in replay mode (PresentMon): 348.5 FPS, CPUBusy med 2.68 ms. Idle in full mode: 314 FPS,
+  CPUBusy med 2.91 ms.
+
+### What changed
+
+- **`lib/mode.lua`, `config.MODE`, `mode full|replay|off [actors=on|off]` on the command channel.**
+  - `replay` runs only the command channel, resume, the Sparx top-up, quicksave's reload and the replay
+    tool, on `row.buildLite`.
+  - `off` runs the command channel only.
+  - `actors=` sets `REPLAY_ACTORS` for the runs that follow.
+  - `docs/probe.md` covers it; `tools/tests/mode_test.lua` is the test.
+- **`lib/actortrace.lua`: a character standing still keeps its row.** With zero velocity and its movement
+  mode unchanged, it gets its last standing row under the new time, without its location and rotation
+  being read again.
+  - The row is refreshed at least every 1/30 s of take time. So a character moved without a velocity (a
+    moving base) shows up within one 30 FPS frame.
+  - The file format is unchanged. In Zephyr, 88% of rows are standing still.
+  - 0.57–0.69 → 0.31–0.40 ms a frame. `tools/tests/actortrace_test.lua` is the test.
+
+### Still open
+
+- **A replay with the actor trace still costs ~0.3–0.4 ms in Zephyr.** That is three struct reads per
+  moving character, plus a `string.format` and a write for every row. Writing only rows that changed
+  would need `tools/Compare-ReplayActors.ps1` to fill the gaps.
+- **Cloud Temples (LS224) was not re-measured.** Its takes are 7–11 s. Its ~186 FPS on 2026-12-12 was the
+  full probe with the old actor trace.

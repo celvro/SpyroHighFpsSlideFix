@@ -128,4 +128,50 @@ function row.build(pc, pawn, cmc, statics, time, prev)
     return r
 end
 
+-- The row for lib/mode.lua's "replay" mode: only what tools/replay.lua (its trace row and recording),
+-- tools/quicksave.lua (the reload a replay starts with) and cmd's `state` read. Every other field is
+-- missing (nil), so nothing but those may be fed one. Skipped against build: CurrentFloor (a struct with
+-- an FHitResult inside), the input and acceleration vectors, the camera's FOV and FollowCamera reads, the
+-- sticks and the movement tunables. The camera rotation is read whatever ROW_CAMERA says (the trace's
+-- camYaw, the recording's camera columns); the charge tag follows ROW_CHARGE_TAG as in build, so a run's
+-- charging column means the same thing as its recording's.
+function row.buildLite(pc, pawn, cmc, statics, time)
+    local loc = pawn:K2_GetActorLocation()
+    local vel = cmc.Velocity
+    local r = {
+        time = time,
+        dt = statics:GetWorldDeltaSeconds(pawn),
+        x = loc.X, y = loc.Y, z = loc.Z, yaw = pawn:K2_GetActorRotation().Yaw,
+        vx = vel.X, vy = vel.Y, vz = vel.Z,
+        mode = cmc.MovementMode,
+        customMode = cmc.CustomMovementMode,
+        maxWalkSpeed = cmc.MaxWalkSpeed,
+        rootMotion = pawn:IsPlayingRootMotion(),
+        pressedJump = pawn.bPressedJump,
+        camYaw = NAN, camPitch = NAN,
+    }
+    local camManager = pc.PlayerCameraManager
+    if camManager:IsValid() then
+        local camRot = camManager:GetCameraRotation()
+        r.camYaw, r.camPitch = camRot.Yaw, camRot.Pitch
+    end
+    if config.ROW_CHARGE_TAG then
+        r.chargeTag = tryCall("IGetIsCharging", function()
+            local out = chargeOut
+            out.IsCharging = nil
+            local ret = pawn:IGetIsCharging(out)
+            if type(out.IsCharging) == "boolean" then return out.IsCharging end
+            if type(ret) == "boolean" then return ret end
+            error("no IsCharging result")
+        end)
+    end
+    if r.chargeTag ~= nil then
+        r.charging = r.chargeTag
+    else
+        r.charging = num(r.maxWalkSpeed) >= CHARGE_WALK_SPEED
+    end
+    r.speed = math.sqrt(r.vx * r.vx + r.vy * r.vy)
+    return r
+end
+
 return row
