@@ -40,6 +40,10 @@ Every asset that references a `CharacterMovementComponent` was dumped with Asset
   - `BP_207Seahorse_C` has 0.
 - Unknown from assets: how the native Falcon state modes move a character. Sheila's SeekPlayer requests a velocity through `RequestedVelocity`, accelerating at MaxAcceleration, so it's affected. TraverseWaypoints (Phasmid spline movement, `DefaultSplineTraversalMode`), Wander, Flee and ReturnToOrigin haven't been observed at high FPS. The thief was measured at 144 FPS only, where 2048 is safe.
 
+**Regenerable since 2026-12-12:** `tools/Predict-Stalls.ps1` rebuilds this survey with each class's levels
+and placements, and ranks the classes by the framerate at which their first step from rest rounds away.
+Method, validation and the ranked list: `stall-prediction.md`.
+
 ## Runtime check (probe `trackers/stalls.lua`, `tools/tour.lua`, removed 2026-09-22)
 
 - The tracker watches every `PhasmidCharacter` except the player's pawn. A stretch runs while it wants to move, meaning nonzero input acceleration or a nonzero `RequestedVelocity` that changed since the last frame, in Walking/NavWalking/Swimming/Flying/Custom. For each stretch it writes framerate, first move, t50 against the mode's max speed, still frames and MaxAcceleration to `stalls_<stamp>.csv`. It logs `stall` lines for stretches that didn't move for 0.05 s (and 5 frames), or that reached 50% of max speed later than 2× what their acceleration allows plus 0.1 s. It logs `stallsummary` per class on each level change.
