@@ -164,7 +164,7 @@ step per tick shows as the same step per frame at both caps and a per-second rat
 | Dino Mines falling rocks (`BP_CES3332_FallingRock_Base`, steps #12) | LS332 | Spyro 800 away, `call=TriggerAvalanche` | 13 u/frame, 988 u in 2.53 s (390 u/s) | 13 u/frame, 988 u in 0.24 s (4049 u/s) at 314 FPS | **real at high FPS, gameplay** (`docs/findings/dino-mines-rocks.md`) |
 | Spyro 3 rocket camera (`S3RocketTransporter`, steps #18) | LS319 | `start=Timeline_0_0` | 0.5 deg/frame, 15.0 deg/s | 0.5 deg/frame, 142.3 deg/s at 285 FPS | **real at high FPS**, camera (`docs/findings/balloon-camera.md`, not covered by `fixes/balloon.lua`) |
 | Charmed Ridge windmill (`SM_LS323_Windmill_A_BP`, steps #9) | LS323 | `goto=600`, then `forcetick=1` | ~100 deg/s | ~930 deg/s at 286-300 FPS | real at high FPS, cosmetic (tickwatch smoke test) |
-| Haunted Tomb boulder roll (`BP_LS331_FallingBoulder`, steps #10) | LS331 | Spyro into the `BP_BoulderManager` box | BOULDER30 | BOULDER320 | BOULDERV |
+| Haunted Tomb boulder roll (`BP_LS331_FallingBoulder`, steps #10) | LS331 | Spyro into the `BP_BoulderManager` box | not caught: the boulders near Spyro were idle or back in the pool at the origin (Capsule rotation change 0) | same | **code-confirmed, not measured**: the `Rolling` branch adds `RollRotation` (0, 10, 0) to `Capsule` per tick while its travel is `RollSpeed` (500) x dt, the bamboo barrel bug (`fixes/barrelspin.lua`); cosmetic. A retry that watches three boulders twice after standing in the manager box is queued (`20261213_022953_061`/`_187_awesome-pike-d5b0ec`) |
 
 Read in the bytecode, not measured:
 
@@ -176,10 +176,21 @@ Read in the bytecode, not measured:
 | Spyro `FlyPitchInput -= 0.3` (steps #14) | only while diving near the ground, and the pitch axis event overwrites `FlyPitchInput` each frame, so it does not accumulate; `docs/findings/flight.md` measured flight speed as matching 30 FPS |
 | Boss level 0.01 s looping timers (events #6) | **not a bug**: all four (`LS308`, `LS317`, `LS326`, `LS335`) drive `OnBattleStartCheck`, a poll for the battle to start |
 
-Can't reach unattended (hand recordings or a later pass): robot Gulp's fire worms and orb (steps #1, #2: a
+Can't reach unattended (hand recordings or a later pass): the Haunted Tomb boulder roll until the queued retry reports, robot Gulp's fire worms and orb (steps #1, #2: a
 boss fight), the flight levels' success spin (#4, #7: finishing a flight level), the Super Bonus Round saucer
 sink (#13), the emitter respawns (events #1-#5: visual, need eyes or a particle count, as the charge dust
 did), and the gem, key, orb, talisman and chest gem spins (#20: cosmetic, same kind as the windmill).
+
+Hand recordings that would settle the rest (one take each, played at 30 and again at 320, or one take
+replayed at both through the `level-replay` skill):
+
+| Level | Start | What to do | Look for |
+|---|---|---|---|
+| Haunted Tomb (LS331) | the boulder corridor | walk into the boulder zone and let three or four boulders roll past | the boulders' spin against their travel (about 10x faster at 320) |
+| Evening Lake (LS319) | Moneybags' rocket | ride the rocket to its destination | the camera circling (measured 15 vs 142 deg/s with the timeline started by hand) |
+| Spyro 2 boss, robot Gulp | arena start | fight until the fire worms and the orb appear | how far and fast the worms and orb travel |
+| Any Spyro 1 flight level | level start | finish it | the success spin's speed and length |
+| Super Bonus Round (Spyro 3) | the saucer | play until the saucer sinks | how fast it sinks |
 
 ## Checking a candidate
 
