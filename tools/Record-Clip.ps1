@@ -31,9 +31,16 @@
     Record one replay of -Take at -Cap: start OBS, replay, cut to the marks, stop.
 
 .PARAMETER Out
-    The clip's path (.mp4; .mkv keeps OBS's container). Default build\video\<take>_cap<cap>_<stamp>.mp4.
+    The clip's path (always written as .mp4). Default build\video\<take>_cap<cap>_<stamp>.mp4.
     Under the game test coordinator a relative -Out goes in the test's done folder
     (build\gametest\done\<id>\), next to its result.
+
+.PARAMETER ClipHeight
+    Deliverable size, -ClipFps and -Crf: 480 lines, 30 FPS, x264 CRF 30, no audio by default (docs\video.md,
+    "Size"). OBS records 1280x720 at 60 FPS; that raw file is deleted unless -KeepRaw.
+
+.PARAMETER NoSheet
+    Skip the contact sheet (<clip>.sheet.jpg, tools\Make-ContactSheet.ps1) written beside every clip.
 
 .PARAMETER Label
     A note for the metadata ("FIX_STEP_UP off", ...); tools\Make-SideBySide.ps1 prints it on the clip.
@@ -60,6 +67,10 @@ param(
     [Parameter(ParameterSetName = 'Start')] [Parameter(ParameterSetName = 'Replay')] [string] $Out,
     [Parameter(ParameterSetName = 'Start')] [Parameter(ParameterSetName = 'Replay')] [string] $Label = '',
     [int] $Fps = 60,
+    [int] $ClipHeight = 480,
+    [int] $ClipFps = 30,
+    [int] $Crf = 30,
+    [switch] $NoSheet,
     [switch] $KeepRaw
 )
 
@@ -94,7 +105,7 @@ function Start-ClipRecording([string] $outPath) {
     try {
         $status = Invoke-Obs $ws 'GetRecordStatus'
         if ($status.outputActive) { throw 'OBS is already recording; not touching it' }
-        $before = Use-ObsClips $ws $rawDir $Fps
+        $before = Use-ObsClips $ws $rawDir $Fps 1280 720
         Start-Sleep -Milliseconds 500 # the window capture's first frames after a collection switch are black
         Invoke-Obs $ws 'StartRecord' | Out-Null
         $deadline = (Get-Date).AddSeconds(10)
@@ -128,30 +139,32 @@ function Stop-ClipRecording($rec) {
     return $raw
 }
 
-# The raw recording to the clip: cut to [from, from + length] (re-encoded, so the cut is frame exact) or
-# just remuxed/moved when there is no span. Returns what was done.
+# The raw recording to the deliverable clip: cut to [from, from + length] (re-encoded, so the cut is frame
+# exact), small (-ClipHeight lines, -ClipFps, H.264 at -Crf, no audio: a few hundred KB for a 10 s replay),
+# plus a contact sheet (tools\Make-ContactSheet.ps1). The raw recording is deleted unless -KeepRaw.
 function Write-Clip([string] $raw, [string] $outPath, $from, $length) {
     $ffmpeg = Find-Ffmpeg
-    $ext = [IO.Path]::GetExtension($outPath).ToLowerInvariant()
     if (-not $ffmpeg) {
         $keep = [IO.Path]::ChangeExtension($outPath, '.mkv')
         Move-Item -LiteralPath $raw -Destination $keep -Force
         return @{ path = $keep; cut = $false; note = 'no ffmpeg: the raw recording, uncut; the replayed span is in the metadata' }
     }
+    $outPath = [IO.Path]::ChangeExtension($outPath, '.mp4')
     $ffArgs = @('-hide_banner', '-loglevel', 'error', '-y')
     if ($null -ne $from) { $ffArgs += @('-ss', ('{0:0.###}' -f $from)) }
     $ffArgs += @('-i', $raw)
     if ($null -ne $length) { $ffArgs += @('-t', ('{0:0.###}' -f $length)) }
-    if ($null -ne $from -or $null -ne $length) {
-        $ffArgs += @('-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '160k')
-    } else { $ffArgs += @('-c', 'copy') }
-    if ($ext -eq '.mp4') { $ffArgs += @('-movflags', '+faststart') }
-    $ffArgs += $outPath
+    $ffArgs += @('-vf', "scale=-2:${ClipHeight}:flags=lanczos,fps=$ClipFps", '-c:v', 'libx264', '-preset', 'slow',
+        '-crf', "$Crf", '-pix_fmt', 'yuv420p', '-an', '-movflags', '+faststart', $outPath)
     & $ffmpeg @ffArgs
     if ($LASTEXITCODE -ne 0) { throw "ffmpeg failed ($LASTEXITCODE) writing $outPath from $raw" }
     if ($KeepRaw) { Move-Item -LiteralPath $raw -Destination ([IO.Path]::ChangeExtension($outPath, '.raw.mkv')) -Force }
     else { Remove-Item -LiteralPath $raw -Force }
-    return @{ path = $outPath; cut = ($null -ne $from) }
+    $sheet = $null
+    if (-not $NoSheet) {
+        $sheet = & "$PSScriptRoot\Make-ContactSheet.ps1" -Clip $outPath -Quiet
+    }
+    return @{ path = $outPath; cut = ($null -ne $from); bytes = (Get-Item -LiteralPath $outPath).Length; sheet = $sheet }
 }
 
 function Write-Meta([string] $clip, $meta) {
@@ -235,7 +248,7 @@ if ($Stop) {
     Remove-Item -LiteralPath $stateFile
     $clip = Write-Clip $raw $saved.out $null $null
     Write-Meta $clip.path ([ordered]@{ kind = 'manual'; label = $saved.label; started = $saved.started
-        stopped = (Get-Date).ToString('o'); obs = $saved.obs; note = $clip.note })
+        stopped = (Get-Date).ToString('o'); obs = $saved.obs; note = $clip.note; bytes = $clip.bytes; sheet = $clip.sheet })
     Write-Output "clip: $($clip.path)"
     exit 0
 }
@@ -283,6 +296,9 @@ if ($run.times.start -ne $null) {
 $clip = Write-Clip $raw $outPath $from $length
 if ($clip.note) { $meta.note = $clip.note }
 $meta.cut = $clip.cut
+$meta.bytes = $clip.bytes
+$meta.sheet = $clip.sheet
+$meta.encode = "${ClipHeight}p $ClipFps fps, x264 crf $Crf, no audio"
 Write-Meta $clip.path $meta
 Write-Output ("clip: {0}  ({1} FPS reached at cap {2}{3})" -f $clip.path, $run.fps, $Cap,
     $(if ($meta.recordingCostMs -ne $null) { ", recording cost {0} ms a frame against {1} FPS without" -f $meta.recordingCostMs, $meta.baseline.fps } else { '' }))

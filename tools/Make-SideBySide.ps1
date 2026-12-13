@@ -27,6 +27,10 @@
 .PARAMETER Title
     A line across the top (e.g. the bug's name).
 
+.PARAMETER Width
+    Total width (1280: two 640x360 clips), -OutFps 30 and x264 -Crf 30, no audio: small enough to hand around
+    (docs\video.md, "Size"). A contact sheet (<out>.sheet.jpg) is written too unless -NoSheet.
+
 .EXAMPLE
     .\tools\Make-SideBySide.ps1 -Clips ramp_30.mp4, ramp_320_fixoff.mp4, ramp_320_fixon.mp4 -Title 'Cloud Temples ramp beam' -Slow 2
 #>
@@ -36,7 +40,10 @@ param(
     [string] $Out,
     [double] $Slow = 1,
     [string] $Title = '',
-    [int] $Width = 1920
+    [int] $Width = 1280,
+    [int] $OutFps = 30,
+    [int] $Crf = 30,
+    [switch] $NoSheet
 )
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\Obs.ps1"
@@ -98,15 +105,16 @@ if ($Title) {
     $last = '[t]'
 }
 $speed = if ($Slow -ne 1) { ",setpts={0}*PTS" -f $Slow.ToString([Globalization.CultureInfo]::InvariantCulture) } else { '' }
-$filters.Add("${last}null${speed}[v]")
+$filters.Add("${last}null${speed},fps=$OutFps[v]")
 $graphFile = Join-Path $tmp 'graph.txt'
 [IO.File]::WriteAllText($graphFile, ($filters -join ";`n"), $noBom)
 $duration = ($longest * $Slow).ToString('0.###', [Globalization.CultureInfo]::InvariantCulture)
 try {
     & $ffmpeg -hide_banner -loglevel error -y @inputs "-/filter_complex" $graphFile -map '[v]' -t $duration `
-        -c:v libx264 -preset medium -crf 20 -pix_fmt yuv420p -an -movflags +faststart $Out
+        -c:v libx264 -preset slow -crf $Crf -pix_fmt yuv420p -an -movflags +faststart $Out
     if ($LASTEXITCODE -ne 0) { throw "ffmpeg failed ($LASTEXITCODE); filter graph: $graphFile" }
     Remove-Item -Recurse -Force $tmp
 } catch { throw }
 [IO.File]::WriteAllText("$Out.json", ([ordered]@{ kind = 'side-by-side'; slow = $Slow; title = $Title; clips = $metaOut } | ConvertTo-Json -Depth 4), $noBom)
-Write-Output "side by side: $Out ($n clips, $duration s)"
+$sheet = if (-not $NoSheet) { & "$PSScriptRoot\Make-ContactSheet.ps1" -Clip $Out -Quiet -Label $(if ($Title) { $Title } else { 'side by side' }) }
+Write-Output ("side by side: {0} ({1} clips, {2} s, {3:N0} KB){4}" -f $Out, $n, $duration, ((Get-Item -LiteralPath $Out).Length / 1KB), $(if ($sheet) { ", sheet $sheet" } else { '' }))
