@@ -91,7 +91,11 @@ function Disconnect-Obs($ws) {
 }
 
 # One request; returns responseData. Throws on a failed request unless -AllowFail (then returns $null).
+# Code 207 (NotReady) is retried for up to 20 s: a freshly started OBS answers its websocket before it has
+# loaded its profile and scenes.
 function Invoke-Obs($ws, [string] $type, $data = $null, [switch] $AllowFail, [int] $timeoutMs = 15000) {
+    $readyBy = (Get-Date).AddSeconds(20)
+    :retry while ($true) {
     $id = [guid]::NewGuid().ToString('n')
     $d = @{ requestType = $type; requestId = $id }
     if ($null -ne $data) { $d.requestData = $data }
@@ -100,11 +104,13 @@ function Invoke-Obs($ws, [string] $type, $data = $null, [switch] $AllowFail, [in
         $msg = Receive-ObsMessage $ws $timeoutMs
         if ($msg.op -ne 7 -or $msg.d.requestId -ne $id) { continue }
         if (-not $msg.d.requestStatus.result) {
+            if ($msg.d.requestStatus.code -eq 207 -and (Get-Date) -lt $readyBy) { Start-Sleep -Milliseconds 250; continue retry }
             if ($AllowFail) { return $null }
             throw "OBS $type failed: $($msg.d.requestStatus.code) $($msg.d.requestStatus.comment)"
         }
         return $msg.d.responseData
     }
+  }
 }
 
 function Test-ObsRunning { [bool](Get-Process obs64 -ErrorAction SilentlyContinue) }
@@ -135,6 +141,8 @@ function Initialize-ObsWin {
 [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr w, IntPtr l);
 [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr hWnd, System.Text.StringBuilder s, int n);
 [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr hWnd, System.Text.StringBuilder s, int n);
+[DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr hWnd, [Out] int[] rect);
+[DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
 public delegate bool EnumProc(IntPtr hWnd, IntPtr lParam);
 '@
     }
@@ -162,32 +170,48 @@ function Stop-ObsGracefully([int] $waitSeconds = 20) {
     return $true
 }
 
+# The game's own window in this slot's game: class UnrealWindow, not MainWindowTitle, which can be UE4SS's
+# console (with the console's title in the spec OBS's match ties between the two windows and may capture the
+# console). Returns { title, width, height } (client area) or $null.
+function Find-ObsGameWindow {
+    $p = Get-GameProcesses @($ObsGameExe -replace '\.exe$') | Select-Object -First 1
+    if (-not $p) { return $null }
+    Initialize-ObsWin
+    $target = [uint32]$p.Id
+    $hits = New-Object Collections.Generic.List[object]
+    [ObsWin]::EnumWindows({ param($h, $l)
+            $wpid = [uint32]0
+            [void][ObsWin]::GetWindowThreadProcessId($h, [ref]$wpid)
+            if ($wpid -eq $target -and [ObsWin]::IsWindowVisible($h)) {
+                $c = New-Object Text.StringBuilder 256
+                [void][ObsWin]::GetClassName($h, $c, 256)
+                if ($c.ToString() -eq 'UnrealWindow') {
+                    $t = New-Object Text.StringBuilder 256
+                    [void][ObsWin]::GetWindowText($h, $t, 256)
+                    $r = New-Object int[] 4
+                    [void][ObsWin]::GetClientRect($h, $r)
+                    if ($t.Length) { $hits.Add([pscustomobject]@{ title = $t.ToString(); width = $r[2] - $r[0]; height = $r[3] - $r[1] }) }
+                }
+            }
+            return $true }, [IntPtr]::Zero) | Out-Null
+    if ($hits.Count) { return $hits[0] }
+    return $null
+}
+
 # The window-capture source's window string, "title:class:exe" with ':' in a part written as '#3A'.
 function Get-ObsGameWindowSpec {
     $title = 'Spyro Reignited Trilogy'
-    # The game's own window (class UnrealWindow), not MainWindowTitle: that can be UE4SS's console, and with
-    # the console's title in the spec OBS's match ties between the two windows and may capture the console.
-    $p = Get-GameProcesses @($ObsGameExe -replace '\.exe$') | Select-Object -First 1
-    if ($p) {
-        Initialize-ObsWin
-        $target = [uint32]$p.Id
-        $titles = New-Object Collections.Generic.List[string]
-        [ObsWin]::EnumWindows({ param($h, $l)
-                $wpid = [uint32]0
-                [void][ObsWin]::GetWindowThreadProcessId($h, [ref]$wpid)
-                if ($wpid -eq $target) {
-                    $c = New-Object Text.StringBuilder 256
-                    [void][ObsWin]::GetClassName($h, $c, 256)
-                    if ($c.ToString() -eq 'UnrealWindow') {
-                        $t = New-Object Text.StringBuilder 256
-                        [void][ObsWin]::GetWindowText($h, $t, 256)
-                        if ($t.Length) { $titles.Add($t.ToString()) }
-                    }
-                }
-                return $true }, [IntPtr]::Zero) | Out-Null
-        if ($titles.Count) { $title = $titles[0] }
-    }
+    $win = Find-ObsGameWindow
+    if ($win) { $title = $win.title }
     return '{0}:{1}:{2}' -f ($title -replace ':', '#3A'), 'UnrealWindow', $ObsGameExe
+}
+
+# The canvas for a clip: -height lines at the game window's own aspect (even width), so a 640x480 window
+# gives 960x720 and a 16:9 one 1280x720, with no bars. 16:9 when the window is not found.
+function Get-ObsCanvasSize([int] $height = 720) {
+    $win = Find-ObsGameWindow
+    $aspect = if ($win -and $win.width -gt 0 -and $win.height -gt 0) { $win.width / $win.height } else { 16 / 9 }
+    return @{ width = 2 * [int][math]::Round($height * $aspect / 2); height = $height }
 }
 
 # Switches OBS to the SpyroClips profile and scene collection, making and configuring them on first use.
