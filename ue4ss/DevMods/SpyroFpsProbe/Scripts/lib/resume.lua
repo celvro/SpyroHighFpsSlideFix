@@ -32,54 +32,13 @@ local WRITE_INTERVAL = 5 -- seconds between notes
 local MENU_POLL = 0.1
 local MENU_PICK_TIMEOUT = 30 -- seconds of menu before falling back to calling "start game" directly
 local LOAD_NOTE_EVERY = 5    -- seconds between "still loading" lines while the level loads
-local TITLE_STREAM_WAIT = 5  -- seconds Continue waits for the front-end world's sublevels after the title is up
+local TITLE_HOLD = 3         -- seconds the title is drawn before Continue is pressed (it takes presses after ~1)
 local TIMEOUT = 300      -- seconds before the whole resume gives up
 local CLOSE_TRIES = 20   -- checks that the menu has gone from over the loaded level, 0.5 s apart
 
 local nextWrite = 0
 local state = nil -- { level, game, slot, phase, started } while resuming
 local checked = false
-
--- Loading faster while nobody plays: the engine spends at most a few ms a frame finishing async-loaded
--- packages and adding streamed actors (s.AsyncLoadingTimeLimit, engine default 5; Falcon's DefaultEngine.ini
--- sets s.LevelStreamingActorsUpdateTimeLimit 15 and s.PriorityAsyncLoadingExtraTime 5). Between the game
--- pick and Spyro standing in the level there is nothing to keep smooth, so the budgets are raised for that
--- stretch and put back to what they were when he is there (or the resume gives up). Experiment 2026-12-13
--- (docs/restart-loop.md): whether Spyro 2's ~25-31 s load is bound by these budgets.
-local LOAD_BUDGETS = {
-    -- name, raised value, the value to put back when it cannot be read (engine default, DefaultEngine.ini)
-    { "s.AsyncLoadingTimeLimit", 200, 5 },
-    { "s.LevelStreamingActorsUpdateTimeLimit", 200, 15 },
-    { "s.PriorityAsyncLoadingExtraTime", 200, 5 },
-}
-local savedBudgets = nil
-
-local function console(pc, line)
-    pcall(function() UEHelpers.GetKismetSystemLibrary():ExecuteConsoleCommand(pc, line, pc) end)
-end
-
-local function boostLoading(pc)
-    if savedBudgets or not pc:IsValid() then return end
-    savedBudgets = {}
-    local ksl = UEHelpers.GetKismetSystemLibrary()
-    for _, b in ipairs(LOAD_BUDGETS) do
-        local ok, value = pcall(function() return ksl:GetConsoleVariableFloatValue(b[1]) end)
-        savedBudgets[#savedBudgets + 1] = { b[1], ok and type(value) == "number" and value or b[3], read = ok and type(value) == "number" }
-        console(pc, string.format("%s %g", b[1], b[2]))
-    end
-    local was = {}
-    for _, s in ipairs(savedBudgets) do was[#was + 1] = string.format("%s %s%s", s[1], tostring(s[2]), s.read and "" or " (unreadable: config value)") end
-    log("resume: loading budgets raised to 200 ms (were %s)", table.concat(was, ", "))
-end
-
-local function restoreLoading(pc)
-    if not savedBudgets then return end
-    for _, s in ipairs(savedBudgets) do
-        if s[2] then console(pc, string.format("%s %g", s[1], s[2])) end
-    end
-    savedBudgets = nil
-    log("resume: loading budgets put back")
-end
 
 local function statics()
     return StaticFindObject("/Script/Falcon.Default__FalconGameplayStatics")
@@ -146,7 +105,6 @@ function resume.update()
 
     if os.clock() - state.started > TIMEOUT then
         log("resume: gave up after %.0f s in phase %s", os.clock() - state.started, state.phase)
-        restoreLoading(pc)
         state = nil
         return
     end
@@ -159,29 +117,23 @@ function resume.update()
         state.nextMenu = os.clock() + MENU_POLL
         state.menuStarted = state.menuStarted or os.clock()
         if not state.continued and frontend.title() then
-            local pending, total = levels.pending(pc)
             if not state.titleSeen then
                 state.titleSeen = os.clock()
-                log("resume: title screen up after %.1f s (front-end sublevels pending %s of %s)",
-                    os.clock() - state.started, tostring(pending), tostring(total))
+                log("resume: title screen up after %.1f s", os.clock() - state.started)
             end
-            -- Pressed through at 4.2 s instead of 8, a 4 s Spyro 1 load once ended with a front-end screen
-            -- still drawn over the level, which then broke the next game swap (2026-12-13, docs/restart-loop.md).
-            -- So the front-end world has to be done streaming too, and Continue waits at most
-            -- TITLE_STREAM_WAIT for that before going ahead as before.
-            if pending ~= 0 and os.clock() - state.titleSeen < TITLE_STREAM_WAIT then return end
+            -- Pressed as soon as the title took it (1 s after it is drawn, 4.1 s after arming), one quick
+            -- Spyro 1 load in ten ended with a front-end screen still drawn over the level, which then broke
+            -- the next game swap; at the old fixed 8 s that never happened (2026-12-13, docs/restart-loop.md).
+            -- So the title is given TITLE_HOLD after it is first drawn.
+            if os.clock() - state.titleSeen < TITLE_HOLD then return end
             state.continued = frontend.continue()
-            if state.continued then
-                log("resume: Continue after %.1f s (front-end sublevels pending %s of %s)",
-                    os.clock() - state.started, tostring(pending), tostring(total))
-            end
+            if state.continued then log("resume: Continue after %.1f s", os.clock() - state.started) end
             return
         end
         if frontend.pickGame(state.game) then
             log("resume: picked game %d from the menu after %.1f s (shown: %s)", state.game, os.clock() - state.started,
                 frontend.describe())
             state.phase, state.startedLoad, state.nextLoadNote = "loading", os.clock(), os.clock() + LOAD_NOTE_EVERY
-            boostLoading(pc)
             return
         end
         if os.clock() - state.menuStarted < MENU_PICK_TIMEOUT then return end
@@ -197,7 +149,6 @@ function resume.update()
         end
         log("resume: the menu never offered the game select; start game(%d, %d) called", state.game, state.slot)
         state.phase, state.startedLoad = "loading", os.clock()
-        boostLoading(pc)
         return
     end
     if state.phase == "loading" then
@@ -240,7 +191,6 @@ function resume.update()
     -- The menu goes away by itself once the level is in. Nothing is removed by hand (lib/frontend.lua):
     -- this only waits, and says so if it is still up.
     if state.phase == "closing" then
-        restoreLoading(pc)
         if os.clock() < state.nextClose then return end
         state.nextClose = os.clock() + 0.5
         state.closeTries = state.closeTries + 1
