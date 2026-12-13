@@ -93,6 +93,14 @@ Fixes (numbers were recorded in game at 30 FPS and at 144 FPS, before and after 
 - Frozen Altars (Spyro 3): the roof lasers kill enemies far too fast.
     Time to burn a Clubber Rhynoc:  30 FPS 0.80-0.97 s  |  ~300 FPS before 0.12 s  |  after 0.97 s
 
+- Sunrise Spring (Spyro 3) head-bash egg: after the egg under the rock hatches, Spyro stands inside it
+  for about 4.5 s and then slides away, instead of walking to his spot.
+    Time to reach his spot:  30 FPS 1.0 s  |  240-320 FPS before ~5.5 s  |  after 1.25-1.5 s
+
+- Seashell Shore (Spyro 3), Sheila's turret section: after Sheila stomps a sand block, the block above it
+  drops into the gap three times too fast.
+    Time for a block to drop into the gap:  30 FPS 0.87 s  |  320 FPS before 0.27 s  |  after 0.87 s
+
 - Idle animation while running (Artisans gem thief, and any other NPC or enemy): at high FPS a character
   can start running away in its idle animation and keep it for the rest of the level, because the speed
   its animation reads stops being a number. The fix puts the character's real speed back, which the game

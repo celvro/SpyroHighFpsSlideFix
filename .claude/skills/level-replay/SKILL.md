@@ -62,9 +62,11 @@ user to record a shorter take straight to anything suspected later in the level.
    - **Always include a run at the take's own cap.** A 30→30 pair that diverges early means the
      capture or the start state is broken (read the `replay:` log lines — a button channel that
      could not be hooked is named there), and other caps prove nothing until it is clean.
-   - **Breakables and enemies do not reset with the level reload**: chests and barrels already
-     smashed before a replay stay gone, so a take that breaks things only compares cleanly against
-     a fresh level entry. PageUp alone is not enough after such a take; leave and re-enter.
+   - **Breakables and enemies are put back as the take started them** (2026-11-19): enemies by
+     `lib/actorstart.lua`, chests, baskets and jars by `lib/chestreset.lua` (config `REPLAY_CHEST_RESET`):
+     each one broken since the take's start is replaced by a freshly spawned chest of the same class,
+     holding that class's default loot rather than the level's. Free gems already come back with the
+     reload. Not reset: objects in art sublevels (Sunrise Spring's head-bash rock) and quest eggs.
 4. **Compare** (Claude, in the Cowork VM — the game PC has no Python):
    ```
    python3 tools/compare_replays.py --dir "<game>/Falcon/Binaries/Win64/ue4ss/Mods/SpyroFpsProbe" --take LS102_<stamp>

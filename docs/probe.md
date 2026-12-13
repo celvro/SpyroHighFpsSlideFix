@@ -70,6 +70,55 @@ Verified in game on 2026-11-17 with the command channel's `eval`:
 
 **Spyro 3's characters are not unlocked.** No single flag exists for them. Each rescue is a set of states on the native quest board, saved in `QuestSaveData`. In Sunrise Spring that is `Sheila` = trapped, `sheila jail` = Locked, `Sheila's Sign` = Illegible and `LS306_SheilasAlp_Start` = Closed. Each level's character door is another state, and C++ quest code (`QuestFramework`, `QuestCore`) reads them. The quest board's reflected `GetBoardValue`/`SetBoardValue` would be the way in. With `guidebook` on, the guidebook does reach each character's own level (Sheila's Alp, Sgt. Byrd's Base, Bentley's Outpost, Agent 9's Lab), and Spyro plays as that character there.
 
+## Playing as another character (play-as, added 2026-11-20)
+
+`tools\Invoke-Probe.ps1 "play-as <Sheila|SgtByrd|Bentley|Agent9|Spyro>"` (`lib/playas.lua`; no name: who is playing).
+Into a minigame it takes the route's entry stop for that character in this level (the NPC's class is the stop's
+note, e.g. `BP_Sheila_SP3NPC_LS302_C`), puts Spyro there and walks him in with the tour's `enterPlay` inputs (stick
+forward; from 2.5 s Jump tapped once a second) until a pawn of that family holds the controller: Seashell Shore,
+Sheila (`BP_CPS3339_Sheila_LS305_C`) took over 0.7 s into the walk. Teleport the other characters with
+`K2_SetActorLocation(..., true)`: `K2_TeleportTo` refused Sheila onto a sand block.
+
+- **Takes record who played them** (`char=` in the take header, 2026-11-20 on). A replay or PgUp reset of a take
+  recorded as someone else switches first and goes ahead once the switch is done (`replay:` log lines say so); the
+  recording-start reset keeps the character. Verified: a 3 s take recorded as Sheila.
+- **Back to Spyro does not work yet.** `play-as Spyro` runs lib/subworld.lua's Exit Area through the pause menu
+  (logged `pause menu up, exit area = 1 ... Exit Area pressed=true, confirmed=true`), but Sheila was still playing 12
+  s later, and a travel to the level already loaded is refused. A restart into the level comes back as Spyro.
+- **The probe cannot press the other characters' buttons.** Spyro 3's Sheila, Sgt Byrd, Bentley and Agent 9 read
+  their controls natively as input axes (`SP3_Char_JoyL_X/Y` = WASD, `SP3_Char_FaceD` = Space, `SP3_Char_FaceL` = Left
+  Shift, `SP3_Char_FaceR` = left mouse, `SP3_Char_FaceU` = F), not through the `FalconCharacterInputComponent` events
+  `lib/input.lua` fires: the controller only has `CharacterInputComponent_Spyro`, `_Empty` and `_Spectator`, Sheila's
+  Blueprint has no input events and `SP3_CharacterComponent` no input functions. As Sheila, the probe's jump, charge,
+  flame and head bash did nothing at all. Real keys (`lib/realkeys.lua`) reach them with the game window focused, so
+  a replay of a take recorded as one of them needs the window focused too.
+
+## Resetting a Spyro 3 egg (egg-reset, added 2026-11-19)
+
+`tools\Invoke-Probe.ps1 "egg-reset <egg> [state=<start state>] [target=<key> targetstate=<state>] [record=<name>] [save]"`
+(`lib/eggreset.lua`) puts an egg back as if it had never been taken, by undoing what taking one changes (measured
+on a brand-new save, `docs/findings/s3-reports-2026-11.md`): the egg's CurrentState on the level's quest board, the
+game board's `<egg>#4 = collectedegg`, and the `EIT_S3Egg` item named after the egg in the level's QuestLevelActor
+save record. `state` is where the egg starts (default `Revealed`; Sunrise Spring's Liam and Coltrane start
+`Hidden`). `target`/`targetstate` set the egg's quest target back (the head-bash rock is `boulder`, `Idle`), and
+`record` drops that target's save record (`Boulder`). It writes the live board (through the QuestLevelActor, while
+its script runs) and the active slot's saved boards in `QuestSaveData`, so it holds either way.
+
+- **A broken target only comes back from a load.** The rock is in an art sublevel no reload touches, and its gem
+  records sit where the probe cannot clear them. `save` calls `FalconGameSaveComponent:SaveGame(1, "")`
+  (EPST_Checkpoint), which writes the save file **and** its copy in Steam's storage
+  (`Steam\userdata\<id>\996580\remote\...`, the one the game loads); then restart into the level
+  (`tools\Restart-Game.ps1`, no Steam needed).
+- **Verified (LS301, slot 0, ~300 FPS):** `egg-reset Liam state=Hidden target=boulder targetstate=Idle record=Boulder
+  save`, a restart: Liam `Hidden`, the rock whole and `Idle`; a head bash took the egg again (`OutOfWorld`,
+  `Defeated`). Without `save` everything but the rock resets in memory.
+- **Not reset:** the egg count (inventory item 29) stayed the same after `set player inventory item count`; the game
+  seems to work it out from the egg items.
+- **Switching save slots from Lua is risky.** `ReturnToTitle(false)` and then the game state's `"start game"(game,
+  slot)` at the title does load another slot (how the brand-new save above was made), but deleting a slot from the
+  menu afterwards crashed the game inside the quest board code (`exe+0x23CF48`), and the delete had already
+  rewritten the local save without that slot. Restart the game before using the menu after such a switch.
+
 ## Quicksave (V / B / L / N, added 2026-09-17)
 
 Testing aid, in the probe only. One quicksave slot, not one per level. **V** saves Spyro's spot (level, position, facing, control rotation) to `spots.txt` in the deployed probe folder, which survives restarts and `-ModsOnly` redeploys. The position is stored relative to the level's `LevelTransform`, because the same level can stream in at a different offset after a restart (LS204 was at y +300000 in one session and −300000 in the next; teleporting to the old absolute spot dropped Spyro into the void). Older `spots.txt` lines without the origin fields assume the nearest 300000 grid point. **B** goes to it, travelling to its level first if Spyro is elsewhere. **L** reloads the current level's gameplay sublevels, teleporting to the spot afterwards only if the spot belongs to that level. **N** dumps the GlobalTransporter (see below). Velocity and ability state aren't saved, so save while standing. Keys only queue a request; `sample()` hands it to `tools/quicksave.lua` on the next unpaused frame. Free keys only: the game binds every number key, W/A/S/D/E/F/P/Q/X/Z, LeftControl and the arrows (`DefaultInput.ini`), F11 toggles fullscreen and UE4SS uses Ctrl+R.
@@ -213,6 +262,30 @@ Learned while measuring the 2026-11-19 reports (`docs/findings/s3-reports-2026-1
 - **Far actors tick every 0.1 s.** The game sets a 0.1 s actor tick interval on actors far from Spyro and 0 near him,
   so a per-tick bug measured from across the level does not show (`docs/findings/bamboo-barrels.md`). Put Spyro next
   to what is measured.
+- **A reload kills the level's quest script where its `QuestLevelActor` is in a reloaded sublevel (measured in
+  LS301, 2026-11-19). OPEN.** Spyro 3's quest logic (eggs, rescues, gates, the board) runs in a native script
+  object hung off the level's `QuestLevelActor` ("Main", in `LS301_design`) at `+0x3E8`. The reload destroys that
+  actor and loads a new one that never gets a script: `IsActive()` false, `GetBoardValue` `None` for every key, and
+  `QuestLevelManager`'s active-level weak pointer (`+0x178`) still names the old actor. Neither `Main:OnActivate()`
+  nor `QuestLevelManager:OnPlayerReady()` brings it back. So after any replay reset or recording-start reset in such a
+  level, quest-driven events (an egg reveal, a gate opening) no longer happen until a real level load. A restart into
+  the level is the only clean start for anything quest-driven; check `FindFirstOf("QuestLevelActor"):IsActive()`.
+- **What a reload resets, and why chests stay broken (measured in LS301, 2026-11-19).** The reload does
+  recreate the `design` and `Enemy` sublevels (every chest and enemy comes back at a new address;
+  `GetGameTimeSinceCreation` cannot show this, it reads the time since the world started for every placed
+  actor). Free gems come back even when their record is in the save map. **Broken chests, baskets and jars
+  do not:** `BP_TreasureChest_BASE`'s "restore save data" asks `getSaveDataForActorByName("<chest>_gem_<i>")`
+  for each of its gems and goes straight to `State_Death` if any is found. A gem collected this session is
+  found by name although it is in none of the reflected maps (`_falconSaveGame` / `_shadowFalconSaveGame` →
+  `saveDataMapArray[game*3 + slot + 1].levelObjectMap[level].objectDataMap`, a TMap keyed by object name,
+  which UE4SS can `ForEach`, `Contains` and `Remove`), so it sits in a native store the probe cannot see
+  or clear (`objectStoreSerializedDataByName(name, {saveDataList = {}})` only copies it into the map). The
+  chest's own record is in the map and `Remove` clears it, which is not enough. Ways in that failed:
+  `RegisterHook` on the game state's Blueprint `getSaveDataForActorByName` and on the chest's `get gem name`
+  never fired (a Blueprint function called from another Blueprint does not reach UE4SS's script hook), and a
+  hook on the native `/Script/Falcon.FalconGameSaveComponent:getSaveDataForActorByName` hung the game on the
+  next reload. Objects in art sublevels (Sunrise Spring's head-bash rock, `LS301_ART_MASTER`) are never
+  reloaded at all.
 - **A probe `reload` does not reset everything:** a broken treasure chest comes back broken when its gems have save
   records (Sunrise Spring's head-bash rock), and it crashed the game once in Frozen Altars (an access violation in
   PhysX while streaming out). A boss fight reloaded this way can be left broken (Gulp's `MaxWalkSpeed` went to 0):
@@ -247,7 +320,7 @@ rules), and answers in a file, so a script or a Claude session gets a result ins
   level-relative position, yaw, speed, mode, replay/travel/swap state), `cap <fps>`, `key <name> ...`
   and `keys`, `teleport x y z [yaw=] [rel]`, `quicksave save|load|reload|transporter`, `reload`,
   `travel LS###` (same game only; `swap 1|2|3` changes game through the title, as the world tour
-  does), `replay [take=<id>|newest] [cap=<fps>]`, `replay-reset`, `replay-abort`,
+  does), `replay [take=<id>|newest] [cap=<fps>]`, `replay-reset`, `replay-abort`, `egg-reset <egg> [state=] [target= targetstate=] [record=] [save]` (see "Resetting a Spyro 3 egg"),
   `replay-record start|stop` (stop answers with the take id), `takes [LS###]`,
   `trigger <tool> [options]` (writes `autotest`/`review`/`animtest`/`scansweep`/`spawntest`/
   `dumpstate`/`minigame`/`scan` `.txt` for that tool), `unlock` (`tools/debugunlock.lua`'s `apply`,
@@ -510,6 +583,24 @@ seconds of preset script on a stop.
   with its yaw and velocity. They then start within about a frame of motion (a 100 units/s caterpillar
   3.3). Log lines: `replay: start state: N character(s) dead or absent ... removed`, `... M of K
   character(s) put where the recording started them`.
+  - **Chests, baskets and jars the take broke come back whole (2026-11-19, config `REPLAY_CHEST_RESET`,
+    on; `lib/chestreset.lua`).** The reload brings them back broken, because their collected gems stay on
+    record where the probe cannot clear them (see "What a reload resets" above). Recording writes
+    `replay_<take>_chests.txt`, the chests already broken then, which stay broken. After each replay's or
+    PgUp's reload, every chest in a reloaded sublevel that is broken but not on that list is destroyed and
+    a fresh one of its class is spawned at its transform: a new name has no records, so it loads whole. The
+    fresh ones live in the persistent level, so they are destroyed before the next reload and once Spyro is
+    in another level. They hold the class's default loot, not what the level set on that chest. Takes
+    without the file count every chest as whole at their start. Log lines: `replay: chests: N already broken
+    at the start of <take>`, `... N broken one(s) spawned fresh, M left broken as the take started`.
+    Verified in LS301: 12 broken chests came back whole with their models, twice in a row, with 12 spawned
+    chests standing each time, not more. **Not yet seen:** breaking a fresh chest and collecting its gems.
+  - **Recording starts from the same reset (2026-11-19, config `REPLAY_RESET_BEFORE_RECORD`, on).** Home (and
+    `replay-record start`) first runs the replay's reset: the sublevel reload, the NPC player-ready call and every
+    broken chest spawned whole, then puts Spyro back on the spot Home was pressed on (camera included) and starts
+    recording once he has settled, about 2 s later. Home during that reset cancels it. So a take's chest list is
+    empty, and its replays start from the level the recording started from. Verified in LS301: 12 broken chests
+    whole at the take's start, Spyro on the same spot, and a reset to the take gave the same 12 back.
   - **What cannot be copied: random AI.** Wanderers (cowleks, fodder, birds) pick their next move at
     random with no seed the probe can set, so they leave the recording within 0.1-0.5 s even at 30 FPS.
     In `LS213_20261119_145931` a cowlek that wandered elsewhere in the replay stood in Spyro's path at

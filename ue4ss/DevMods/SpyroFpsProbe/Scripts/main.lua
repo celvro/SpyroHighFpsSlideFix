@@ -153,6 +153,7 @@ local routes = require("tools.routes")
 local scan = require("tools.scan")
 local scansweep = require("tools.scansweep")
 local replaytest = require("tools.replay")
+local playas = require("lib.playas")
 local dumpstate = require("tools.dumpstate")
 local debugunlock = require("tools.debugunlock")
 
@@ -181,6 +182,9 @@ local function sample()
     if not cmc:IsValid() then return end
     glide.register() -- after the pawn exists: its abilities are loaded by then
     debugunlock.update(pawn) -- once per pawn: guidebook to any level, Spyro 2/3 moves (config DEBUG_UNLOCKS)
+    -- A character switch (play-as, a replay of a take recorded as someone else): before the pause check,
+    -- since leaving a minigame goes through the pause menu (lib/playas.lua keeps its own clock).
+    playas.update(pawn, pc, cmc)
 
     local statics = UEHelpers.GetGameplayStatics()
     local time = statics:GetTimeSeconds(pawn)
@@ -189,7 +193,10 @@ local function sample()
         -- what used to leave the scripted tour sitting in one: nothing ran to answer it. The
         -- tour answers it the way a player does, with Continue (lib/dialogue.lua). An unattended
         -- run of any kind has to get out of one: a paused world never reaches its own stop file.
-        if worldtour.running() or scansweep.running() or replaytest.running() then dialogue.advance() end
+        -- Not during a character switch: its Exit Area runs through the pause menu, where Continue is wrong.
+        if (worldtour.running() or scansweep.running() or replaytest.running()) and not playas.running() then
+            dialogue.advance()
+        end
         return
     end
     state.lastTime = time

@@ -36,6 +36,7 @@ local levelFixes = {
     require("fixes.npcwalk"),
     require("fixes.barrelspin"),
     require("fixes.rooflaser"),
+    require("fixes.sandblock"),
     require("fixes.animspeed"),
     require("fixes.lizard"),
 }
@@ -43,6 +44,7 @@ local levelFixes = {
 local pawnFixes = {
     require("fixes.flame"),
     require("fixes.walking"),
+    require("fixes.readjust"),
     require("fixes.jump"),
     require("fixes.glide"),
     require("fixes.dust"),

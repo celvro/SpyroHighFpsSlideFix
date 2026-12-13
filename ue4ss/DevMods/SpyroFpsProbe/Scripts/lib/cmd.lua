@@ -509,7 +509,7 @@ cmd.register("replay-record", function(_, args)
                 return "done", string.format("take=%s frames=%d seconds=%.1f", saved.id, saved.frames, saved.seconds)
             end
         end
-    end, 10
+    end, 60 -- a start first resets the level (config REPLAY_RESET_BEFORE_RECORD), a few seconds
 end, { pawn = true, help = "replay-record start|stop - Home; stop answers with the saved take id" })
 
 cmd.register("takes", function(ctx, args)
@@ -570,6 +570,29 @@ cmd.register("unlock", function(ctx)
     local result = debugunlock.apply(ctx.pawn)
     return "ok", result ~= nil and describe(result) or "applied"
 end, { pawn = true, help = "unlock - debugunlock.apply: guidebook levels, abilities, characters (tools/debugunlock.lua)" })
+
+cmd.register("play-as", function(ctx, args)
+    local playas = require("lib.playas")
+    if not args[1] then return "ok", "playing as " .. tostring(select(2, playas.current(ctx.pawn))) end
+    if not playas.start(ctx.pawn, ctx.pc, args[1]) then return "error", playas.result().text end
+    if not playas.running() then return "ok", playas.result().text end
+    return "started", "switching to " .. args[1], function()
+        if playas.running() then return nil end
+        local r = playas.result()
+        return r.ok and "done" or "error", r.text
+    end, 40
+end, { pawn = true, help = "play-as [Spyro|Sheila|SgtByrd|Bentley|Agent9] - walk into this level's minigame character, or exit back to Spyro (lib/playas.lua); no name: who is playing" })
+
+cmd.register("egg-reset", function(ctx, args)
+    local egg = args[1]
+    if not egg then return "error", "egg-reset <egg> [state=<start state>] [target=<key> targetstate=<state>] [record=<name>] [save]" end
+    local save = false
+    for i = 2, #args do if args[i] == "save" then save = true end end
+    local notes = require("lib.eggreset").reset(ctx.pawn, egg, {
+        state = args.state, target = args.target, targetState = args.targetstate, record = args.record, save = save,
+    })
+    return "ok", table.concat(notes, "\n")
+end, { pawn = true, help = "egg-reset <egg> [state=Revealed] [target=boulder targetstate=Idle] [record=Boulder] [save] - put a Spyro 3 egg back as never taken (lib/eggreset.lua)" })
 
 -- The trigger files the tools already read, written by the probe itself (so never with a BOM).
 local TRIGGERS = { autotest = true, review = true, animtest = true, scansweep = true, spawntest = true,

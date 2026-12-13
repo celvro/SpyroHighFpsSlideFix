@@ -57,12 +57,17 @@ local SPYRO2_MOVES = {
     { item = 31, name = "head bash" },
     { item = 32, name = "swimming underwater" },
 }
+-- `switch` names a DEBUG_UNLOCKS key that can hold a power back: false takes it away again (see revoke).
 local SPYRO3_SPARX = {
-    { item = 45, name = "Sparx gem collect range" },
+    { item = 45, name = "Sparx gem collect range", switch = "sparxRange" },
     { item = 46, name = "Sparx gem finder" },
     { item = 47, name = "Sparx extra hit" },
-    { item = 48, name = "Sparx chest breaking" },
+    { item = 48, name = "Sparx chest breaking", switch = "sparxChests" },
 }
+local GEM_COLLECT_RANGE = 45
+-- SparxLootRadius's radius in BP_Base_Playable's component template (AssetDump). The range power only
+-- ever multiplies it, so taking the power away leaves the sphere wide until it is set back.
+local SPARX_LOOT_RADIUS = 100
 local SUPERFLAME = { item = 33, name = "permanent super flame" }
 
 local CHECK_INTERVAL = 1 -- seconds between looks at the game index and pawn
@@ -93,13 +98,32 @@ end
 -- radius rather than setting it; lib/invuln.lua). Items already owned were applied by the pawn's own
 -- settings update when it spawned.
 local COUNT_OUT = {}
-local function grant(gs, list, granted)
+local function itemCount(gs, item)
+    COUNT_OUT["item count"] = nil
+    gs["get player inventory item count"](gs, item, false, COUNT_OUT)
+    return COUNT_OUT["item count"] or 0
+end
+
+-- A power whose switch is false is taken away when owned (count 0, with the settings update, so
+-- UpdateSettingsSpyro3 turns SparxDestroysChests off again). The gem collect range also puts Sparx's
+-- pickup sphere back to its default, which the settings update never shrinks.
+local function revoke(pawn, gs, entry, changed)
+    if itemCount(gs, entry.item) < 1 then return end
+    gs["set player inventory item count"](gs, entry.item, 0, true)
+    if entry.item == GEM_COLLECT_RANGE then
+        local sphere = pawn.SparxLootRadius
+        if sphere and sphere:IsValid() then sphere:SetSphereRadius(SPARX_LOOT_RADIUS, true) end
+    end
+    changed[#changed + 1] = "took away " .. entry.name
+end
+
+local function grant(pawn, gs, list, changed)
     for _, entry in ipairs(list) do
-        COUNT_OUT["item count"] = nil
-        gs["get player inventory item count"](gs, entry.item, false, COUNT_OUT)
-        if (COUNT_OUT["item count"] or 0) < 1 then
+        if entry.switch and SETTINGS[entry.switch] == false then
+            revoke(pawn, gs, entry, changed)
+        elseif itemCount(gs, entry.item) < 1 then
             gs["set player inventory item count"](gs, entry.item, 1, true)
-            granted[#granted + 1] = entry.name
+            changed[#changed + 1] = entry.name
         end
     end
 end
@@ -109,10 +133,10 @@ local function applyItems(pawn, game)
     if not gs:IsValid() then error("no game state") end
     local granted = {}
     if SETTINGS.moves then
-        if game == 1 then grant(gs, SPYRO2_MOVES, granted) end
-        if game == 2 then grant(gs, SPYRO3_SPARX, granted) end
+        if game == 1 then grant(pawn, gs, SPYRO2_MOVES, granted) end
+        if game == 2 then grant(pawn, gs, SPYRO3_SPARX, granted) end
     end
-    if SETTINGS.superflame and game >= 1 then grant(gs, { SUPERFLAME }, granted) end
+    if SETTINGS.superflame and game >= 1 then grant(pawn, gs, { SUPERFLAME }, granted) end
     return granted
 end
 

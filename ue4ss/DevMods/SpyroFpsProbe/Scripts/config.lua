@@ -65,6 +65,15 @@ return {
     -- are destroyed after the reload, and the rest are teleported to where they stood when it started.
     REPLAY_ACTOR_START = true,
 
+    -- Level replay and PgUp reset: chests, baskets and jars the take broke come back whole (lib/chestreset.lua).
+    -- The reload alone brings them back broken, since their collected gems stay on record; each one broken
+    -- since the take's start is replaced by a freshly spawned chest of the same class (the class's default loot).
+    REPLAY_CHEST_RESET = true,
+
+    -- Home resets the level the way a replay's start does (reload, NPC player-ready, chests) and starts
+    -- recording once Spyro has settled back where he stood, so a take and its replays start alike.
+    REPLAY_RESET_BEFORE_RECORD = true,
+
     -- Optional reads in lib/row.lua. Each is a reflection call (several wrapped in pcall) on every
     -- frame, so they follow the trackers that want them. A group that is off leaves its row fields
     -- nil and its trace columns blank.
@@ -82,7 +91,9 @@ return {
     -- Remove the whole table to have the probe write nothing; guidebook = false clears the flag again.
     DEBUG_UNLOCKS = {
         guidebook = true,   -- the guidebook lists and travels to every level, visited or not
-        moves = true,       -- Spyro 2: climbing, head bash, swimming underwater; Spyro 3: Sparx's four powers
+        moves = true,       -- Spyro 2: climbing, head bash, swimming underwater; Spyro 3: Sparx's powers below
+        sparxRange = false, -- Spyro 3: Sparx's wider gem pickup; false takes it away (pickup radius back to 100)
+        sparxChests = false, -- Spyro 3: Sparx breaks baskets and jars as Spyro nears them; false takes it away
         superflame = false, -- Spyro 2/3: permanent super flame (replaces the normal flame, so off)
     },
 

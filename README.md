@@ -28,6 +28,8 @@ Spyro Reignited Trilogy was tuned for 30 FPS. At higher framerates Spyro handles
 - **Gulp (Spyro 2 boss):** he stands still instead of charging for most of the fight (212 units walked in 45 s at ~400 FPS, against 1493 at 30 FPS; with the mod his charges reach the same speeds as at 30 FPS).
 - **Bamboo Terrace boulders and barrels (Spyro 3):** in Bentley's section they spin ten times too fast (3184°/s at ~318 FPS instead of 300°/s).
 - **Frozen Altars lasers (Spyro 3):** the roof lasers kill enemies far too fast (0.12 s to burn a Clubber Rhynoc at ~300 FPS, against 0.8–1.0 s at 30 FPS).
+- **Sunrise Spring head-bash egg (Spyro 3):** after the egg under the rock hatches, Spyro stands inside it for about 4.5 s and then slides away, instead of walking straight to his spot (about 5.5 s to get there at 240–320 FPS, against 1.0 s at 30 FPS and 1.25–1.5 s with the mod).
+- **Seashell Shore sand blocks (Spyro 3):** in Sheila's turret section, a block drops into the gap below it three times too fast after Sheila stomps (0.27 s at 320 FPS, against 0.87 s at 30 FPS and with the mod).
 - **Idle animation while running:** a character that starts running away can keep its standing-still animation for the rest of the level, sliding along in its idle pose (the Artisans gem thief, and any other NPC or enemy).
 
 `ue4ss/Mods/HighFpsSlidingAndJumpFix/README.txt` and `nexus-description.bbcode` list the recorded before/after numbers for each fix.

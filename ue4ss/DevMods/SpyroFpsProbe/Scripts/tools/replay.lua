@@ -39,6 +39,7 @@
 -- Log lines: "replay" (start/stop/abort/progress, and why a capture channel is degraded).
 local UEHelpers = require("UEHelpers")
 local actorstart = require("lib.actorstart")
+local chestreset = require("lib.chestreset")
 local actortrace = require("lib.actortrace")
 local anim = require("lib.anim")
 local config = require("config")
@@ -493,9 +494,9 @@ local function startRecord(pawn, pc, r)
     end
     local rot = pawn:K2_GetActorRotation()
     local ctrl = pc:GetControlRotation()
-    inputs:write(string.format("# v1|level=%s|cap=%s|origin=%.1f,%.1f|start=%.3f,%.3f,%.3f|rot=%.3f,%.3f,%.3f|ctrl=%.3f,%.3f\n",
+    inputs:write(string.format("# v1|level=%s|cap=%s|origin=%.1f,%.1f|start=%.3f,%.3f,%.3f|rot=%.3f,%.3f,%.3f|ctrl=%.3f,%.3f|char=%s\n",
         level, tostring(require("lib.state").fpsCap or ""), origin.X, origin.Y,
-        r.x - origin.X, r.y - origin.Y, r.z, rot.Pitch, rot.Yaw, rot.Roll, ctrl.Pitch, ctrl.Yaw))
+        r.x - origin.X, r.y - origin.Y, r.z, rot.Pitch, rot.Yaw, rot.Roll, ctrl.Pitch, ctrl.Yaw, tostring(require("lib.subworld").character(pawn))))
     inputs:write("t,lx,ly,rx,ry,tl,tr," .. table.concat(BUTTON_ORDER, ",") .. ",rlx,rly,cpitch,cyaw\n")
     ref:write(TRACE_HEADER)
     rec = {
@@ -507,6 +508,8 @@ local function startRecord(pawn, pc, r)
     if config.REPLAY_ACTORS then
         rec.actors = actortrace.open(string.format("%s\\replay_%s_ref_actors.csv", paths.modDir, id), rec.origin, pawn)
     end
+    -- The chests already broken now stay broken in its replays; the rest come back whole (lib/chestreset.lua).
+    if config.REPLAY_CHEST_RESET then chestreset.noteBroken(id, level) end
     log("replay: RECORDING %s (stop with Home). Play the level; avoid dying.", id)
 end
 
@@ -586,6 +589,7 @@ local function loadTake(id)
         if name == "start" then take.sx, take.sy, take.sz = value:match("^([%-%d%.]+),([%-%d%.]+),([%-%d%.]+)$") end
         if name == "rot" then take.pitch, take.yaw, take.roll = value:match("^([%-%d%.]+),([%-%d%.]+),([%-%d%.]+)$") end
         if name == "ctrl" then take.ctrlPitch, take.ctrlYaw = value:match("^([%-%d%.]+),([%-%d%.]+)$") end
+        if name == "char" then take.char = value end -- who was playing (takes from 2026-11-20 on)
     end
     file:read("l") -- the column line
     for line in file:lines() do
@@ -665,6 +669,26 @@ local function finishRun(pawn, pc, reason)
         s.path or "no trace written")
 end
 
+-- A take recorded as another character (Sheila in Seashell Shore's turret section, ...) replays as that
+-- character: when someone else holds the controller, switch first (lib/playas.lua: walk into the level's
+-- minigame character, or exit back to Spyro) and run the request again once the switch is done. True when
+-- a switch was started, so the caller stops here. Takes from before 2026-11-20 have no char field.
+local afterSwitch = nil -- { kind = "play" | "reset", id, level } while a switch runs for a replay
+local function switchFirst(pawn, pc, take, level, kind)
+    if not take.char or take.char == "nil" then return false end
+    local playas = require("lib.playas")
+    local want = playas.familyOf(take.char) or take.char
+    if playas.current(pawn) == want then return false end
+    log("replay: %s was recorded as %s and %s is playing; switching first", take.id, take.char,
+        tostring(select(2, playas.current(pawn))))
+    if not playas.start(pawn, pc, want) then
+        log("replay: cannot switch to %s (%s); not replaying it", want, playas.result().text)
+        return true
+    end
+    afterSwitch = { kind = kind, id = take.id, level = level }
+    return true
+end
+
 local function startReplay(pawn, pc, r, setFpsCap)
     if rec then
         log("replay: can't replay while recording (Home stops the recording)")
@@ -690,6 +714,7 @@ local function startReplay(pawn, pc, r, setFpsCap)
     log("replay: End will play %s (%s)", id, (selected and selected.id == id) and "picked in the menu" or "the newest take")
     local take = loadTake(id)
     if not take then return end
+    if switchFirst(pawn, pc, take, level, "play") then return end
     local state = require("lib.state")
     local cap = state.fpsCap or take.cap
     if not cap then
@@ -721,11 +746,17 @@ local function startReplay(pawn, pc, r, setFpsCap)
         and "driving the recorded camera" or "old take, no camera data; the game's camera runs free")
     log("replay: replaying %s at %d FPS (%d input rows, %.1f s); End aborts", id, cap,
         #take.rows, take.rows[#take.rows].t)
+    if config.REPLAY_CHEST_RESET then chestreset.clearSpawned() end
     if not quicksave.reloadLevel(pawn, function()
         -- The reloaded NPC dialogue selectors missed the level's player-ready event (lib/playerready.lua).
         if config.REPLAY_PLAYER_READY then playerready.notifyAndLog(level) end
         -- Enemies dead when the take started stay dead (lib/actorstart.lua).
         if run and run.start then actorstart.removeAndLog(run.start, pawn, level) end
+        -- Chests the take broke come back whole (lib/chestreset.lua).
+        if config.REPLAY_CHEST_RESET then
+            local broken, hadFile = chestreset.read(id)
+            chestreset.respawnAndLog(level, broken, hadFile, pawn)
+        end
         if run and run.phase == "reload" then run.phase = "place" end
     end) then
         log("replay: no sublevels to reload; replaying against the level as it stands")
@@ -759,6 +790,7 @@ local function startReset(pawn, pc, r)
     end
     local take = loadTake(id)
     if not take then return end
+    if switchFirst(pawn, pc, take, level, "reset") then return end
     local _, origin = levels.current(pawn)
     origin = origin or { X = 0, Y = 0 }
     run = {
@@ -768,12 +800,60 @@ local function startReset(pawn, pc, r)
         start = config.REPLAY_ACTOR_START and actorstart.read(take.id) or nil,
     }
     log("replay: resetting %s to the start of %s", level, id)
+    if config.REPLAY_CHEST_RESET then chestreset.clearSpawned() end
     if not quicksave.reloadLevel(pawn, function()
         if config.REPLAY_PLAYER_READY then playerready.notifyAndLog(level) end
         if run and run.start then actorstart.removeAndLog(run.start, pawn, level) end
+        if config.REPLAY_CHEST_RESET then
+            local broken, hadFile = chestreset.read(id)
+            chestreset.respawnAndLog(level, broken, hadFile, pawn)
+        end
         if run and run.phase == "reload" then run.phase = "place" end
     end) then
         log("replay: no sublevels to reload; only moving Spyro to the start")
+        run.phase = "place"
+    end
+end
+
+-- Home: reset the level the way a replay's start does (the sublevel reload, the NPC player-ready call,
+-- every broken chest spawned whole), put Spyro back where he stood, and start recording once he has
+-- settled, so a take starts from exactly the state its replays will start from (2026-11-19). It is a
+-- reset run (resetOnly) whose "take" is the spot Home was pressed on; its end calls startRecord.
+local function startRecordAfterReset(pawn, pc, r)
+    if run then
+        log("replay: can't record while a replay is running (End aborts it)")
+        return
+    end
+    local level, origin = levels.current(pawn)
+    if not level then
+        log("replay: the level name is unavailable; not recording")
+        return
+    end
+    if r.mode == 3 then
+        log("replay: start on the ground, not falling; not recording")
+        return
+    end
+    origin = origin or { X = 0, Y = 0 }
+    local rot, ctrl = pawn:K2_GetActorRotation(), pc:GetControlRotation()
+    local here = {
+        id = "(the spot Home was pressed on)", rows = { { t = 0 } },
+        sx = r.x - origin.X, sy = r.y - origin.Y, sz = r.z,
+        pitch = rot.Pitch, yaw = rot.Yaw, roll = rot.Roll, ctrlPitch = ctrl.Pitch, ctrlYaw = ctrl.Yaw,
+    }
+    run = {
+        take = here, cap = require("lib.state").fpsCap or 30, resetOnly = true, recordAfter = true,
+        origin = { x = origin.X, y = origin.Y },
+        phase = "reload", next = 1, elapsed = 0, settled = 0, progressAt = PROGRESS_EVERY,
+    }
+    log("replay: resetting %s before recording, as a replay's start would", level)
+    if config.REPLAY_CHEST_RESET then chestreset.clearSpawned() end
+    if not quicksave.reloadLevel(pawn, function()
+        if config.REPLAY_PLAYER_READY then playerready.notifyAndLog(level) end
+        -- No take yet, so every broken chest counts as one to put back.
+        if config.REPLAY_CHEST_RESET then chestreset.respawnAndLog(level, {}, true, pawn) end
+        if run and run.phase == "reload" then run.phase = "place" end
+    end) then
+        log("replay: no sublevels to reload; recording the level as it stands")
         run.phase = "place"
     end
 end
@@ -897,6 +977,7 @@ local function updateReplay(pawn, pc, cmc, r)
         if s.resetOnly then
             actorstart.placeAndLog(s.start, s.origin, pawn) -- every character where the take started it
             finishRun(pawn, pc, "done")
+            if s.recordAfter then startRecord(pawn, pc, r) end
             return
         end
         -- A real Space needs the key helper, and the Jump hook that sends the stick held back for it.
@@ -1061,7 +1142,7 @@ end
 
 -- True while a replay is driving (or waiting out a reload): main.lua answers paused prompts for it.
 function replay.running()
-    return run ~= nil
+    return run ~= nil or afterSwitch ~= nil -- a character switch for a replay counts (switchFirst)
 end
 
 -- True while a take is being recorded.
@@ -1130,12 +1211,37 @@ local function handleMenu(pawn)
     end
 end
 
+local nextChestCheck = 0
+
 function replay.update(pawn, pc, cmc, r, setFpsCap)
+    -- A replay or reset waiting for a character switch (switchFirst) goes ahead once it is done.
+    if afterSwitch and not require("lib.playas").running() then
+        local waited = afterSwitch
+        afterSwitch = nil
+        local result = require("lib.playas").result()
+        if result and result.ok then
+            selected = { level = waited.level, id = waited.id }
+            if waited.kind == "play" then pending, pendingId = "play", waited.id else pending = "reset" end
+        else
+            log("replay: the switch failed (%s); %s not started", result and result.text or "?", waited.id)
+            for _, listener in ipairs(finishListeners) do
+                pcall(listener, { id = waited.id, reason = "character switch failed", failed = true })
+            end
+        end
+    end
     local kind = pending
     pending = nil
     local ok, err = pcall(function()
         if kind == "record" then
-            if rec then stopRecord("stopped with Home") else startRecord(pawn, pc, r) end
+            if rec then
+                stopRecord("stopped with Home")
+            elseif run and run.recordAfter then
+                finishRun(pawn, pc, "recording cancelled with Home during its reset")
+            elseif config.REPLAY_RESET_BEFORE_RECORD then
+                startRecordAfterReset(pawn, pc, r)
+            else
+                startRecord(pawn, pc, r)
+            end
         elseif kind == "reset" then
             if run then finishRun(pawn, pc, "aborted by a reset") end
             menuOpen = false
@@ -1177,6 +1283,11 @@ function replay.update(pawn, pc, cmc, r, setFpsCap)
         end
         registerInjectHooks()
         handleMenu(pawn)
+        -- Chests spawned for a replay live in the persistent level: clear them once Spyro has left.
+        if config.REPLAY_CHEST_RESET and os.clock() >= nextChestCheck then
+            nextChestCheck = os.clock() + 1
+            chestreset.update(levels.current(pawn))
+        end
         if rec then updateRecord(pawn, pc, r) end
         if run then
             registerHooks(pawn, pc) -- the Jump hook sends a stick held back for a real Space (updateReplay)

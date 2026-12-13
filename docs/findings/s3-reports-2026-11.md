@@ -18,6 +18,70 @@ Report: "Jump and press triangle to break the rock and reveal an egg next to Mol
 - **Uncapped, once:** the rock broke (state `Death`), Spyro landed, was moved to the rock's center ~0.8 s later
   (the egg reveal) and could not move for at least 4 s, then walked normally when tried a few seconds later. That
   fits the hatchling moment, which holds Spyro at any framerate; it was not stuck for good.
+- **Trying to reset it (2026-11-19, not done).** The rock (`Boulder`, `BP_S2_TreasureChest_HeadbashRock_C`) is in
+  `LS301_ART_MASTER`, which the replay reload never touches. Its own save record can be removed from the live save map
+  (`docs/probe.md`, "What a reload resets"), and a fresh rock could be spawned as the replay's chest reset does, but
+  that would not bring the egg moment back: `LS_301_Rock_And_Roll_Camera_Blueprint` holds the rock in its own `Rock`
+  variable, and the rock's `AchievementWatcher` is empty, so the egg reveal comes from the level's native quest script
+  (`QuestLevelActor` "Main" in `LS301_design`, `Script` = `/Script/Falcon.LS301_SunriseSpringHome`), which watches
+  the rock as a quest target. Its board keys are plain strings in the exe ("Liam", "boulder", "destroyed", "hidden"
+  sit together). From Lua, `Main:GetBoardValue(key)` and `GetBoardValueWithField(key, field)` (`ETargetField`:
+  CurrentState 3, Visibility 13, ...) return `None` for every key tried, Sheila's included, and `Main.m_manager` is
+  null; `QuestLevelManager:GetActiveQuestLevel()` returns an object UE4SS cannot use. The saved board is
+  `FalconModuleSaveGame.QuestSaveData`: `names` (`QuestNameTable.m_names`) and `boards`, a TMap of `QuestSavable`
+  {`namePart`, `valPart`} (indexes into the name table) to `QuestSavedBoard` {`keyValues`}. Editing that copy would
+  only take effect on a load. Next step: the native `QuestLevelActor::GetBoardValue` (disassembly, CLAUDE.md) to see
+  which board it reads, or decode `QuestSaveData`, clear the rock's and Liam's entries, and reload the save.
+- **The quest board, from the native code (2026-11-19, disassembled).** `UFunction::Func` is at +0xB0;
+  `QuestLevelActor:GetBoardValue`'s thunk is 0x1404CE230 and its body 0x140235980, `SetBoardValue`'s body 0x14023CE80.
+  Both go through the running script object at `QuestLevelActor+0x3E8` (its board at `+0x1A8`, vtable +0x18 get,
+  +0x10 set) and return `None` / do nothing when it is null. `QuestLevelManager:GetActiveQuestLevel` (0x14025DEB0)
+  follows a weak pointer at `manager+0x178`. **The field is the key FName's number**: `GetBoardValueWithField(k, f)`
+  builds `k` with number `f` (plus a 0x40/0x80 target-type flag), so `SetBoardValue(FName("Liam_2"), FName("Hidden"))`
+  writes field 3 (CurrentState) and `"_6"` writes field 7 (NextState). Measured on a fresh load: `boulder` CurrentState
+  `Defeated` (Gems field `pocketedgems`), `Liam` `OutOfWorld`, uncollected eggs `Revealed`. Writing `boulder` → `Idle`
+  and `Liam` → `Hidden` took (and reached the saved board), but no state handler ran (`EggController` has `Hidden`,
+  `Revealed`, `OutOfWorld`, `GiveEgg` handlers; a CurrentState write skips them).
+- **What still blocks the egg moment: the egg is recorded as collected on the global game board.** Decoded
+  `QuestSaveData` (`names.m_names.m_names` is the string table; each board is keyed by
+  `QuestSavable{namePart, valPart}`, two copies per level, `valPart` 197122 and 197121): `GameBoard` (197121) holds
+  `Liam` field 4 (Eggs) = `collectedegg`. A head bash after the reset above broke the rock (whole again since its save
+  record was removed), and `Liam` went straight from `Hidden` to `OutOfWorld`: no reveal, Spyro walked off 0.6 s
+  later. The level board functions do not reach the game board (`Liam_3`, `_67`, `_131` all read `None`). Next:
+  find the game board's owner (where 197121/197122 are written, `QuestLevelManager:OnStoreSaveData`) or remove the
+  entry from `QuestSaveData` and get it onto disk before a load. The save was backed up first:
+  `build/saves/before-egg-reset-20261119` (`tools/Restore-GameSnapshot.ps1`, game closed).
+- **What taking the egg changes (2026-11-19, snapshot after the egg was taken, `eggsnap.lua` in the session's scratchpad).**
+  (1) The save object: Sunrise Spring's `Main` record (`saveDataMapArray[7]` → level → `Main`, read as
+  `ov:get().saveDataList[i]`: UE4SS hands back the inner array one level early) holds one `EIT_S3Egg` (29) item per egg,
+  its `itemParamList.saveParams[1].paramName` the egg's name; Liam's `itemData.collected` goes true. (2) `GameBoard`
+  (197121) gains `Liam#4 = collectedegg`. (3) The level board (197121) gets `Liam#3 = OutOfWorld` and
+  `Boulder#7 = Defeated`. (4) A `Boulder` record appears in the save map. The 197121 boards change the moment the egg is
+  taken (197121 is save slot 0; see the correction below), and TMap edits to the active slot's copy take effect at
+  once; the egg item flag is a field in the live save object. So everything but the rock can be undone in memory. The
+  rock is the problem: it sits in `LS301_ART_MASTER`, and its gem records sit in the native store, so a reloaded rock
+  would come back broken and a respawned one would not be the quest's bound "boulder".
+- **A brand-new save answers it (2026-11-19, a new Spyro 3 game in the empty slot 2, `start game(2, 2)` from the
+  title).** The starting board is `Liam` `Hidden`, `boulder` `Idle` (Gems `pocketedgems`), `Coltrane` `Hidden`, the
+  other eggs `Revealed`: the values the reset above wrote, so the reset was right. **Correction:** the board copies'
+  `valPart` is the save slot, 197121 + slot (slot 0 = 197121, slot 2 = 197123), not "live" and "last saved"; the
+  active slot's copy is the live one. The first head bash in the new save, uncapped, changed exactly: level board
+  `Liam` `Hidden → OutOfWorld`, `boulder` `Idle → Defeated` (`Boulder#7` NextState `Defeated`), game board
+  `Liam#4 = collectedegg` (and `camera status#0 = Active`), egg count (inventory item 29) 0 → 1, the `Main` record's
+  `EIT_S3Egg "Liam"` item `collected = true`, and a `Boulder` record. **And no egg moment there either**: the egg was
+  collected the moment the rock broke, no `Rotate` state, Spyro walked off 0.6 s later. So the reset reproduces a
+  first break exactly, and the scripted head bash does not reproduce the hold, on a real first break too.
+- **The egg moment still did not play after a full reset** (all four undone in the save, loaded fresh: `Liam` `Hidden`,
+  rock whole and `Idle`, egg not collected): the head bash broke the rock and `Liam` went straight to `OutOfWorld`, the
+  rock never entered `Rotate` (the egg camera), and Spyro walked off 0.6 s later. The first uncapped test, on the real
+  first break, did move Spyro to the rock and hold him 4-6 s. So `Hidden` is probably not the state the egg starts in;
+  the starting state is in the native script (`LS301_SunriseSpringHome`, the code around 0x14025CBB7 that builds the
+  "Liam" name).
+- **Editing the save file: the game loads it from Steam's storage, not `%LOCALAPPDATA%`.** It writes
+  `%LOCALAPPDATA%\Falcon\Saved\SaveGames\FalconSave.106.sav` and
+  `Steam\userdata\<id>\996580\remote\Falcon\Saved\SaveGames\FalconSave.106.sav` together (15 ms apart, tracked in
+  `remotecache.vdf`), and loads the second, even with Steam Cloud off and the exe started directly. A file written with
+  `GameplayStatics:SaveGameToSlot` (plain GVAS) took effect only once copied over the `remote` one with the game closed.
 - **Why no 30 FPS control:** the rock cannot be reset. `BP_TreasureChest_BASE` "restore save data" puts it straight
   into `State_Death` whenever any of its gems has a save record under its name (`getSaveDataForActorByName`), and
   the probe's `reload` brings it back broken. The egg's reveal is quest-board state (`QuestSaveData`). Clearing
@@ -44,3 +108,86 @@ there he slowly slides around."
   slow-braking profile that rounds badly. Talking to him (Triangle and Space from 150–160 units, in front and at his
   side) opened the conversation, but he never moved or turned in 12 s at ~300 FPS. If he does move in the reported
   case, `fixes/npcwalk.lua`'s `WALKERS` is where he would go once measured.
+- **Hunter after the second egg (report 2026-11-20: "slowly sliding to the right while talking to me").** The second
+  egg is the skateboard race against him, so the talk follows the race and he is the skater
+  (`BP_CNS3707_HunterSkater_C`, braking 150). Not measured: the race could not be started by script ("Lost Fleet
+  solo laps" below), and the talk tested on 2026-11-19 was before any race.
+- **Built (2026-11-19): `egg-reset`** (`lib/eggreset.lua`, `docs/probe.md` "Resetting a Spyro 3 egg"). In memory it
+  undoes everything but the rock; with `save` and a restart the rock is whole too. Verified on slot 0: reset, restart,
+  head bash, egg taken again. The stuck moment itself is still not reproduced: the scripted head bash collects the egg
+  at once, on a brand-new save as well.
+- **Reproduced (2026-11-20): at high FPS Spyro stops beside the hatched egg for ~4.5 s, then slides off; at 30 FPS he
+  walks straight off.** Each run: `egg-reset ... save`, a restart, the cap, a head bash, then no input for 10 s
+  (Spyro's position every frame, relative to the rock). After the rock breaks the game walks Spyro (Walking, ~270
+  units/s peak) to the same final spot, about (115, -2):
+
+  | cap (reached) | VSync | path after the break |
+  |---|---|---|
+  | 30 (30) | off | lands at (0, 31), walks a curve (3,33) → (37,52) → (94,14) → (115,-1) in ~1.0 s, then stands |
+  | 240 (237) | off | walks (4,29) → (22,-10) and stops at (21,-8) by 0.75 s; stands there until ~5.3 s, then slides to (115,-2) in ~0.3 s |
+  | 240 (237) | on | same: (21,-8) from 0.75 s to ~5.3 s |
+  | 320 (306) | off | same |
+  | 320 (305) | on | same |
+
+  (21, -8) is beside the rock's center, where the egg hatches: what the player sees as Spyro standing inside the egg,
+  then sliding to the side after it hatches. The 30 FPS walk curves away around that spot; the high-FPS one runs into
+  it and stops, which looks like the blocked-move stall from rest seen elsewhere (`charge-wall-stall.md`,
+  `npc-stalls.md`), with something giving up after ~4.5 s and moving him on. **VSync made no difference**, but it also
+  did not change the framerate: the game was windowed (fullscreen mode 2) and stayed at the cap with VSync on, through
+  both `GameUserSettings:SetVSyncEnabled` and `r.VSync`. Next: find what walks Spyro there (likely the quest's
+  `SpyroReadjust`, `QuestFramework/SpyroReadjust.cpp` in the exe's strings) and why it stops at high FPS.
+- **Cause and fix (2026-11-20, `fixes/readjust.lua`, `FIX_READJUST_WALK`).** The walk off the egg is the quest's
+  `SpyroReadjust:MovementReadjust` (native, 0x140261810): it stores a target at component offset 0x104 (read with a
+  UE4SS custom property: (115.6, -1.8, 22) from the rock, Spyro's final spot) and starts a path move on the controller's
+  `SP3_PathFollowingComponent` (requested velocity, no input; the walking fix's path prediction was ruled out by a run
+  with it off). At 30 FPS the rock breaks while Spyro is still dropping into it, he lands at once, the move is requested
+  0.2 s after the break and its path goes round the north side via ~(21, 48). At 240-320 he first rests on the rock's top
+  (z 79), falls ~57 units from a standstill when it breaks (0.35 s), the move is requested 0.4 s after the break, and its
+  path leads south to (21, -8) beside the egg and ends there: a partial path, most likely while the navigation mesh
+  around the broken rock is rebuilt. SpyroReadjust waits ~4.5 s, then slides him over. The fix re-requests the move
+  (`NavigationSystem.SimpleMoveToLocation` to the stored target) when a SpyroReadjust walk ends more than 30 units
+  short, every 0.25 s up to 8 times, above 30 FPS only.
+  **Verified:** 320 FPS reached the spot at ~1.25 s, 240 FPS at ~1.25-1.5 s (one re-request each, logged `quest walk
+  retry: the walk stopped 95 units short ... arrived after 1 re-request(s)`), against ~5.5 s unfixed; 30 FPS unchanged
+  (same path, ~1.0 s, no re-request). Still 0.25-0.5 s behind 30 FPS: the fall off the rock top and the short first leg.
+
+## Lost Fleet solo laps (report 2026-11-20: "counts two laps as one when going solo for the skill point")
+
+Three `BP_SkateboardRaceChallenge_C` quest controllers in `LS320_design` (`Aiden`, `Oliver`, `Skillpoint`; skill point
+`ESPT_S3_11`, record 105000 ms), each 3 laps over the same 14 `SkateRace_Checkpoint_Trigger_C` boxes (about 2200 wide,
+80 deep, 1280 high). Lap counting is native, `SkateboardRaceChallenge::CheckpointOverlapBegin` (0x140414390, its thunk
+0x1404DC350). For each racer (array at +0x518, 0x18 bytes each: weak actor, +8 last checkpoint, +0x10 lap, +0x14
+is-player):
+
+- the overlapping actor must be that racer;
+- for the player, the overlap is **ignored** if Spyro has `Character.Disable.Input` or `DamageSystem.CannotTakeDamage`
+  (0x1404422B0, tag names at 0x14232F008 / 0x14232F048);
+- it counts only if it is the next checkpoint in order; the 14th closes the lap (lap = min(lap + 1, NumLaps + 1)).
+
+An overlap only begins once, so a checkpoint crossed while either tag is on is never counted, and nothing after it
+counts until the racer comes round to it again: exactly one lap lost. The race Blueprint gives Spyro both conditions on
+a crash or a fall: `ResetPlayerToTrack` applies `GE_Invincibility` (an infinite effect granting
+`DamageSystem.CannotTakeDamage`), fades out (0.5 s timer), puts him at the last checkpoint's `RespawnLocation`, and only
+removes the effect after the fade-in (0.7 s + 0.15 s timers). If he can skate into the next checkpoint within that
+window, the lap is gone. The nearest pair is checkpoint 7's respawn point, 244 units before checkpoint 8 (the others
+are 700–2900 units out; none lies inside the next box). The timers are real time, so the framerate only comes into it
+through how often Spyro crashes, which is the earlier wipe-out report. **Not measured:** calling `StartRaceTimed(QuestActions)`
+on the `Skillpoint` controller returned without starting anything (the racer array stayed empty), so a race needs its
+real start (the conversation) and a person on the board. What to log in that run: per frame, the player racer's
+checkpoint and lap from +0x518 and the two tags.
+
+## Spooky Swamp rocks in Sheila's area (report 2026-11-20: "the rocks you destroy don't respawn as they did in the original")
+
+The rocks are the level's 14 `BP_S3_TreasureChest_HeadbashRock_C` gem rocks (`DamageTag_Headbash` = head bash, Sheila's
+stomp and kick), in one field 5–8k units past `SheilaSign_0`. Neither the rock nor its parents
+(`BP_TreasureChest_BASE`, `BP_LevelActor_Base`) has any respawn path: once in `Death` it stays broken until the level
+loads again. Measured on `Moby66` (2026-11-20), broken by a jump plus head bash:
+
+| cap (reached) | broken at | 30 s later | after leaving and re-entering the level |
+|---|---|---|---|
+| 30 (30) | 1.37 s | `Death` (also 60 s+) | `Default` |
+| 320 (268) | 1.38 s | `Death` | `Default` |
+
+The same at both framerates, so not a framerate bug: Reignited only brings the rocks back on a level load. Whatever
+the original did, this remake does not do it at 30 FPS either. (The stomp mushrooms in the same level,
+`BP_LS313_Mushroom_C`, pop back up after a fixed `Delay(4)`, which does not depend on the framerate either.)
