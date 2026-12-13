@@ -40,7 +40,7 @@ Wait-Settled 90
 $state = P 'state'
 Write-Host $state
 if ($state -notmatch 'rel=(-?[\d.]+),(-?[\d.]+),(-?[\d.]+)') { throw "no rel= in state" }
-$sx, $sy = [double]$Matches[1], [double]$Matches[2]
+$sx = [double]$Matches[1]; $sy = [double]$Matches[2]
 
 $list = P "characters $Target"
 Write-Host $list
@@ -52,9 +52,9 @@ $chars = foreach ($line in $list -split "`n") {
 $c = if ($Pick) { $chars | Where-Object Name -eq $Pick | Select-Object -First 1 } else { $chars | Sort-Object Dist | Select-Object -First 1 }
 if (-not $c) { throw "no character matches $Target" }
 # Stand on the line from the character to where Spyro is now (open ground he walked over), facing it.
-$dx, $dy = $sx - $c.X, $sy - $c.Y
+$dx = $sx - $c.X; $dy = $sy - $c.Y
 $len = [math]::Max([math]::Sqrt($dx * $dx + $dy * $dy), 1)
-$tx, $ty = $c.X + $dx / $len * [math]::Min($Distance, $len), $c.Y + $dy / $len * [math]::Min($Distance, $len)
+$step = [math]::Min($Distance, $len); $tx = $c.X + $dx / $len * $step; $ty = $c.Y + $dy / $len * $step
 $yaw = [math]::Atan2(-$dy, -$dx) * 180 / [math]::PI
 Write-Host ("target {0} ({1}) at rel {2:0},{3:0},{4:0}; Spyro to {5:0},{6:0} yaw {7:0}" -f $c.Name, $c.Class, $c.X, $c.Y, $c.Z, $tx, $ty, $yaw)
 P ("teleport {0:0} {1:0} {2:0} yaw={3:0} rel" -f $tx, $ty, ($c.Z + 60), $yaw) | Write-Host
