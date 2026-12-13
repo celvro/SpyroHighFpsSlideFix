@@ -16,7 +16,13 @@
 -- Above 30 FPS this samples the choice the way 30 FPS does: the Blueprint's own choice on the first
 -- frame of each 1/30 s window (counted from the frame the stick leaves the dead zone) is held for the
 -- rest of the window, and a later frame whose Blueprint chose the other way has its input swapped for
--- the held way's (the same vector the Blueprint would have added). At 30 FPS or lower it changes nothing.
+-- the held way's (the same vector the Blueprint would have added).
+--
+-- The fast branch's RInterpTo is per call too: 30 FPS closes 1/6 of the gap to the stick each frame
+-- (~5.5/s), high FPS 5 x dt a frame (5/s), so he also turns toward the stick a little later. Its vector
+-- is replaced with one that closes 1 - (5/6)^(30 dt), 30 FPS's rate. In a model of both branches and the
+-- walking physics (tools/tests/walkoff_test.lua) the snap alone left up to 1.4 deg of 2-7, and both
+-- together leave under 0.6. At 30 FPS or lower it changes nothing.
 
 local config = require("config")
 local engine = require("lib.engine")
@@ -63,33 +69,56 @@ local function slowVector(x, y, ctrlYaw)
     return vx / n * len, vy / n * len
 end
 
+-- The share of the gap to the stick's yaw that RInterpTo closes in one call: the Blueprint's (speed 5 x dt),
+-- and what 30 FPS closes, spread over a frame of dt (1/6 per 1/30 s frame, compounded).
+local function blueprintFraction(dt)
+    return math.min(math.max(FAST_INTERP_SPEED * dt, 0), 1)
+end
+local function referenceFraction(dt)
+    return 1 - (1 - FAST_INTERP_SPEED * REFERENCE_DT) ^ (dt / REFERENCE_DT)
+end
+
 -- MoveAlongActorForwardVector's vector (CheckForGeo false, Ubergraph 9740): his yaw RInterpTo'd toward
--- the stick's world yaw, at length |stick|.
-local function fastVector(x, y, ctrlYaw, actorYaw, dt)
+-- the stick's world yaw by `fraction` of the gap, at length |stick|.
+local function fastVector(x, y, ctrlYaw, actorYaw, fraction)
     local target = ctrlYaw + math.deg(math.atan(x, y))
     local delta = util.wrapDegrees(target - actorYaw)
-    local yaw = target
-    if dt <= 0 then
-        yaw = actorYaw
-    elseif math.abs(delta) > 1e-4 then
-        yaw = actorYaw + delta * math.min(math.max(FAST_INTERP_SPEED * dt, 0), 1)
-    end
+    local yaw = math.abs(delta) > 1e-4 and actorYaw + delta * fraction or target
     local r = math.rad(yaw)
     local len = math.sqrt(x * x + y * y)
     return math.cos(r) * len, math.sin(r) * len
 end
 
--- Swaps the input this request added for the held choice's.
-local function swapInput(component, x, y, wantFast)
-    local pawn, pc = component.ControlledPawn, component.PlayerController
-    if not (pawn:IsValid() and pc:IsValid()) then return end
-    local ctrlYaw = pc:GetControlRotation().Yaw
-    local sx, sy = slowVector(x, y, ctrlYaw)
-    local fx, fy = fastVector(x, y, ctrlYaw, pawn:K2_GetActorRotation().Yaw, component.DeltaSeconds)
-    local sign = wantFast and 1 or -1
-    INPUT.X, INPUT.Y = (fx - sx) * sign, (fy - sy) * sign
+-- Control and actor yaw, read once a frame: both stick events of a frame see the same.
+local angles = { frame = -1, ctrlYaw = 0, actorYaw = 0 }
+
+-- Swaps the input this request added (`tookFast`: the Blueprint's choice) for the held choice's, with the
+-- fast branch's turn at the 30 FPS rate.
+local function swapInput(component, x, y, tookFast, wantFast)
+    local pawn = component.ControlledPawn
+    if not pawn:IsValid() then return end
+    if angles.frame ~= engine.frame then
+        local pc = component.PlayerController
+        if not pc:IsValid() then return end
+        angles.frame, angles.ctrlYaw, angles.actorYaw = engine.frame, pc:GetControlRotation().Yaw, pawn:K2_GetActorRotation().Yaw
+    end
+    local dt = component.DeltaSeconds
+    if dt <= 0 then return end
+    local tx, ty, wx, wy
+    if tookFast then
+        tx, ty = fastVector(x, y, angles.ctrlYaw, angles.actorYaw, blueprintFraction(dt))
+    else
+        tx, ty = slowVector(x, y, angles.ctrlYaw)
+    end
+    if wantFast then
+        wx, wy = fastVector(x, y, angles.ctrlYaw, angles.actorYaw, referenceFraction(dt))
+    else
+        wx, wy = slowVector(x, y, angles.ctrlYaw)
+    end
+    INPUT.X, INPUT.Y = wx - tx, wy - ty
     pawn:AddMovementInput(INPUT, 1, false)
-    pawn:INotifyForwardVectorMovement(wantFast) -- the turn anims follow the held choice too
+    -- The turn anims follow the held choice too.
+    if tookFast ~= wantFast then pawn:INotifyForwardVectorMovement(wantFast) end
 end
 
 local function onMove(context, inputX, inputY, scaleOverride, interpSpeed, referenceRotation, checkForGeo)
@@ -121,11 +150,9 @@ local function onRequest(context)
         end
         s.lastFrame = frame
     end
-    if frame == s.windowFrame then
-        s.held = fast -- the window's first frame runs as the Blueprint decides
-        return
-    end
-    if fast ~= s.held then swapInput(component, x, y, s.held) end
+    -- The window's first frame takes the Blueprint's choice; the rest of the window keeps it.
+    if frame == s.windowFrame then s.held = fast end
+    if fast or s.held then swapInput(component, x, y, fast, s.held) end
 end
 
 -- A hook error would repeat every frame, so the first one turns the fix off.
