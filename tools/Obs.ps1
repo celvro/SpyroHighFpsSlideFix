@@ -127,11 +127,7 @@ function Start-ObsIfNeeded([int] $waitSeconds = 30) {
     throw "OBS started but its websocket did not answer within $waitSeconds s"
 }
 
-# Closes an OBS this tooling started: a window close (WM_CLOSE) lets it save and exit cleanly. A tray-only
-# OBS has no main window handle, so its windows are looked up by process.
-function Stop-ObsGracefully([int] $waitSeconds = 20) {
-    $p = Get-Process obs64 -ErrorAction SilentlyContinue | Select-Object -First 1
-    if (-not $p) { return $true }
+function Initialize-ObsWin {
     if (-not ('ObsWin' -as [type])) {
         Add-Type -Namespace '' -Name ObsWin -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc cb, IntPtr lParam);
@@ -142,6 +138,14 @@ function Stop-ObsGracefully([int] $waitSeconds = 20) {
 public delegate bool EnumProc(IntPtr hWnd, IntPtr lParam);
 '@
     }
+}
+
+# Closes an OBS this tooling started: a window close (WM_CLOSE) lets it save and exit cleanly. A tray-only
+# OBS has no main window handle, so its windows are looked up by process.
+function Stop-ObsGracefully([int] $waitSeconds = 20) {
+    $p = Get-Process obs64 -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $p) { return $true }
+    Initialize-ObsWin
     $target = [uint32]$p.Id
     $found = New-Object Collections.Generic.List[IntPtr]
     [ObsWin]::EnumWindows({ param($h, $l)
@@ -161,8 +165,28 @@ public delegate bool EnumProc(IntPtr hWnd, IntPtr lParam);
 # The window-capture source's window string, "title:class:exe" with ':' in a part written as '#3A'.
 function Get-ObsGameWindowSpec {
     $title = 'Spyro Reignited Trilogy'
+    # The game's own window (class UnrealWindow), not MainWindowTitle: that can be UE4SS's console, and with
+    # the console's title in the spec OBS's match ties between the two windows and may capture the console.
     $p = Get-GameProcesses @($ObsGameExe -replace '\.exe$') | Select-Object -First 1
-    if ($p -and $p.MainWindowTitle) { $title = $p.MainWindowTitle }
+    if ($p) {
+        Initialize-ObsWin
+        $target = [uint32]$p.Id
+        $titles = New-Object Collections.Generic.List[string]
+        [ObsWin]::EnumWindows({ param($h, $l)
+                $wpid = [uint32]0
+                [void][ObsWin]::GetWindowThreadProcessId($h, [ref]$wpid)
+                if ($wpid -eq $target) {
+                    $c = New-Object Text.StringBuilder 256
+                    [void][ObsWin]::GetClassName($h, $c, 256)
+                    if ($c.ToString() -eq 'UnrealWindow') {
+                        $t = New-Object Text.StringBuilder 256
+                        [void][ObsWin]::GetWindowText($h, $t, 256)
+                        if ($t.Length) { $titles.Add($t.ToString()) }
+                    }
+                }
+                return $true }, [IntPtr]::Zero) | Out-Null
+        if ($titles.Count) { $title = $titles[0] }
+    }
     return '{0}:{1}:{2}' -f ($title -replace ':', '#3A'), 'UnrealWindow', $ObsGameExe
 }
 
