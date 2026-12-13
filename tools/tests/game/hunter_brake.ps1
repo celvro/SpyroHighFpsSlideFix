@@ -14,26 +14,26 @@ function Invoke-Eval([string] $lua) {
     return $out.Trim()
 }
 
-$find = "local h = FindFirstOf('$Class'); if not (h and h:IsValid()) then return 'no $Class' end; rawset(_G, 'HUNTER_T', h); " +
+$findLua = "local h = FindFirstOf('$Class'); if not (h and h:IsValid()) then return 'no $Class' end; rawset(_G, 'HUNTER_T', h); " +
         "local l = h:K2_GetActorLocation(); pawn:K2_SetActorLocation({X=l.X+250, Y=l.Y, Z=l.Z+30}, false, {}, true); " +
         "return string.format('hunter at %.1f %.1f %.1f mode %d', l.X, l.Y, l.Z, h.CharacterMovement.MovementMode)"
-$push = "local h = rawget(_G, 'HUNTER_T'); local m = h.CharacterMovement; m.Velocity.X = $Push * 0.8; m.Velocity.Y = $Push * 0.6; " +
+$pushLua = "local h = rawget(_G, 'HUNTER_T'); local m = h.CharacterMovement; m.Velocity.X = $Push * 0.8; m.Velocity.Y = $Push * 0.6; " +
         "local l = h:K2_GetActorLocation(); rawset(_G, 'HUNTER_P0', {X=l.X, Y=l.Y}); " +
         "return string.format('pushed: vel %.2f %.2f', m.Velocity.X, m.Velocity.Y)"
-$read = "local h = rawget(_G, 'HUNTER_T'); local p = rawget(_G, 'HUNTER_P0'); local l = h:K2_GetActorLocation(); local v = h.CharacterMovement.Velocity; " +
+$readLua = "local h = rawget(_G, 'HUNTER_T'); local p = rawget(_G, 'HUNTER_P0'); local l = h:K2_GetActorLocation(); local v = h.CharacterMovement.Velocity; " +
         "return string.format('moved %.3f speed %.3f mode %d fps %.0f', math.sqrt((l.X-p.X)^2+(l.Y-p.Y)^2), math.sqrt(v.X*v.X+v.Y*v.Y), h.CharacterMovement.MovementMode, r and r.dt and r.dt > 0 and 1/r.dt or -1)"
 
 foreach ($cap in ($Caps -split ',')) {
     & $probe "cap $cap" -Timeout 20 | Out-Null
     Start-Sleep -Seconds 1
     Write-Host "== cap $cap"
-    Write-Host (Invoke-Eval $find)
+    Write-Host (Invoke-Eval $findLua)
     Start-Sleep -Seconds 2
-    Write-Host (Invoke-Eval $push)
+    Write-Host (Invoke-Eval $pushLua)
     $t0 = Get-Date
     foreach ($at in 0.5, 1, 2, 3, 5) {
         while (((Get-Date) - $t0).TotalSeconds -lt $at) { Start-Sleep -Milliseconds 50 }
-        Write-Host ("  {0,3} s: {1}" -f $at, (Invoke-Eval $read))
+        Write-Host ("  {0,3} s: {1}" -f $at, (Invoke-Eval $readLua))
     }
 }
 & $probe "cap 30" -Timeout 20 | Out-Null

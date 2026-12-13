@@ -69,7 +69,7 @@ foreach ($file in @('autotest.csv', 'autotest_anims.csv')) {
             elseif ($lines[0] -ne $header) { throw "$path has another header than the first piece" }
             for ($i = 1; $i -lt $lines.Count; $i++) {
                 $f = $lines[$i] -split ',', -1
-                if ($f.Count -le [Math]::Max($capAt, $passAt)) { continue } # a row cut short by the stop
+                if ($f.Count -ne $cols.Count) { continue } # a row cut short by the copy or the stop
                 $f[$passAt] = [string] $map["$([int]$f[$capAt])|$([int]$f[$passAt])"]
                 $writer.WriteLine(($f -join ','))
                 $count++
