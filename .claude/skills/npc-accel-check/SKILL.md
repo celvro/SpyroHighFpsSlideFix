@@ -14,8 +14,9 @@ long as the class moves by requested moves (AI path following).
 
 **The method:** record one take that makes the characters move from a standstill, replay it at 30 FPS
 and uncapped, and let `tools\Compare-ReplayActors.ps1` print each character's time from standing to 90%
-of its move's top speed (`t90`) in both. If the characters wander at random and the replay cannot make
-the same thing happen, ask the user to record the test once per framerate instead (step 4b).
+of its move's top speed (`t90`) in both. Wanderers in the probe's `REPLAY_NPC_MOVES` (cowleks) repeat
+their recorded wander in the replay; if a class still cannot be made to do the same thing, ask the user
+to record the test once per framerate instead (step 4b).
 Everything goes through `tools\Invoke-Probe.ps1`; never read the `_actors.csv` files or `UE4SS.log` for
 this.
 
@@ -97,9 +98,14 @@ repeat (random AI, or it reacted to something the replay did differently): judge
 ## 4b. When the replay cannot reproduce it: one recording per framerate
 
 A replay restores every character's start (dead ones removed, the rest placed where the recording found
-them, `docs/probe.md`), but not their AI's random choices. Most characters repeat; the ones that wander
-at random do not: critters (fodder) and, as measured, Zephyr's cowleks, which left their recorded paths
-within 0.1-0.5 s even at 30 FPS. Then the replay cannot make the same thing happen: Spyro's flame or
+them, `docs/probe.md`). Their AI's random choices are restored only for classes in the probe's
+`REPLAY_NPC_MOVES` (2026-12-13, `docs/findings/replay-world-state.md`): the recording's wander moves are
+fed back as requested moves, so the movement physics stays the game's own. Zephyr's cowleks then repeat
+to about 10-15 units at 30 FPS and uncapped (137-575 without, parting within 2 s), but only while they
+wander: a cowlek Spyro hits flees or returns on its own and can part. For a new wandering class, add it
+to `REPLAY_NPC_MOVES` first and check `npc moves: frames fed` in the log and the 30 FPS `-All` gaps;
+critters (fodder) are not measured. Otherwise wanderers leave their recorded paths within 0.1-0.5 s even
+at 30 FPS. Then the replay cannot make the same thing happen: Spyro's flame or
 charge misses a character that walked elsewhere, or a wanderer bumps him off the recorded path.
 
 **Decide from the `-All` table and the 30 FPS run:**
@@ -146,7 +152,11 @@ to `WALKERS`: write up the measurement and hand over to the `spyro-fps-bug-hunt`
 
 - The character list is taken when the take starts playing: a character spawned later is not traced.
 - A take crossing a game switch, or a level travel, cannot be replayed: record within one level.
-- Power-ups (e.g. a level's super flame) only exist in the replay if the take picks them up itself.
+- Spyro 2 power-up gates replay lit if they were lit when the take started recording: the probe saves
+  the spirit count in `replay_<take>_state.txt` and writes it back (log `replay: world state: spirit particles
+  A -> B` and `power-up gates: ... state 1`). A take recorded before 2026-12-13 has no such file: write one
+  (`spirit=N`, N = the gate's count, `docs/findings/replay-world-state.md`) or the gate stays dark after a
+  game restart.
 - Kill enemies that would get in the way (Zephyr's bombing birds) before starting the take: the replay
   keeps them dead.
 - Mouse-steered charges replay (the stored right-stick X is restored since 2026-11-19).

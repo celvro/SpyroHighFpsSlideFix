@@ -81,6 +81,16 @@ return {
     -- recording once Spyro has settled back where he stood, so a take and its replays start alike.
     REPLAY_RESET_BEFORE_RECORD = true,
 
+    -- Level replay and PgUp reset: the level state outside the reloaded sublevels that the take started
+    -- with is saved when recording starts (replay_<take>_state.txt) and put back before and after the
+    -- reload (lib/replaystate.lua): Spyro 2's spirit-particle count, which lights the power-up gates.
+    REPLAY_WORLD_STATE = true,
+
+    -- Level replay: characters of these classes walk the take's wander moves instead of new random ones
+    -- (lib/npcmoves.lua): their AI's requested move is recorded with the take and written back each frame
+    -- while they are in a Wander state; the movement itself stays the game's. {} turns it off.
+    REPLAY_NPC_MOVES = { "BP_Cowlek_C" },
+
     -- Optional reads in lib/row.lua. Each is a reflection call (several wrapped in pcall) on every
     -- frame, so they follow the trackers that want them. A group that is off leaves its row fields
     -- nil and its trace columns blank.

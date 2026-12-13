@@ -1,0 +1,182 @@
+-- Fact-finding for lib/replaystate.lua and lib/npcmoves.lua (2026-12-13). Called through
+-- `Invoke-Probe.ps1 eval require('tools.worldexp').<fn>(...)`; every answer also goes to worldexp.txt in the
+-- probe folder. Dev only: nothing requires it.
+local UEHelpers = require("UEHelpers")
+local paths = require("lib.paths")
+
+local exp = {}
+local OUT = paths.modDir .. "\\worldexp.txt"
+
+local function out(fmt, ...)
+    local line = string.format(fmt, ...)
+    local f = io.open(OUT, "a")
+    if f then f:write(line .. "\n") f:close() end
+    return line
+end
+
+local function valid(o)
+    if o == nil then return false end
+    local ok, v = pcall(function() return o:IsValid() end)
+    return ok and v == true
+end
+
+local function gs()
+    local pc = UEHelpers.GetPlayerController()
+    return UEHelpers.GetGameplayStatics():GetGameState(pc.Pawn)
+end
+
+function exp.spirit()
+    local g = gs()
+    local o = {}
+    pcall(function() g["Get Spirit Particle Count"](g, o) end)
+    local o2 = {}
+    pcall(function() g["get player inventory item count"](g, 24, true, o2) end)
+    return out("spirit count=%s inventory24=%s", tostring(o.count), tostring(o2["item count"]))
+end
+
+function exp.gates()
+    local parts = {}
+    for _, gate in ipairs(FindAllOf("AbilityGate_Base_C") or {}) do
+        if valid(gate) then
+            parts[#parts + 1] = string.format("%s state=%s last=%s value=%s activated=%s watch=%s",
+                gate:GetFName():ToString(), tostring(gate.AbilityState), tostring(gate.WatchEnum_Last),
+                tostring(gate.WatchEnum_Value), tostring(gate.Activated), tostring(gate.WatchForValue))
+        end
+    end
+    return out("gates: %s", #parts > 0 and table.concat(parts, " | ") or "none")
+end
+
+-- Way 1: clear, then write the param in place.
+function exp.setSpiritDirect(n)
+    local g = gs()
+    g["clear spirit particles"](g)
+    local list = g["checkpoint save - s2 spirit particles"]
+    local ok, err = pcall(function() list.saveDataList[1].itemParamList.saveParams[1].paramValue = n end)
+    local o = {}
+    g["Get Spirit Particle Count"](g, o)
+    return out("setSpiritDirect(%d): write ok=%s err=%s, count now %s", n, tostring(ok), tostring(err), tostring(o.count))
+end
+
+-- Way 2: clear, then the game's own add, n times.
+function exp.setSpiritAdd(n)
+    local g = gs()
+    g["clear spirit particles"](g)
+    for _ = 1, n do g["Add Spirit Particle"](g) end
+    local o = {}
+    g["Get Spirit Particle Count"](g, o)
+    return out("setSpiritAdd(%d): count now %s", n, tostring(o.count))
+end
+
+local function propList(struct, depth)
+    local names = {}
+    local s = struct
+    local level = 0
+    while valid(s) and level < (depth or 4) do
+        local sname = s:GetFName():ToString()
+        pcall(function()
+            s:ForEachProperty(function(p)
+                names[#names + 1] = string.format("%s.%s:%s", sname, p:GetFName():ToString(), p:GetClass():GetFName():ToString())
+            end)
+        end)
+        local ok, super = pcall(function() return s:GetSuperStruct() end)
+        if not ok then break end
+        s = super
+        level = level + 1
+    end
+    return names
+end
+
+function exp.cowlekProps()
+    local c = FindFirstOf("BP_Cowlek_C")
+    if not valid(c) then return out("no cowlek") end
+    local fe = c.FalconEnemy
+    local lines = {}
+    lines[#lines + 1] = "FalconEnemy: " .. table.concat(propList(fe:GetClass(), 3), " ")
+    local st = c.FalconEnemyState_Cowlek_Wander
+    if valid(st) then
+        lines[#lines + 1] = "WanderState: " .. table.concat(propList(st:GetClass(), 3), " ")
+        pcall(function()
+            local stateProp = nil
+            st:GetClass():ForEachProperty(function(p) if p:GetFName():ToString() == "State" then stateProp = p end end)
+            if stateProp then lines[#lines + 1] = "State struct: " .. table.concat(propList(stateProp:GetStruct(), 1), " ") end
+        end)
+        pcall(function() lines[#lines + 1] = "Wander MovementMode=" .. tostring(st.State.MovementMode) ..
+            " WanderOuterRadius=" .. tostring(st.State.WanderOuterRadius) .. " WanderDelay=" .. tostring(st.State.WanderDelay) end)
+    end
+    pcall(function()
+        local en = StaticFindObject("/Script/Falcon.EFalconMovementMode")
+        local names = {}
+        en:ForEachName(function(name, value) names[#names + 1] = name:ToString() .. "=" .. tostring(value) end)
+        lines[#lines + 1] = "EFalconMovementMode: " .. table.concat(names, " ")
+    end)
+    pcall(function()
+        local ctrl = c.Controller
+        lines[#lines + 1] = "Controller: " .. (valid(ctrl) and ctrl:GetClass():GetFName():ToString() or "none")
+        if valid(ctrl) then lines[#lines + 1] = "ControllerProps: " .. table.concat(propList(ctrl:GetClass(), 2), " ") end
+    end)
+    for _, l in ipairs(lines) do out("%s", l) end
+    return string.format("%d lines to worldexp.txt", #lines)
+end
+
+local function stateName(c)
+    local ok, name = pcall(function()
+        local fe = c.FalconEnemy
+        local cur = fe.CurrentState
+        if valid(cur) then return cur:GetFName():ToString() end
+        return "?"
+    end)
+    return ok and name or "err"
+end
+
+-- Per-frame rows for every cowlek for `frames` frames: position, velocity, request, flag, acceleration.
+-- mode: nil = watch, "suppress" = Wander state's MovementMode set to `none` first for cowlek 1,
+-- "drive" = suppress and request (55,0) every frame for cowlek 1.
+function exp.sample(frames, mode, noneValue)
+    local list = {}
+    for _, c in ipairs(FindAllOf("BP_Cowlek_C") or {}) do
+        if valid(c) then list[#list + 1] = c end
+    end
+    table.sort(list, function(a, b) return a:GetFName():ToString() < b:GetFName():ToString() end)
+    local first = list[1]
+    local saved = nil
+    if mode and first then
+        local st = first.FalconEnemyState_Cowlek_Wander
+        saved = st.State.MovementMode
+        st.State.MovementMode = noneValue or 0
+        out("sample: %s Wander MovementMode %s -> %s (now reads %s)", first:GetFName():ToString(), tostring(saved),
+            tostring(noneValue or 0), tostring(st.State.MovementMode))
+    end
+    local n = 0
+    local myRun = (_G.__worldexpRun or 0) + 1
+    _G.__worldexpRun = myRun
+    local done = false
+    LoopInGameThreadAfterFrames(1, function()
+        if done then return true end -- a finished loop may keep being called: it does nothing
+        if _G.__worldexpRun ~= myRun or n >= frames then
+            if saved ~= nil and valid(first) then pcall(function() first.FalconEnemyState_Cowlek_Wander.State.MovementMode = saved end) end
+            done = true
+            return true
+        end
+        n = n + 1
+        local cells = {}
+        for i, c in ipairs(list) do
+            if valid(c) then
+                local cmc = c.CharacterMovement
+                local l, v, q = c.RootComponent.RelativeLocation, cmc.Velocity, cmc.RequestedVelocity
+                cells[#cells + 1] = string.format("%d:%s %.2f,%.2f v%.1f,%.1f q%.2f,%.2f h%s a%.0f", i, stateName(c), l.X, l.Y,
+                    v.X, v.Y, q.X, q.Y, tostring(cmc.bHasRequestedVelocity), cmc:GetCurrentAcceleration().X)
+                if mode == "drive" and i == 1 then
+                    cmc.RequestedVelocity = { X = 55, Y = 0, Z = 0 }
+                    cmc.bHasRequestedVelocity = true
+                    pcall(function() cmc.bRequestedMoveUseAcceleration = true end)
+                end
+            end
+        end
+        local w = UEHelpers.GetGameplayStatics():GetWorldDeltaSeconds(first)
+        out("f%d dt%.4f %s", n, w, table.concat(cells, " | "))
+        return false
+    end)
+    return out("sample started: %d frames, mode %s, %d cowleks", frames, tostring(mode), #list)
+end
+
+return exp

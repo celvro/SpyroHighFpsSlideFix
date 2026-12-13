@@ -114,6 +114,12 @@ user to record a shorter take straight to anything suspected later in the level.
   frames by number, which is meaningful only when both runs are at the same cap.
 - **Enemies repeat at 30->30 but not across caps.** A take that meets an enemy compares cleanly only
   up to the meeting. A hit (`Damage_Knockback` montage) in either run marks it.
+- **World state the take carries (2026-12-13, `docs/findings/replay-world-state.md`).** Recording
+  writes `replay_<take>_state.txt` (Spyro 2 spirit count, config `REPLAY_WORLD_STATE`), so a power-up gate
+  lit at the take's start is lit in its replays too (log `replay: world state: spirit particles A -> B` and
+  `power-up gates: ... state 1`). Wandering classes in `REPLAY_NPC_MOVES` (cowleks) get their recorded wander
+  moves fed back (`replay_<take>_npcmoves.csv`, or derived from `_ref_actors.csv` for older takes; log
+  `replay: npc moves: ...`); unhit cowleks then repeat to about 10-15 units, while one Spyro hits can still part.
 - **Fodder can make a run diverge (2026-11-17).** Fodder wander and pick their states at random, with
   no seed, so they stand somewhere else on every run. A bug critter blocked a replay walking to Tub's
   cannon in Zephyr. The fodder capsules themselves don't block Spyro, so what does is still unknown
