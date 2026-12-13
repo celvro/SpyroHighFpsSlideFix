@@ -15,12 +15,14 @@ public static class MainWin { delegate bool P(IntPtr h, IntPtr l);
  [DllImport("user32.dll")] static extern bool EnumWindows(P f, IntPtr l);
  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+ [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h, System.Text.StringBuilder s, int n);
+ static bool IsGame(IntPtr h) { var c = new System.Text.StringBuilder(64); GetClassName(h, c, 64); return c.ToString() == "UnrealWindow"; }
  [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int i);
  [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
  [StructLayout(LayoutKind.Sequential)] struct R { public int L,T,Rt,B; }
  [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out R r);
  public static List<string> List(uint pid) { var o = new List<string>();
-  EnumWindows((h,l) => { uint p; GetWindowThreadProcessId(h, out p); if (p == pid && IsWindowVisible(h)) { R r; GetWindowRect(h, out r);
+  EnumWindows((h,l) => { uint p; GetWindowThreadProcessId(h, out p); if (p == pid && IsWindowVisible(h) && IsGame(h)) { R r; GetWindowRect(h, out r);
    o.Add(string.Format("{0},{1} {2}x{3} style 0x{4:X8}", r.L, r.T, r.Rt-r.L, r.B-r.T, GetWindowLong(h, -16))); } return true; }, IntPtr.Zero); return o; } }
 '@
 [MainWin]::SetProcessDPIAware() | Out-Null
