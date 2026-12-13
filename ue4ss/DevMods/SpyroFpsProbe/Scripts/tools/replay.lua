@@ -94,6 +94,7 @@ local run = nil          -- replay in progress
 local pendingId = nil    -- the take a "play" request names (lib/cmd.lua), instead of the picker's
 local pendingTrim = nil  -- { from, to } of a "play" request: only that part of the take (trimStart)
 local finishListeners = {} -- called with { id, cap, reason, path, elapsed, resetOnly } when a run ends
+local playListeners = {}   -- called with { id, cap, path } when a run starts playing the take (after reload and settle)
 local lastSaved = nil    -- { id, frames, seconds } of the take the last recording saved
 
 -- ---------------------------------------------------------------- on-screen debug menu (Ins / Del)
@@ -726,7 +727,7 @@ local function finishRun(pawn, pc, reason)
     if s.file then s.file:close() end
     actortrace.close(s.actors)
     local summary = { id = s.take.id, cap = s.cap, reason = reason, path = s.path,
-                      elapsed = s.elapsed or 0, resetOnly = s.resetOnly,
+                      elapsed = s.elapsed or 0, frames = s.frames or 0, resetOnly = s.resetOnly,
                       length = math.min(s.take.rows[#s.take.rows].t, s.untilT or math.huge),
                       from = s.startAt and s.startAt.t or nil }
     for _, listener in ipairs(finishListeners) do
@@ -1117,6 +1118,10 @@ local function updateReplay(pawn, pc, cmc, r)
             local actorsPath = s.path:gsub("%.csv$", "_actors.csv") -- one value: gsub also returns a count
             s.actors = actortrace.open(actorsPath, s.origin, pawn)
         end
+        for _, listener in ipairs(playListeners) do
+            local okListener, listenerErr = pcall(listener, { id = s.take.id, cap = s.cap, path = s.path })
+            if not okListener then log("replay: play listener failed: %s", tostring(listenerErr)) end
+        end
         log("replay: playing (Jump as %s)", s.realJump and "a real Space key"
             or "an injected input event: the key helper or the Jump hook never got ready, so a conversation will not close")
         return
@@ -1250,6 +1255,7 @@ local function updateReplay(pawn, pc, cmc, r)
         log("replay: %.0f / %.0f s", s.elapsed, rows[#rows].t)
     end
     s.elapsed = s.elapsed + r.dt
+    s.frames = (s.frames or 0) + 1
     if s.elapsed > rows[#rows].t + TAIL or (s.untilT and s.elapsed > s.untilT) then finishRun(pawn, pc, "completed") end
 end
 
@@ -1286,10 +1292,17 @@ function replay.takes(level)
     return takesFor(level)
 end
 
--- fn(summary) when a run or a level reset ends; summary = { id, cap, reason, path, elapsed, length,
--- resetOnly }. reason is "completed", "aborted with End", "aborted by a reset", ...
+-- fn(summary) when a run or a level reset ends; summary = { id, cap, reason, path, elapsed, frames,
+-- length, resetOnly }: elapsed is game time played, frames the frames it took (elapsed / frames is the
+-- run's real frame time). reason is "completed", "aborted with End", "aborted by a reset", ...
 function replay.onFinish(fn)
     finishListeners[#finishListeners + 1] = fn
+end
+
+-- fn({ id, cap, path }) on the frame a run starts playing the take: replay time 0, after the reload and
+-- the settle. lib/cmd.lua marks a video clip's start with it (`replay ... record=1`, docs/video.md).
+function replay.onPlay(fn)
+    playListeners[#playListeners + 1] = fn
 end
 
 -- Up / Down arrows: move the take-picker selection (only while it is open).
