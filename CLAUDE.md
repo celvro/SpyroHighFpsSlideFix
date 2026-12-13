@@ -10,6 +10,7 @@ Investigation logs live in `docs/`; each fix module in `ue4ss/Mods/HighFpsSlidin
 
 | Doc | Topic | Status |
 |---|---|---|
+| `docs/gametest.md` | Game test coordinator: queueing in-game tests from worktrees, one restart per test | reference |
 | `docs/roadmap.md` | Long-term goal (every framerate plays like 30 FPS), definition of done, open items, bug classes, tools to build | goal set 2026-12-12 |
 | `docs/findings/jump-glide.md` | Jump/hover height (zero-gravity phase rounds to frames), glide distance (position rounding), glide start wait, framerate config | fixed, verified |
 | `docs/findings/sliding-walking.md` | Braking slide, acceleration lanes, stuck from standstill (float32 position quantization far from origin); walking off from rest turns differently above 30 FPS (8-way snap below 75% walk speed, decided per frame) | fixed, verified; turn snap measured 2026-11-16, not fixed |
@@ -64,6 +65,7 @@ So `chunk1\Plugins\Levels\...` is the game path `Falcon/Plugins/Levels/...`. Pro
 
 ## Rules and gotchas
 
+- **One game, several sessions: when `tools/Coordinate-GameTests.ps1` is running, it owns the game.** Don't deploy or restart yourself (both scripts refuse); write your in-game check as a script and queue it with `tools/Request-GameTest.ps1`, which restarts the game with your checkout deployed and runs it (`docs/gametest.md`).
 - **Never poll `StaticFindObject` for something that may not exist**: a miss scans the whole object array (~10 ms). Trigger lookups from `NotifyOnNewObject` instead. `FindAllOf` costs the same walk, so a lookup that falls through to one every frame is the same bug wearing a different name: `lib/input.lua`'s `input.clear` dropped its cached component, and the tour's death and verify phases call that every frame, so a death spent a whole object-array walk and a log line per frame (measured at 30 a second in LS109, 2026-11-04). Cache the hit, key it on something that cannot be reused under you, and put a cooldown on the miss.
 - `RegisterHook` on a **Blueprint** function (this UE4SS build) calls only the pre callback, and it runs **after** the function body; post never fires. Register the same idempotent callback as pre and post.
 - **A struct out-param table comes back filled, so empty it before every call**: pass it through `util.clearHit` (both mods' `lib/util.lua`). UE4SS copies a struct out-param back into the very table it was handed, so a table reused at module level holds all of `FHitResult`'s fields from the second call on, and feeding its three `TWeakObjectPtr` members (`PhysMaterial`, `Actor`, `Component`) back in logs `[push_weakobjectproperty] Operation::Set is not supported` three times per call — 0.122 ms each, file plus console, on the game thread, even though nothing reads the out-param. An empty table is skipped field by field. Omitting the param throws (the supplied count must match the UFunction's) and so does `nil` (a struct out-param needs a table on the stack). See `docs/findings/jump-glide.md`.

@@ -51,6 +51,8 @@ param(
 
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\Config.ps1"
+. "$PSScriptRoot\GameTest.ps1"
+Assert-GameFree "Invoke-Probe.ps1 $Command" -IdleOk
 
 if (-not (Test-Path $ProbeDir)) { throw "Probe not deployed: $ProbeDir (run tools\Install-UE4SS.ps1 -Probe)" }
 $cmdFile = Join-Path $ProbeDir 'cmd.txt'

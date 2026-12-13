@@ -1,0 +1,64 @@
+# Shared by the game test coordinator (Coordinate-GameTests.ps1), its client (Request-GameTest.ps1) and the
+# scripts that touch the running game (Install-UE4SS.ps1, Restart-Game.ps1, Invoke-Probe.ps1).
+# Dot-source after Config.ps1:  . "$PSScriptRoot\GameTest.ps1"
+#
+# There is one game and several sessions (worktrees) building things that need it. The coordinator owns the
+# game while it runs: a worker queues a test, and the coordinator closes the game, deploys that worker's
+# checkout, starts the game and runs the worker's test script, one request per restart. The queue lives in
+# the MAIN checkout's build\gametest\ so every worktree finds the same one.
+#
+#   build\gametest\queue\<id>.json     waiting
+#   build\gametest\running\<id>.json   the one being tested
+#   build\gametest\done\<id>\          result.json, output.txt, ue4ss.log (the log lines written during the test)
+#   build\gametest\coordinator.json   pid, process start time, state, current id (rewritten on every change)
+#   build\gametest\pause               while this exists no new test starts (the user wants to play)
+#   build\gametest\stop                the coordinator exits after the current test
+
+function Get-MainRepoRoot {
+    if ($env:SPYRO_MAIN_REPO) { return $env:SPYRO_MAIN_REPO }
+    # A worktree's .git is a file pointing into the main checkout's .git\worktrees\<name>; --git-common-dir
+    # is the main .git either way.
+    $common = $null
+    try { $common = (& git -C $RepoRoot rev-parse --path-format=absolute --git-common-dir 2>$null) } catch { }
+    if ($common -and (Test-Path $common)) { return (Split-Path -Parent ($common -replace '/', '\')) }
+    return $RepoRoot
+}
+
+$MainRepoRoot = Get-MainRepoRoot
+$GameTestDir = if ($env:SPYRO_GAMETEST_DIR) { $env:SPYRO_GAMETEST_DIR } else { Join-Path $MainRepoRoot 'build\gametest' }
+
+function Get-GameTestPath([string] $name) { Join-Path $GameTestDir $name }
+
+# The coordinator's state file, or $null when it is not running (no file, or that process is gone).
+function Get-GameTestCoordinator {
+    $file = Get-GameTestPath 'coordinator.json'
+    if (-not (Test-Path -LiteralPath $file)) { return $null }
+    try { $hb = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json } catch { return $null }
+    $p = if ($hb.pid) { Get-Process -Id $hb.pid -ErrorAction SilentlyContinue }
+    if (-not $p) { return $null }
+    # A reused pid belongs to a process started at another time.
+    try { if ($p.StartTime.ToString('o') -ne $hb.processStart) { return $null } } catch { }
+    return $hb
+}
+
+# Throws when the coordinator owns the game and this caller is not it, nor the test it is running.
+#   -Action  what the caller was about to do (for the message)
+#   -IdleOk  allow it while the coordinator is idle (no test running): for Invoke-Probe, which only talks
+#            to the game; deploys and restarts are refused whenever the coordinator runs.
+function Assert-GameFree([string] $Action, [switch] $IdleOk) {
+    if ($env:SPYRO_GAMETEST_COORDINATOR) { return }
+    $hb = Get-GameTestCoordinator
+    if (-not $hb) { return }
+    if ($hb.current -and $env:SPYRO_GAMETEST_ID -eq $hb.current) { return }
+    if ($IdleOk -and -not $hb.current) { return }
+    $what = if ($hb.current) { "running test $($hb.current)" } else { 'idle' }
+    throw ("The game test coordinator (pid $($hb.pid), $what) owns the game, so '$Action' is refused. " +
+        "Queue a test with tools\Request-GameTest.ps1 instead (see docs/gametest.md), or stop the coordinator " +
+        "by creating $(Get-GameTestPath 'stop').")
+}
+
+function Write-JsonAtomic([string] $path, $object) {
+    $tmp = "$path.$PID.tmp"
+    [IO.File]::WriteAllText($tmp, ($object | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
+    Move-Item -LiteralPath $tmp -Destination $path -Force
+}

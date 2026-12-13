@@ -39,11 +39,16 @@ param(
     [switch] $NoResume,
     [switch] $ViaSteam,
     [int] $SteamSettle = 15,
-    [int] $Wait = 180
+    [int] $Wait = 180,
+    # Runs once the game is closed and Steam has let go, before it starts again: the game test coordinator
+    # deploys a checkout here (never deploy into a running game, CLAUDE.md).
+    [scriptblock] $WhileClosed
 )
 
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\Config.ps1"
+. "$PSScriptRoot\GameTest.ps1"
+Assert-GameFree 'Restart-Game.ps1'
 
 # The Steam entry starts "Spyro.exe", which launches the game itself as "Spyro-Win64-Shipping.exe";
 # both have to go, or Steam thinks the game is still running and the relaunch does nothing.
@@ -80,6 +85,7 @@ if ($running) {
 while (Get-Process -Name $processNames -ErrorAction SilentlyContinue) { Start-Sleep -Seconds 1 }
 Write-Host "Waiting ${SteamSettle}s for Steam to release the game session..."
 Start-Sleep -Seconds $SteamSettle
+if ($WhileClosed) { & $WhileClosed }
 
 $note = Join-Path $probeDir 'resume.txt'
 if ($NoResume) {

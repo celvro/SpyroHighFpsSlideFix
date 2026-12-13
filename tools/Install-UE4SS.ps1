@@ -27,6 +27,8 @@ param(
 
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\Config.ps1"
+. "$PSScriptRoot\GameTest.ps1"
+Assert-GameFree 'Install-UE4SS.ps1 (deploy)'
 
 $win64 = Join-Path $GameDir 'Falcon\Binaries\Win64'
 $gameUe4ss = Join-Path $win64 'ue4ss'

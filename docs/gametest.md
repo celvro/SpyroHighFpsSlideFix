@@ -1,0 +1,29 @@
+# Game test coordinator: several sessions, one game
+
+Sessions working in their own worktrees share one game. Deploying (`Install-UE4SS.ps1`) into a running game can crash it, and a restart or a `travel` from one session wrecks another's test. So while `tools\Coordinate-GameTests.ps1` runs, it owns the game and everyone else queues.
+
+## For a worker session
+
+1. Write the in-game check as a `.ps1` in your checkout (for example under `tools\tests\game\`). It runs with the working directory at your checkout's root, after the game was restarted with **your checkout's** fix mod and probe deployed and Spyro back in a level. It may call `tools\Invoke-Probe.ps1` freely (`travel`, `cap`, `replay`, `eval` ...). Print what you measured; exit 0 for pass, non-zero for fail.
+2. Queue it and wait:
+
+   ```powershell
+   .\tools\Request-GameTest.ps1 -Script tools\tests\game\my_check.ps1 -Level LS204 -Timeout 900
+   ```
+
+   It prints the script's output, the status and the path of that launch's `UE4SS.log` copy. Exit code: the script's, 2 if no result came in time (`-Result <id>` later), 3 for a timeout or a crash.
+3. `-Async` returns at once with the id; `-Status` lists the queue.
+
+While the coordinator runs, `Install-UE4SS.ps1` and `Restart-Game.ps1` refuse to run from anywhere but the coordinator or the running test, and `Invoke-Probe.ps1` is refused while someone else's test runs. Don't work around the refusal: queue a test.
+
+Each request costs one restart (about 1–2 minutes), so put everything a change needs into one script rather than queueing many small ones.
+
+## For the user
+
+- Start it in a terminal of its own and leave it: `.\tools\Coordinate-GameTests.ps1`
+- `build\gametest\pause` (any file) holds new tests while you play; delete it to resume.
+- `build\gametest\stop` makes it exit after the current test.
+- When the queue drains, it restarts once more with the main checkout's mods, so the game is left as `main` has it (`-NoRestore` skips that).
+- `-DryRun -Once` runs the queue without touching the game (tests the loop itself).
+
+Files: `build\gametest\queue\`, `running\`, `done\<id>\` (`result.json`, `output.txt`, `ue4ss.log`), `coordinator.json` (pid and state). The queue is always in the main checkout's `build\`, found from any worktree through git.
