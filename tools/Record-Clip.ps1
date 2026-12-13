@@ -118,7 +118,14 @@ function Start-ClipRecording([string] $outPath) {
             obs = [ordered]@{ version = (Invoke-Obs $ws 'GetVersion').obsVersion; encoder = 'nvenc (simple output, HQ)'
                 capture = 'window_capture, Windows Graphics Capture'; width = $video.outputWidth; height = $video.outputHeight
                 fps = [double]$video.fpsNumerator / $video.fpsDenominator } }
-    } catch { Disconnect-Obs $ws; throw }
+    } catch {
+        # Put the user's profile back and close an OBS we started (a failed start leaves a modal dialog in it).
+        $err = $_
+        try { if ($before) { Restore-ObsUser $ws $before } } catch { }
+        Disconnect-Obs $ws
+        if ($launched) { Get-Process obs64 -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue }
+        throw $err
+    }
 }
 
 # Stops OBS's recording, restores the user's profile, closes an OBS we started. Returns the raw file.

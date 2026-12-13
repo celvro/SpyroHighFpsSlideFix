@@ -177,7 +177,12 @@ function Use-ObsClips($ws, [string] $recordDir, [int] $fps = 60, [int] $width = 
     elseif ($before.profile -ne $ObsClipsName) { Invoke-Obs $ws 'SetCurrentProfile' @{ profileName = $ObsClipsName } | Out-Null }
     # Simple output, NVENC at "high quality", mkv (survives a crash mid-clip). Set every time: cheap, and
     # a profile someone changed by hand is put back.
+    # The canvas goes in the profile too: SetVideoSettings resets the video but not the outputs, and the next
+    # StartRecord then fails with only a "Starting the output failed" dialog (OBS 30.1, nothing in its log).
     $params = @(
+        @('Video', 'BaseCX', "$width"), @('Video', 'BaseCY', "$height"),
+        @('Video', 'OutputCX', "$width"), @('Video', 'OutputCY', "$height"),
+        @('Video', 'FPSType', '1'), @('Video', 'FPSInt', "$fps"),
         @('Output', 'Mode', 'Simple'),
         @('SimpleOutput', 'RecFormat2', 'mkv'),
         @('SimpleOutput', 'RecQuality', 'HQ'),
@@ -190,8 +195,12 @@ function Use-ObsClips($ws, [string] $recordDir, [int] $fps = 60, [int] $width = 
     }
     New-Item -ItemType Directory -Force $recordDir | Out-Null
     Invoke-Obs $ws 'SetRecordDirectory' @{ recordDirectory = (Resolve-Path $recordDir).Path } | Out-Null
-    Invoke-Obs $ws 'SetVideoSettings' @{ baseWidth = $width; baseHeight = $height; outputWidth = $width; outputHeight = $height
-        fpsNumerator = $fps; fpsDenominator = 1 } -AllowFail | Out-Null
+    # A profile is applied (video reset, outputs rebuilt) only when it is loaded, so load it again.
+    $other = $profiles.profiles | Where-Object { $_ -ne $ObsClipsName } | Select-Object -First 1
+    if ($other) {
+        Invoke-Obs $ws 'SetCurrentProfile' @{ profileName = $other } | Out-Null
+        Invoke-Obs $ws 'SetCurrentProfile' @{ profileName = $ObsClipsName } | Out-Null
+    }
 
     if ($collections.sceneCollections -notcontains $ObsClipsName) { Invoke-Obs $ws 'CreateSceneCollection' @{ sceneCollectionName = $ObsClipsName } | Out-Null }
     elseif ($before.collection -ne $ObsClipsName) { Invoke-Obs $ws 'SetCurrentSceneCollection' @{ sceneCollectionName = $ObsClipsName } | Out-Null }
