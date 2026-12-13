@@ -22,11 +22,11 @@ sealed class Package
         public long SerialSize, SerialOffset;
     }
 
-    public static Package Load(string uassetPath)
+    public static Package Load(string uassetPath, bool headerOnly = false)
     {
         var header = File.ReadAllBytes(uassetPath);
         var uexpPath = Path.ChangeExtension(uassetPath, ".uexp");
-        var body = File.Exists(uexpPath) ? File.ReadAllBytes(uexpPath) : Array.Empty<byte>();
+        var body = !headerOnly && File.Exists(uexpPath) ? File.ReadAllBytes(uexpPath) : Array.Empty<byte>();
 
         var pkg = new Package();
         var r = new Reader(header, pkg);
