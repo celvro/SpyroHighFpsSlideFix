@@ -16,7 +16,10 @@
 
     Status: passed (exit 0), failed (non-zero exit), timeout, crashed (the game exited during or right after
     the test), hung (the game stayed Not Responding for -HangSeconds; a minidump of it is saved and it is
-    killed), error (the deploy, restart or travel failed, so the script never ran).
+    killed), error (the deploy, restart or travel failed, or the level never settled, so the script never ran).
+
+    A test starts only once the level has settled: three probe `state` answers in a row, 4 s apart, in the
+    level with travelling=false swapping=false, after the restart and again after any swap or travel.
 
     Crash watch: while a script runs, the game process is checked every 2 s. A crash or hang stops the
     script at once and saves crash.txt in the test's done folder: the new crash folders under
@@ -92,6 +95,26 @@ function Restart-WithCheckout([string] $checkout) {
     $whileClosed = [scriptblock]::Create("& '$install' -ModsOnly -Probe")
     & (Join-Path $PSScriptRoot 'Restart-Game.ps1') -WhileClosed $whileClosed -Wait 240
     $script:deployed = $checkout
+}
+
+# A swap or travel answers "done" as soon as the new level is named, while its sublevels are still streaming
+# in, and a probe reload started then crashed the game (2026-12-12, the regression suite's first run). So no
+# test starts until three state answers in a row, 4 s apart, show Spyro in the level (the given one, or any
+# after a plain restart) with travelling=false swapping=false.
+function Wait-LevelSettled([string] $level, [int] $timeoutSeconds = 120) {
+    $probe = Join-Path $PSScriptRoot 'Invoke-Probe.ps1'
+    $want = if ($level) { "level=$level " } else { 'level=LS\d+ ' }
+    $deadline = (Get-Date).AddSeconds($timeoutSeconds)
+    $settled = 0; $last = ''
+    while ($settled -lt 3) {
+        if ((Get-Date) -gt $deadline) {
+            throw "the level did not settle within $timeoutSeconds s$(if ($level) { " in $level" }) (last state: $last), so the test did not run"
+        }
+        Start-Sleep -Seconds 4
+        $last = (@(& $probe state -Timeout 30 -Quiet 2>&1 | ForEach-Object { "$_" }) -join ' ').Trim()
+        if ($LASTEXITCODE -eq 0 -and "$last " -match $want -and $last -match 'travelling=false swapping=false') { $settled++ } else { $settled = 0 }
+    }
+    Log "  level settled: $(($last -split ' ' | Where-Object { $_ -like 'level=*' }) -join '')"
 }
 
 # LS1xx is Spyro 1, LS2xx Spyro 2, LS3xx Spyro 3. Travel only works inside the loaded game, so swap first.
@@ -170,7 +193,10 @@ function Invoke-Request($request) {
     try {
         Log "test $id ($($request.worker)): $($request.script)"
         Restart-WithCheckout $request.checkout
-        if ($request.level -and -not $DryRun) { Enter-Level $request.level }
+        if (-not $DryRun) {
+            Wait-LevelSettled
+            if ($request.level) { Enter-Level $request.level; Wait-LevelSettled $request.level }
+        }
         $game = Get-Process -Name $GameProcess -ErrorAction SilentlyContinue | Select-Object -First 1
         if (-not $game -and -not $DryRun) { throw 'the game is not running after the restart' }
         $env:SPYRO_GAMETEST_ID = $id
