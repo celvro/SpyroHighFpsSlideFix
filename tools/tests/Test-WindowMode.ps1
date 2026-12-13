@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Fast check (~15 s a variant, no coordinator): does a game launched with given arguments stay in its window?
+    Fast check (~22 s a variant, no coordinator): does a game launched with given arguments stay in its window?
     Launches spare copy -Name (default h: not a coordinator slot, covered by the firewall rules) through its
     Spyro.exe with Steam's environment, as Restart-Game.ps1 does, records the game window every 0.5 s for
     -Seconds and prints each change (position, size, captioned or popup), then closes it.
@@ -12,7 +12,7 @@
 .EXAMPLE
     .\tools\tests\Test-WindowMode.ps1 -Variants '-nohmd','','-nohmd|ini','|ini'
 #>
-param([string] $Name = 'h', [string[]] $Variants = @('-nohmd', '', '-nohmd|ini', '|ini'), [int] $Seconds = 12)
+param([string] $Name = 'h', [string[]] $Variants = @('-nohmd', '', '-nohmd|ini', '|ini'), [int] $Seconds = 20)
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\..\Config.ps1"
 $copyRoot = if ($env:SPYRO_COPIES_ROOT) { $env:SPYRO_COPIES_ROOT } else { 'C:\SpyroCopies' }
@@ -27,12 +27,14 @@ public static class WinMode { delegate bool P(IntPtr h, IntPtr l);
  [DllImport("user32.dll")] static extern bool EnumWindows(P f, IntPtr l);
  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+ [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h, System.Text.StringBuilder s, int n);
+ static bool IsGame(IntPtr h) { var c = new System.Text.StringBuilder(64); GetClassName(h, c, 64); return c.ToString() == "UnrealWindow"; }
  [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int i);
  [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
  [StructLayout(LayoutKind.Sequential)] struct R { public int L,T,Rt,B; }
  [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out R r);
  public static string Largest(uint pid) { string best = null; int area = -1;
-  EnumWindows((h,l) => { uint p; GetWindowThreadProcessId(h, out p); if (p == pid && IsWindowVisible(h)) { R r; GetWindowRect(h, out r);
+  EnumWindows((h,l) => { uint p; GetWindowThreadProcessId(h, out p); if (p == pid && IsWindowVisible(h) && IsGame(h)) { R r; GetWindowRect(h, out r);
    int a = (r.Rt-r.L)*(r.B-r.T); if (a > area) { area = a; int s = GetWindowLong(h, -16);
    best = string.Format("{0},{1} {2}x{3} {4}", r.L, r.T, r.Rt-r.L, r.B-r.T, (s & 0x00C00000) == 0x00C00000 ? "window" : "POPUP/fullscreen"); } } return true; }, IntPtr.Zero); return best; } }
 '@
