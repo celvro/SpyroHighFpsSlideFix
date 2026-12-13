@@ -48,7 +48,7 @@ Investigation logs live in `docs/`; each fix module in `ue4ss/Mods/HighFpsSlidin
 | `docs/tools.md` | Full packaging/Vortex/tool notes | reference |
 | `docs/findings/tour-2026-11.md` | First full trilogy tour (1843 stops at 30/30/60/160): 20 cross-checked findings, 13 of them a charge; Cupid shown to be an arrow rather than the framerate, and the three harness artefacts the run exposed | measured, charge cluster open |
 | `docs/probe.md` | Probe mod: log lines, CSV columns, hotkeys, quicksave, level streaming, the `cmd.txt` command channel | reference |
-| `docs/findings/frame-rate-ceiling.md` | Uncapped FPS and what the mods cost: PresentMon method (`tools/Measure-FrameTime.ps1`), probe 0.8 → ~0.15 ms (cached PlayerController), fix mod 0.22 ms Zephyr / 0.40–0.45 ms Stone Hill (mostly `npcwalk`, now 0.19–0.20 ms), UE4SS out-param registry leak, 320 FPS driver cap | measured 2026-11-19; probe and npcwalk idle cost fixed |
+| `docs/findings/frame-rate-ceiling.md` | Uncapped FPS and what the mods cost: PresentMon method (`tools/Measure-FrameTime.ps1`), probe 0.8 → ~0.15 ms (cached PlayerController), fix mod 0.22 ms Zephyr / 0.40–0.45 ms Stone Hill (mostly `npcwalk`, now 0.19–0.20 ms), UE4SS out-param registry leak, 320 FPS driver cap; replays: probe `mode replay actors=off` plus a cheaper actor trace take uncapped Zephyr replays from 202–225 to 262–285 FPS, about the game's own limit there (267 with both mods off) | measured 2026-11-19; probe and npcwalk idle cost fixed; replay modes 2026-12-13 |
 
 ## Game install
 
@@ -87,7 +87,7 @@ So `chunk1\Plugins\Levels\...` is the game path `Falcon/Plugins/Levels/...`. Pro
 - Hotkeys: never F11 (game fullscreen toggle) or Ctrl+R (UE4SS). The game binds every number key, W/A/S/D/E/F/P/Q/X/Z, LeftControl and the arrows. The player has no numpad.
 - Don't use the `RestartLevel` console command (drops to the title screen).
 - `PROFILE` in either mod's `Scripts/config.lua` must be `false` in commits.
-- **The probe costs frame time on the game thread.** Its trackers are switched in `ue4ss/DevMods/SpyroFpsProbe/Scripts/config.lua`; only the ones a run needs should be on, and a framerate measured with the probe loaded is not the game's own. `PROFILE` there times each tracker separately.
+- **The probe costs frame time on the game thread.** Its trackers are switched in `ue4ss/DevMods/SpyroFpsProbe/Scripts/config.lua`; only the ones a run needs should be on, and a framerate measured with the probe loaded is not the game's own. `PROFILE` there times each tracker separately. For high-cap replays use `tools/Invoke-Probe.ps1 mode replay actors=off` (only what a replay needs, ~0.45 ms instead of ~1.2; `docs/probe.md`, run modes); `mode full` restores everything.
 - The mod folder and `[HighFpsSlidingAndJumpFix]` log prefix keep the old name on purpose: renaming would leave older installs loaded alongside and apply every fix twice.
 - Disassembly: the exe's `.text` is SteamStub-encrypted on disk. `tools/Read-GameVtables.ps1 -OutExe` writes a copy with the decrypted `.text` from the running game, then use `dumpbin /DISASM /RANGE:...` (VS 2022). Native reflection names are plain strings in the exe; `tools/Find-PropertyParams.ps1` finds property offsets.
 
