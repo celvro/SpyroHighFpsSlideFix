@@ -59,6 +59,8 @@ $rows = foreach ($d in $dirs) {
         foreach ($line in [IO.File]::ReadLines($logFile)) {
             if ($line -notmatch $stampRx) { continue }
             $text = $Matches[2]
+            # A test that failed before its restart has the previous launch's log: nothing in it counts.
+            if ((Get-Stamp $line.Substring(1)) -lt $started) { continue }
             $key = $null
             if ($text -like 'Console created*') { $key = 'launch' }
             elseif ($text -like 'Event loop start*') { $key = 'loop' }

@@ -73,9 +73,6 @@ Notes from the measurement:
 6. **Measuring.** `result.json` gets `scriptStarted`; `tools/Measure-GameTestTimes.ps1` splits each test into the
    steps above (older results estimate the script start from the state answers, marked `~`).
 
-   **Items 3, 5 and 6 touch `Coordinate-GameTests.ps1` and `Restart-Game.ps1`, which this branch leaves as they are
-   on `main` (multi-copy owns them): they are a patch for the coordinator session to apply, not on this branch.**
-   Until then the coordinator still settles with its state loop and the fixed Steam wait.
 
 ## Trimmed replays (`replay take=<id> cap=<fps> from=<s> to=<s>`)
 
@@ -117,8 +114,8 @@ start; `to=` ends it once its clock passes that time (`tools/replay.lua`, `trimS
 
 `tools/tests/game/loop_bench.ps1` (one state answer, one full replay at 30 FPS), queued as LS102 / LS213 / LS224
 from a checkout of `main` (before) and from this branch (after), back to back on 2026-12-13. The coordinator was
-still `main`'s, so the after runs have the probe's changes (menu) but not items 3 and 5, which only take effect
-once the coordinator runs this branch's tools; those are given from their own measurements.
+still `main`'s, so the after runs have the probe's changes (menu) but not items 3 and 5; those were projected from
+their own measurements, then measured once merged (below the first table).
 
 Per step, medians (`tools/Measure-GameTestTimes.ps1 -Id *fastloop*`):
 
@@ -131,6 +128,23 @@ Per step, medians (`tools/Measure-GameTestTimes.ps1 -Id *fastloop*`):
 | settle after the restart | 13-16 (three state answers 4 s apart) | same (`main`'s coordinator) | **1.6-1.8** (`settle`, measured) |
 | settle after a travel or swap | 13-16 again | same | 1.6-1.8 again |
 | **before the script, no swap/travel, Spyro 1 / Spyro 2** | ~60 / ~87 | **55 / 80** (797, 916, 163, 538 / 859) | **~37 / ~63** |
+
+**Measured with the merged coordinator** (main `aa04bb2` + `472fc96`, from 01:42 on 2026-12-13; tests `20261213_013922_*`,
+the regression suite from another checkout, run on the install and copies a-d at once):
+
+| step | projected | measured (7 tests, median and range) |
+|---|---|---|
+| close (incl. Steam) | ~15 | **4.3** (3.8-9.8): Steam logs "no longer tracking" within a second of the exit, and the relaunch follows 1 s later |
+| ue4ss | ~10 | 10 (8.1-13.9) |
+| menu | 8.0-8.6 | 10.4 (8.5-10.8): five games starting together |
+| load, Spyro 1 / Spyro 2 | 3.8 / 31 | 5.6 (4.3-5.7) / 31-32 |
+| settle, plus the travel to `-Level` when there is one | 1.6-1.8 | 8.7 (4.6-12.7); the column runs from "back in" to the script, so it includes the travel, the probe round trips and the restart script's own tail |
+| **before the script, Spyro 1 / Spyro 2** | **~37 / ~63** | **32.6-44.1 (4 tests) / 64.4 (2 tests)** |
+
+So the close came in far under the projection and the menu, load and settle above it; with one game running at a
+time the menu and load are the solo figures above. The first copy tests after the merge failed at once (`482`,
+`535`, `591`: an empty Steam log path for a copy, fixed in `472fc96`); `Measure-GameTestTimes.ps1` now ignores a log
+from before the test started, which such a test leaves behind.
 
 The three tests, whole run (`result.json` seconds; which level the restart resumed into depends on the test
 before it, so a swap or a travel to `-Level` adds to some):
