@@ -126,6 +126,27 @@ function Start-GameDirect {
         finally { foreach ($k in $steamEnv.Keys) { Remove-Item "Env:\$k" -ErrorAction SilentlyContinue } }
         return
     }
+    # The install the same way: its own Spyro.exe with Steam's environment, in a window. Its shipping exe
+    # started directly quits at once (exit 53, as a copy without steam_appid.txt does) and only the Steam
+    # fallback below ever brought it up, a minute later and fullscreen. SPYRO_MAIN_WINDOW is the game area
+    # as x,y,width,height (default 8,31,640,480: the top-left corner, 640x480 inside its frame); "none" leaves
+    # the window to the game's own settings.
+    $launcher = Join-Path $GameDir 'Spyro.exe'
+    if (Test-Path $launcher) {
+        $mainArgs = @()
+        $spec = if ($env:SPYRO_MAIN_WINDOW) { $env:SPYRO_MAIN_WINDOW } else { '8,31,640,480' }
+        if ($spec -ne 'none') {
+            $w = @($spec -split ',' | ForEach-Object { [int]$_.Trim() })
+            $mainArgs = @('-windowed', "-ResX=$($w[2])", "-ResY=$($w[3])", "-WinX=$($w[0])", "-WinY=$($w[1])")
+        }
+        Write-Host "Starting $launcher $($mainArgs -join ' ')..."
+        foreach ($k in $steamEnv.Keys) { Set-Item "Env:\$k" $steamEnv[$k] }
+        try {
+            if ($mainArgs.Count) { Start-Process -FilePath $launcher -ArgumentList $mainArgs -WorkingDirectory $GameDir }
+            else { Start-Process -FilePath $launcher -WorkingDirectory $GameDir }
+        } finally { foreach ($k in $steamEnv.Keys) { Remove-Item "Env:\$k" -ErrorAction SilentlyContinue } }
+        return
+    }
     Write-Host "Starting $exe..."
     Start-Process -FilePath $exe -WorkingDirectory (Split-Path -Parent $exe)
 }
