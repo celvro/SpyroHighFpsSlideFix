@@ -106,14 +106,28 @@ else { Write-Warning "No $note yet, so the game will stop at the title screen." 
 
 # The shipping exe directly, so a restart doesn't wait on Steam finishing with the last run (Steam itself
 # stays running, and Steam's own overlay and cloud sync are skipped). -ViaSteam goes through the store
-# entry instead, which is what a player does. A game copy passes its own arguments ($GameArgs: its own
-# Saved folder) and is always started directly.
+# entry instead, which is what a player does.
+#
+# A game copy passes its own arguments ($GameArgs: its own Saved folder) and is started through its own
+# Spyro.exe (the bootstrap launcher the Steam entry runs) with the environment Steam gives a game: started
+# as the shipping exe itself it dies 75 s in, every time, with an access violation at
+# Spyro-Win64-Shipping.exe+0x2623 inside a SHA-1 routine (a DRM check), with or without that environment or
+# -nosteam; through the launcher it keeps running (docs/multicopy.md, 2026-12-12).
 $exe = $GameExe
 $direct = -not $ViaSteam -and (Test-Path $exe)
+$steamEnv = @{ SteamAppId = "$AppId"; SteamGameId = "$AppId"; SteamClientLaunch = '1'; SteamEnv = '1'; SteamOverlayGameId = "$AppId" }
 function Start-GameDirect {
-    Write-Host "Starting $exe $($GameArgs -join ' ')..."
-    if ($GameArgs.Count) { Start-Process -FilePath $exe -ArgumentList $GameArgs -WorkingDirectory (Split-Path -Parent $exe) }
-    else { Start-Process -FilePath $exe -WorkingDirectory (Split-Path -Parent $exe) }
+    if ($GameCopy) {
+        $launcher = Join-Path $GameDir 'Spyro.exe'
+        if (-not (Test-Path $launcher)) { throw "No Spyro.exe in the copy $GameDir (make it again: tools\New-GameCopy.ps1 -Name $($GameCopy.name) -Refresh)" }
+        Write-Host "Starting $launcher $($GameArgs -join ' ')..."
+        foreach ($k in $steamEnv.Keys) { Set-Item "Env:\$k" $steamEnv[$k] }
+        try { Start-Process -FilePath $launcher -ArgumentList $GameArgs -WorkingDirectory $GameDir }
+        finally { foreach ($k in $steamEnv.Keys) { Remove-Item "Env:\$k" -ErrorAction SilentlyContinue } }
+        return
+    }
+    Write-Host "Starting $exe..."
+    Start-Process -FilePath $exe -WorkingDirectory (Split-Path -Parent $exe)
 }
 function Wait-GameUp([int] $seconds = 30) {
     for ($i = 0; $i -lt $seconds; $i++) {
@@ -139,6 +153,15 @@ if (-not @(Get-GameProcesses -Names 'Spyro-Win64-Shipping').Count) {
     throw 'The game would not start. Close any Steam "Game already running" dialog and try again.'
 }
 Set-Content -Path $stamp -Value (Get-Date -Format o) -Encoding ascii
+# The launcher has to hand the copy's arguments on, or the copy would write into the install's Saved folder.
+foreach ($a in $GameArgs) {
+    $game = Get-GameProcesses -Names 'Spyro-Win64-Shipping' | Select-Object -First 1
+    $cmd = if ($game) { (Get-CimInstance Win32_Process -Filter "ProcessId = $($game.Id)").CommandLine }
+    if ($cmd -and -not $cmd.Contains($a)) {
+        Get-GameProcesses | Stop-Process -Force -ErrorAction SilentlyContinue
+        throw "The game copy started without '$a' (command line: $cmd); stopped it."
+    }
+}
 
 $log = Join-Path $GameDir 'Falcon\Binaries\Win64\ue4ss\UE4SS.log'
 

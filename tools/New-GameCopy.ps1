@@ -11,6 +11,7 @@
       Falcon\Content\Paks\~mods\**, LogicMods\**                                copies (mod paks)
       Falcon\Binaries\Win64\Spyro-Win64-Shipping.exe, dwmapi.dll, ue4ss\**       copies (not the probe's
                                                                                   data, nor Win64\backup)
+      Spyro.exe (the launcher a copy is started through)                          copy
       Falcon\Binaries\Win64\steam_appid.txt                                       996580 (-NoSteamAppId: none)
       gamecopy.json                                                               name, launch arguments
 
@@ -172,6 +173,9 @@ foreach ($d in '~mods', 'LogicMods') {
 }
 New-Item -ItemType Directory -Force $dstWin64 | Out-Null
 foreach ($f in 'Spyro-Win64-Shipping.exe', 'dwmapi.dll') { Copy-Item -LiteralPath (Join-Path $srcWin64 $f) (Join-Path $dstWin64 $f) -Force }
+# The bootstrap launcher: a copy is started through it (Restart-Game.ps1), since the shipping exe started
+# directly dies 75 s in (docs/multicopy.md).
+Copy-Item -LiteralPath (Join-Path $install 'Spyro.exe') (Join-Path $copy 'Spyro.exe') -Force
 $srcProbe = Join-Path $srcWin64 'ue4ss\Mods\SpyroFpsProbe'
 Copy-Tree (Join-Path $srcWin64 'ue4ss') (Join-Path $dstWin64 'ue4ss') @($srcProbe)
 $dstProbe = Join-Path $dstWin64 'ue4ss\Mods\SpyroFpsProbe'
