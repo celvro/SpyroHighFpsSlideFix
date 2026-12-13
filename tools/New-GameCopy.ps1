@@ -21,7 +21,9 @@
 
     Its saves, user config, logs and crash reports are its own: it is launched with
     -saveddirsuffix=<Name>, which moves the game's Saved folder to %LOCALAPPDATA%\Falcon\Saved_<Name>.
-    That folder is seeded with a copy of the real save and user config. Every tool that dot-sources
+    That folder is seeded with a copy of the real save and user config, with the game forced into a window
+    (-Window; FullscreenMode=2 in its GameUserSettings.ini and -windowed -ResX -ResY -WinX -WinY on its command
+    line), so copies sit side by side instead of each taking the screen. Every tool that dot-sources
     Config.ps1 honours it once $env:SPYRO_GAME_DIR points at the copy (Restart-Game.ps1 passes the
     arguments, Save-GameSnapshot.ps1 snapshots the copy's save).
 
@@ -63,6 +65,9 @@ param(
     [switch] $Refresh,
     [switch] $NoDeploy,
     [switch] $NoSteamAppId,
+    # The copy's window: x,y,width,height. Default: the next free 1280x720 tile of a 2560x1440 screen after the
+    # top-left one (the install's), then cascading.
+    [string] $Window,
     [string] $Root = $(if ($env:SPYRO_COPIES_ROOT) { $env:SPYRO_COPIES_ROOT } else { 'C:\SpyroCopies' })
 )
 
@@ -202,15 +207,48 @@ foreach ($d in 'SaveGames', 'Config') {
     if (-not (Test-Path -LiteralPath $to)) { Copy-Tree (Join-Path $realSaved $d) $to }
 }
 
+# Always a window, never fullscreen, so copies sit side by side: in the copy's own user config and on its
+# command line (a launch argument wins over whatever the game's options menu saved).
+if (-not $Window) {
+    $prev = $null
+    $f0 = Join-Path $copy 'gamecopy.json'
+    if (Test-Path -LiteralPath $f0) { $prev = (Get-Content -LiteralPath $f0 -Raw | ConvertFrom-Json).window }
+    if ($prev) { $Window = $prev }
+    else {
+        $taken = @(Get-ChildItem -LiteralPath $Root -Directory -ErrorAction SilentlyContinue | Where-Object { $_.FullName -ne $copy } |
+            ForEach-Object { $j = Join-Path $_.FullName 'gamecopy.json'; if (Test-Path $j) { (Get-Content $j -Raw | ConvertFrom-Json).window } })
+        $tiles = @('1280,0,1280,720', '0,720,1280,720', '1280,720,1280,720') + @(1..12 | ForEach-Object { '{0},{1},1280,720' -f (40 * $_), (40 * $_) })
+        $Window = $tiles | Where-Object { $taken -notcontains $_ } | Select-Object -First 1
+    }
+}
+$win = @($Window -split ',' | ForEach-Object { [int]$_.Trim() })
+if ($win.Count -ne 4) { throw "-Window must be x,y,width,height (got '$Window')." }
+$userSettings = Join-Path $savedDir 'Config\WindowsNoEditor\GameUserSettings.ini'
+New-Item -ItemType Directory -Force (Split-Path -Parent $userSettings) | Out-Null
+$lines = New-Object System.Collections.Generic.List[string]
+if (Test-Path -LiteralPath $userSettings) { $lines.AddRange([string[]](Get-Content -LiteralPath $userSettings)) }
+$want = [ordered]@{ FullscreenMode = '2'; LastConfirmedFullscreenMode = '2'; PreferredFullscreenMode = '2'
+    ResolutionSizeX = "$($win[2])"; ResolutionSizeY = "$($win[3])"
+    LastUserConfirmedResolutionSizeX = "$($win[2])"; LastUserConfirmedResolutionSizeY = "$($win[3])" }
+$section = $lines.IndexOf('[/Script/Engine.GameUserSettings]')
+if ($section -lt 0) { $lines.Insert(0, '[/Script/Engine.GameUserSettings]'); $lines.Insert(1, ''); $section = 0 }
+foreach ($k in $want.Keys) {
+    $at = -1
+    for ($i = $section + 1; $i -lt $lines.Count -and -not $lines[$i].StartsWith('['); $i++) { if ($lines[$i] -like "$k=*") { $at = $i } }
+    if ($at -ge 0) { $lines[$at] = "$k=$($want[$k])" } else { $lines.Insert($section + 1, "$k=$($want[$k])") }
+}
+[IO.File]::WriteAllLines($userSettings, $lines)
+
 $info = [ordered]@{
     name     = $Name
     source   = $install
     savedDir = $savedDir
-    args     = @("-saveddirsuffix=$Name")
+    args     = @("-saveddirsuffix=$Name", '-windowed', "-ResX=$($win[2])", "-ResY=$($win[3])", "-WinX=$($win[0])", "-WinY=$($win[1])")
+    window   = ($win -join ',')
     created  = (Get-Date -Format o)
 }
 [IO.File]::WriteAllText((Join-Path $copy 'gamecopy.json'), ($info | ConvertTo-Json), [Text.UTF8Encoding]::new($false))
-Write-Host "Copy $Name at $copy ($links hard links, $seeded probe seed files, saved folder $savedDir)"
+Write-Host "Copy $Name at $copy, window $($win -join ',') ($links hard links, $seeded probe seed files, saved folder $savedDir)"
 
 if (-not $NoDeploy) {
     $env:SPYRO_GAME_DIR = $copy
