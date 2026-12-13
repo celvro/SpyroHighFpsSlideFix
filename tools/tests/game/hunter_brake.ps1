@@ -5,7 +5,9 @@
 # Per cap: Spyro is put 250 units from Hunter, Hunter is given a small walking velocity with no move
 # requested, and his position and speed are read over the next 5 s. At 30 FPS braking takes him to rest;
 # where one frame's braking is under half a position step it cannot, and he creeps on.
-param([string] $Caps = '30,320', [string] $Class = 'BP_CNS3707_HunterSkater_C', [double] $Push = 60)
+# -Clip records each cap from just before the push to 6 s after it (tools\Record-Clip.ps1 -Start/-Stop; queue
+# -Exclusive), into hunter_cap<cap>.mp4 with a contact sheet; -Label tags the clip (e.g. "FIX_NPC_WALK off").
+param([string] $Caps = '30,320', [string] $Class = 'BP_CNS3707_HunterSkater_C', [double] $Push = 60, [switch] $Clip, [string] $Label = '')
 $ErrorActionPreference = 'Stop'
 $probe = Join-Path $PSScriptRoot '..\..\Invoke-Probe.ps1'
 
@@ -29,11 +31,22 @@ foreach ($cap in ($Caps -split ',')) {
     Write-Host "== cap $cap"
     Write-Host (Invoke-Eval $findLua)
     Start-Sleep -Seconds 2
+    if ($Clip) {
+        # face Spyro and the camera towards Hunter (he is 250 units along -X)
+        Invoke-Eval "pawn:K2_SetActorRotation({Pitch=0, Yaw=180, Roll=0}, true); if pawn.Controller and pawn.Controller:IsValid() then pawn.Controller:SetControlRotation({Pitch=-10, Yaw=180, Roll=0}) end; return 'facing'" | Out-Null
+        Start-Sleep -Seconds 1
+        & (Join-Path $PSScriptRoot '..\..\Record-Clip.ps1') -Start -Out "hunter_cap$cap.mp4" -Label ("$Label cap $cap").Trim() | Out-Host
+        Start-Sleep -Seconds 1
+    }
     Write-Host (Invoke-Eval $pushLua)
     $t0 = Get-Date
     foreach ($at in 0.5, 1, 2, 3, 5) {
         while (((Get-Date) - $t0).TotalSeconds -lt $at) { Start-Sleep -Milliseconds 50 }
         Write-Host ("  {0,3} s: {1}" -f $at, (Invoke-Eval $readLua))
+    }
+    if ($Clip) {
+        while (((Get-Date) - $t0).TotalSeconds -lt 6) { Start-Sleep -Milliseconds 50 }
+        & (Join-Path $PSScriptRoot '..\..\Record-Clip.ps1') -Stop | Out-Host
     }
 }
 & $probe "cap 30" -Timeout 20 | Out-Null
