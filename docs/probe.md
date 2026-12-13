@@ -656,6 +656,14 @@ seconds of preset script on a stop.
     random with no seed the probe can set, so they leave the recording within 0.1-0.5 s even at 30 FPS.
     In `LS213_20261119_145931` a cowlek that wandered elsewhere in the replay stood in Spyro's path at
     5.80 s and shoved him, which is where that 30->30 run first parts from the recording.
+    **Since 2026-12-13 wanderers can be fed** (`lib/npcmoves.lua`, config `REPLAY_NPC_MOVES`, cowleks
+    only): the recording's requested moves (`replay_<take>_npcmoves.csv`, or derived from the recording's
+    `_ref_actors.csv`) are written into each one's movement component while it is in Wander, so unhit
+    cowleks repeat to about 10-15 units at 30 FPS and uncapped. Hit reactions are not fed.
+  - **World state (2026-12-13, `lib/replaystate.lua`, config `REPLAY_WORLD_STATE`).** Recording saves the
+    Spyro 2 spirit count to `replay_<take>_state.txt`; a replay or reset writes it back before and after
+    the sublevel reload, so power-up gates lit at the take's start are lit again. Details and the gate
+    table: `docs/findings/replay-world-state.md`.
   - **Mouse charge steering replays (2026-11-19).** It reads the stored `InputAxisRightStickX` in the
     charge's tick, and the engine's own right-stick event (0, nobody moving the mouse) overwrote what the
     replay stored, so a mouse-steered charge went straight (recorded yaw 24.5 -> 55.9 deg in 0.2 s,

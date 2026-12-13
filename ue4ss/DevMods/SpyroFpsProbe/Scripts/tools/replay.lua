@@ -50,6 +50,8 @@ local levels = require("lib.levels")
 local log = require("lib.log")
 local paths = require("lib.paths")
 local playerready = require("lib.playerready")
+local replaystate = require("lib.replaystate")
+local npcmoves = require("lib.npcmoves")
 local quicksave = require("tools.quicksave")
 local overlay = require("tools.overlay")
 local util = require("lib.util")
@@ -512,6 +514,8 @@ local function startRecord(pawn, pc, r)
     end
     -- The chests already broken now stay broken in its replays; the rest come back whole (lib/chestreset.lua).
     if config.REPLAY_CHEST_RESET then chestreset.noteBroken(id, level) end
+    if config.REPLAY_WORLD_STATE then replaystate.save(id, pawn) end -- spirit particles (lib/replaystate.lua)
+    rec.npc = npcmoves.openRecord(string.format("%s\\replay_%s_npcmoves.csv", paths.modDir, id), config.REPLAY_NPC_MOVES)
     log("replay: RECORDING %s (stop with Home). Play the level; avoid dying.", id)
 end
 
@@ -522,6 +526,7 @@ local function stopRecord(reason)
     r.inputs:close()
     r.ref:close()
     actortrace.close(r.actors)
+    npcmoves.closeRecord(r.npc)
     local index = io.open(INDEX, "a")
     if index then
         index:write(string.format("%s %s\n", r.level, r.id))
@@ -556,6 +561,7 @@ local function updateRecord(pawn, pc, r)
         num(r.camPitch), num(r.camYaw)))
     writeTraceRow(rec.ref, t, r, pawn, rec.origin)
     actortrace.sample(rec.actors, t)
+    npcmoves.sampleRecord(rec.npc, t) -- wanderers' requested moves (lib/npcmoves.lua)
     rec.frames = rec.frames + 1
     rec.lastT = t
 end
@@ -726,6 +732,7 @@ local function finishRun(pawn, pc, reason)
     deferredStick, jumpPending = nil, false
     if s.file then s.file:close() end
     actortrace.close(s.actors)
+    npcmoves.closePlay(s.npc)
     local summary = { id = s.take.id, cap = s.cap, reason = reason, path = s.path,
                       elapsed = s.elapsed or 0, frames = s.frames or 0, resetOnly = s.resetOnly,
                       length = math.min(s.take.rows[#s.take.rows].t, s.untilT or math.huge),
@@ -832,6 +839,7 @@ local function startReplay(pawn, pc, r, setFpsCap, trim)
         -- trimmed run puts them where they were at its start frame.
         start = config.REPLAY_ACTOR_START and actorstart.read(take.id, startAt and startAt.t) or nil,
         startAt = startAt, untilT = untilT,
+        world = config.REPLAY_WORLD_STATE and replaystate.read(take.id) or nil, -- lib/replaystate.lua
     }
     setFpsCap(cap)
     log("replay: camera: %s", take.rows[1] and take.rows[1].cyaw
@@ -839,7 +847,9 @@ local function startReplay(pawn, pc, r, setFpsCap, trim)
     log("replay: replaying %s at %d FPS (%d input rows, %.1f s); End aborts", id, cap,
         #take.rows, take.rows[#take.rows].t)
     if config.REPLAY_CHEST_RESET then chestreset.clearSpawned() end
+    replaystate.applyAndLog(pawn, run.world, "before the reload") -- the reloaded gates read it
     if not quicksave.reloadLevel(pawn, function()
+        if run then replaystate.applyAndLog(pawn, run.world, "after the reload") end
         -- The reloaded NPC dialogue selectors missed the level's player-ready event (lib/playerready.lua).
         if config.REPLAY_PLAYER_READY then playerready.notifyAndLog(level) end
         -- Enemies dead when the take started stay dead (lib/actorstart.lua).
@@ -890,10 +900,13 @@ local function startReset(pawn, pc, r)
         origin = { x = origin.X, y = origin.Y },
         phase = "reload", next = 1, elapsed = 0, settled = 0, progressAt = PROGRESS_EVERY,
         start = config.REPLAY_ACTOR_START and actorstart.read(take.id) or nil,
+        world = config.REPLAY_WORLD_STATE and replaystate.read(take.id) or nil,
     }
     log("replay: resetting %s to the start of %s", level, id)
     if config.REPLAY_CHEST_RESET then chestreset.clearSpawned() end
+    replaystate.applyAndLog(pawn, run.world, "before the reload")
     if not quicksave.reloadLevel(pawn, function()
+        if run then replaystate.applyAndLog(pawn, run.world, "after the reload") end
         if config.REPLAY_PLAYER_READY then playerready.notifyAndLog(level) end
         if run and run.start then actorstart.removeAndLog(run.start, pawn, level) end
         if config.REPLAY_CHEST_RESET then
@@ -1114,6 +1127,10 @@ local function updateReplay(pawn, pc, cmc, r)
         -- Every character where the take started it, now that the take starts: during the settle they
         -- would have wandered off again (lib/actorstart.lua).
         actorstart.placeAndLog(s.start, s.origin, pawn)
+        if s.world and s.world.spirit then replaystate.logGates() end
+        -- Wanderers walk the take's moves, not new random ones (lib/npcmoves.lua).
+        local npcData, npcSource = npcmoves.read(s.take.id, config.REPLAY_NPC_MOVES)
+        s.npc = npcmoves.openPlay(npcData, npcSource, config.REPLAY_NPC_MOVES)
         if config.REPLAY_ACTORS and s.path then
             local actorsPath = s.path:gsub("%.csv$", "_actors.csv") -- one value: gsub also returns a count
             s.actors = actortrace.open(actorsPath, s.origin, pawn)
@@ -1250,6 +1267,7 @@ local function updateReplay(pawn, pc, cmc, r)
     if not gameTurns and not chargePress then driveCamera(pawn, pc, nextRow) end
     writeTraceRow(s.file, s.elapsed, r, pawn, s.origin)
     actortrace.sample(s.actors, s.elapsed) -- every other character (config REPLAY_ACTORS)
+    npcmoves.feed(s.npc, s.elapsed, r.dt) -- wanderers' next moves from the take (config REPLAY_NPC_MOVES)
     if s.elapsed >= s.progressAt then
         s.progressAt = s.progressAt + PROGRESS_EVERY
         log("replay: %.0f / %.0f s", s.elapsed, rows[#rows].t)

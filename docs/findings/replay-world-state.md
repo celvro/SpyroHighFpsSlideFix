@@ -1,0 +1,103 @@
+# Replay world state: power-up gates and wandering NPCs (2026-12-13)
+
+A level replay restores Spyro's input, the characters' start positions (`lib/actorstart.lua`) and broken
+chests, but two things still made Zephyr takes play differently from their recordings even at 30 FPS:
+the superflame gate stayed dark, and the cowleks wandered elsewhere. Both are now carried by the take.
+
+## Power-up gates (Spyro 2): the spirit count
+
+**Mechanism** (bytecode, `AbilityGate_Base`):
+- A gate with `ActiveOnStart` false starts hidden, `AbilityState` 0.
+- Its tick (0.1 s interval) runs `AbilityInactive`, which reads the game state's
+  `get player inventory item count(WatchEnum)`; when the count reaches `WatchEnum_Value` it calls
+  `Initialize_Ready` (state 1, lit). 2 = starting up, 3 = granted (lasts `AbilityTimer`).
+- Every Spyro 2 gate watches `EIT_S2SpiritParticle` (24). Spirit particles (`BP_S2_SpiritParticle`) come
+  from killed enemies (in Zephyr the Breezebuilder parrots 2–9) and call `add item to player inventory(24, 1)`
+  → the game state's `Add Spirit Particle`.
+- The count lives in the game state's `checkpoint save - s2 spirit particles`
+  (`saveDataList[1].itemParamList.saveParams[1].paramValue`), is cleared on a level load and is outside the
+  sublevels, so the replay's sublevel reload neither clears nor restores it.
+- Spyro 3 gates are active on start; Spyro 1 has none. Nothing to restore there.
+
+| Level | Gate | Count | Level | Gate | Count |
+|---|---|---|---|---|---|
+| LS202 | superfly | 10 | LS214 | superjump | 14 |
+| LS203 | supercharge | 8 | LS215 | superflame | 20 |
+| LS204 | superjump | 11 | LS216 | supercharge | 14 |
+| LS205 | supercharge (ART_MASTER) | 18 | LS217 | superfly | 2 |
+| LS206 | superflame | 11 | LS218 | invincible | 18 |
+| LS207 | superflame | 14 | LS223 | superjump | 20 |
+| LS211 | superfly (Enemy sublevel) | 15 | LS224 | ice breath | 21 |
+| LS212 | invincible | 16 | LS225 | superfly-flame | 1 |
+| LS213 | superflame (`AbilityGate_Superflame_2342`) | 2 | LS226 | supercharge | 15 |
+
+**Why the replay left it dark:** the take starts with the parrots that were dead at recording time kept
+dead, so a replay after a game restart (count 0) can never collect the particles the recording had.
+
+**Fix (`lib/replaystate.lua`, config `REPLAY_WORLD_STATE`):** recording writes
+`replay_<take>_state.txt` (`spirit=N`); a replay and a reset write that count back before and after the
+sublevel reload (in-place write of the save param; fallback: clear + `Add Spirit Particle` N times), and
+log the gates' states at play start. Measured (fact tests `20261213_000347_043`, `20261213_011833_381`):
+count 0 → gate 0; write 2 → gate 1 within a gate tick; survives the reload; write 0 + reload → gate 0.
+Replay of `LS213_20261119_151043` without the file: gate 0 at the end; with `spirit=2`: lit at play
+start, granted (3) when the take walks through it.
+
+Every gate uses the same count, so this covers superfly, supercharge, superjump, invincible and ice
+breath too. A gate already used (granted and expired) is not a separate state to restore: it re-lights
+from the same count.
+
+## Wandering NPCs: requested moves fed back
+
+**Where the randomness is:** cowleks (`BP_Cowlek_C`) wander through the `FalconEnemyState_Cowlek_Wander`
+state (`MovementMode` 10, `EFalconMovementMode::Wander`). The steering is native in `FalconEnemyComponent`
+(Wander turn/straight times, turn rate; offsets 0x170–0x1C0) and draws from the CRT `rand()`
+(`api-ms-win-crt-utility`, per-thread state). There is no reflected seed, target or event to hook, and
+`srand` would reseed every other `rand()` user on the game thread, so seeding was ruled out.
+
+**What can be fed:** the wander writes the character movement component's `RequestedVelocity` and
+`bHasRequestedVelocity` each frame (about 1650 units/s long, normalized by the CMC to walk speed), and the
+CMC consumes them in the next frame's movement. Writing them after the AI and before the movement makes
+the cowlek walk the recorded direction **with the game's own acceleration and walk speed**: the movement
+under test is untouched, only the choice is replaced. Writing a request into a cowlek that is not in
+Wander does nothing (it stays put), so only Wander frames are fed.
+
+**`lib/npcmoves.lua` (config `REPLAY_NPC_MOVES`, a class list, `{ "BP_Cowlek_C" }`):**
+- Recording writes `replay_<take>_npcmoves.csv`: per frame and character, its state, the flag and the request.
+- A replay feeds each character in Wander the recorded request at the take's time. Takes recorded before
+  this have no such file: the moves are derived from the recording's `_actors.csv` (velocity of the next
+  frame × 30, fed only while walking below 80 units/s), which is what the proof below used.
+- Log: `replay: npc moves: feeding N character(s) ... (recorded|derived)` and `frames fed: ...` at the end.
+
+## Proof: `LS213_20261119_151043` (flame, superflame, charge cowleks)
+
+`tools/tests/game/npcmoves_proof.ps1` (requests `20261213_013939_649`, `_776`, `_833`), `spirit=2` in all
+runs. Gap = largest distance from the recording per cowlek (`Compare-ReplayActors.ps1 -Class Cowlek`).
+The recording knocks cowleks back 5 times (c04 3, c05 2).
+
+| Run | Feed | Gaps (units, 7 cowleks) | First > 5 units | Knockbacks | Gate at end |
+|---|---|---|---|---|---|
+| 30 FPS #1 | off | 575, 352, 317, 268, 265, 264, 238 | 0.07–1.93 s | 3 | granted |
+| 30 FPS #2 | off | 553, 541, 526, 245, 238, 228, 137 | 0.07–1.93 s | 5 | granted |
+| 30 FPS #1 | on | unhit 9–14 (c01 12.6, c02 10.0, c03 13.5, c06 9.1, c07 32); hit c04 41, c05 701 | unhit 1.8–3.5 s | 4 | granted |
+| 30 FPS #2 | on | unhit about the same; c04 565 | | 1 | lit |
+| uncapped | on | unhit 8–16, c07 27; hit c04 188, c05 226 | | 5 (c04 3, c05 2) | granted |
+
+- **Unhit wanderers now repeat** to about 10–15 units (before: 137–575, parting within 2 s), at 30 FPS
+  and uncapped. Their gaps still grow slowly after 2–3 s (the request is fed, not the position, so frame
+  pacing noise accumulates); that is the replay's noise, not a wander choice.
+- **Cowleks Spyro hits do not repeat reliably** (c04/c05): after a hit they leave Wander (knockback, flee,
+  return), which is not fed, and a hit that lands a few units elsewhere sends them elsewhere. Knockbacks
+  landed 5/5 uncapped, 4/5 and 1/5 in the two 30 FPS runs. c07 parts at 0.03 s in some runs (its first
+  derived frame; probably the start placement).
+- **The superflame happens** in every run with the state file (gate lit at play start; granted when the
+  take passes it), and without it after a restart it never does.
+
+## Open
+
+- A take recorded with this code (real recorded requests rather than ones derived from velocity) has not
+  been made; it should tighten the unhit gaps. Ask the user for one fresh Zephyr take at 30 FPS: kill two
+  parrots (or have the gate lit), superflame, flame and charge cowleks, no deaths or menus.
+- Feeding the flee/return states (`FleeFromPlayer` 3, `ReturnToOrigin` 8) would make hit cowleks repeat
+  if their flee direction is random too; not measured.
+- Other wanderers (fodder, birds) can be added to `REPLAY_NPC_MOVES` if they move by requested moves;
+  not measured.
