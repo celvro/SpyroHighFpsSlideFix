@@ -71,6 +71,13 @@ fix.WALKERS = {
     -- 30 FPS 1445 units of walking and charging in 30 s; ~400 FPS 126 units, then 35 s standing still
     -- with his AI requesting a move every frame (docs/findings/npc-stalls.md).
     BP_CBS2002_Gulp_C = true,
+    -- Spyro 3 Hunter on the skateboard (Lost Fleet): MaxAcceleration 650, BrakingDecelerationWalking 150,
+    -- Walking on the 300,000 grid. Not a stall from rest but the braking creep: one frame's braking is
+    -- under half a position step above ~100 FPS, so the rounded move gives back the speed and he slides
+    -- on at one 1/32 step a frame (report 2026-11-20, "slowly sliding while talking to me"). After the
+    -- same push (2026-12-13, tools/tests/game/hunter_brake.ps1): 30 FPS at rest within 0.5 s, 4.7 units;
+    -- 320 FPS still at 14.1 units/s at 0.5 s, 25.9 units (docs/findings/s3-reports-2026-11.md).
+    BP_CNS3707_HunterSkater_C = true,
 }
 
 local entries = {} -- actor address -> { actor, class, tracked = { x, y, stats } | nil, last = { X, Y, Z } }
