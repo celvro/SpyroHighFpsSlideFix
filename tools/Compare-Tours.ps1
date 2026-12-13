@@ -157,8 +157,8 @@ function Compare-Kind([string] $kind, $oldRows, $newRows, [string[]] $findCats, 
     $oc = Get-Coverage $oldRows; $nc = Get-Coverage $newRows
     $uncovered = @{ Old = 0; New = 0 }
 
-    $oldCaps = @($oldRows | ForEach-Object { $_.Caps } | Where-Object { $_ } | Sort-Object -Unique)
-    $newCaps = @($newRows | ForEach-Object { $_.Caps } | Where-Object { $_ } | Sort-Object -Unique)
+    $oldCaps = @($oldRows | ForEach-Object { $_.Caps -split "/" } | Where-Object { $_ } | Sort-Object { [int] $_ } -Unique)
+    $newCaps = @($newRows | ForEach-Object { $_.Caps -split "/" } | Where-Object { $_ } | Sort-Object { [int] $_ } -Unique)
 
     foreach ($k in @($o.Keys) + @($n.Keys) | Sort-Object -Unique) {
         $a = $o[$k]; $b = $n[$k]
@@ -217,7 +217,7 @@ function Compare-Kind([string] $kind, $oldRows, $newRows, [string[]] $findCats, 
         }
     }
     return [pscustomobject] @{
-        OldCaps = $oldCaps -join ' '; NewCaps = $newCaps -join ' '
+        OldCaps = $oldCaps -join '/'; NewCaps = $newCaps -join '/'
         OnlyOldLevels = @($oc.Levels.Keys | Where-Object { -not $nc.Levels.ContainsKey($_) } | Sort-Object)
         OnlyNewLevels = @($nc.Levels.Keys | Where-Object { -not $oc.Levels.ContainsKey($_) } | Sort-Object)
         Common = @($oc.Levels.Keys | Where-Object { $nc.Levels.ContainsKey($_) }).Count
