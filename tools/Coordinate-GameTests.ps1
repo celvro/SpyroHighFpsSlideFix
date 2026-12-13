@@ -447,8 +447,10 @@ try {
         if ((Get-Date) -ge $nextPrune) {
             $nextPrune = (Get-Date).AddMinutes(5)
             try {
-                $gone = @(Remove-StalePriorities)
-                if ($gone.Count) { Log "priorities: dropped finished $($gone -join ', ')" }
+                $pr = Update-StalePriorities
+                if ($pr.Parked.Count) { Log "priorities: dormant (merged) $($pr.Parked -join ', ')" }
+                if ($pr.Restored.Count) { Log "priorities: active again $($pr.Restored -join ', ')" }
+                if ($pr.Dropped.Count) { Log "priorities: dropped (checkout deleted) $($pr.Dropped -join ', ')" }
             } catch { Log "priorities: prune failed: $_" }
         }
         # Reap finished children; kill one that outlived its test's timeout by far.

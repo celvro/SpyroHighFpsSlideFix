@@ -65,15 +65,23 @@ function Assert-GameFree([string] $Action, [switch] $IdleOk) {
         "by creating $(Get-GameTestPath 'stop').")
 }
 
-# The queue in serving order: highest priority first, then first come (ids sort by time). A request's
-# priority is the larger of its own -Priority (default 0) and its session's entry in priorities.json, keyed by
-# worker name or by the checkout's folder name.
-function Get-GameTestQueue {
+# Standing priorities, keyed by worker name or checkout folder name. priorities.json holds the live ones;
+# priorities-dormant.json holds those of finished sessions (Update-StalePriorities), which still apply: a
+# finished session that queues again keeps its priority, and the next prune moves it back to priorities.json.
+function Get-PriorityMap {
     $map = @{}
-    $pfile = Get-GameTestPath 'priorities.json'
-    if (Test-Path -LiteralPath $pfile) {
+    foreach ($name in 'priorities-dormant.json', 'priorities.json') {
+        $pfile = Get-GameTestPath $name
+        if (-not (Test-Path -LiteralPath $pfile)) { continue }
         try { (Get-Content -LiteralPath $pfile -Raw | ConvertFrom-Json).PSObject.Properties | ForEach-Object { $map[$_.Name] = [int] $_.Value } } catch { }
     }
+    return $map
+}
+
+# The queue in serving order: highest priority first, then first come (ids sort by time). A request's
+# priority is the larger of its own -Priority (default 0) and its session's standing priority (Get-PriorityMap).
+function Get-GameTestQueue {
+    $map = Get-PriorityMap
     $items = foreach ($f in Get-ChildItem (Get-GameTestPath 'queue') -Filter *.json -ErrorAction SilentlyContinue) {
         try { $r = Get-Content -LiteralPath $f.FullName -Raw | ConvertFrom-Json } catch { continue }
         $p = if ($r.PSObject.Properties['priority'] -and $r.priority -ne $null) { [int] $r.priority } else { 0 }
@@ -85,18 +93,26 @@ function Get-GameTestQueue {
     @($items | Sort-Object @{ Expression = 'Priority'; Descending = $true }, @{ Expression = 'Id'; Descending = $false })
 }
 
-# Drops priorities.json entries whose session is finished, so a merged session's standing priority doesn't
-# outrank live work. An entry is finished when nothing queued or running is from it and its checkout is gone or
-# was merged: its HEAD is in main's history but not on main's first-parent line (merges are --no-ff, so a
-# merged branch tip is only reachable through a merge; a fresh worktree still sitting on a main commit is on
-# the first-parent line and is kept). The checkout is found from a request's checkout path, else
-# <main>\.claude\worktrees\<key>. Returns the names removed.
-function Remove-StalePriorities {
+function Read-JsonObject([string] $path) {
+    if (Test-Path -LiteralPath $path) { try { return (Get-Content -LiteralPath $path -Raw | ConvertFrom-Json) } catch { } }
+    return [pscustomobject]@{}
+}
+
+# Keeps priorities.json to sessions with work in flight. A session is finished when nothing queued or running
+# is from it and its checkout was merged: its HEAD is in main's history but not on main's first-parent line
+# (merges are --no-ff, so a merged branch tip is only reachable through a merge; a fresh worktree still
+# sitting on a main commit is on the first-parent line and stays live). A finished entry is parked in
+# priorities-dormant.json, still applied, and moved back once that session queues again or commits new work;
+# an entry whose checkout is deleted is dropped from both. The checkout is found from a request's checkout
+# path, else <main>\.claude\worktrees\<key>. Returns @{ Parked; Restored; Dropped } (names).
+function Update-StalePriorities {
+    $result = @{ Parked = @(); Restored = @(); Dropped = @() }
     $pfile = Get-GameTestPath 'priorities.json'
-    if (-not (Test-Path -LiteralPath $pfile)) { return @() }
-    try { $obj = Get-Content -LiteralPath $pfile -Raw | ConvertFrom-Json } catch { return @() }
-    $names = @($obj.PSObject.Properties | ForEach-Object { $_.Name })
-    if (-not $names.Count) { return @() }
+    $dfile = Get-GameTestPath 'priorities-dormant.json'
+    $active = Read-JsonObject $pfile
+    $dormant = Read-JsonObject $dfile
+    $all = @($active.PSObject.Properties | ForEach-Object { $_.Name }) + @($dormant.PSObject.Properties | ForEach-Object { $_.Name })
+    if (-not $all.Count) { return $result }
 
     $live = @{}
     $checkouts = @{}
@@ -108,27 +124,46 @@ function Remove-StalePriorities {
         }
     }
     $mainHead = (& git -C $MainRepoRoot rev-parse main 2>$null)
-    if (-not $mainHead) { return @() }
+    if (-not $mainHead) { return $result }
     $firstParent = @{}
     foreach ($c in (& git -C $MainRepoRoot rev-list --first-parent main 2>$null)) { $firstParent[$c] = $true }
 
-    $removed = @()
-    foreach ($name in $names) {
-        if ($live[$name]) { continue }
+    # 'live', 'finished' or 'gone'
+    $stateOf = {
+        param($name)
+        if ($live[$name]) { return 'live' }
         $dir = if ($checkouts[$name]) { $checkouts[$name] } else { Join-Path $MainRepoRoot ".claude\worktrees\$name" }
-        $stale = $false
-        if (-not (Test-Path -LiteralPath $dir)) { $stale = $true }
-        else {
-            $head = (& git -C $dir rev-parse HEAD 2>$null)
-            if ($head -and -not $firstParent[$head]) {
-                & git -C $MainRepoRoot merge-base --is-ancestor $head main 2>$null
-                if ($LASTEXITCODE -eq 0) { $stale = $true }
-            }
+        if (-not (Test-Path -LiteralPath $dir)) { return 'gone' }
+        $head = (& git -C $dir rev-parse HEAD 2>$null)
+        if ($head -and -not $firstParent[$head]) {
+            & git -C $MainRepoRoot merge-base --is-ancestor $head main 2>$null
+            if ($LASTEXITCODE -eq 0) { return 'finished' }
         }
-        if ($stale) { $obj.PSObject.Properties.Remove($name); $removed += $name }
+        return 'live'
     }
-    if ($removed.Count) { Write-JsonAtomic $pfile $obj }
-    return $removed
+
+    foreach ($p in @($active.PSObject.Properties)) {
+        $st = & $stateOf $p.Name
+        if ($st -eq 'live') { continue }
+        $active.PSObject.Properties.Remove($p.Name)
+        if ($st -eq 'finished') { $dormant | Add-Member -NotePropertyName $p.Name -NotePropertyValue $p.Value -Force; $result.Parked += $p.Name }
+        else { $dormant.PSObject.Properties.Remove($p.Name); $result.Dropped += $p.Name }
+    }
+    foreach ($p in @($dormant.PSObject.Properties)) {
+        if ($result.Parked -contains $p.Name) { continue }
+        $st = & $stateOf $p.Name
+        if ($st -eq 'finished') { continue }
+        $dormant.PSObject.Properties.Remove($p.Name)
+        if ($st -eq 'live') {
+            if (-not $active.PSObject.Properties[$p.Name]) { $active | Add-Member -NotePropertyName $p.Name -NotePropertyValue $p.Value }
+            $result.Restored += $p.Name
+        } else { $result.Dropped += $p.Name }
+    }
+    if ($result.Parked.Count -or $result.Restored.Count -or $result.Dropped.Count) {
+        Write-JsonAtomic $pfile $active
+        Write-JsonAtomic $dfile $dormant
+    }
+    return $result
 }
 
 function Write-JsonAtomic([string] $path, $object) {
