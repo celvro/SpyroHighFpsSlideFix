@@ -410,6 +410,79 @@ cmd.register("travel", function(ctx, args)
     end, 90
 end, { pawn = true, help = "travel <LS###> - load a level of the current game (done once Spyro stands there)" })
 
+-- settle: done once the level is really ready for a test, judged in the game frame by frame rather than
+-- by the coordinator asking `state` three times 4 s apart (which cost ~15 s a test, docs/gametest.md
+-- "Where a test's time goes"). Ready means, continuously for `quiet` seconds: the probe's resume, travel
+-- and game swap are all finished, Spyro is in an LS### level (the given one, if any), every sublevel the
+-- world wants loaded and shown is (levels.pending: the coordinator's settle exists because a probe reload
+-- started while sublevels were still streaming in crashed the game), he is not falling, and no cinematic
+-- or text box is up.
+--
+-- A cinematic that is up is moved along the way a player would (unless skip=0): Enter on a text box
+-- (lib/dialogue.lua), or a real Space -- the SkipCutscene binding -- on a cutscene, through the key helper
+-- (lib/realkeys.lua), one press every SKIP_EVERY seconds. A first visit to a level plays its intro this
+-- way; nothing is ended from Lua.
+local SETTLE_POLL = 0.2
+local SKIP_EVERY = 1.0
+cmd.register("settle", function(_, args)
+    local levels = require("lib.levels")
+    local quicksave = require("tools.quicksave")
+    local gameswap = require("lib.gameswap")
+    local resume = require("lib.resume")
+    local igc = require("lib.igc")
+    local dialogue = require("lib.dialogue")
+    local realkeys = require("lib.realkeys")
+    local want = args.level and args.level:upper() or nil
+    local quiet = tonumber(args.quiet) or 1.5
+    local limit = tonumber(args.timeout) or 180
+    local skip = args.skip ~= "0"
+    local started = os.clock()
+    local nextCheck, stableSince, nextSkip = 0, nil, 0
+    local skips, why = 0, "starting"
+    if skip then realkeys.start() end
+    return "started", string.format("waiting for %s to settle", want or "the level"), function(now)
+        local clock = os.clock()
+        if clock < nextCheck then return nil end
+        nextCheck = clock + SETTLE_POLL
+        local pawn = now.pawn
+        local level = pawn and levels.current(pawn) or nil
+        local ready = false
+        if resume.busy() then why = "resuming"
+        elseif quicksave.travelling() then why = "travelling"
+        elseif gameswap.running() then why = "swapping games"
+        elseif not pawn then why = "no Spyro"
+        elseif not (level and level:match("^LS%d+$")) then why = "no level"
+        elseif want and level ~= want then why = "in " .. level
+        else
+            local pending = levels.pending(pawn)
+            local cinematic = igc.active(level)
+            local box = dialogue.open()
+            if pending ~= 0 then why = string.format("%s sublevel(s) streaming", tostring(pending))
+            elseif cinematic or box then
+                why = box and "text box" or "cinematic"
+                if skip and clock >= nextSkip and realkeys.ready() then
+                    nextSkip = clock + SKIP_EVERY
+                    skips = skips + 1
+                    if box then dialogue.advance() else realkeys.tap(realkeys.SPACE) end
+                    log("settle: %s up in %s; pressed %s", why, level, box and "Enter" or "Space (skip)")
+                end
+            elseif now.r and now.r.mode == 3 then why = "falling"
+            else ready = true end
+        end
+        if not ready then
+            stableSince = nil
+            if clock - started > limit then
+                return "error", string.format("not settled after %.0f s: %s", clock - started, why)
+            end
+            return nil
+        end
+        stableSince = stableSince or clock
+        if clock - stableSince < quiet then return nil end
+        return "done", string.format("settled in %s after %.1f s%s", level, clock - started,
+            skips > 0 and string.format(" (%d skip press(es))", skips) or "")
+    end, limit + 10
+end, { help = "settle [level=<LS###>] [quiet=<s>] [skip=0] [timeout=<s>] - done once the level is loaded, streamed in and free of cutscenes and text boxes for quiet s (default 1.5); skips cutscenes with a real Space, text boxes with Enter" })
+
 cmd.register("swap", function(_, args)
     local game = tonumber(args[1])
     if not (game and game >= 1 and game <= 3) then return "error", "swap <1|2|3>" end
@@ -445,17 +518,24 @@ cmd.register("replay", function(ctx, args)
         if not cap then return "error", "replay cap=<fps>: not a number" end
         setCap(ctx, cap)
     end
+    local trim = nil
+    if args.from or args.to then
+        trim = { from = tonumber(args.from), to = tonumber(args.to) }
+        if (args.from and not trim.from) or (args.to and not trim.to) then
+            return "error", "replay from=<s> to=<s>: not a number"
+        end
+    end
     watchReplay()
     local summary, startedAt, sawRun = nil, os.clock(), false
     waitingReplay = function(s) if not summary then summary = s end end
-    replay.requestPlay(take)
+    replay.requestPlay(take, trim)
     return "started", string.format("replaying %s%s", take or "the newest take", args.cap and (" at " .. args.cap .. " FPS") or ""), function()
         if summary then
             waitingReplay = nil
             if summary.failed then return "error", summary.reason end
             local status = summary.reason == "completed" and "done" or "error"
-            return status, string.format("take=%s cap=%s %s after %.1f of %.1f s trace=%s", tostring(summary.id),
-                tostring(summary.cap), summary.reason, summary.elapsed or 0, summary.length or 0, tostring(summary.path))
+            return status, string.format("take=%s cap=%s %s after %.1f of %.1f s%s trace=%s", tostring(summary.id),
+                tostring(summary.cap), summary.reason, summary.elapsed or 0, summary.length or 0, summary.from and string.format(" from=%.3f", summary.from) or "", tostring(summary.path))
         end
         if replay.running() then sawRun = true end
         if not sawRun and os.clock() - startedAt > 5 then
@@ -463,7 +543,7 @@ cmd.register("replay", function(ctx, args)
             return "error", "the replay did not start (no take for this level, or see the replay: lines in the log)"
         end
     end, 3600
-end, { pawn = true, help = "replay [take=<id>|newest] [cap=<fps>] - play a take from its start, as End does; done when it ends" })
+end, { pawn = true, help = "replay [take=<id>|newest] [cap=<fps>] [from=<s>] [to=<s>] - play a take (from its start, or from the quiet frame at or before from=, stopping after to=), as End does; done when it ends" })
 
 cmd.register("replay-reset", function(_, args)
     local replay = require("tools.replay")

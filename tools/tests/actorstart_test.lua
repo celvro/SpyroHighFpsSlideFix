@@ -59,6 +59,12 @@ check(a and a.first.Cowlek_02.yaw == -45.5 and a.first.Tub.mode == 1, "yaw and m
 local old = actorstart.read("TEST_OLD")
 check(old and old.first.Ram.vz == 6 and old.first.Ram.yaw == nil, "a take without yaw reads, yaw nil")
 check(actorstart.read("NO_SUCH_TAKE") == nil, "no character trace: nil")
+-- A trimmed replay (from=): the rows of the first frame at or after the time asked.
+local at = actorstart.read("TEST_A", 0.02)
+check(at and at.first.Cowlek_01.x == 999 and at.first.Tub == nil, "at=0.02: the second frame's rows only")
+check(at and at.dead.Cowlek_02, "at=: who was dead is still the take's start")
+local at0 = actorstart.read("TEST_A", 0.0333299)
+check(at0 and at0.first.Cowlek_01.x == 999, "at= a frame's time to within rounding picks that frame")
 
 -- Fake actors.
 local touched = {}

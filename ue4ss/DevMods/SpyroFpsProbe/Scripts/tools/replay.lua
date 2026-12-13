@@ -92,6 +92,7 @@ local pendingMenu = nil  -- "toggle" or "cycle" for the take picker (Ins / Del)
 local rec = nil          -- recording in progress
 local run = nil          -- replay in progress
 local pendingId = nil    -- the take a "play" request names (lib/cmd.lua), instead of the picker's
+local pendingTrim = nil  -- { from, to } of a "play" request: only that part of the take (trimStart)
 local finishListeners = {} -- called with { id, cap, reason, path, elapsed, resetOnly } when a run ends
 local lastSaved = nil    -- { id, frames, seconds } of the take the last recording saved
 
@@ -642,6 +643,76 @@ local function loadTake(id)
     return take
 end
 
+-- ---------------------------------------------------------------- trimming (from= / to=)
+--
+-- A test usually checks a few seconds of a take, and a full replay plays all of it. `from` starts the run
+-- at a frame of the recording instead of its beginning: Spyro is put where the recording's trace had him
+-- at the end of that frame (position, facing, velocity), the camera where its input row had it, every
+-- other character where the recording's character trace had it at that frame (lib/actorstart.lua), and
+-- the inputs carry on from the next row with the run's clock at the recording's time, so a trimmed run's
+-- trace lines up with the full run's row for row. `to` ends the run once its clock passes that time.
+--
+-- Not everything can be put back, so the start frame is moved BACK from the asked time to the latest
+-- frame where little state is in flight: Spyro walking (not falling, charging, gliding or swimming) with
+-- no button held. What is still not restored: an enemy killed before that frame is alive again (the
+-- character trace has no per-frame dead flag), AI timers and targets, gems and chests collected on the
+-- way, and the camera's own follow state. Pick `from` in a quiet stretch before the part being checked.
+--
+-- The recording's trace (replay_<take>_ref.csv): t,dt,x,y,z,yaw,vx,vy,vz,speed,mode,custom_mode,charging,...
+local function readRefTrace(id)
+    local path = string.format("%s\\replay_%s_ref.csv", paths.modDir, id)
+    local file = io.open(path, "r")
+    if not file then return nil end
+    file:read("l")
+    local rows = {}
+    for line in file:lines() do
+        local c = {}
+        for field in line:gmatch("([^,]*),?") do
+            c[#c + 1] = field
+            if #c >= 13 then break end
+        end
+        local t = tonumber(c[1])
+        if t then
+            rows[#rows + 1] = { t = t, x = tonumber(c[3]), y = tonumber(c[4]), z = tonumber(c[5]), yaw = tonumber(c[6]),
+                vx = tonumber(c[7]), vy = tonumber(c[8]), vz = tonumber(c[9]), mode = tonumber(c[11]),
+                charging = c[13] == "true" }
+        end
+    end
+    file:close()
+    return rows
+end
+
+-- The input row in effect at the end of the frame that ended at t (the last row with row.t <= t).
+local function inputRowAt(take, t)
+    local found = nil
+    for i, row in ipairs(take.rows) do
+        if row.t <= t + 1e-6 then found = i else break end
+    end
+    return found
+end
+
+local function anyButton(row)
+    for _, key in ipairs(BUTTON_ORDER) do if row[key] then return true end end
+    return false
+end
+
+-- The frame a run asked to start at `from` really starts at: { t, ref = trace row, input = input row index }
+-- or nil, why.
+local function trimStart(take, from)
+    local ref = readRefTrace(take.id)
+    if not ref or #ref == 0 then return nil, "the take has no recorded trace (replay_" .. take.id .. "_ref.csv)" end
+    local best = nil
+    for _, row in ipairs(ref) do
+        if row.t > from + 1e-6 then break end
+        local i = inputRowAt(take, row.t)
+        if row.mode == 1 and not row.charging and i and not anyButton(take.rows[i]) and row.x and row.yaw then
+            best = { t = row.t, ref = row, input = i }
+        end
+    end
+    if not best then return nil, string.format("no quiet frame (walking, no button held) at or before %.2f s", from) end
+    return best
+end
+
 -- ---------------------------------------------------------------- replaying
 
 local function finishRun(pawn, pc, reason)
@@ -655,7 +726,9 @@ local function finishRun(pawn, pc, reason)
     if s.file then s.file:close() end
     actortrace.close(s.actors)
     local summary = { id = s.take.id, cap = s.cap, reason = reason, path = s.path,
-                      elapsed = s.elapsed or 0, length = s.take.rows[#s.take.rows].t, resetOnly = s.resetOnly }
+                      elapsed = s.elapsed or 0, resetOnly = s.resetOnly,
+                      length = math.min(s.take.rows[#s.take.rows].t, s.untilT or math.huge),
+                      from = s.startAt and s.startAt.t or nil }
     for _, listener in ipairs(finishListeners) do
         local okListener, listenerErr = pcall(listener, summary)
         if not okListener then log("replay: finish listener failed: %s", tostring(listenerErr)) end
@@ -689,7 +762,7 @@ local function switchFirst(pawn, pc, take, level, kind)
     return true
 end
 
-local function startReplay(pawn, pc, r, setFpsCap)
+local function startReplay(pawn, pc, r, setFpsCap, trim)
     if rec then
         log("replay: can't replay while recording (Home stops the recording)")
         return
@@ -715,6 +788,22 @@ local function startReplay(pawn, pc, r, setFpsCap)
     local take = loadTake(id)
     if not take then return end
     if switchFirst(pawn, pc, take, level, "play") then return end
+    local startAt, untilT = nil, trim and trim.to or nil
+    if trim and trim.from and trim.from > 0 then
+        local why
+        startAt, why = trimStart(take, trim.from)
+        if not startAt then
+            log("replay: can't start %s at %.2f s: %s; not replaying it", id, trim.from, why)
+            for _, listener in ipairs(finishListeners) do
+                pcall(listener, { id = id, reason = "can't trim: " .. why, failed = true })
+            end
+            return
+        end
+        log("replay: trimmed: starting %s at %.3f s (asked %.2f; the latest quiet frame) at %.1f,%.1f,%.1f yaw %.1f v %.0f,%.0f,%.0f",
+            id, startAt.t, trim.from, startAt.ref.x, startAt.ref.y, startAt.ref.z, startAt.ref.yaw,
+            startAt.ref.vx or 0, startAt.ref.vy or 0, startAt.ref.vz or 0)
+    end
+    if untilT then log("replay: trimmed: stopping %s after %.2f s", id, untilT) end
     local state = require("lib.state")
     local cap = state.fpsCap or take.cap
     if not cap then
@@ -738,8 +827,10 @@ local function startReplay(pawn, pc, r, setFpsCap)
         take = take, cap = cap, file = file, path = path,
         origin = { x = origin.X, y = origin.Y },
         phase = "reload", next = 1, elapsed = 0, settled = 0, progressAt = PROGRESS_EVERY,
-        -- Who was alive at the take's start, and where (lib/actorstart.lua); nil for older takes.
-        start = config.REPLAY_ACTOR_START and actorstart.read(take.id) or nil,
+        -- Who was alive at the take's start, and where (lib/actorstart.lua); nil for older takes. A
+        -- trimmed run puts them where they were at its start frame.
+        start = config.REPLAY_ACTOR_START and actorstart.read(take.id, startAt and startAt.t) or nil,
+        startAt = startAt, untilT = untilT,
     }
     setFpsCap(cap)
     log("replay: camera: %s", take.rows[1] and take.rows[1].cyaw
@@ -924,12 +1015,29 @@ local function gameTurnedCamera(pawn)
     return math.abs((yaw - lastCamYaw + 180) % 360 - 180) > 0.01
 end
 
+-- Where the run starts, level-relative, and the camera heading there: the take's header, or for a trimmed
+-- run (trimStart) the recording's trace and input row at its start frame. Shaped like a take's header, so
+-- setControlRotation and setCameraHeading take it as they take a take.
+local function spotOf(s)
+    if s.spot then return s.spot end
+    local take, at = s.take, s.startAt
+    if not at then
+        s.spot = take
+    else
+        local row = take.rows[at.input]
+        s.spot = { sx = at.ref.x, sy = at.ref.y, sz = at.ref.z, pitch = take.pitch, yaw = at.ref.yaw, roll = take.roll,
+                   ctrlPitch = row.cpitch or take.ctrlPitch, ctrlYaw = row.cyaw or take.ctrlYaw }
+    end
+    return s.spot
+end
+
 local function place(pawn, pc, cmc)
     local s = run
-    local x = s.take.sx + s.origin.x
-    local y = s.take.sy + s.origin.y
-    pawn:K2_TeleportTo({ X = x, Y = y, Z = s.take.sz },
-        { Pitch = s.take.pitch, Yaw = s.take.yaw, Roll = s.take.roll })
+    local spot = spotOf(s)
+    local x = spot.sx + s.origin.x
+    local y = spot.sy + s.origin.y
+    pawn:K2_TeleportTo({ X = x, Y = y, Z = spot.sz },
+        { Pitch = spot.pitch, Yaw = spot.yaw, Roll = spot.roll })
     cmc.Velocity = { X = 0, Y = 0, Z = 0 }
     lastCamYaw = nil -- a new run: nothing set yet, so the first frame does not count as the game turning it
     -- The camera first, THEN the control rotation. ResetBehind(true) snaps the camera (and with it the
@@ -939,10 +1047,10 @@ local function place(pawn, pc, cmc)
     -- of walking forward; 2026-11-15, LS102_20261115_161245). The take header's ctrl yaw is the camera
     -- heading at the moment Home was pressed.
     if not pcall(function() pawn.FollowCamera:ResetBehind(true) end) then
-        pcall(function() pawn.FollowCamera:SetCameraYaw(s.take.ctrlYaw) end)
+        pcall(function() pawn.FollowCamera:SetCameraYaw(spot.ctrlYaw) end)
     end
-    setControlRotation(pc, s.take)
-    setCameraHeading(pawn, s.take)
+    setControlRotation(pc, spot)
+    setCameraHeading(pawn, spot)
 end
 
 local function updateReplay(pawn, pc, cmc, r)
@@ -964,8 +1072,8 @@ local function updateReplay(pawn, pc, cmc, r)
         s.settled = s.settled + r.dt
         input.hold({})
         input.apply(pawn, pc)
-        setControlRotation(pc, s.take) -- hold the recorded camera heading until play starts
-        local dx, dy = r.x - (s.take.sx + s.origin.x), r.y - (s.take.sy + s.origin.y)
+        setControlRotation(pc, spotOf(s)) -- hold the recorded camera heading until play starts
+        local dx, dy = r.x - (spotOf(s).sx + s.origin.x), r.y - (spotOf(s).sy + s.origin.y)
         local off = math.sqrt(dx * dx + dy * dy)
         if off > PLACE_TOLERANCE and s.settled < SETTLE_MAX then
             -- The teleport does not always take on the first try (seen on 9% of tour stops), and a replay
@@ -992,6 +1100,16 @@ local function updateReplay(pawn, pc, cmc, r)
         if not realReady and s.settled < SETTLE_MAX then return end
         s.realJump = realReady
         s.phase, s.elapsed = "play", 0
+        if s.startAt then
+            -- A trimmed run: its clock at the recording's start frame, the stick the engine held then
+            -- (sendLeftStick's prevY), and the velocity the trace had (the settle held him still).
+            local row = s.take.rows[s.startAt.input]
+            s.elapsed = s.startAt.t
+            s.progressAt = s.startAt.t + PROGRESS_EVERY
+            s.prevStickY = row.rly or row.ly or 0
+            local ref = s.startAt.ref
+            pcall(function() cmc.Velocity = { X = ref.vx or 0, Y = ref.vy or 0, Z = ref.vz or 0 } end)
+        end
         -- Every character where the take started it, now that the take starts: during the settle they
         -- would have wandered off again (lib/actorstart.lua).
         actorstart.placeAndLog(s.start, s.origin, pawn)
@@ -1132,7 +1250,7 @@ local function updateReplay(pawn, pc, cmc, r)
         log("replay: %.0f / %.0f s", s.elapsed, rows[#rows].t)
     end
     s.elapsed = s.elapsed + r.dt
-    if s.elapsed > rows[#rows].t + TAIL then finishRun(pawn, pc, "completed") end
+    if s.elapsed > rows[#rows].t + TAIL or (s.untilT and s.elapsed > s.untilT) then finishRun(pawn, pc, "completed") end
 end
 
 -- ---------------------------------------------------------------- wiring
@@ -1143,8 +1261,9 @@ function replay.requestReset() pending = "reset" end
 
 -- Play one take by id (or the newest for this level when id is nil), without the picker: what End does
 -- with the picker open, for lib/cmd.lua. Handled on the next sampled frame, in the game thread.
-function replay.requestPlay(id)
-    pending, pendingId = "play", id
+-- trim = { from = s, to = s } (either may be nil) plays only part of the take (see trimStart).
+function replay.requestPlay(id, trim)
+    pending, pendingId, pendingTrim = "play", id, trim
 end
 
 -- True while a replay is driving (or waiting out a reload): main.lua answers paused prompts for it.
@@ -1254,8 +1373,8 @@ function replay.update(pawn, pc, cmc, r, setFpsCap)
             menuOpen = false
             startReset(pawn, pc, r)
         elseif kind == "play" then
-            local id = pendingId
-            pendingId = nil
+            local id, trim = pendingId, pendingTrim
+            pendingId, pendingTrim = nil, nil
             if run then finishRun(pawn, pc, "aborted by a new replay") end
             menuOpen = false
             local level = levels.current(pawn)
@@ -1267,7 +1386,7 @@ function replay.update(pawn, pc, cmc, r, setFpsCap)
             end
             if known then
                 selected = id and { level = level, id = id } or nil
-                startReplay(pawn, pc, r, setFpsCap)
+                startReplay(pawn, pc, r, setFpsCap, trim)
             else
                 log("replay: %s is not a take for %s in replay_takes.txt; not replaying it", id, tostring(level))
                 for _, listener in ipairs(finishListeners) do

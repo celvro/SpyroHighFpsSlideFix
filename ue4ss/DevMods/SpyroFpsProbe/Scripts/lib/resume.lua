@@ -25,8 +25,13 @@ local resume = {}
 local NOTE = paths.modDir .. "\\resume.txt"
 local FLAG = paths.modDir .. "\\resume.go"
 local WRITE_INTERVAL = 5 -- seconds between notes
-local MENU_WAIT = 8      -- seconds at the title screen before Continue is pressed
-local MENU_PICK_TIMEOUT = 20 -- seconds of menu before falling back to calling "start game" directly
+-- The menu is pressed through as soon as each screen says it is ready (UI_Title's and UI_Main's own
+-- `active` flag, lib/frontend.lua), checked every MENU_POLL seconds. This used to wait a fixed 8 s at the
+-- title first, which was most of the menu's time on every restart (docs/gametest.md, "Where a test's
+-- time goes"). FindAllOf walks the object array, so the checks are spaced out, but only while the menu is up.
+local MENU_POLL = 0.1
+local MENU_PICK_TIMEOUT = 30 -- seconds of menu before falling back to calling "start game" directly
+local LOAD_NOTE_EVERY = 5    -- seconds between "still loading" lines while the level loads
 local TIMEOUT = 300      -- seconds before the whole resume gives up
 local CLOSE_TRIES = 20   -- checks that the menu has gone from over the loaded level, 0.5 s apart
 
@@ -107,15 +112,20 @@ function resume.update()
         -- select screen (lib/frontend.lua). Calling "start game" on its own also loads the game but skips
         -- what the menu does around it, and closing what it left behind by hand took the HUD down with it.
         -- The title takes a while to be ready; the world has no pawn yet.
-        if os.clock() - state.started < MENU_WAIT or not pc:IsValid() then return end
+        if not pc:IsValid() or os.clock() < (state.nextMenu or 0) then return end
+        state.nextMenu = os.clock() + MENU_POLL
         state.menuStarted = state.menuStarted or os.clock()
-        if frontend.title() and not state.continued then
+        if not state.continued and frontend.title() then
+            if not state.titleSeen then
+                state.titleSeen = true
+                log("resume: title screen up after %.1f s", os.clock() - state.started)
+            end
             state.continued = frontend.continue()
             return
         end
         if frontend.pickGame(state.game) then
-            log("resume: picked game %d from the menu", state.game)
-            state.phase, state.startedLoad = "loading", os.clock()
+            log("resume: picked game %d from the menu after %.1f s", state.game, os.clock() - state.started)
+            state.phase, state.startedLoad, state.nextLoadNote = "loading", os.clock(), os.clock() + LOAD_NOTE_EVERY
             return
         end
         if os.clock() - state.menuStarted < MENU_PICK_TIMEOUT then return end
@@ -134,6 +144,14 @@ function resume.update()
         return
     end
     if state.phase == "loading" then
+        if os.clock() >= (state.nextLoadNote or 0) then
+            -- What a long load is doing (Spyro 2's take ~31 s against Spyro 1's ~4 s): whether there is a
+            -- pawn yet and how many sublevels the world still wants loaded or shown.
+            state.nextLoadNote = os.clock() + LOAD_NOTE_EVERY
+            local pending, total = levels.pending(pc)
+            log("resume: loading %.0f s: pawn=%s sublevels pending %s of %s", os.clock() - state.startedLoad,
+                tostring(hasPawn == true), tostring(pending), tostring(total))
+        end
         if not hasPawn then return end
         local here = levels.current(pawn)
         if here == state.level then
