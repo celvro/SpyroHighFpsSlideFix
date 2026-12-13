@@ -365,7 +365,9 @@ rules), and answers in a file, so a script or a Claude session gets a result ins
   ok/done, 1 for error and 2 when nothing answered within `-Timeout` (default 30 s; the message says
   whether the probe never took the file, i.e. the game or probe is not running).
 - **Commands** (`help` lists them with usage): `ping`, `state` (level, cap, fps, absolute and
-  level-relative position, yaw, speed, mode, replay/travel/swap state), `cap <fps>`, `key <name> ...`
+  level-relative position, yaw, speed, mode, replay/travel/swap state), `cap <fps>`,
+  `console <cmd>[; <cmd>...]` (console commands and cvars through `ExecuteConsoleCommand`, live; `console get`
+  is there but UE 4.19's Kismet library has no cvar getters, so it answers `n/a`; `docs/ini-tweaks.md`), `key <name> ...`
   and `keys`, `teleport x y z [yaw=] [rel]`, `quicksave save|load|reload|transporter`, `reload`,
   `travel LS###` (same game only; `swap 1|2|3` changes game through the title, as the world tour
   does), `settle [level=LS###] [quiet=<s>] [skip=0] [timeout=<s>]` (done once the level is loaded, streamed in and free of
