@@ -23,7 +23,7 @@
 param([Parameter(Mandatory)] [string] $Tweak, [string] $Take = 'LS213_20261119_151147', [string] $Copy = 'h',
       [string] $Window = '0,0,1296,759', [int] $Repeat = 0, [switch] $TweakFirst, [int] $Cap = 0,
       [string] $Mode = 'mode replay actors=off', [switch] $NoWarmup,
-      [ValidateSet('replay', 'travel')] [string] $Workload = 'replay', [string] $TravelTo = 'LS201')
+      [ValidateSet('replay', 'travel')] [string] $Workload = 'replay', [string] $TravelTo = 'LS201', [string] $TravelBack = 'LS202')
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\..\..\Config.ps1"
 $install = $InstallDir
@@ -162,7 +162,7 @@ function Measure-Run([string] $label) {
     return $res
 }
 
-# -Workload travel: a level entry as a player gets it. Travels to -TravelTo and back to the take's level, and for
+# -Workload travel: a level entry as a player gets it. Travels to -TravelTo, then to -TravelBack (same game as the take; the take's level is only where the copy starts), and for
 # each: the time from the travel command until Spyro stands in the new level, and the 8 s after arrival
 # (frames over 50 ms that the main game, waiting at 30, did not show at the same moment: the game's own).
 function Measure-Travel([string] $label) {
@@ -174,7 +174,7 @@ function Measure-Travel([string] $label) {
         '--stop_existing_session', '--output_file', "`"$csv`"")
     Start-Sleep -Milliseconds 1500
     $marks = @()
-    foreach ($to in @($TravelTo, $level)) {
+    foreach ($to in @($TravelTo, $TravelBack)) {
         $a = ((Get-Date) - $pm.StartTime).TotalMilliseconds
         $r = Invoke-In $dir "travel $to" 90
         $b = ((Get-Date) - $pm.StartTime).TotalMilliseconds
@@ -243,7 +243,7 @@ try {
         $resetCmd = (@($t.reset, (Get-ScalabilityCommands)) | Where-Object { $_ }) -join '; '
         # Warm-up: the first replay after a launch loads what later runs find cached; the first 12 s of it are enough.
         if (-not $NoWarmup) {
-            if ($Workload -eq 'travel') { foreach ($to in $TravelTo, $level) { $w = Invoke-In $dir "travel $to" 90; Say "  warm-up travel: $($w.Text)" } }
+            if ($Workload -eq 'travel') { foreach ($to in $TravelTo, $TravelBack) { $w = Invoke-In $dir "travel $to" 90; Say "  warm-up travel: $($w.Text)" } }
             else { $w = Invoke-In $dir "replay take=$Take cap=$Cap to=12" 90; Say "  warm-up: $($w.Text)" }
         }
         $seq = @(); for ($i = 0; $i -lt $Repeat; $i++) { $seq += $(if ($i % 2 -eq 0) { @($false, $true) } else { @($true, $false) }) }
@@ -259,7 +259,7 @@ try {
     foreach ($r in $results) { Add-Content -Path $jsonl -Value ($r | ConvertTo-Json -Compress) -Encoding ascii }
     Write-Output ''
     if ($Workload -eq 'travel') {
-        Write-Output "| $Tweak (travel) | runs | to $TravelTo s | own >50 ms after | max ms after | to $level s | own >50 ms after | max ms after |"
+        Write-Output "| $Tweak (travel) | runs | to $TravelTo s | own >50 ms after | max ms after | to $TravelBack s | own >50 ms after | max ms after |"
         Write-Output '|---|---|---|---|---|---|---|---|'
     } else {
         Write-Output "| $Tweak | runs | avg FPS | 1% low | 0.1% low | >2x median | of them first 5 s | >50 ms | max ms |"
