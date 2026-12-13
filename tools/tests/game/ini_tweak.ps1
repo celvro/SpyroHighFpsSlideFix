@@ -18,11 +18,12 @@
     docs/ini-tweaks.md has the method and the results.
 
 .EXAMPLE
-    .\tools\Request-GameTest.ps1 -Script tools\tests\game\ini_tweak.ps1 -Arguments '-Tweak gc-purge-120' -Exclusive -Timeout 420
+    .\tools\Request-GameTest.ps1 -Script tools\tests\game\ini_tweak.ps1 -Arguments '-Tweak','gc-purge-120' -Exclusive -Timeout 420
 #>
 param([Parameter(Mandatory)] [string] $Tweak, [string] $Take = 'LS213_20261119_151147', [string] $Copy = 'h',
       [string] $Window = '0,0,1296,759', [int] $Repeat = 0, [switch] $TweakFirst, [int] $Cap = 0,
-      [string] $Mode = 'mode replay actors=off', [switch] $NoWarmup)
+      [string] $Mode = 'mode replay actors=off', [switch] $NoWarmup,
+      [ValidateSet('replay', 'travel')] [string] $Workload = 'replay', [string] $TravelTo = 'LS201')
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\..\..\Config.ps1"
 $install = $InstallDir
@@ -31,7 +32,7 @@ $copyRoot = if ($env:SPYRO_COPIES_ROOT) { $env:SPYRO_COPIES_ROOT } else { 'C:\Sp
 $dir = Join-Path $copyRoot $Copy
 $presentMon = 'C:\Program Files (x86)\CapFrameX\PresentMon\PresentMon-2.2.0-x64.exe'
 $stamp = Get-Date -Format yyyyMMdd_HHmmss
-$outDir = Join-Path $RepoRoot "build\initweak\${stamp}_$Tweak"
+$outDir = Join-Path $RepoRoot ("build\initweak\${stamp}_$Tweak" + $(if ($Workload -eq 'travel') { '-travel' } else { '' }))
 $jsonl = Join-Path $RepoRoot 'build\initweak\results.jsonl'
 New-Item -ItemType Directory -Force $outDir | Out-Null
 
@@ -161,6 +162,54 @@ function Measure-Run([string] $label) {
     return $res
 }
 
+# -Workload travel: a level entry as a player gets it. Travels to -TravelTo and back to the take's level, and for
+# each: the time from the travel command until Spyro stands in the new level, and the 8 s after arrival
+# (frames over 50 ms that the main game, waiting at 30, did not show at the same moment: the game's own).
+function Measure-Travel([string] $label) {
+    $pid0 = @(Get-GameProcesses -Dir $dir -Names 'Spyro-Win64-Shipping' | ForEach-Object { "$($_.Id)" })
+    $csv = Join-Path $outDir ("{0:D2}_{1}.csv" -f $script:runNo, $label)
+    $script:runNo++
+    $pm = Start-Process -FilePath $presentMon -PassThru -WindowStyle Hidden -ArgumentList @('--process_name',
+        'Spyro-Win64-Shipping.exe', '--timed', 70, '--terminate_after_timed', '--no_console_stats',
+        '--stop_existing_session', '--output_file', "`"$csv`"")
+    Start-Sleep -Milliseconds 1500
+    $marks = @()
+    foreach ($to in @($TravelTo, $level)) {
+        $a = ((Get-Date) - $pm.StartTime).TotalMilliseconds
+        $r = Invoke-In $dir "travel $to" 90
+        $b = ((Get-Date) - $pm.StartTime).TotalMilliseconds
+        if (-not $r.Ok) { Say "  travel $to`: $($r.Text)" }
+        Start-Sleep -Seconds 8
+        $marks += [pscustomobject]@{ To = $to; Start = $a; Arrived = $b; End = $b + 8000 }
+    }
+    $null = $pm.WaitForExit(90000)
+    if (-not (Test-Path $csv)) { return $null }
+    $rows = @(Import-Csv $csv)
+    # CPUStartTime counts from PresentMon's own start, a few hundred ms after its process started: the windows
+    # are good to that.
+    $mine = @($rows | Where-Object { $pid0 -contains $_.ProcessID })
+    $canary = @($rows | Where-Object { $pid0 -notcontains $_.ProcessID -and [double]$_.FrameTime -gt 50 } | ForEach-Object { , @([double]$_.CPUStartTime, ([double]$_.CPUStartTime + [double]$_.FrameTime)) })
+    $res = [ordered]@{ time = (Get-Date).ToString('s'); tweak = $Tweak; config = $label; workload = 'travel'; copy = $Copy }
+    $i = 0
+    foreach ($m in $marks) {
+        $i++
+        $after = @($mine | Where-Object { [double]$_.CPUStartTime -ge $m.Arrived -and [double]$_.CPUStartTime -lt $m.End })
+        $own = @($after | Where-Object { $f = [double]$_.FrameTime; $st = [double]$_.CPUStartTime
+            $f -gt 50 -and -not ($canary | Where-Object { $st -lt $_[1] + 20 -and $st + $f -gt $_[0] - 20 }) })
+        $res["travel${i}To"] = $m.To
+        $res["travel${i}Sec"] = [math]::Round(($m.Arrived - $m.Start) / 1000, 2)
+        $res["after${i}Own50"] = $own.Count
+        $res["after${i}MaxMs"] = if ($after.Count) { [math]::Round(($after | ForEach-Object { [double]$_.FrameTime } | Measure-Object -Maximum).Maximum, 1) } else { $null }
+        $res["after${i}Fps"] = if ($after.Count) { [math]::Round(1000 * $after.Count / ($after | ForEach-Object { [double]$_.FrameTime } | Measure-Object -Sum).Sum, 1) } else { $null }
+    }
+    $o = [pscustomobject]$res
+    Say ("  {0,-9} to {1}: {2} s, after: own >50ms {3}, max {4} ms, {5} FPS | to {6}: {7} s, after: own >50ms {8}, max {9} ms, {10} FPS" -f $label,
+        $o.travel1To, $o.travel1Sec, $o.after1Own50, $o.after1MaxMs, $o.after1Fps, $o.travel2To, $o.travel2Sec, $o.after2Own50, $o.after2MaxMs, $o.after2Fps)
+    return $o
+}
+
+function Measure-Any([string] $label) { if ($Workload -eq 'travel') { Measure-Travel $label } else { Measure-Run $label } }
+
 $script:savedEnv = $env:SPYRO_GAME_DIR
 $script:runNo = 0
 $results = @()
@@ -185,7 +234,7 @@ try {
             $order = if (($i % 2 -eq 0) -xor [bool]$TweakFirst) { @($false, $true) } else { @($true, $false) }
             foreach ($withTweak in $order) {
                 Start-Copy $withTweak
-                $r = Measure-Run $(if ($withTweak) { 'tweak' } else { 'baseline' })
+                $r = Measure-Any $(if ($withTweak) { 'tweak' } else { 'baseline' })
                 if ($r) { $results += $r }
             }
         }
@@ -193,24 +242,36 @@ try {
         Start-Copy $false
         $resetCmd = (@($t.reset, (Get-ScalabilityCommands)) | Where-Object { $_ }) -join '; '
         # Warm-up: the first replay after a launch loads what later runs find cached; the first 12 s of it are enough.
-        if (-not $NoWarmup) { $w = Invoke-In $dir "replay take=$Take cap=$Cap to=12" 90; Say "  warm-up: $($w.Text)" }
+        if (-not $NoWarmup) {
+            if ($Workload -eq 'travel') { foreach ($to in $TravelTo, $level) { $w = Invoke-In $dir "travel $to" 90; Say "  warm-up travel: $($w.Text)" } }
+            else { $w = Invoke-In $dir "replay take=$Take cap=$Cap to=12" 90; Say "  warm-up: $($w.Text)" }
+        }
         $seq = @(); for ($i = 0; $i -lt $Repeat; $i++) { $seq += $(if ($i % 2 -eq 0) { @($false, $true) } else { @($true, $false) }) }
         if ($TweakFirst) { $seq = @($seq | ForEach-Object { -not $_ }) }
         foreach ($withTweak in $seq) {
             if ($resetCmd) { $null = Invoke-In $dir "console $resetCmd" 10 }
             if ($withTweak -and $t.console) { $a = Invoke-In $dir "console $($t.console)" 10; if (-not $a.Ok) { Say "  console: $($a.Text)" } }
             Start-Sleep -Seconds 2
-            $r = Measure-Run $(if ($withTweak) { 'tweak' } else { 'baseline' })
+            $r = Measure-Any $(if ($withTweak) { 'tweak' } else { 'baseline' })
             if ($r) { $results += $r }
         }
     }
     foreach ($r in $results) { Add-Content -Path $jsonl -Value ($r | ConvertTo-Json -Compress) -Encoding ascii }
     Write-Output ''
-    Write-Output "| $Tweak | runs | avg FPS | 1% low | 0.1% low | >2x median | of them first 5 s | >50 ms | max ms |"
-    Write-Output '|---|---|---|---|---|---|---|---|---|'
+    if ($Workload -eq 'travel') {
+        Write-Output "| $Tweak (travel) | runs | to $TravelTo s | own >50 ms after | max ms after | to $level s | own >50 ms after | max ms after |"
+        Write-Output '|---|---|---|---|---|---|---|---|'
+    } else {
+        Write-Output "| $Tweak | runs | avg FPS | 1% low | 0.1% low | >2x median | of them first 5 s | >50 ms | max ms |"
+        Write-Output '|---|---|---|---|---|---|---|---|---|'
+    }
     foreach ($g in $results | Group-Object config) {
         $avg = { param($p) [math]::Round(($g.Group | Measure-Object $p -Average).Average, 1) }
-        Write-Output ("| {0} | {1} | {2} | {3} | {4} | {5} | {6} | {7} | {8} |" -f $g.Name, $g.Count, (& $avg avgFps), (& $avg low1), (& $avg low01), (& $avg hitch2x), (& $avg hitch2xFirst5s), (& $avg over50ms), (& $avg maxMs))
+        if ($Workload -eq 'travel') {
+            Write-Output ("| {0} | {1} | {2} | {3} | {4} | {5} | {6} | {7} |" -f $g.Name, $g.Count, (& $avg travel1Sec), (& $avg after1Own50), (& $avg after1MaxMs), (& $avg travel2Sec), (& $avg after2Own50), (& $avg after2MaxMs))
+        } else {
+            Write-Output ("| {0} | {1} | {2} | {3} | {4} | {5} | {6} | {7} | {8} |" -f $g.Name, $g.Count, (& $avg avgFps), (& $avg low1), (& $avg low01), (& $avg hitch2x), (& $avg hitch2xFirst5s), (& $avg over50ms), (& $avg maxMs))
+        }
     }
     Say "output in $outDir"
 } finally {
