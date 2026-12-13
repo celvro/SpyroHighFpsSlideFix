@@ -147,6 +147,18 @@ function plan.stops(options)
         if a.stop.level ~= b.stop.level then return a.stop.level < b.stop.level end
         return a.id < b.id
     end)
+    -- part=K/N: only the K-th of N equal slices of the picked stops, so a level too long for one short
+    -- game test (the coordinator stops a script after 420-600 s) runs in pieces, each from its own
+    -- start rather than from a progress file that another game copy may hold.
+    local k, n = tostring(options.part or ""):match("^(%d+)/(%d+)$")
+    k, n = tonumber(k), tonumber(n)
+    if k and n and n > 1 and k >= 1 and k <= n then
+        local total, slice = #picked, {}
+        local first, last = math.floor((k - 1) * total / n) + 1, math.floor(k * total / n)
+        for i = first, last do slice[#slice + 1] = picked[i] end
+        log("autotest: part %d/%d keeps stops %d-%d of %d", k, n, first, last, total)
+        picked = slice
+    end
     return picked
 end
 
@@ -212,7 +224,8 @@ function plan.signature(options)
     return string.format("caps=%s|level=%s|script=%s|review=%s",
         tostring(options.caps or ""), tostring(options.level or ""),
         tostring(options.script or ""), tostring(options.review or false)
-        .. (options.nolead and " nolead" or ""))
+        .. (options.nolead and " nolead" or "")
+        .. (options.part and (" part=" .. tostring(options.part)) or ""))
 end
 
 -- Called once as a run starts, before savedIndex: the options this run's progress belongs to.

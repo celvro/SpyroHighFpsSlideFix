@@ -30,6 +30,8 @@
 --   level=LS102      only stops in this level
 --   game=2           only stops in that game's levels (1 = LS1xx, 2 = LS2xx, 3 = LS3xx)
 --   script=jump      only stops with this script (a comma list is allowed: script=walk,enterPlay)
+--   part=2/3         only the 2nd of 3 equal slices of the stops picked (lead stops are added per level
+--                    after slicing), for a level too long for one short game test
 --   review           a pass for somebody watching: F3 says a stop looks fine, F4 says it is wrong (and
 --                    holds the tour on it until F3, so it can be described), each written to
 --                    review_<stamp>.txt. One stop per spot (the walk-in: enterPlay if the character has
