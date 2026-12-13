@@ -63,13 +63,19 @@ Notes from the measurement:
    (`lib/realkeys.lua`), once a second; a text box gets Enter (`dialogue.advance`). Nothing is ended or closed
    from Lua (the "drive the game like a player" rule). Log: `settle: <cinematic|text box> up in LS###; pressed ...`.
    No intro played in the measured runs (the save's levels are visited), so this path is untested in the queue.
-5. **Steam settle (`tools/Restart-Game.ps1`).** Waits for Steam's `Remove 996580 from running list` line (read
-   from the tail of `gameprocess_log.txt`, 0.25 s polls) plus 1 s, instead of a fixed 15 s; the fixed wait is the
+5. **Steam settle (`tools/Restart-Game.ps1`).** Waits until Steam has logged `AppID 996580 no longer tracking PID <pid>`
+   for each process it closed (read from the tail of `gameprocess_log.txt`, 0.25 s polls), plus 1 s, instead of a
+   fixed 15 s. Not `Remove 996580 from running list`: game copies are tracked under the same app id, so that line
+   only comes once every copy is gone (seen 2026-12-13 with copies a and b running). A copy keeps its fixed 3 s; the fixed wait is the
    fallback when the log is missing, and it gives up waiting after `-SteamSettle` + 10 s. The deploy
    (`-WhileClosed`) now runs while Steam lets go rather than after. The scan check polls every 0.5 s (was 3 s),
    the wait for the resume line every 1 s (was 5 s). Expected: close ~19-20 s -> ~14-15 s.
 6. **Measuring.** `result.json` gets `scriptStarted`; `tools/Measure-GameTestTimes.ps1` splits each test into the
    steps above (older results estimate the script start from the state answers, marked `~`).
+
+   **Items 3, 5 and 6 touch `Coordinate-GameTests.ps1` and `Restart-Game.ps1`, which this branch leaves as they are
+   on `main` (multi-copy owns them): they are a patch for the coordinator session to apply, not on this branch.**
+   Until then the coordinator still settles with its state loop and the fixed Steam wait.
 
 ## Trimmed replays (`replay take=<id> cap=<fps> from=<s> to=<s>`)
 
