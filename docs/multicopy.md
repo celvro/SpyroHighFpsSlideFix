@@ -83,6 +83,46 @@ It adds an inbound **Block** rule for copies `a`..`h` (both exes; `-Names` for o
 | 6 | 30.1, 30.1, 30.1, 30.1, 29.8, 30.1 | 8.8 GB | 8.3 GB |
 
 **Six games (the install and five copies) all hold 30**, every copy reached its level 20 s after launch and all lived past the 75 s DRM check (`build\multicopy\max_20261213_005107.png`: five tiles plus the main game). The test stopped at the five copy names it had, not at a limit. Each game takes ~1.3 GB of RAM, so this 32 GB machine has room for a few more; the five default tiles (right column, bottom row) fill the screen around a 1280x688 main window. The test only stood still in a level: tests that restart and load levels at the same time compete for the disk and CPU (the 2-game bench above lost a few seconds per test), so how far the speed-up scales past two is not measured.
+## Copies at a high framerate (2026-12-13)
+
+Question: high-cap tests (320) run `-Exclusive` in the main game alone, so the copies sit idle while they queue. Can several games each hold a high framerate at once, with graphics at their lowest?
+
+**No. The games are CPU-bound, so lowering graphics settings buys only ~12–15%.** Two uncapped games get ~200–225 FPS each and five get ~125–135, against ~250–280 for one. An uncapped main game keeps its 316–318 next to one idle copy at 30. With more copies at 30 it falls to ~300 (2), ~283 (3) and 258–273 (4). So high-cap tests stay exclusive.
+
+Measured with `tools\tests\game\multicopy_fps.ps1` (exclusive test; `-Background` for the second table). It starts copies `e`–`h`, which are not coordinator slots: a test may not restart a slot's game. It puts every game in Stone Hill (LS102), standing at the start, and measures each game over the same 8 s window with the probe's frame counter and PresentMon (`CPUBusy`/`GPUBusy` per process, split by process id). "Low" is applied live through the probe's new `console` verb: every `sg.*` group at 0 (`sg.ResolutionQuality 50`), plus the `r.*` the game's menu writes, each at its lowest. The probe ran in its full mode. The main game is 640x480 and the copies 624x305. The machine is an i7-12700K (12 cores, 20 threads) with an RTX 5080.
+
+**Several games uncapped at once** (the rest at cap 30; `build\multicopy\fps_20261213_084412`):
+
+| Games uncapped | FPS each, current settings | CPUBusy / GPUBusy ms | FPS each, lowest settings | CPUBusy / GPUBusy ms | CPU total (current / low) |
+|---|---|---|---|---|---|
+| 1 | 251 | 3.6 / 1.4 | 281 | 2.9 / 0.6 | 39 / 31% |
+| 2 | 198, 197 | 4.7 / 1.8 | 225, 225 | 4.3 / 0.7 | 53 / 46% |
+| 3 | 162, 163, 162 | 5.9 / 2.1 | 182, 185, 188 | 5.6 / 0.8 | 66 / 64% |
+| 4 | 132, 141, 141, 141 | 7.2 / 2.4 | 151, 155, 155, 154 | 6.9 / 0.8 | 81 / 74% |
+| 5 | 122, 125, 124, 125, 125 | 8.1 / 2.6 | 136, 139, 135, 137, 136 | 7.8 / 0.9 | 90 / 84% |
+
+- **CPU-bound throughout.** Each game's `CPUBusy` grows from 3.6 to 8.1 ms as games are added, while `GPUBusy` stays under 3 ms. The GPU is never the limit, even at the current settings. The games compete for cores and cache: five uncapped games use 90% of the machine.
+- **Lowest settings** halve the GPU time and take ~0.6 ms of CPU off one game (fewer shadow and post-process passes for the render thread). That is +12% with one game and +10–14% with several.
+
+**One uncapped main game next to idle copies at 30** (`build\multicopy\fps_20261213_085720`):
+
+| Copies at 30 | main FPS | main CPUBusy ms |
+|---|---|---|
+| 4, current settings | 258 | 3.9 |
+| 4, lowest settings | 273 | 3.7 |
+| 3, lowest | 283 | 2.9 |
+| 2, lowest | 300 | 2.6 |
+| 1, lowest | 316 | 2.4 |
+| 0 | 318 (the 320 cap) | 2.3 |
+| 0, main also lowest | 318 (cap) | 1.7 |
+
+The 2026-12-12 finding that "a game at 30 costs the other nothing" holds for one copy, not for four. The copies here only stood in a level. Copies running tests also restart, load levels and replay, which costs a neighbour more; that was not measured.
+
+**What follows for the coordinator.**
+- **High-cap tests stay `-Exclusive`.** No threshold the measurements justify would let two of them share the machine and still be "320 FPS" tests: two games get ~200–225.
+- **Not implemented, the smallest useful change:** a `-HighCap` request class that runs in `main` while at most one copy runs a 30 FPS test (316 measured next to one idle copy). It frees one copy out of four during high-cap tests. A neighbour's restarts and level loads would still dip the main game's framerate, so such tests would have to report the framerate they reached (replays already print `fps=`). Frame-time measurements stay fully exclusive.
+- **Implemented: copies draw as little as they can.** `New-GameCopy.ps1 -Graphics low` (the default, on create and on every `-Refresh`; `-Graphics keep` leaves the settings alone) writes into the copy's own user config: half resolution, and no AA, shadows, post-processing or reflections (`sg.ResolutionQuality 50`, `sg.AntiAliasingQuality`/`ShadowQuality`/`PostProcessQuality`/`TextureQuality` 0, and the menu's `r.*` keys in `Engine.ini` `[SystemSettings]` at their lowest). A copy at 30 then costs the main game less (273 against 258 with four). View distance, effects and foliage keep the player's settings on purpose. Low effects lower the detail mode, which can drop particle effects that regressions count (charge dust, flame lines). A shorter view distance changes which meshes count as rendered, and so which skeletal meshes tick their animation. Graphics settings don't touch gameplay timing otherwise. The live copies `a`–`d` get it with `New-GameCopy.ps1 -Name <x> -Refresh` from the main checkout, while their games are closed. Whether the game honours these values from the ini (its menu writes its own keys into `[SystemSettings]` too) is checked by the `copy-graphics` tweak in `docs/ini-tweaks.md`.
+
 ## Coordinator slots
 
 ```powershell

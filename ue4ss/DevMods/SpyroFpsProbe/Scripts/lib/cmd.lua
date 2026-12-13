@@ -313,6 +313,34 @@ cmd.register("cap", function(ctx, args)
     return "ok", "t.MaxFPS " .. math.floor(cap)
 end, { help = "cap <fps> - set t.MaxFPS (0 uncapped), as F5-F8/F4 do" })
 
+-- Console commands and cvars, for measuring config tweaks live (docs/ini-tweaks.md). Several commands go in
+-- one line separated by ';'. `console get <cvar>` reads a cvar back through the Kismet getters when this
+-- engine has them (UE 4.19 may not: the answer says so).
+cmd.register("console", function(ctx, args, c)
+    if not ctx.pc then return "error", "no player controller yet" end
+    local ksl = UEHelpers.GetKismetSystemLibrary()
+    if args[1] == "get" and args[2] then
+        local out = {}
+        for i = 2, #args do
+            local okF, f = pcall(function() return ksl:GetConsoleVariableFloatValue(args[i]) end)
+            local okI, n = pcall(function() return ksl:GetConsoleVariableIntValue(args[i]) end)
+            out[#out + 1] = string.format("%s=%s/%s", args[i], okF and tostring(f) or "n/a", okI and tostring(n) or "n/a")
+        end
+        return "ok", table.concat(out, " ")
+    end
+    local done = {}
+    for one in (c.rest or ""):gmatch("[^;]+") do
+        one = one:match("^%s*(.-)%s*$")
+        if one ~= "" then
+            ksl:ExecuteConsoleCommand(ctx.pc, one, ctx.pc)
+            done[#done + 1] = one
+        end
+    end
+    if #done == 0 then return "error", "console <command>[; <command> ...] | console get <cvar> ..." end
+    log("console: %s", table.concat(done, "; "))
+    return "ok", table.concat(done, "; ")
+end, { help = "console <cmd>[; <cmd>...] - run console commands (cvars); console get <cvar>... reads them if the engine can" })
+
 cmd.register("keys", function()
     local list = {}
     for _, name in ipairs(keyOrder) do list[#list + 1] = name end
