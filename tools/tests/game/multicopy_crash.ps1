@@ -11,7 +11,7 @@
       launcher  the copy's own Spyro.exe (the Steam entry's bootstrap), with the env too
       nosteam   steam_appid.txt and -nosteam (no Steam online subsystem)
 #>
-param([string] $CopyName = 'cx', [int] $Watch = 150, [string[]] $Variants = @('appid', 'env', 'launcher', 'nosteam'))
+param([string] $CopyName = 'g', [int] $Watch = 150, [string[]] $Variants = @('appid', 'env', 'launcher', 'nosteam'))
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\..\..\Config.ps1"
 $copyRoot = if ($env:SPYRO_COPIES_ROOT) { $env:SPYRO_COPIES_ROOT } else { 'C:\SpyroCopies' }

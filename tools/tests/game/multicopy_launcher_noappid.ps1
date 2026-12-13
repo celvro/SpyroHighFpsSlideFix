@@ -5,7 +5,7 @@
     in a window, and checks after -Watch seconds that it is alive, that UE4SS's scan succeeded and where its
     window is. Saves a desktop screenshot to build\multicopy\. Removes the copy afterwards.
 #>
-param([string] $CopyName = 'nx', [int] $Watch = 100)
+param([string] $CopyName = 'g', [int] $Watch = 100)
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\..\..\Config.ps1"
 $copyRoot = if ($env:SPYRO_COPIES_ROOT) { $env:SPYRO_COPIES_ROOT } else { 'C:\SpyroCopies' }

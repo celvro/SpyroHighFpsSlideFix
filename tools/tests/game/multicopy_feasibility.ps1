@@ -12,7 +12,7 @@
     and removes the copy at the end (-Keep leaves it), and checks the install's paks are intact.
 #>
 param(
-    [string] $CopyName = 'feas',
+    [string] $CopyName = 'f',
     [int] $Window = 10,
     [switch] $Keep
 )

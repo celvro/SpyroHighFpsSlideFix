@@ -7,9 +7,9 @@
     desktop screenshot (build\multicopy\max_<time>.png), closes the copies and removes the ones it made
     (a and b are kept).
 
-    The default names already have firewall rules (copies made earlier), so Windows does not ask about them.
+    The default names are covered by tools\Add-GameCopyFirewallRules.ps1, so Windows does not ask about them.
 #>
-param([string[]] $Copies = @('a', 'b', 'feas', 'cx', 'nx'), [int] $Window = 10, [double] $MinFps = 28)
+param([string[]] $Copies = @('a', 'b', 'c', 'd', 'e'), [int] $Window = 10, [double] $MinFps = 28)
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\..\..\Config.ps1"
 $install = $InstallDir

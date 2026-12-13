@@ -1,11 +1,11 @@
 <#
 .SYNOPSIS
     Game-test script: which socket makes Windows Firewall ask about every new game copy, and can a launch
-    switch stop the copy opening it? Starts copy cx (it already has a firewall rule, so no prompt) once per
+    switch stop the copy opening it? Starts copy h (covered by Add-GameCopyFirewallRules.ps1, so no prompt) once per
     variant of extra launch arguments, waits past the 75 s DRM check, and reports whether it is alive, whether
-    UE4SS's scan worked, and every TCP listener and UDP endpoint the game process holds. Removes cx at the end.
+    UE4SS's scan worked, and every TCP listener and UDP endpoint the game process holds. Removes h at the end.
 #>
-param([string] $Name = 'cx', [string[]] $Variants = @('', '-nosteam', '-nomessaging -nosteam'), [int] $Watch = 90)
+param([string] $Name = 'h', [string[]] $Variants = @('', '-nosteam', '-nomessaging -nosteam'), [int] $Watch = 90)
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\..\..\Config.ps1"
 $newCopy = Join-Path $RepoRoot 'tools\New-GameCopy.ps1'
