@@ -45,6 +45,8 @@ $tx, $ty = $c.X + $dx / $len * [math]::Min($Distance, $len), $c.Y + $dy / $len *
 $yaw = [math]::Atan2(-$dy, -$dx) * 180 / [math]::PI
 Write-Host ("target {0} ({1}) at rel {2:0},{3:0},{4:0}; Spyro to {5:0},{6:0} yaw {7:0}" -f $c.Name, $c.Class, $c.X, $c.Y, $c.Z, $tx, $ty, $yaw)
 P ("teleport {0:0} {1:0} {2:0} yaw={3:0} rel" -f $tx, $ty, ($c.Z + 60), $yaw) | Write-Host
+# Point the camera the same way, so W walks toward the character.
+P ("eval pc:SetControlRotation({{ Pitch = -10, Yaw = {0:0}, Roll = 0 }}); return true" -f $yaw) | Out-Null
 P 'cap 30' | Out-Null
 Start-Sleep -Seconds 3
 
@@ -60,6 +62,7 @@ if ($Walk -gt 0) {
     P "eval return require('lib.realkeys').down(87)" | Out-Null   # W
     Start-Sleep -Milliseconds ([int]($Walk * 1000))
     P "eval return require('lib.realkeys').up(87)" | Out-Null
+    P 'state' | Write-Host
 }
 Start-Sleep -Milliseconds ([int](($Seconds - $Walk) * 1000))
 $stop = P 'replay-record stop'
