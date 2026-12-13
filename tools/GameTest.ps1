@@ -11,6 +11,8 @@
 #   build\gametest\running\<id>.json   the one being tested
 #   build\gametest\done\<id>\          result.json, output.txt, ue4ss.log (the log lines written during the test)
 #   build\gametest\coordinator.json   pid, process start time, state, current id (rewritten on every change)
+#   build\gametest\priorities.json   optional { "<worker or checkout folder name>": <priority> }: a session's standing
+#                                     priority, so all its tests (already queued or not) go ahead of lower ones
 #   build\gametest\pause               while this exists no new test starts (the user wants to play)
 #   build\gametest\stop                the coordinator exits after the current test
 
@@ -55,6 +57,26 @@ function Assert-GameFree([string] $Action, [switch] $IdleOk) {
     throw ("The game test coordinator (pid $($hb.pid), $what) owns the game, so '$Action' is refused. " +
         "Queue a test with tools\Request-GameTest.ps1 instead (see docs/gametest.md), or stop the coordinator " +
         "by creating $(Get-GameTestPath 'stop').")
+}
+
+# The queue in serving order: highest priority first, then first come (ids sort by time). A request's
+# priority is the larger of its own -Priority (default 0) and its session's entry in priorities.json, keyed by
+# worker name or by the checkout's folder name.
+function Get-GameTestQueue {
+    $map = @{}
+    $pfile = Get-GameTestPath 'priorities.json'
+    if (Test-Path -LiteralPath $pfile) {
+        try { (Get-Content -LiteralPath $pfile -Raw | ConvertFrom-Json).PSObject.Properties | ForEach-Object { $map[$_.Name] = [int] $_.Value } } catch { }
+    }
+    $items = foreach ($f in Get-ChildItem (Get-GameTestPath 'queue') -Filter *.json -ErrorAction SilentlyContinue) {
+        try { $r = Get-Content -LiteralPath $f.FullName -Raw | ConvertFrom-Json } catch { continue }
+        $p = if ($r.PSObject.Properties['priority'] -and $r.priority -ne $null) { [int] $r.priority } else { 0 }
+        foreach ($key in @($r.worker, $(if ($r.checkout) { Split-Path -Leaf $r.checkout }))) {
+            if ($key -and $map.ContainsKey($key) -and $map[$key] -gt $p) { $p = $map[$key] }
+        }
+        [pscustomobject]@{ File = $f; Id = $f.BaseName; Priority = $p; Request = $r }
+    }
+    @($items | Sort-Object @{ Expression = 'Priority'; Descending = $true }, @{ Expression = 'Id'; Descending = $false })
 }
 
 function Write-JsonAtomic([string] $path, $object) {

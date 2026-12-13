@@ -26,6 +26,10 @@
 .PARAMETER Timeout
     Seconds the script may run before the coordinator stops it (default 900).
 
+.PARAMETER Priority
+    Higher runs sooner (default 0; ties run first come). A session can also hold a standing priority in
+    build\gametest\priorities.json (docs/gametest.md).
+
 .PARAMETER Worker
     A name for this request in the queue listing (default: this checkout's folder name).
 
@@ -52,6 +56,7 @@ param(
     [string[]] $Arguments = @(),
     [string] $Level,
     [int] $Timeout = 900,
+    [int] $Priority = 0,
     [string] $Worker,
     [switch] $Async,
     [int] $Wait = 7200,
@@ -82,9 +87,8 @@ if ($Status) {
     if ($hb) { Write-Output "coordinator: pid $($hb.pid), $($hb.state)$(if ($hb.current) { ", running $($hb.current)" })" }
     else { Write-Output 'coordinator: not running (queued tests wait until it starts)' }
     if (Test-Path (Get-GameTestPath 'pause')) { Write-Output 'paused: the pause file exists, no new test starts' }
-    foreach ($f in Get-ChildItem (Get-GameTestPath 'queue') -Filter *.json -ErrorAction SilentlyContinue | Sort-Object Name) {
-        $r = Get-Content $f.FullName -Raw | ConvertFrom-Json
-        Write-Output ("queued  {0}  {1}  {2}" -f $r.id, $r.worker, $r.script)
+    foreach ($q in Get-GameTestQueue) {
+        Write-Output ("queued  p{0,-4} {1}  {2}  {3}" -f $q.Priority, $q.Id, $q.Request.worker, $q.Request.script)
     }
     exit 0
 }
@@ -109,6 +113,7 @@ $request = [ordered]@{
     arguments = @($Arguments)
     level     = $Level
     timeout   = $Timeout
+    priority  = $Priority
     created   = (Get-Date -Format o)
 }
 Write-JsonAtomic (Join-Path $queue "$id.json") $request
@@ -126,7 +131,8 @@ while (-not (Test-Path -LiteralPath $resultFile)) {
         Write-Error "No result for $id within $Wait s. Check later with: tools\Request-GameTest.ps1 -Result $id" -ErrorAction Continue
         exit 2
     }
-    $ahead = @(Get-ChildItem $queue -Filter *.json -ErrorAction SilentlyContinue | Where-Object { $_.BaseName -lt $id }).Count
+    $order = @(Get-GameTestQueue | ForEach-Object Id)
+    $ahead = [Math]::Max(0, [Array]::IndexOf($order, $id))
     $running = Test-Path -LiteralPath (Join-Path (Get-GameTestPath 'running') "$id.json")
     $pos = if ($running) { 'running' } else { "$ahead ahead in the queue" }
     if ($pos -ne $lastPos) { Write-Output "  $pos"; $lastPos = $pos }

@@ -293,7 +293,8 @@ try {
     while (-not (Test-Path (Get-GameTestPath 'stop'))) {
         $next = $null
         if (-not (Test-Path (Get-GameTestPath 'pause'))) {
-            $next = Get-ChildItem (Get-GameTestPath 'queue') -Filter *.json | Sort-Object Name | Select-Object -First 1
+            $head = Get-GameTestQueue | Select-Object -First 1
+            $next = if ($head) { $head.File }
         }
         if (-not $next) {
             $state.state = if (Test-Path (Get-GameTestPath 'pause')) { 'paused' } else { 'idle' }
