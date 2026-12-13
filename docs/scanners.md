@@ -106,11 +106,11 @@ by kind as well as by rank.
 The druid montage is the only **logic** notify in any montage's first post-blend-out frame; the other 29
 `notify-at-blend-out` rows are sounds and particle puffs.
 
-## New candidates (not yet measured)
+## New candidates
 
 Steps, best row per asset, known cases left out. Rows 3, 6, 18 and 19 were read in the bytecode around the
-offset; the rest are as the scanner reports them (the literal steps are visible in the evidence itself). None
-has been measured in game yet.
+offset; the rest are as the scanner reports them (the literal steps are visible in the evidence itself). What
+has been measured or read since is in "In-game checks" below.
 
 | # | Asset | What runs per tick | Note |
 |---|---|---|---|
@@ -144,17 +144,48 @@ Events, besides the known two:
 | 3 | `/LS330_DesertRuins/Blueprints/BP_LS330_SinkingPlatform` | `VFX_Warning` respawned in `PlatformSinkTimeline__UpdateFunc > VFX_State` |
 | 4 | `/CharacterCommon/Components/SuperchargeManager` | `ActiveParticle` respawned via `ReceiveTick > UpdateParticles > NewActiveParticle` |
 | 5 | `/GameplayCommon/LevelMechanics/Trolly/Trolly` | wheel sparks respawned from the movement axis event |
-| 6 | `/LS308_BuzzsDungeon`, `/LS317_SpikesArena`, `/LS326_ScorchsPit`, `/LS335_SorceressLair` level Blueprints | a looping 0.01 s timer: runs once per frame up to 100 FPS, so whatever it drives runs 3x more often at 100+ FPS than at 30 |
+| 6 | `/LS308_BuzzsDungeon`, `/LS317_SpikesArena`, `/LS326_ScorchsPit`, `/LS335_SorceressLair` level Blueprints | a looping 0.01 s timer; read 2026-12-13: it only polls for the battle start (see In-game checks) |
 | 7 | `/CharacterCommon/BaseClasses/BP_Base_Fodder` | looping 0.03 s timer (every fodder creature) |
 
 The `delay-under-frame` rows (71) are mostly `Delay(0.01 .. 0.03)` used as "wait a frame"; they matter only
 where the wait gates something that also moves.
 
+## In-game checks (2026-12-13)
+
+Each candidate gets one test per framerate through the coordinator (`tools\tests\game\tickwatch.ps1`, which
+sets the cap and runs probe commands): the probe's `tickwatch` command (`tools/tickwatch.lua` in the probe)
+samples the flagged transform every frame and reports the change per second and per changed frame. A fixed
+step per tick shows as the same step per frame at both caps and a per-second rate that follows the framerate.
+`goto=` puts Spyro next to the actor, `start=` plays the flagged timeline, `call=` runs a trigger event, and
+`forcetick=1` keeps the actor at a 0 s tick interval (far actors get 0.1 s).
+
+| Candidate | Level | How | 30 FPS | High cap | Verdict |
+|---|---|---|---|---|---|
+| Dino Mines falling rocks (`BP_CES3332_FallingRock_Base`, steps #12) | LS332 | Spyro 800 away, `call=TriggerAvalanche` | 13 u/frame, 988 u in 2.53 s (390 u/s) | 13 u/frame, 988 u in 0.24 s (4049 u/s) at 314 FPS | **real at high FPS, gameplay** (`docs/findings/dino-mines-rocks.md`) |
+| Spyro 3 rocket camera (`S3RocketTransporter`, steps #18) | LS319 | `start=Timeline_0_0` | 0.5 deg/frame, 15.0 deg/s | 0.5 deg/frame, 142.3 deg/s at 285 FPS | **real at high FPS**, camera (`docs/findings/balloon-camera.md`, not covered by `fixes/balloon.lua`) |
+| Charmed Ridge windmill (`SM_LS323_Windmill_A_BP`, steps #9) | LS323 | `goto=600`, then `forcetick=1` | ~100 deg/s | ~930 deg/s at 286-300 FPS | real at high FPS, cosmetic (tickwatch smoke test) |
+| Haunted Tomb boulder roll (`BP_LS331_FallingBoulder`, steps #10) | LS331 | Spyro into the `BP_BoulderManager` box | BOULDER30 | BOULDER320 | BOULDERV |
+
+Read in the bytecode, not measured:
+
+| Candidate | Verdict |
+|---|---|
+| Sunny Flight planes (`105_Plane`, steps #3) | the per-tick offsets run only after `Hit`: a shot-down plane's fall drifts faster. Cosmetic; flying planes move on a spline timeline |
+| Evening Lake Moneybags lowering (`LS319LowerMoneybags`, steps #8) | **not a step**: the tick moves him 3 units once and then disables its own tick (ubergraph 10) |
+| Breeze Harbor fan (`T_LS214_FanJump_2_Blueprint`, steps #6) | per-tick spin once `MissionAlert` (which takes arguments) switches it on; the jump does not use the rotation. Cosmetic |
+| Spyro `FlyPitchInput -= 0.3` (steps #14) | only while diving near the ground, and the pitch axis event overwrites `FlyPitchInput` each frame, so it does not accumulate; `docs/findings/flight.md` measured flight speed as matching 30 FPS |
+| Boss level 0.01 s looping timers (events #6) | **not a bug**: all four (`LS308`, `LS317`, `LS326`, `LS335`) drive `OnBattleStartCheck`, a poll for the battle to start |
+
+Can't reach unattended (hand recordings or a later pass): robot Gulp's fire worms and orb (steps #1, #2: a
+boss fight), the flight levels' success spin (#4, #7: finishing a flight level), the Super Bonus Round saucer
+sink (#13), the emitter respawns (events #1-#5: visual, need eyes or a particle count, as the charge dust
+did), and the gem, key, orb, talisman and chest gem spins (#20: cosmetic, same kind as the windmill).
+
 ## Checking a candidate
 
 1. Read the code at the row's offset: `build\AssetDump\AssetDump.exe <file.uasset> --code --no-props` and find
    `<function>` / `<offset>`; read backwards to the block's condition to see whether it runs every tick or once.
-2. Measure it at 30 and 320 the usual way: a replay take (`level-replay` skill) or the animation test room
+2. Measure it at 30 and 320: the probe's `tickwatch` through `tools\tests\game\tickwatch.ps1` (In-game checks), a replay take (`level-replay` skill) or the animation test room
    (`tools/Test-EnemyAnims.ps1`) for notifies; a far actor ticks every 0.1 s, so stand next to it.
 3. Fix it with the Blueprint hook recipe (CLAUDE.md), and add the asset to the scripts' `$known` list so the
    scanner keeps being checked against it.

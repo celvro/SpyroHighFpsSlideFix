@@ -26,6 +26,14 @@ Frames of 1/30 s or longer are left alone. The final arm yaw is unaffected (the 
 snaps it to 180 when the timeline stops).
 
 **Other transporters**:
+- **Spyro 3's rocket (`S3RocketTransporter`, Evening Lake home `LS319`) has the same bug and is not
+  covered by the fix**: its 45 s `Timeline_0_0` update (ubergraph 11804-11969) does
+  `SpringArm_0` yaw + 0.5 per tick, started at ubergraph 11106 and stopped (arm reset to roll 90) at 3243,
+  the same sequence as the balloon. Found by the step scanner (`docs/scanners.md`) and measured with the
+  probe's `tickwatch` (2026-12-13, timeline started directly, tests `20261213_015658_413` and `_692`):
+  15.0 deg/s at 30 FPS, 142.3 deg/s at 285 FPS, 0.5 deg every frame in both. Fixing it is adding a third
+  target to `fixes/balloon.lua` (class `S3RocketTransporter_C`, function `Timeline_0_0__UpdateFunc`, arm
+  `SpringArm_0`); the rocket trip itself has not been watched at high FPS.
 - Spyro 3's home world Whirligig (`S3WhirligigTransporter`) runs the same 45 s `Timeline_0` spin
   already scaled by dt: `Yaw += 30 * DeltaSecs * 0.5` (ubergraph 8355). The fix uses the same
   15 deg/s, so it matches what the developers intended. It needs no fix; tested at high FPS, no whirl.

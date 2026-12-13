@@ -373,6 +373,9 @@ rules), and answers in a file, so a script or a Claude session gets a result ins
   `docs/restart-loop.md`), `replay [take=<id>|newest] [cap=<fps>] [from=<s>] [to=<s>]` (from/to: only part of
   the take, `docs/restart-loop.md` "Trimmed replays"), `replay-reset`, `replay-abort`, `egg-reset <egg> [state=] [target= targetstate=] [record=] [save]` (see "Resetting a Spyro 3 egg"),
   `replay-record start|stop` (stop answers with the take id), `takes [LS###]`,
+  `tickwatch class=<BP class> [comp=] [what=rot|loc|relrot|relloc|scale] [seconds=3] [goto=] [start=<timeline>]
+  [call=<fn>] [forcetick=1] [list=1]` (`tools/tickwatch.lua`: the per-frame change of one actor's transform,
+  for checking the static scanners' candidates, `docs/scanners.md` "In-game checks"),
   `trigger <tool> [options]` (writes `autotest`/`review`/`animtest`/`scansweep`/`spawntest`/
   `dumpstate`/`minigame`/`scan` `.txt` for that tool), `unlock` (`tools/debugunlock.lua`'s `apply`,
   when that module is present) and `eval <lua>` (an expression or statement in the probe's Lua state,
