@@ -179,4 +179,49 @@ function exp.sample(frames, mode, noneValue)
     return out("sample started: %d frames, mode %s, %d cowleks", frames, tostring(mode), #list)
 end
 
+local function v3(v)
+    if not v then return "?" end
+    return string.format("(%.1f %.1f %.1f)", v.X, v.Y, v.Z)
+end
+
+-- Cloud Temples (2026-12-13): the treasure chests near (x, y, z) within r, and every whirlwind. For each chest:
+-- level, actor location, root and mesh world locations, mesh scale, physics, state. For each whirlwind: its
+-- particle system active/visible, and its Inactive/Saved/InUse flags.
+function exp.props(x, y, z, r)
+    x, y, z, r = x or -2530, y or 296, z or 373, r or 400
+    local parts = {}
+    for _, c in ipairs(FindAllOf("BP_TreasureChest_BASE_C") or {}) do
+        if valid(c) then
+            local ok, line = pcall(function()
+                local l = c:K2_GetActorLocation()
+                local dx, dy, dz = l.X - x, l.Y - y, l.Z - z
+                if dx * dx + dy * dy + dz * dz > r * r then return nil end
+                local lvl = c:GetFullName():match("Maps/([%w_]+)%.") or "?"
+                local state = "?"
+                pcall(function() state = c.FalconLevelActorStateMachine.CurrentState:GetFName():ToString() end)
+                local mesh, root = c.tempmesh_base, c.SceneRoot
+                return string.format("%s [%s] actor=%s root=%s mesh=%s scale=%s phys=%s state=%s",
+                    c:GetFName():ToString(), lvl, v3(l), v3(root:K2_GetComponentLocation()),
+                    v3(mesh:K2_GetComponentLocation()), v3(mesh:K2_GetComponentScale()),
+                    tostring(root:IsSimulatingPhysics()), state)
+            end)
+            if not ok then parts[#parts + 1] = "chest error: " .. tostring(line)
+            elseif line then parts[#parts + 1] = line end
+        end
+    end
+    for _, w in ipairs(FindAllOf("BP_Whirlwind_C") or {}) do
+        if valid(w) then
+            local ok, line = pcall(function()
+                local ps = w.ParticleSystem
+                return string.format("%s [%s] at %s particles active=%s visible=%s inactive=%s saved=%s inuse=%s",
+                    w:GetFName():ToString(), w:GetFullName():match("Maps/([%w_]+)%.") or "?",
+                    v3(w:K2_GetActorLocation()), tostring(ps:IsActive()), tostring(ps:IsVisible()),
+                    tostring(w.Inactive), tostring(w.Saved), tostring(w.InUse))
+            end)
+            parts[#parts + 1] = ok and line or ("whirlwind error: " .. tostring(line))
+        end
+    end
+    return out("props: %s", #parts > 0 and table.concat(parts, "\n  ") or "none")
+end
+
 return exp
