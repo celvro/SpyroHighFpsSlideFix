@@ -85,6 +85,52 @@ function Get-GameTestQueue {
     @($items | Sort-Object @{ Expression = 'Priority'; Descending = $true }, @{ Expression = 'Id'; Descending = $false })
 }
 
+# Drops priorities.json entries whose session is finished, so a merged session's standing priority doesn't
+# outrank live work. An entry is finished when nothing queued or running is from it and its checkout is gone or
+# was merged: its HEAD is in main's history but not on main's first-parent line (merges are --no-ff, so a
+# merged branch tip is only reachable through a merge; a fresh worktree still sitting on a main commit is on
+# the first-parent line and is kept). The checkout is found from a request's checkout path, else
+# <main>\.claude\worktrees\<key>. Returns the names removed.
+function Remove-StalePriorities {
+    $pfile = Get-GameTestPath 'priorities.json'
+    if (-not (Test-Path -LiteralPath $pfile)) { return @() }
+    try { $obj = Get-Content -LiteralPath $pfile -Raw | ConvertFrom-Json } catch { return @() }
+    $names = @($obj.PSObject.Properties | ForEach-Object { $_.Name })
+    if (-not $names.Count) { return @() }
+
+    $live = @{}
+    $checkouts = @{}
+    foreach ($dir in 'queue', 'running') {
+        foreach ($f in Get-ChildItem (Get-GameTestPath $dir) -Filter *.json -ErrorAction SilentlyContinue) {
+            try { $r = Get-Content -LiteralPath $f.FullName -Raw | ConvertFrom-Json } catch { continue }
+            $leaf = if ($r.checkout) { Split-Path -Leaf $r.checkout }
+            foreach ($k in @($r.worker, $leaf)) { if ($k) { $live[$k] = $true; if ($r.checkout) { $checkouts[$k] = $r.checkout } } }
+        }
+    }
+    $mainHead = (& git -C $MainRepoRoot rev-parse main 2>$null)
+    if (-not $mainHead) { return @() }
+    $firstParent = @{}
+    foreach ($c in (& git -C $MainRepoRoot rev-list --first-parent main 2>$null)) { $firstParent[$c] = $true }
+
+    $removed = @()
+    foreach ($name in $names) {
+        if ($live[$name]) { continue }
+        $dir = if ($checkouts[$name]) { $checkouts[$name] } else { Join-Path $MainRepoRoot ".claude\worktrees\$name" }
+        $stale = $false
+        if (-not (Test-Path -LiteralPath $dir)) { $stale = $true }
+        else {
+            $head = (& git -C $dir rev-parse HEAD 2>$null)
+            if ($head -and -not $firstParent[$head]) {
+                & git -C $MainRepoRoot merge-base --is-ancestor $head main 2>$null
+                if ($LASTEXITCODE -eq 0) { $stale = $true }
+            }
+        }
+        if ($stale) { $obj.PSObject.Properties.Remove($name); $removed += $name }
+    }
+    if ($removed.Count) { Write-JsonAtomic $pfile $obj }
+    return $removed
+}
+
 function Write-JsonAtomic([string] $path, $object) {
     $tmp = "$path.$PID.tmp"
     [IO.File]::WriteAllText($tmp, ($object | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))

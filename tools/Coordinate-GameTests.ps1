@@ -441,7 +441,16 @@ try {
     foreach ($f in Get-ChildItem (Get-GameTestPath 'running') -Filter *.json) {
         Move-Item -LiteralPath $f.FullName (Join-Path (Get-GameTestPath 'queue') $f.Name) -Force
     }
+    $nextPrune = [datetime]::MinValue
     while ($true) {
+        # Finished sessions' standing priorities (merged or deleted checkouts), every few minutes.
+        if ((Get-Date) -ge $nextPrune) {
+            $nextPrune = (Get-Date).AddMinutes(5)
+            try {
+                $gone = @(Remove-StalePriorities)
+                if ($gone.Count) { Log "priorities: dropped finished $($gone -join ', ')" }
+            } catch { Log "priorities: prune failed: $_" }
+        }
         # Reap finished children; kill one that outlived its test's timeout by far.
         foreach ($slot in $slots) {
             if (-not $slot.proc) { continue }

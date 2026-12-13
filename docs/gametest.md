@@ -13,7 +13,7 @@ Sessions working in their own worktrees share one game. Deploying (`Install-UE4S
 
    It prints the script's output, the status and the path of that launch's `UE4SS.log` copy. Exit code: the script's, 2 if no result came in time (`-Result <id>` later), 3 for a timeout or a crash.
 3. `-Async` returns at once with the id; `-Status` lists the queue.
-4. `-Priority N` puts a test ahead of lower ones (default 0; ties run first come). A session can hold a standing priority in `build\gametest\priorities.json`, e.g. `{ "sharp-dewdney-edab3a": 100 }`, keyed by worker name or checkout folder name; it applies to its tests already in the queue too. A running test is never interrupted.
+4. `-Priority N` puts a test ahead of lower ones (default 0; ties run first come). A session can hold a standing priority in `build\gametest\priorities.json`, e.g. `{ "sharp-dewdney-edab3a": 100 }`, keyed by worker name or checkout folder name; it applies to its tests already in the queue too. A running test is never interrupted. Every 5 minutes the coordinator drops entries of finished sessions (`Remove-StalePriorities` in `tools/GameTest.ps1`): nothing of theirs queued or running, and the checkout deleted or its HEAD merged into `main`. A fresh worktree still sitting on a `main` commit is kept.
 
 While the coordinator runs, `Install-UE4SS.ps1` and `Restart-Game.ps1` refuse to run from anywhere but the coordinator or the running test, and `Invoke-Probe.ps1` is refused while someone else's test runs. Don't work around the refusal: queue a test.
 
