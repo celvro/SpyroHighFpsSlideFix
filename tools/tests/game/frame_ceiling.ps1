@@ -41,7 +41,7 @@ function P([string] $command, [int] $timeout = 60) {
     return $out
 }
 
-function Measure([string] $label, [int] $seconds) {
+function Measure-Window([string] $label, [int] $seconds) {
     $lines = & $measure -Seconds $seconds -Label $label 2>&1 | Out-String
     Write-Output ($lines.TrimEnd())
 }
@@ -85,7 +85,7 @@ function IdleRounds([string] $phase, [string[]] $modes) {
         foreach ($m in $modes) {
             $null = P "mode $m"
             Start-Sleep -Seconds 1
-            Measure "$phase-idle-$m-$i" $IdleSeconds
+            Measure-Window "$phase-idle-$m-$i" $IdleSeconds
         }
     }
     $null = P 'mode full'
@@ -132,7 +132,7 @@ Move-Item -LiteralPath '$fixEnabledOff' -Destination '$fixEnabled' -Force
     foreach ($m in @('full', 'replay')) {
         $null = P "mode $m"
         $null = P "eval return 'idle $m'"
-        Measure "C-idle-$m" 22
+        Measure-Window "C-idle-$m" 22
     }
     foreach ($m in @('full', 'replay')) {
         $null = P "mode $m"
