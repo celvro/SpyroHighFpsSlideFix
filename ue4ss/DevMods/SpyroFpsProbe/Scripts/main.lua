@@ -153,6 +153,7 @@ local routes = require("tools.routes")
 local scan = require("tools.scan")
 local scansweep = require("tools.scansweep")
 local replaytest = require("tools.replay")
+local originTool = require("tools.origin") -- world-origin rebasing experiment: origin/originreport/origincheck commands
 local playas = require("lib.playas")
 local dumpstate = require("tools.dumpstate")
 local debugunlock = require("tools.debugunlock")
@@ -176,6 +177,7 @@ local function sample()
     cmd.update(setFpsCap) -- cmd.txt commands (lib/cmd.lua); also at the title and while paused
     local pc = controller.get()
     if not pc:IsValid() then return end
+    originTool.update(pc, pc.Pawn:IsValid() and pc.Pawn or nil) -- origin follow mode (experiment), also during loads
     local pawn = pc.Pawn
     if not pawn:IsValid() then return end
     local cmc = pawn.CharacterMovement

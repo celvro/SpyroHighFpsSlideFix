@@ -948,6 +948,13 @@ end
 local function updateReplay(pawn, pc, cmc, r)
     local s = run
     if s.phase == "reload" then return end -- quicksave is doing the work; its callback moves us on
+    if s.phase == "place" or s.phase == "settle" then
+        -- The world origin may move while the level reloads (tools/origin.lua's follow mode goes back to
+        -- zero for the streaming and rebases again once it is done): keep the level placement current
+        -- until the take starts, so the start spot and the traces are where the level is now.
+        local _, o = levels.current(pawn)
+        if o then s.origin.x, s.origin.y = o.X, o.Y end
+    end
     if s.phase == "place" then
         place(pawn, pc, cmc)
         s.phase, s.settled = "settle", 0
