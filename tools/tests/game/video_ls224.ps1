@@ -1,17 +1,20 @@
-# In-game check for tools\Record-Clip.ps1 (docs\video.md); queue with
-#   .\tools\Request-GameTest.ps1 -Script tools\tests\game\video_ls224.ps1 -Level LS224 -Timeout 1500
-# Records the Cloud Temples ramp beam take (docs\findings\charge-wall-stall.md, "Bevelled step edges") with OBS:
-# with FIX_STEP_UP on, a 30 FPS clip and a 320 FPS clip; with it off, 320 FPS clips until one stalls at the beam
-# (the stall is intermittent above ~126 FPS, docs\cap-sweep.md), at most -Attempts. Every 320 clip also plays the
-# take once without OBS first (-Baseline), for the recording's frame-time cost. Also checks -Start/-Stop.
-# Clips go in this test's done folder, next to its result.
-param([string] $Take = 'LS224_20261212_210309', [int] $Attempts = 3)
+# In-game check for tools\Record-Clip.ps1 (docs\video.md): ONE clip of the Cloud Temples ramp beam take
+# (docs\findings\charge-wall-stall.md, "Bevelled step edges") per request, so a request holds the game for
+# about a minute (docs\gametest.md, "Keep tests short"). Queue as exclusive (OBS cannot tell game copies'
+# windows apart, and the encoder should not share the machine with other games):
+#   .\tools\Request-GameTest.ps1 -Script tools\tests\game\video_ls224.ps1 -Arguments '-Cap','320' -Level LS224 -Exclusive -Timeout 300
+# FIX_STEP_UP is read from this checkout's config (set it before queueing). -Baseline plays the take once
+# without OBS first, for the recording's frame-time cost. With FIX_STEP_UP off the stall at the beam is
+# intermittent above ~126 FPS (docs\cap-sweep.md): -Attempts records again until one stalls.
+# The clip goes in this test's done folder, next to its result.
+param([string] $Take = 'LS224_20261212_210309', [int] $Cap = 320, [switch] $Baseline, [int] $Attempts = 1)
 $ErrorActionPreference = 'Stop'
+. .\tools\Config.ps1
+. .\tools\GameTest.ps1
 $cfg = Get-Content (Join-Path $PWD 'ue4ss\Mods\HighFpsSlidingAndJumpFix\Scripts\config.lua') -Raw
 $on = $cfg -match 'FIX_STEP_UP\s*=\s*true'
 $fix = if ($on) { 'fixon' } else { 'fixoff' }
 Write-Output "FIX_STEP_UP in this checkout: $(if ($on) { 'on' } else { 'OFF' })"
-.\tools\Invoke-Probe.ps1 state
 
 # Seconds Spyro stood (speed < 20) between replay time 1.4 and 3.5 s: the beam is at 1.6 s, and the 30 FPS
 # run charges on through that whole span.
@@ -26,38 +29,18 @@ function Get-BeamStall([string] $clip) {
     return [math]::Round($stood, 2)
 }
 
-$failed = 0
-function Save-Clip([int] $cap, [string] $name, [switch] $Baseline) {
-    $label = "FIX_STEP_UP $(if ($on) { 'on' } else { 'off' })"
-    $clipArgs = @{ Replay = $true; Take = $Take; Cap = $cap; Out = $name; Label = $label; Timeout = 300 }
+$doneDir = Join-Path (Get-GameTestPath 'done') $env:SPYRO_GAMETEST_ID
+for ($i = 1; $i -le $Attempts; $i++) {
+    $name = if ($Attempts -gt 1) { "ls224_cap${Cap}_${fix}_$i.mp4" } else { "ls224_cap${Cap}_$fix.mp4" }
+    $clipArgs = @{ Replay = $true; Take = $Take; Cap = $Cap; Out = $name; Label = "FIX_STEP_UP $(if ($on) { 'on' } else { 'off' })"; Timeout = 120 }
     if ($Baseline) { $clipArgs.Baseline = $true }
     & .\tools\Record-Clip.ps1 @clipArgs
-    if ($LASTEXITCODE -ne 0) { $script:failed++ }
-    $doneDir = Join-Path (Get-GameTestPath 'done') $env:SPYRO_GAMETEST_ID
+    if ($LASTEXITCODE -ne 0) { exit 1 }
     $clip = Get-ChildItem -LiteralPath $doneDir -Filter "$([IO.Path]::GetFileNameWithoutExtension($name)).*" |
         Where-Object { $_.Extension -in '.mp4', '.mkv' } | Select-Object -First 1
-    if (-not $clip) { Write-Output "no clip for $name"; $script:failed++; $script:lastStall = $null; return }
+    if (-not $clip) { Write-Output "no clip for $name"; exit 1 }
     $stall = Get-BeamStall $clip.FullName
     Write-Output ("{0}: stood {1} s at the beam" -f $clip.Name, $stall)
-    $script:lastStall = $stall
+    if ($on -or $stall -gt 0.3) { break }
 }
-. .\tools\Config.ps1
-. .\tools\GameTest.ps1
-
-# -Start / -Stop by hand: two seconds of whatever is on screen.
-& .\tools\Record-Clip.ps1 -Start -Out "manual_$fix.mp4" -Label 'Start/Stop check'
-Start-Sleep -Seconds 2
-& .\tools\Record-Clip.ps1 -Stop
-if ($LASTEXITCODE -ne 0) { $failed++ }
-
-if ($on) {
-    Save-Clip 30 "ls224_cap30_$fix.mp4"
-    Save-Clip 320 "ls224_cap320_$fix.mp4" -Baseline
-} else {
-    for ($i = 1; $i -le $Attempts; $i++) {
-        Save-Clip 320 ("ls224_cap320_{0}_{1}.mp4" -f $fix, $i) -Baseline
-        if ($script:lastStall -gt 0.3) { Write-Output "attempt $i stalled at the beam"; break }
-    }
-}
-if ($failed) { Write-Output "$failed step(s) failed"; exit 1 }
 exit 0
