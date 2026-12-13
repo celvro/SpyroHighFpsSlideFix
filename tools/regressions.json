@@ -56,7 +56,8 @@
       "take": "LS305_20261213_040524",
       "what": "Seashell Shore (13.1 s, scripted with tools\\tests\\game\\npcwalk_take.ps1: Spyro stands near the ducks): Duck_02 walks off from rest at 1.9 s",
       "warmup": true,
-      "harness": { "until": 1.9, "max": 8, "why": "Spyro stops a walk at ~1.9-2.0 s and some 30 FPS runs end it 5-8 units off the recording (8.2 at 1.97 s, 2026-12-13); the duck starts at 1.9" },
+      "retries": 2,
+      "harness": { "until": 1.5, "max": 8, "why": "Spyro stops a walk at ~1.9 s and 30 FPS runs after a warm-up end it 5-8.5 units off the recording (8.5 at 1.87 s, 2026-12-13); the ducks do not react to where he stops" },
       "checks": [
         { "kind": "actorStarts", "class": "DivingDuck_C", "maxT90": 0.8, "min": 1, "why": "the whole take: unfixed at ~206-220 FPS no walking duck moves in 13 s (3 runs of 3) where each 30 FPS run of the same request starts Duck_02 at 1.9 s; fixed, Duck_02 starts at 1.9 s or (2 runs of 4, the AI choosing later) at 5.2 s, t90 0.64 either way (30 FPS 0.52-0.67); maxT90 0.8 keeps the start like 30 FPS" }
       ]

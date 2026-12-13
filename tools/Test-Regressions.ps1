@@ -149,7 +149,6 @@ foreach ($e in ($runnable | Sort-Object { if ($_.take.Substring(2, 1) -eq $game)
     Write-Host "== $($e.name): $($e.take) ($($e.fix))"
     try {
         if (-not $NoReplay) { Enter-Level $level }
-        $traces = [ordered]@{}
         # 'warmup': one 30 FPS replay first, thrown away. The first replay after a restart can play
         # differently (the diving duck's take sent no duck in either suite run; every run after an earlier
         # replay or the recording did, 2026-12-13).
@@ -157,40 +156,55 @@ foreach ($e in ($runnable | Sort-Object { if ($_.take.Substring(2, 1) -eq $game)
             [void](Invoke-Replay $e.take 30 $timeout)
             Write-Host "  warm-up replay at 30 done"
         }
-        foreach ($cap in $caps) {
-            $traces["$cap"] = Invoke-Replay $e.take $cap $timeout
-            Write-Host "  cap $cap -> $(Split-Path -Leaf $traces["$cap"])"
-        }
-        $recPath = Join-Path $ProbeDir "replay_$($e.take)_ref.csv"
-        $ref = Import-SpyroTrace $traces["30"]
-        # Harness: the 30 FPS run must repeat the recording, or nothing below means anything.
-        $rec = Import-SpyroTrace $recPath
-        $until = [double]$harness.until; if ($until -le 0) { $until = Get-TraceEnd $rec }
-        $g = Get-MaxGap $rec $ref 0 $until
-        $hres = if (-not $g) { New-CheckResult $null $harness.max $null 'no overlap with the recording' }
-                elseif ($g.gap -le $harness.max) { New-CheckResult (Format-Num $g.gap '0.0') "<= $($harness.max)" $true "30 FPS run vs recording to $(Format-Num $until '0.0') s" }
-                else { New-CheckResult (Format-Num $g.gap '0.0') "<= $($harness.max)" $null "30 FPS run left the recording at $(Format-Num $g.at) s: replay harness, not the fix" }
-        Add-Row $e.name 30 'harness' $hres
-        if ($null -eq $hres.pass) { continue }
-
-        $ctx = @{ ref = $ref; run = $null; refActors = $null; runActors = $null }
-        $needActors = @($e.checks | Where-Object { $_.kind -like 'actor*' }).Count -gt 0
-        if ($needActors) {
-            $a = $traces["30"] -replace '\.csv$', '_actors.csv'
-            if (-not (Test-Path $a)) { throw "no actors file for the 30 FPS run ($a): REPLAY_ACTORS off in the probe config?" }
-            $ctx.refActors = Import-ActorTrace $a
-        }
-        foreach ($cap in $caps) {
-            if ($cap -eq 30 -and -not @($e.checks | Where-Object { Get-Prop $_ 'all' $false }).Count) { continue }
-            $ctx.run = if ($cap -eq 30) { $ref } else { Import-SpyroTrace $traces["$cap"] }
-            if ($needActors) {
-                $ctx.runActors = if ($cap -eq 30) { $ctx.refActors } else { Import-ActorTrace ($traces["$cap"] -replace '\.csv$', '_actors.csv') }
+        # 'retries': when the take did not exercise the fix (an ERROR and no FAIL), replay the pair again,
+        # for characters whose AI picks at random whether they move (the diving ducks: a 30 FPS run after a
+        # warm-up still sent none in 1 of 4, 2026-12-13). A FAIL is never retried.
+        $retries = if ($NoReplay) { 0 } else { [int](Get-Prop $e 'retries' 0) }
+        for ($attempt = 0; $attempt -le $retries; $attempt++) {
+            $mark = $rows.Count
+            $traces = [ordered]@{}
+            foreach ($cap in $caps) {
+                $traces["$cap"] = Invoke-Replay $e.take $cap $timeout
+                Write-Host "  cap $cap -> $(Split-Path -Leaf $traces["$cap"])"
             }
-            foreach ($c in $e.checks) {
-                if ($cap -eq 30 -and -not (Get-Prop $c 'all' $false)) { continue }
-                $res = try { Invoke-Check $c $ctx } catch { New-CheckResult $null $null $null "check threw: $($_.Exception.Message)" }
-                Add-Row $e.name $cap $c.kind $res
+            $recPath = Join-Path $ProbeDir "replay_$($e.take)_ref.csv"
+            $ref = Import-SpyroTrace $traces["30"]
+            # Harness: the 30 FPS run must repeat the recording, or nothing below means anything.
+            $rec = Import-SpyroTrace $recPath
+            $until = [double]$harness.until; if ($until -le 0) { $until = Get-TraceEnd $rec }
+            $g = Get-MaxGap $rec $ref 0 $until
+            $hres = if (-not $g) { New-CheckResult $null $harness.max $null 'no overlap with the recording' }
+                    elseif ($g.gap -le $harness.max) { New-CheckResult (Format-Num $g.gap '0.0') "<= $($harness.max)" $true "30 FPS run vs recording to $(Format-Num $until '0.0') s" }
+                    else { New-CheckResult (Format-Num $g.gap '0.0') "<= $($harness.max)" $null "30 FPS run left the recording at $(Format-Num $g.at) s: replay harness, not the fix" }
+            Add-Row $e.name 30 'harness' $hres
+            if ($null -ne $hres.pass) {
+                $ctx = @{ ref = $ref; run = $null; refActors = $null; runActors = $null }
+                $needActors = @($e.checks | Where-Object { $_.kind -like 'actor*' }).Count -gt 0
+                if ($needActors) {
+                    $a = $traces["30"] -replace '\.csv$', '_actors.csv'
+                    if (-not (Test-Path $a)) { throw "no actors file for the 30 FPS run ($a): REPLAY_ACTORS off in the probe config?" }
+                    $ctx.refActors = Import-ActorTrace $a
+                }
+                foreach ($cap in $caps) {
+                    if ($cap -eq 30 -and -not @($e.checks | Where-Object { Get-Prop $_ 'all' $false }).Count) { continue }
+                    $ctx.run = if ($cap -eq 30) { $ref } else { Import-SpyroTrace $traces["$cap"] }
+                    if ($needActors) {
+                        $ctx.runActors = if ($cap -eq 30) { $ctx.refActors } else { Import-ActorTrace ($traces["$cap"] -replace '\.csv$', '_actors.csv') }
+                    }
+                    foreach ($c in $e.checks) {
+                        if ($cap -eq 30 -and -not (Get-Prop $c 'all' $false)) { continue }
+                        $res = try { Invoke-Check $c $ctx } catch { New-CheckResult $null $null $null "check threw: $($_.Exception.Message)" }
+                        Add-Row $e.name $cap $c.kind $res
+                    }
+                }
             }
+            $mine = @($rows | Select-Object -Skip $mark)
+            if ($attempt -lt $retries -and $mine.result -contains 'ERROR' -and $mine.result -notcontains 'FAIL') {
+                Write-Host "  not exercised: replaying the pair again ($($attempt + 1) of $retries)"
+                $rows.RemoveRange($mark, $rows.Count - $mark)
+                continue
+            }
+            break
         }
     } catch {
         Add-Row $e.name '-' 'run' (New-CheckResult $null $null $null $_.Exception.Message)

@@ -72,7 +72,9 @@ Add `"all": true` to a check to judge the 30 FPS run with it too (absolute check
    quotes them.
 3. **Add the entry** to `tools/regressions.json` (`name`, `fix`, `doc`, `switch` when it has one, `take`,
    `what`, `harness` if the default whole-take 5 units does not fit, `checks`; `"warmup": true` if the
-   first replay after a game restart plays differently, which throws one 30 FPS replay away first).
+   first replay after a game restart plays differently, which throws one 30 FPS replay away first;
+   `"retries": n` for a character whose AI picks at random whether it moves: when the pair did not exercise
+   the fix (ERROR, no FAIL) it is replayed again, up to n times; a FAIL is never retried).
    Remove its `needsTake` placeholder.
 4. **Calibrate without the game**: replay it once at 30 and once at 320 (`Invoke-Probe.ps1 replay
    take=<id> cap=30`, then `cap=320`), then `Test-Regressions.ps1 -NoReplay -Only <name>`.
