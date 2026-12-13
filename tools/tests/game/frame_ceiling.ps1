@@ -41,9 +41,33 @@ function P([string] $command, [int] $timeout = 60) {
     return $out
 }
 
+# PresentMon now and then writes no CSV for a window that starts right after the last one ended (its
+# trace session not yet gone): wait and try once more, and never let one window end the run.
 function Measure-Window([string] $label, [int] $seconds) {
-    $lines = & $measure -Seconds $seconds -Label $label 2>&1 | Out-String
-    Write-Output ($lines.TrimEnd())
+    for ($try = 1; $try -le 2; $try++) {
+        try {
+            $lines = & $measure -Seconds $seconds -Label $label 2>&1 | Out-String
+            Write-Output ($lines.TrimEnd())
+            return
+        } catch {
+            Write-Output "  ${label}: try $try failed: $_"
+            Start-Sleep -Seconds 3
+        }
+    }
+}
+
+# Back to a known idle spot: the replay take's start, after a sublevel reload (PageUp), then wait for
+# Spyro to stand still on the ground.
+function Settle([string] $why) {
+    $null = P 'cap 0'
+    $null = P 'replay-reset' 180
+    $deadline = (Get-Date).AddSeconds(60)
+    do {
+        Start-Sleep -Seconds 2
+        $s = P 'state'
+    } while ((Get-Date) -lt $deadline -and $s -notmatch 'speed=0\.0 vz=0\.0 mode=Walking')
+    Start-Sleep -Seconds 3
+    Write-Output "  settled ($why): $($s.Trim())"
 }
 
 function Get-TraceFps([string] $path) {
@@ -69,7 +93,7 @@ function Replay([string] $label) {
     $job = Start-Job -ScriptBlock {
         param($measure, $delay, $window, $label)
         Start-Sleep -Seconds $delay
-        & $measure -Seconds $window -Label $label 2>&1 | Out-String
+        try { & $measure -Seconds $window -Label $label 2>&1 | Out-String } catch { "PresentMon window failed: $_" }
     } -ArgumentList $measure, $ReplayDelay, $ReplayWindow, $label
     $answer = P "replay take=$Take cap=0" 240
     $pm = Receive-Job $job -Wait -AutoRemoveJob | Out-String
@@ -80,7 +104,7 @@ function Replay([string] $label) {
 }
 
 function IdleRounds([string] $phase, [string[]] $modes) {
-    $null = P 'cap 0'
+    Settle $phase
     for ($i = 1; $i -le $IdleRounds; $i++) {
         foreach ($m in $modes) {
             $null = P "mode $m"
@@ -128,7 +152,7 @@ Move-Item -LiteralPath '$fixEnabledOff' -Destination '$fixEnabled' -Force
 [IO.File]::WriteAllText('$probeConfig', `$c, [Text.UTF8Encoding]::new(`$false))
 "@)) 'probe PROFILE on'
     $logStart = @(Get-Content -LiteralPath $ue4ssLog).Count
-    $null = P 'cap 0'
+    Settle "C"
     foreach ($m in @('full', 'replay')) {
         $null = P "mode $m"
         $null = P "eval return 'idle $m'"
