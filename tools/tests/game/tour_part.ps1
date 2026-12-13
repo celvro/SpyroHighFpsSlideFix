@@ -22,7 +22,7 @@ $root = (Resolve-Path "$PSScriptRoot\..\..\..").Path
 # The coordinator stops a script at 420 s (exclusive) or 600 s; keep a margin for the copy-out.
 if ($Budget -le 0) { $Budget = 380 }   # pass -Budget 540 for a request that is not -Exclusive
 if (-not $OutRoot) { $OutRoot = Join-Path $root 'build\s3tour' }
-$tag = "{0}_{1}" -f $Level, ($Caps -replace ',', '-')
+$tag = "{0}_{1}" -f ($Level -replace ",", "+"), ($Caps -replace ',', '-')
 if ($Part) { $tag += '_p' + ($Part -replace '/', 'of') }
 $out = Join-Path $OutRoot $tag
 $null = New-Item -ItemType Directory -Force $out
@@ -60,12 +60,12 @@ while ($true) {
     $text = Read-NewLog
     if ($text -match 'autotest: done') { $state = 'done'; break }
     if ($text -match 'autotest error:') { $state = 'error'; break }
-    if ($text -match 'autotest: stopped') { $state = 'stopped'; break }
+    if ($text -match '(?m)autotest: stopped\s*$') { $state = 'stopped'; break }
     if (((Get-Date) - $started).TotalSeconds -gt $Budget) {
         Write-Host "budget reached: stopping the tour"
         [IO.File]::WriteAllText((Join-Path $ProbeDir 'autotest.stop'), '')
         $deadline = (Get-Date).AddSeconds(20)
-        while ((Get-Date) -lt $deadline -and ((Read-NewLog) -notmatch 'autotest: stopped')) { Start-Sleep 1 }
+        while ((Get-Date) -lt $deadline -and ((Read-NewLog) -notmatch '(?m)autotest: stopped\s*$')) { Start-Sleep 1 }
         $state = 'cut'
         break
     }
