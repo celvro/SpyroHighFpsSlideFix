@@ -27,7 +27,9 @@
     Entry names to run (comma-separated or several). Default: every runnable entry.
 
 .PARAMETER Caps
-    Override every entry's caps (30 is always added first).
+    Override every entry's caps. Without 30 the 30 FPS reference is not run: the one the last run with 30
+    stored in build\regressions\ref\ is used, so a game test coordinator with game copies can run the 30 FPS
+    half on the copies (-Caps 30, shared) and the uncapped half alone (-Caps 320, -Exclusive).
 
 .PARAMETER NoReplay
     Replay nothing: judge the newest existing run of each take at each cap (re-analysis, or a dry run of
@@ -148,6 +150,12 @@ function Invoke-ProbeEntry($e, [int[]] $caps) {
     if ($argText -match 'take=(LS\d{3}_\d{8}_\d{6})') { Sync-Take $Matches[1]; if (-not $level) { $level = $Matches[1].Substring(0, 5) } }
     if ($level) { Enter-Level $level }
     $values = [ordered]@{}
+    $store = Join-Path $RefStore "$($e.name)_30.json"
+    if ($caps -notcontains 30) {
+        if (-not (Test-Path -LiteralPath $store)) { throw "no stored 30 FPS value ($store): run -Caps 30 first" }
+        $values['30'] = Get-Content -LiteralPath $store -Raw | ConvertFrom-Json
+        Write-Host "  30 FPS value from $(Split-Path -Leaf $store) ($($values['30'].when)): $($values['30'].value)"
+    }
     foreach ($cap in $caps) {
         # Set-up the measure needs before each run (egg-reset ...), then a fresh load of the level (travel to
         # `fresh` and back) for fights and quest states a probe reset cannot put back.
@@ -162,8 +170,13 @@ function Invoke-ProbeEntry($e, [int[]] $caps) {
         if ($v -is [hashtable] -and $v.ContainsKey('fps')) {
             $values["$cap"] = $v
             Write-Host "  cap $cap (fps $($v.fps)): $($v.text)"
+            if ($cap -eq 30) {
+                $v.when = (Get-Date).ToString('s')
+                [IO.File]::WriteAllText($store, ($v | ConvertTo-Json), [Text.UTF8Encoding]::new($false))
+            }
         } else { Add-Row $e.name $cap 'measure' $v; return }
     }
+    if ($caps.Count -eq 1 -and $caps[0] -eq 30) { Add-Row $e.name 30 'reference' (New-CheckResult $values['30'].value $null $true 'stored in build\regressions\ref for -Caps 320') }
     foreach ($cap in $caps) {
         foreach ($c in $e.checks) {
             if ($cap -eq 30 -and -not (Get-Prop $c 'all' $false)) { continue }
@@ -188,6 +201,10 @@ function Invoke-Replay([string] $take, [int] $cap, [double] $timeout) {
     Resolve-ProbeFile $Matches[1].Trim()
 }
 
+# The 30 FPS reference of each entry, kept for a later run without 30 (-Caps 320 on another game).
+$RefStore = Join-Path $RepoRoot 'build\regressions\ref'
+New-Item -ItemType Directory -Force $RefStore | Out-Null
+
 $rows = [Collections.Generic.List[object]]::new()
 function Add-Row($entry, $cap, [string] $check, $res) {
     $status = if ($null -eq $res.pass) { 'ERROR' } elseif ($res.pass) { 'PASS' } else { 'FAIL' }
@@ -205,8 +222,8 @@ if (-not $NoReplay) {
 }
 function Get-EntryLevel($e) { if ($e.take) { $e.take } elseif ($e.probe.level) { $e.probe.level } elseif ([string](Get-Prop $e.probe 'args' '') -match 'take=(LS\d{3}\S*)') { $Matches[1] } else { 'LS999' } }
 foreach ($e in ($runnable | Sort-Object { if ((Get-EntryLevel $_).Substring(2, 1) -eq $game) { 0 } else { 1 } }, { Get-EntryLevel $_ })) {
-    $caps = if ($Caps) { $Caps } else { @(Get-Prop $e 'caps' $m.defaults.caps) }
-    $caps = @(@(30) + @($caps | Where-Object { $_ -ne 30 }))
+    $caps = if ($Caps) { @($Caps | Sort-Object) } else { @(Get-Prop $e 'caps' $m.defaults.caps) }
+    if (-not $Caps) { $caps = @(@(30) + @($caps | Where-Object { $_ -ne 30 })) }
     if ($e.probe) {
         Write-Host ''
         Write-Host "== $($e.name): regress $($e.probe.measure) ($($e.fix))"
@@ -224,7 +241,7 @@ foreach ($e in ($runnable | Sort-Object { if ((Get-EntryLevel $_).Substring(2, 1
         # A hand-written take has no recording: the first 30 FPS run becomes it (kept in tools\takes too),
         # and a second 30 FPS run is the harness check against it.
         $recPath = Join-Path $ProbeDir "replay_$($e.take)_ref.csv"
-        if (-not $NoReplay -and -not (Test-Path -LiteralPath $recPath)) {
+        if (-not $NoReplay -and $caps -contains 30 -and -not (Test-Path -LiteralPath $recPath)) {
             $first = Invoke-Replay $e.take 30 $timeout
             Copy-Item -LiteralPath $first $recPath
             Copy-Item -LiteralPath $first (Join-Path $TakesDir "replay_$($e.take)_ref.csv")
@@ -236,16 +253,30 @@ foreach ($e in ($runnable | Sort-Object { if ((Get-EntryLevel $_).Substring(2, 1
             $traces["$cap"] = Invoke-Replay $e.take $cap $timeout
             Write-Host "  cap $cap -> $(Split-Path -Leaf $traces["$cap"])"
         }
+        $stored = Join-Path $RefStore "$($e.take)_30.csv"
+        if ($caps -contains 30) {
+            if (-not $NoReplay) {
+                Copy-Item -LiteralPath $traces["30"] $stored -Force
+                $act = $traces["30"] -replace '\.csv$', '_actors.csv'
+                if (Test-Path -LiteralPath $act) { Copy-Item -LiteralPath $act ($stored -replace '\.csv$', '_actors.csv') -Force }
+            }
+        } else {
+            if (-not (Test-Path -LiteralPath $stored)) { throw "no stored 30 FPS run ($stored): run -Caps 30 first" }
+            $traces["30"] = $stored
+            Write-Host "  30 FPS reference: $(Split-Path -Leaf $stored) ($((Get-Item -LiteralPath $stored).LastWriteTime.ToString('s')))"
+        }
         $ref = Import-SpyroTrace $traces["30"]
-        # Harness: the 30 FPS run must repeat the recording, or nothing below means anything.
-        $rec = Import-SpyroTrace $recPath
-        $until = [double]$harness.until; if ($until -le 0) { $until = Get-TraceEnd $rec }
-        $g = Get-MaxGap $rec $ref 0 $until
-        $hres = if (-not $g) { New-CheckResult $null $harness.max $null 'no overlap with the recording' }
-                elseif ($g.gap -le $harness.max) { New-CheckResult (Format-Num $g.gap '0.0') "<= $($harness.max)" $true "30 FPS run vs recording to $(Format-Num $until '0.0') s" }
-                else { New-CheckResult (Format-Num $g.gap '0.0') "<= $($harness.max)" $null "30 FPS run left the recording at $(Format-Num $g.at) s: replay harness, not the fix" }
-        Add-Row $e.name 30 'harness' $hres
-        if ($null -eq $hres.pass) { continue }
+        if ($caps -contains 30) {
+            # Harness: the 30 FPS run must repeat the recording, or nothing below means anything.
+            $rec = Import-SpyroTrace $recPath
+            $until = [double]$harness.until; if ($until -le 0) { $until = Get-TraceEnd $rec }
+            $g = Get-MaxGap $rec $ref 0 $until
+            $hres = if (-not $g) { New-CheckResult $null $harness.max $null 'no overlap with the recording' }
+                    elseif ($g.gap -le $harness.max) { New-CheckResult (Format-Num $g.gap '0.0') "<= $($harness.max)" $true "30 FPS run vs recording to $(Format-Num $until '0.0') s" }
+                    else { New-CheckResult (Format-Num $g.gap '0.0') "<= $($harness.max)" $null "30 FPS run left the recording at $(Format-Num $g.at) s: replay harness, not the fix" }
+            Add-Row $e.name 30 'harness' $hres
+            if ($null -eq $hres.pass) { continue }
+        }
 
         $ctx = @{ ref = $ref; run = $null; refActors = $null; runActors = $null }
         $needActors = @($e.checks | Where-Object { $_.kind -like 'actor*' }).Count -gt 0
@@ -255,7 +286,10 @@ foreach ($e in ($runnable | Sort-Object { if ((Get-EntryLevel $_).Substring(2, 1
             $ctx.refActors = Import-ActorTrace $a
         }
         foreach ($cap in $caps) {
-            if ($cap -eq 30 -and -not @($e.checks | Where-Object { Get-Prop $_ 'all' $false }).Count) { continue }
+            if ($cap -eq 30 -and -not @($e.checks | Where-Object { Get-Prop $_ 'all' $false }).Count) {
+                if ($caps.Count -eq 1) { Add-Row $e.name 30 'reference' (New-CheckResult 'stored' $null $true "30 FPS run kept in build\regressions\ref for -Caps 320") }
+                continue
+            }
             $ctx.run = if ($cap -eq 30) { $ref } else { Import-SpyroTrace $traces["$cap"] }
             if ($needActors) {
                 $ctx.runActors = if ($cap -eq 30) { $ctx.refActors } else { Import-ActorTrace ($traces["$cap"] -replace '\.csv$', '_actors.csv') }
