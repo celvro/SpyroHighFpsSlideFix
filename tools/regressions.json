@@ -57,7 +57,7 @@
       "what": "Seashell Shore (3.1 s, a hand take recorded for the sand blocks): a diving duck (acceleration 100) walks off from rest at ~1 s",
       "harness": { "until": 3.1, "max": 5 },
       "checks": [
-        { "kind": "actorStarts", "class": "DivingDuck_C", "until": 3.1, "maxT90": 0.8, "min": 1, "why": "t90 0.63 s at 30 (Duck_06 in the recording; Duck_03 and/or Duck_06 in later runs, none in one 30 FPS run right after a switch to Sheila); fixed at 225-241 FPS 0.64-0.69 in 3 runs of 3; unfixed at 245-249 FPS no duck moves in 2 runs of 2 (npc-stalls.md, 2026-12-13)" }
+        { "kind": "actorStarts", "class": "DivingDuck_C", "until": 3.1, "maxT90": 0.8, "min": 1, "why": "the take sends Duck_03 and/or Duck_06 off at 30 FPS in about 3 runs of 5 (none in the others: ERROR, not exercised); paired with a 30 FPS run that started one, fixed at 225-241 FPS t90 0.64-0.69 (3 runs), unfixed at ~245 FPS no walking duck moved in 3 runs of 3 (npc-stalls.md, 2026-12-13)" }
       ]
     },
     {
