@@ -90,6 +90,7 @@
       "switch": "FIX_CHARGE_TURN_SLIP",
       "take": "LS102_20261213_000301",
       "what": "hand-written: charge 0.6 s, full stick lock right for 2 s, straight 0.6 s",
+      "harness": { "until": 4.0, "max": 5, "why": "the turn ends at 3.6 s; two 30 FPS runs parted by 6.4 units at 4.4 s, in the straight after it (2026-12-13)" },
       "checks": [
         { "kind": "spyroMaxGap", "max": 20, "why": "PROVISIONAL. Slip at full lock 9.3-9.5 deg at 30 and fixed, 12.1-12.5 unfixed (charge-turn-camera.md)" }
       ]

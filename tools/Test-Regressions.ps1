@@ -137,9 +137,10 @@ function Invoke-Measure($spec, [int] $cap) {
     $r = Invoke-ProbeCmd ([double](Get-Prop $spec 'timeout' 120)) $words
     if ($r.code -ne 0) { return New-CheckResult $null $null $null "regress $($spec.measure) at $cap failed: $($r.text)" }
     if ($r.text -notmatch 'value=(-?[\d.]+(?:[eE][-+]?\d+)?)') { return New-CheckResult $null $null $null "no value in: $($r.text)" }
+    $value = [double]::Parse($Matches[1], $inv) # before the next -match overwrites $Matches
     $st = Invoke-ProbeCmd 30 @('state')
     $fps = if ($st.text -match 'fps=([\d.]+)') { $Matches[1] } else { '?' }
-    @{ value = [double]::Parse($Matches[1], $inv); text = $r.text; fps = $fps }
+    @{ value = $value; text = $r.text; fps = $fps }
 }
 
 # One probe entry: the measure at every cap, then each check on each value (probeValue in RegressionMeasures.ps1).
