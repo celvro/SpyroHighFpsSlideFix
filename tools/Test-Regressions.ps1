@@ -95,6 +95,16 @@ function Enter-Level([string] $level) {
     Write-Host "  travel $level"
     $r = Invoke-ProbeCmd 240 @('travel', $level)
     if ($r.code -ne 0) { throw "travel $level failed: $($r.text)" }
+    # A swap answers "done" as soon as the new game's level is named, while its sublevels are still
+    # streaming in; a replay started then (its reset reloads those sublevels) crashed the game on
+    # 2026-12-12. Wait until Spyro has stood in the level for a while.
+    $deadline = (Get-Date).AddSeconds(90); $settled = 0
+    while ($settled -lt 3) {
+        if ((Get-Date) -gt $deadline) { throw "$level did not settle within 90 s after the travel" }
+        Start-Sleep -Seconds 4
+        $st = Invoke-ProbeCmd 60 @('state')
+        if ($st.code -eq 0 -and $st.text -match "level=$level " -and $st.text -match 'travelling=false swapping=false') { $settled++ } else { $settled = 0 }
+    }
 }
 
 function Resolve-ProbeFile([string] $p) { if ([IO.Path]::IsPathRooted($p)) { $p } else { Join-Path $ProbeDir $p } }
@@ -122,8 +132,13 @@ function Add-Row($entry, $cap, [string] $check, $res) {
 
 $started = Get-Date
 Write-Host "Regression suite: $($runnable.Count) entries$(if ($NoReplay) { ' (no replay: newest existing runs)' }), probe folder $ProbeDir"
-# Fewest swaps and travels: by game, then level.
-foreach ($e in ($runnable | Sort-Object { $_.take })) {
+# Fewest swaps and travels: the running game's entries first, then by game and level.
+$game = ''
+if (-not $NoReplay) {
+    $st = Invoke-ProbeCmd 150 @('state')
+    if ($st.code -eq 0 -and $st.text -match 'level=LS(\d)') { $game = $Matches[1] }
+}
+foreach ($e in ($runnable | Sort-Object { if ($_.take.Substring(2, 1) -eq $game) { 0 } else { 1 } }, { $_.take })) {
     $level = $e.take.Substring(0, 5)
     $caps = if ($Caps) { $Caps } else { @(Get-Prop $e 'caps' $m.defaults.caps) }
     $caps = @(@(30) + @($caps | Where-Object { $_ -ne 30 }))
