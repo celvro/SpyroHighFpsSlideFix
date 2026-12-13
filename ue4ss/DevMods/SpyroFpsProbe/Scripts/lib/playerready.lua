@@ -45,6 +45,11 @@ playerready.SUFFIXES = { design = true, enemy = true, loot = true, cinematics = 
 playerready.CLASS = "IGC_Selector_C"   -- gets PlayerReady
 playerready.IGC_CLASS = "Spyro_IGC_Base_C" -- gets GameStateChange
 playerready.GAME_STATE_CLASS = "FalconGameStateBase"
+-- 3. Other actors whose OnPlayerReady handler starts something the player sees, called the same way: class
+-- -> the handler ReceiveBeginPlay binds. Whirlwind (Cloud Temples and others, 2026-12-13): Begin is the only
+-- place its ParticleSystem is activated (when not Inactive), so after a reset the whirlwind still lifted
+-- Spyro but could not be seen. Begin only clears Inactive for a saved one, sets the spin and activates.
+playerready.STARTERS = { BP_Whirlwind_C = "Begin" }
 
 local kinds = {} -- class address -> { [class name] = true/false }
 
@@ -112,7 +117,7 @@ end
 --   state / stateFailed   IGC names GameStateChange was / could not be called on
 --   current, previous     the game state sent (nil: none could be read, so no GameStateChange was sent)
 function playerready.notify(level)
-    local result = { ready = {}, readyFailed = {}, state = {}, stateFailed = {} }
+    local result = { ready = {}, readyFailed = {}, state = {}, stateFailed = {}, started = {}, startFailed = {} }
     result.current, result.previous = playerready.gameState()
     for _, actor in ipairs(FindAllOf("Actor") or {}) do
         if alive(actor) and playerready.wanted(sublevelOf(actor), level) then
@@ -125,6 +130,16 @@ function playerready.notify(level)
                 local list = pcall(function() actor:GameStateChange(result.previous, result.current) end)
                     and result.state or result.stateFailed
                 list[#list + 1] = name
+            else
+                for cls, handler in pairs(playerready.STARTERS) do
+                    if playerready.derives(actor, cls) then
+                        local name = actor:GetFName():ToString()
+                        local list = pcall(function() actor[handler](actor) end) and result.started
+                            or result.startFailed
+                        list[#list + 1] = name
+                        break
+                    end
+                end
             end
         end
     end
@@ -141,11 +156,12 @@ function playerready.notifyAndLog(level)
     local failed = {}
     for _, name in ipairs(result.readyFailed) do failed[#failed + 1] = name end
     for _, name in ipairs(result.stateFailed) do failed[#failed + 1] = name end
+    for _, name in ipairs(result.startFailed) do failed[#failed + 1] = name end
     local stateText = result.current
         and string.format("game state %d sent to %d dialogue/cutscene actor(s)", result.current, #result.state)
         or "no game state to send to the dialogue/cutscene actors"
-    log("replay: PlayerReady sent to %d reloaded NPC dialogue selector(s), %s in %s%s", #result.ready, stateText,
-        tostring(level), #failed > 0 and ("; failed on " .. table.concat(failed, ", ")) or "")
+    log("replay: PlayerReady sent to %d reloaded NPC dialogue selector(s), %s, %d other level-start actor(s) started in %s%s",
+        #result.ready, stateText, #result.started, tostring(level), #failed > 0 and ("; failed on " .. table.concat(failed, ", ")) or "")
 end
 
 return playerready
