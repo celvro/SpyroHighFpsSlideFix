@@ -111,6 +111,7 @@ Examples: `fixes/balloon.lua` and `fixes/dragon.lua` (level Blueprints), `fixes/
    - Pass out-params (e.g. `SweepHitResult`) and struct arguments as tables reused at module level, so the hook doesn't allocate every frame. **Empty a reused struct out-param table before every call** (`util.clearHit`, in both mods' `lib/util.lua`) — see the rule below.
    - To move a component, call its `K2_Set*`/`K2_Add*` function. Writing `RelativeRotation`/`RelativeLocation` directly doesn't update the transform.
 7. **Wire it up**: add a `FIX_*` switch to `config.lua`, the module to `main.lua`, a findings doc plus a row in the table above, and a `README.txt` line once it's verified.
+8. **Prove it twice** (every bug fix, 2026-12-13): add a regression entry to `tools/regressions.json` whose take and measurement fail with the fix off and pass with it on (`docs/regressions.md`), and record a short video clip of it at 30 and at a high cap (roadmap item 13; small encodes and one contact sheet per clip). Put the clip paths in the findings doc.
 
 ## Repo layout
 
