@@ -75,3 +75,21 @@ Whether a spot reproduces it depends on the exact lattice alignment. That's why 
 - Every `chargestall` line now has nonzero displacement. None has the old "moved 0, speed → 0".
 - The charge-29 wall at uncapped: charges 1 and 5 slid along it at 252–458 (min speed). The pole: charges 1 and 3 passed at 353–458.
 - Head-on still stops like 30 FPS. At the charge-29 wall, uncapped charge 38 went 458 → 38 and 30 FPS charge 46 went 306 → 22.
+
+## Bevelled step edges (Cloud Temples ramp beam, fixed and verified 2026-12-12)
+
+Reported: charging up the first ramp in Cloud Temples (LS224), Spyro gets stuck on "a tiny floor beam" at higher FPS. Hand-recorded take `LS224_20261212_210309` (30 FPS), replayed with `tools/Invoke-Probe.ps1 replay`.
+
+**Measurements** (fix mod off unless noted; "stuck" = charging under speed 200 between 1.5 and 3.3 s):
+- 30 FPS: at t 1.567 → 1.600 s z goes 431.3 → 441.4 in one frame (a 10-unit step-up at rel (−2806, −23)), speed stays 458.
+- ~250 FPS (cap 320), unmodded: speed 458 → 0 at rel (−2784, −29), z 432.8, and stays 0 for ~1.2 s until the charge turns away. With the fix mod (wall slide on) the same spot became a crawl at 30–90 instead (the wall slide projected the speed along the edge), stuck 1.3–1.7 s in every run at cap 320 (5 with the mod, 3 without). Caps 144 and 180 passed.
+- Hits (probe `hits`): one blocking hit per stalled frame on `SM_LS224_Collision_TFB_2`, impact point ~5 units above Spyro's feet, impact normal either horizontal (0.68, 0.73, 0) or the bevel itself (0.48, 0.52, 0.707). Spyro's capsule: radius 15, half-height 22; `MaxStepHeight` 16, `WalkableFloorZ` 0.819.
+- StepUp replayed by hand at the stuck spot (`K2_SetActorLocation` sweeps: up 16, forward d, down 20.8): d ≤ 2 lands on a face with normal z 0.71 (unwalkable, facing him); d ≥ 3 lands on the flat top (normal z 1.0) at +4.5 to +8.3.
+
+**Cause**: UE 4.19 `StepUp` moves forward only by what is left of the frame's move before stepping down, and reverts when the step-down lands on an unwalkable surface facing the move. The beam's top edge is a ~2.5-unit chamfer at 45°. A 30 FPS charge frame (15 units) carries the capsule past it; above ~180 FPS (458/180 = 2.5 units) every step-down lands on the chamfer, the step is reverted, and the slide along the edge (its normal is horizontal once flattened) leaves nothing. So it is a threshold, not quantization: 144 and 180 pass, 240+ fail. Walking speed (~300) crosses it lower, around 120 FPS, though only charges were measured.
+
+**Fix** (`FIX_STEP_UP`, `fixes/walking.lua`): the walking fix's `ReceiveHit` hook also records hits with normal z under `WalkableFloorZ` (the wall slide keeps its own 0.7 cut-off; the bevel's 0.707 was between the two, which is why the first version missed 1 run in 8). Above 30 FPS, on a walking frame heading into such a hit (cosine > 0.5) whose lowest impact point is above his feet and within `MaxStepHeight`, it redoes StepUp's three sweeps with forward moves doubling from this frame's move up to a 30 FPS frame's, keeps the first that lands on walkable floor (StepUp's own tests: walkable, rise ≤ `MaxStepHeight`, not on the capsule rim) and writes the predicted velocity; otherwise it puts him back. At the beam it takes two tries (1.7 refused at nz 0.707, 3.4 accepted).
+- Gotcha: `FHitResult`'s `bBlockingHit` and `bStartPenetrating` are one-bit fields sharing a byte, and this UE4SS build reads each as the whole byte, so every blocking hit also reads as penetrating. Judge sweeps by `Time` (1 clear, 0 started inside something).
+
+**Verified** (cap 320, ~277 FPS average with the probe): 6 of 6 runs step up at t 1.595 s at full speed (30 FPS: 1.600 s), and the path at 3.0 s matches 30 FPS within ~15 units. Caps 240 and 180 pass too, and 30 FPS is unchanged.
+- Untested: walking (not charging) onto such edges, and the cost when charging into a steep slope low enough to qualify (up to 5 tries of 4 sweeps per frame while it lasts).

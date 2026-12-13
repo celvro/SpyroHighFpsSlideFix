@@ -71,8 +71,27 @@ Before a run:
   into the level. Run `tools/Check-Lua.ps1` after any Lua edit.
 - The scripts take the game window and the framerate cap. Tell the user before starting if they
   might be playing.
-- Switch on only the trackers the run needs. The probe costs game-thread time, so check the
-  reached FPS in the output (e.g. `avgFps`). A "320 FPS" pass that ran at 200 didn't test 320.
+- **Log only what the run needs.** Every tracker, row read and trace costs game-thread time and disk,
+  so before a run decide which outputs answer the question and turn everything else off:
+  - `TRACE` (the session-long `trace_*.csv`, a 60-field row every frame; old ones in the probe folder
+    reach 0.3–0.8 GB) is off unless no other output has the frames you need. A level replay writes its
+    own per-run trace (`replay_<take>_run<cap>_*.csv`) whatever `TRACE` says.
+  - `REPLAY_ACTORS` (every character in the level, every frame) only for NPC/enemy questions.
+  - Trackers: only the ones whose lines you will read, plus any they depend on (`hits` keys its rows
+    on the `charge` tracker's charge id). A tracker's own caps (e.g. `hits`' 8 stall lines per charge)
+    keep it bounded; check a new one has them.
+  - Flip them in the **deployed** probe's `config.lua` after `Install-UE4SS.ps1 -ModsOnly -Probe`
+    (with the game closed), not the repo copy, so a test setup is never committed. The next
+    `-Probe` deploy restores the repo settings.
+  - A temporary debug `log()` in a fix gets a counter cap (first 40–60 calls), and comes out before
+    the verification runs.
+  Then check the reached FPS in the output (e.g. `avgFps`, or `n / sum(dt)` over a replay trace). A
+  "320 FPS" pass that ran at 200 didn't test 320.
+- **Keep a crash watcher running** for any session that restarts or drives the game:
+  `tools/Watch-Game.ps1` (as a background monitor) restarts it through `Restart-Game.ps1` when a new
+  crash folder or Windows "Application Error" for the exe appears, and ignores the shutdown fault a
+  deliberate `Restart-Game.ps1` close sometimes produces (it stamps `restart.stamp`). When closing the
+  game by hand before a deploy, write that stamp first, or the watcher relaunches the game under you.
 - With the game running, drive the probe through `tools/Invoke-Probe.ps1` (the `cmd.txt` channel; see
   "Command channel" in `docs/probe.md`), not by sending keys. Every probe hotkey is `key <NAME>`.
   `state` reads the level, cap, reached FPS and position, and `eval <lua>` reads anything else. A
@@ -142,3 +161,20 @@ fix passes when high FPS with the fix matches 30 FPS. 30 FPS must stay the same 
 - If the hunt exposed a harness artefact (the tour measuring something that isn't the game), write
   it in `docs/probe.md` and make the comparison script detect it. That's how the noise checks above
   came about.
+
+## 6. Clean up once the fix is confirmed
+
+Once the verification runs pass and the numbers are in the findings doc, remove what the hunt left
+behind, so the next hunt doesn't trip over it and the probe folder doesn't fill the disk:
+
+- Redeploy with the repo settings (`Install-UE4SS.ps1 -ModsOnly -Probe`, game closed) so the trackers and
+  traces you switched on for the run are off again, and re-enable any mod you disabled
+  (its `enabled.txt`).
+- Delete this hunt's outputs from the deployed probe folder: its `trace_*.csv`, `hits_*.csv` and other
+  tracker CSVs, and the replay runs (`replay_<take>_run*.csv` and their `_actors.csv`). **Keep the take**
+  (`replay_<take>_inputs.csv`, `_ref.csv`, `_ref_actors.csv`, `_chests.txt` and its `replay_takes.txt`
+  line): it is the regression test for the fix. Delete only files from this hunt (check the date);
+  ask before deleting older ones.
+- Delete scratch extracts and helper scripts from `build/` and the scratchpad, and remove temporary
+  debug logging from the fix.
+- Leave `resume.txt` pointing at a level the user plays, not a test spot.

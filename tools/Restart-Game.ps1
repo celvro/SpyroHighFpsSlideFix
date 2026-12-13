@@ -51,6 +51,11 @@ $processNames = @('Spyro-Win64-Shipping', 'Spyro')
 $probeDir = Join-Path $GameDir "Falcon\Binaries\Win64\ue4ss\Mods\$ModName"
 if (-not (Test-Path $probeDir)) { throw "Probe not deployed: $probeDir (run tools\Install-UE4SS.ps1 -Probe)" }
 
+# Closing the game sometimes faults in Steam's crashhandler64.dll on the way out, which looks like a crash
+# to tools\Watch-Game.ps1; this stamp tells it the restart was meant.
+$stamp = Join-Path $probeDir 'restart.stamp'
+Set-Content -Path $stamp -Value (Get-Date -Format o) -Encoding ascii
+
 $running = @(Get-Process -Name $processNames -ErrorAction SilentlyContinue)
 if ($running) {
     foreach ($p in $running) {
@@ -114,6 +119,7 @@ for ($try = 1; $try -le 3; $try++) {
 if (-not (Get-Process -Name 'Spyro-Win64-Shipping' -ErrorAction SilentlyContinue)) {
     throw 'The game would not start. Close any Steam "Game already running" dialog and try again.'
 }
+Set-Content -Path $stamp -Value (Get-Date -Format o) -Encoding ascii
 
 $log = Join-Path $GameDir 'Falcon\Binaries\Win64\ue4ss\UE4SS.log'
 
