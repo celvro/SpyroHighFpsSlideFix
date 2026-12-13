@@ -162,6 +162,8 @@ function Start-GameDirect {
     if ($GameCopy) {
         $launcher = Join-Path $GameDir 'Spyro.exe'
         if (-not (Test-Path $launcher)) { throw "No Spyro.exe in the copy $GameDir (make it again: tools\New-GameCopy.ps1 -Name $($GameCopy.name) -Refresh)" }
+        # Copies draw as little as they can (Config.ps1 Set-LowGraphics), unless made with -Graphics keep.
+        if ("$($GameCopy.graphics)" -ne 'keep') { Set-LowGraphics (Join-Path $SavedDir 'Config\WindowsNoEditor') }
         Write-Host "Starting $launcher $($GameArgs -join ' ')..."
         foreach ($k in $steamEnv.Keys) { Set-Item "Env:\$k" $steamEnv[$k] }
         try { Start-Process -FilePath $launcher -ArgumentList (@($GameArgs) + '-nohmd') -WorkingDirectory $GameDir }

@@ -32,6 +32,10 @@
     Config.ps1 has no Get-GameProcesses, so its Restart-Game.ps1 would close every copy's game too) is run
     the same way. The queue is served in order: a waiting exclusive request holds back the ones behind it.
 
+    High-cap requests (Request-GameTest.ps1 -HighCap: a high framerate, but not frame-time precision) run
+    in the main slot while the copies keep running ordinary tests; at most -HighCapSlots at once (default 1).
+    A high-cap request waiting for main reserves it: ordinary requests behind it start only in copies.
+
     Crash watch: while a script runs, its slot's game process is checked every 2 s. A crash or hang stops
     the script at once and saves crash.txt in the test's done folder: the new crash folders under that
     game's Saved\Crashes (a copy has its own Saved folder), DumpInfo's stack of their minidump (UE4SS frames
@@ -76,6 +80,9 @@ param(
     # game) is held the whole time, so tests stay short and the queue keeps moving (docs/gametest.md).
     [int] $MaxTimeout = 600,
     [int] $MaxExclusiveTimeout = 420,
+    # Slots a -HighCap request may run in: main, plus the first (n-1) copies. Two games uncapped at once reach only
+    # ~200-225 FPS each (docs/multicopy.md), so the default is main alone: one high-cap test at a time.
+    [int] $HighCapSlots = 1,
     # The process watched for crashes. Only for testing the loop with a stand-in process (watched by name).
     [string] $GameProcess = 'Spyro-Win64-Shipping',
     # Internal: run this one request (its running\ file) in the slot named -SlotName, then exit.
@@ -238,7 +245,7 @@ function Invoke-Request($request) {
     $started = Get-Date
     $status = 'error'; $exitCode = $null; $note = $null; $deployed = $null; $scriptStarted = $null
     try {
-        Log "test $id ($($request.worker)$(if ($request.exclusive) { ', exclusive' })): $($request.script)"
+        Log "test $id ($($request.worker)$(if ($request.exclusive) { ', exclusive' } elseif ($request.highCap) { ', high cap' })): $($request.script)"
         Restart-WithCheckout $request.checkout $request.level
         $deployed = $request.checkout
         if (-not $DryRun) {
@@ -331,7 +338,7 @@ function Invoke-Request($request) {
     Write-JsonAtomic (Join-Path $doneDir 'result.json') ([ordered]@{
         id = $id; worker = $request.worker; checkout = $request.checkout; script = $request.script
         status = $status; exitCode = $exitCode; note = $note
-        slot = $SlotName; gameDir = $GameDir; exclusive = [bool] $request.exclusive; deployed = $deployed
+        slot = $SlotName; gameDir = $GameDir; exclusive = [bool] $request.exclusive; highCap = [bool] $request.highCap; deployed = $deployed
         started = $started.ToString('o'); seconds = [math]::Round(((Get-Date) - $started).TotalSeconds, 1)
         scriptStarted = if ($scriptStarted) { $scriptStarted.ToString('o') } else { $null }
     })
@@ -375,7 +382,7 @@ function Update-Heartbeat {
     Write-JsonAtomic (Get-GameTestPath 'coordinator.json') ([ordered]@{
         pid = $PID; processStart = $myStart; state = $state.state
         current = $(if ($main.request) { $main.request.id } else { $null })
-        slots = @($slots | ForEach-Object { [ordered]@{ name = $_.name; gameDir = $_.gameDir; current = $(if ($_.request) { $_.request.id } else { $null }); exclusive = [bool]($_.request -and $_.request.exclusive) } })
+        slots = @($slots | ForEach-Object { [ordered]@{ name = $_.name; gameDir = $_.gameDir; current = $(if ($_.request) { $_.request.id } else { $null }); exclusive = [bool]($_.request -and $_.request.exclusive); highCap = [bool]($_.request -and $_.request.highCap) } })
         updated = (Get-Date -Format o); dryRun = [bool] $DryRun
     })
 }
@@ -416,7 +423,7 @@ function Start-SlotRequest($slot, $file, $request) {
         $slot.proc = Start-Process powershell.exe -ArgumentList $childArgs -NoNewWindow -PassThru
         $null = $slot.proc.Handle
     } finally { $env:SPYRO_GAME_DIR = $saved }
-    Log "test $($request.id) -> slot $($slot.name)$(if ($request.exclusive) { ' (exclusive)' })"
+    Log "test $($request.id) -> slot $($slot.name)$(if ($request.exclusive) { ' (exclusive)' } elseif ($request.highCap) { ' (high cap)' })"
     return $true
 }
 
@@ -487,32 +494,46 @@ try {
             Start-Sleep -Seconds $Poll; continue
         }
 
-        $next = $null
-        if (-not $paused) {
-            $head = Get-GameTestQueue | Select-Object -First 1
-            $next = if ($head) { $head.File }
-        }
+        # The queue in serving order. An exclusive request at the head waits for every slot and holds back
+        # everything behind it. A high-cap request runs only in a high-cap slot (main, or the first
+        # -HighCapSlots), one per such slot; while it waits for one, ordinary requests behind it still start
+        # in free copies, but none takes a high-cap slot from it. Ordinary requests take a copy before main,
+        # so main is usually free when a high-cap request comes.
         $exclusiveRunning = @($busy | Where-Object { $_.request.exclusive }).Count -gt 0
-        if ($next -and -not $exclusiveRunning) {
-            $request = $null
-            try { $request = Get-Content -LiteralPath $next.FullName -Raw | ConvertFrom-Json } catch { }
-            if ($request) {
+        if (-not $paused -and -not $exclusiveRunning) {
+            $hcSlots = @($slots | Select-Object -First ([Math]::Max(1, $HighCapSlots)))
+            $reserved = $false   # a high-cap request ahead is waiting for a high-cap slot
+            foreach ($q in Get-GameTestQueue) {
+                $next = $q.File
+                $request = $null
+                try { $request = Get-Content -LiteralPath $next.FullName -Raw | ConvertFrom-Json } catch { }
+                if (-not $request) { continue }
                 $copyAware = Test-CopyAware $request.checkout
                 if (-not $copyAware -and $slots.Count -gt 1 -and -not $request.exclusive) {
                     $request | Add-Member -NotePropertyName exclusive -NotePropertyValue $true -Force
                     $request | Add-Member -NotePropertyName exclusiveWhy -NotePropertyValue 'checkout predates game copies' -Force
                 }
+                $busyNow = @($slots | Where-Object { $_.proc })
                 if ($request.exclusive -and $slots.Count -gt 1) {
                     # Wait for every slot to finish, close the copies' games, then run it alone in main.
-                    if (-not $busy.Count) {
+                    # It holds back every request behind it.
+                    if (-not $busyNow.Count) {
                         foreach ($s in $slots | Select-Object -Skip 1) { if ($s.gameOpen) { Close-SlotGame $s } }
                         $restored = $false
                         $null = Start-SlotRequest $slots[0] $next $request
                     }
-                } else {
-                    $free = $slots | Where-Object { -not $_.proc } | Select-Object -First 1
-                    if ($free) { $restored = $false; $null = Start-SlotRequest $free $next $request }
+                    break
                 }
+                if ($request.highCap -and $slots.Count -gt 1) {
+                    $free = $hcSlots | Where-Object { -not $_.proc } | Select-Object -First 1
+                    if ($free) { $restored = $false; $null = Start-SlotRequest $free $next $request; break }
+                    $reserved = $true
+                    continue
+                }
+                $free = $slots | Select-Object -Skip 1 | Where-Object { -not $_.proc } | Select-Object -First 1
+                if (-not $free -and -not $slots[0].proc -and -not $reserved) { $free = $slots[0] }
+                if ($free) { $restored = $false; $null = Start-SlotRequest $free $next $request }
+                break
             }
         }
 
