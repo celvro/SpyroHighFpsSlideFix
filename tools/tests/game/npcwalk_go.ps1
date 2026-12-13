@@ -1,0 +1,22 @@
+# Dot-sourced by the npcwalk game tests: Go-Level gets Spyro into a level, waiting for the game swap's hub
+# to settle before travelling. A travel sent 0.1 s after `swap` reported done crashed the game natively
+# (Spyro-Win64-Shipping.exe+0x115F48B, 7 times on 2026-12-13, with and without this branch's mods), so these
+# tests are queued without -Level and travel themselves.
+function Invoke-P([string] $command, [int] $timeout = 60) {
+    $out = & "$PSScriptRoot\..\..\Invoke-Probe.ps1" $command -Timeout $timeout 2>&1 | Out-String
+    if ($LASTEXITCODE -ne 0) { throw "probe '$command' -> exit $LASTEXITCODE $($out.Trim())" }
+    return $out.Trim()
+}
+function Go-Level([string] $level) {
+    $state = Invoke-P 'state'
+    $current = if ($state -match 'level=(LS\d{3})') { $Matches[1] } else { '' }
+    if ($current -eq $level) { Invoke-P 'settle' 120 | Out-Null; return }
+    if ($current.Substring(2, 1) -ne $level.Substring(2, 1)) {
+        Write-Host (Invoke-P "swap $($level.Substring(2, 1))" 240)
+        Start-Sleep -Seconds 5
+        Invoke-P 'settle' 120 | Out-Null
+    }
+    Write-Host (Invoke-P "travel $level" 240)
+    Start-Sleep -Seconds 3
+    Invoke-P 'settle' 120 | Out-Null
+}

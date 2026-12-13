@@ -6,19 +6,21 @@
 # a player) for the first -Walk seconds. With -Replay, it replays the new take at each cap listed and prints
 # the actor comparison for -Target.
 #
-#   Request-GameTest.ps1 -Script tools\tests\game\npcwalk_take.ps1 -Level LS302 -Arguments 'Spearmen','700','12','2'
+#   Request-GameTest.ps1 -Script tools\tests\game\npcwalk_take.ps1 -Exclusive -Arguments 'LS302,Spearmen,1200,15,1.5'
 param(
     [Parameter(Mandatory)] [string] $Target,   # character name or class text (probe `characters <text>`)
     [double] $Distance = 700,
     [double] $Seconds = 12,
     [double] $Walk = 0,
     [string] $Replay = '30,320,320',          # caps to replay at afterwards (queue -Exclusive for high caps)
-    [string] $Pick = ''                       # a particular character's name; default the nearest
+    [string] $Pick = '',                      # a particular character's name; default the nearest
+    [string] $Level = ''                      # travel here first (npcwalk_go.ps1); queue without -Level
 )
 $ErrorActionPreference = 'Stop'
 # The coordinator hands a bash-quoted argument list over as one comma string: 'Spearmen,1200,15,1.5'.
 if ($Target -match ',') {
     $parts = $Target -split ','
+    if ($parts[0] -match '^LS\d{3}$') { $Level = $parts[0]; $parts = $parts[1..($parts.Count - 1)] }
     $Target = $parts[0]
     if ($parts.Count -gt 1) { $Distance = [double]$parts[1] }
     if ($parts.Count -gt 2) { $Seconds = [double]$parts[2] }
@@ -32,6 +34,8 @@ function P([string] $command, [int] $timeout = 60) {
     return $out.Trim()
 }
 
+. "$PSScriptRoot\npcwalk_go.ps1"
+if ($Level) { Go-Level $Level }
 P 'settle' 90 | Out-Null
 $state = P 'state'
 Write-Host $state

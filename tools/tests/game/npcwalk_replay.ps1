@@ -8,6 +8,8 @@ if ($Take -match ',') {
     $Caps = ($parts[1..($parts.Count - 1)] | Where-Object { $_ -match '^\d+$' }) -join ','
     $Target = ($parts[1..($parts.Count - 1)] | Where-Object { $_ -notmatch '^\d+$' }) -join ''
 }
+. "$PSScriptRoot\npcwalk_go.ps1"
+if ($Take -match '^(LS\d{3})_') { Go-Level $Matches[1] }
 $probe = "$PSScriptRoot\..\..\Invoke-Probe.ps1"
 foreach ($cap in ($Caps -split ',' | Where-Object { $_ })) {
     & $probe "replay take=$Take cap=$cap" -Timeout 300 | Out-Host
