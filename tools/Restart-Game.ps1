@@ -67,11 +67,13 @@ if ($GameCopy -and -not $PSBoundParameters.ContainsKey('SteamSettle')) { $SteamS
 # copies are tracked under the same app id, so the line to wait for is the closed processes' own, not "Remove
 # 996580 from running list", which only comes once every copy is gone. The fixed -SteamSettle is the fallback
 # when the log cannot be read (at most -SteamSettle + 10 s either way). A copy keeps its short fixed settle.
-$steamLog = Join-Path (Split-Path (Split-Path (Split-Path $GameDir))) 'logs\gameprocess_log.txt'
+# Only the Steam install has a Steam folder three levels up; a copy (C:\SpyroCopies\<name>) runs out of path.
+$steamRoot = if (-not $GameCopy) { Split-Path (Split-Path (Split-Path $GameDir)) }
+$steamLog = if ($steamRoot) { Join-Path $steamRoot 'logs\gameprocess_log.txt' }
 $STEAM_MARGIN = 1.0
 # How many of $pids Steam has not yet logged as no longer tracked, or -1 if the log is unreadable.
 function Get-SteamStillTracked([int[]] $pids) {
-    if (-not (Test-Path -LiteralPath $steamLog)) { return -1 }
+    if (-not $steamLog -or -not (Test-Path -LiteralPath $steamLog)) { return -1 }
     try {
         $fs = [IO.File]::Open($steamLog, 'Open', 'Read', 'ReadWrite')
         try {
