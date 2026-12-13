@@ -10,8 +10,9 @@
 return {
     -- How much of the probe runs each frame (lib/mode.lua): "full" (everything below), "replay" (only
     -- what a level replay needs: no trackers, no trace CSV, no trigger-file tools) or "off" (the command
-    -- channel only). `mode <name>` through tools/Invoke-Probe.ps1 switches it at runtime. With "full" this
-    -- machine ran Zephyr replays at ~... FPS and "replay" at ~... (docs/findings/frame-rate-ceiling.md).
+    -- channel only). `mode <name> [actors=on|off]` through tools/Invoke-Probe.ps1 switches it at runtime. A Zephyr
+    -- replay, uncapped: full 234-242 FPS, replay 250-253, replay with actors=off 262-285
+    -- (docs/findings/frame-rate-ceiling.md, 2026-12-12).
     MODE = "full",
 
     TRACKERS = {

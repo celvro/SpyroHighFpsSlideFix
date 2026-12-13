@@ -40,6 +40,30 @@ profile ms/frame: turtle 0.412, trace 0.180, row 0.153, movement 0.012
 
 It costs two clock reads per timed call, so it is a measurement run of its own, not something to
 leave on — and it must be `false` in commits.
+
+### Run modes: `mode full|replay|off` (lib/mode.lua, added 2026-12-12)
+
+`config.MODE` picks how much of `sample()` runs, and `tools\Invoke-Probe.ps1 "mode replay"` changes it
+at runtime with no restart:
+
+- `full` — everything above. The default.
+- `replay` — only what a level replay needs: the command channel, the title-screen resume, Sparx kept
+  full, quicksave's reload, and the replay tool on a cut-down row (`row.buildLite`: position, velocity,
+  yaw, movement mode, the charging tag, camera rotation; no floor, no FOV or FollowCamera reads). No
+  trackers, no `trace_*.csv`, no trigger-file tools (world tour, scan sweep, animtest, minigame, scan,
+  dumpstate). The replay's own run trace and its actors file are written as before. Refused while a
+  world tour, scan sweep or minigame run is going.
+- `off` — the command channel only: a measurement baseline, not a mode to play in.
+
+`mode replay actors=off` also turns off `REPLAY_ACTORS` (the other characters' trace) for the runs that
+follow; `actors=on` brings it back. With no argument, `mode` says what is set. A tracker skipped by a mode
+keeps its state, so a measurement that straddles a switch is not to be trusted.
+
+For the fastest replay: `mode replay actors=off`, then `replay take=<id> cap=0`. What each costs, and how
+fast Zephyr replays then run: `docs/findings/frame-rate-ceiling.md` (2026-12-12).
+`tools\tests\game\frame_ceiling.ps1` is the game test that measured it (queue it with
+`tools\Request-GameTest.ps1`). `tools\tests\game\replay_timers.lua`, sent to it with `-EvalFile` while
+`PROFILE` is on, splits the replay tool's share of the frame into its parts.
 ## Glide test (G, added 2026-09-18)
 
 **G** puts Spyro 600 above the quicksave spot (V), facing the saved way, with zero velocity, and sends `Character.Event.Glide.Start` (`AbilitySystemBlueprintLibrary.SendGameplayEventToActor`) so `GA_Spyro_Glide` starts a glide from speed 0. The glide pushes forward on its own, so dont steer. `tools/glidetest.lua` logs one `glidetest` line per run: time to 50/90/99% of the glide speed, ground distance and drop at 0.25–3 s, and ground distance and time at drops of 50–400. Save the spot facing open air.
