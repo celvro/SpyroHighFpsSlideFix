@@ -6,6 +6,8 @@ $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\..\..\Config.ps1"
 $probe = "$PSScriptRoot\..\..\Invoke-Probe.ps1"
 $log = Join-Path $GameDir 'Falcon\Binaries\Win64\ue4ss\UE4SS.log'
+. "$PSScriptRoot\npcwalk_go.ps1"
+if ($Take -match '^(LS\d{3})_') { Go-Level $Matches[1] }
 & $probe "mode replay actors=off" | Out-Null
 & $probe "replay-reset" -Timeout 120 | Out-Null
 & $probe "cap 0" | Out-Null
