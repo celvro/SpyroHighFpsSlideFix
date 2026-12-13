@@ -72,6 +72,10 @@ param(
     [int] $HangSeconds = 90,
     # After this many tests in a row end in a crash, hang or failed restart, the queue pauses itself.
     [int] $MaxBadInARow = 3,
+    # Longest a test's script may run, whatever its -Timeout asks: a slot (or, for an exclusive test, every
+    # game) is held the whole time, so tests stay short and the queue keeps moving (docs/gametest.md).
+    [int] $MaxTimeout = 600,
+    [int] $MaxExclusiveTimeout = 420,
     # The process watched for crashes. Only for testing the loop with a stand-in process (watched by name).
     [string] $GameProcess = 'Spyro-Win64-Shipping',
     # Internal: run this one request (its running\ file) in the slot named -SlotName, then exit.
@@ -87,6 +91,12 @@ $ErrorActionPreference = 'Stop'
 
 $env:SPYRO_GAMETEST_COORDINATOR = '1'
 $dumpInfo = Join-Path $MainRepoRoot 'build\DumpInfo\DumpInfo.exe'
+
+# A request's timeout after the caps above.
+function Get-TestTimeout($request) {
+    $cap = if ($request.exclusive) { $MaxExclusiveTimeout } else { $MaxTimeout }
+    [Math]::Min([int] $request.timeout, $cap)
+}
 
 function Log([string] $text) { Write-Host ("[{0:HH:mm:ss}] [{1}] {2}" -f (Get-Date), $SlotName, $text) }
 
@@ -233,7 +243,7 @@ function Invoke-Request($request) {
             -RedirectStandardOutput $out -RedirectStandardError $errFile -PassThru
         # Without touching the handle now, Windows PowerShell never reports the exit code.
         $null = $p.Handle
-        $deadline = $started.AddSeconds([int] $request.timeout)
+        $deadline = $started.AddSeconds((Get-TestTimeout $request))
         $notResponding = $null
         $hangDump = $null
         while (-not $p.WaitForExit(2000)) {
@@ -259,7 +269,7 @@ function Invoke-Request($request) {
             }
             if ((Get-Date) -gt $deadline) {
                 & taskkill.exe /T /F /PID $p.Id | Out-Null
-                $status = 'timeout'; $note = "stopped after $($request.timeout) s"
+                $status = 'timeout'; $note = "stopped after $(Get-TestTimeout $request) s"
                 break
             }
         }
@@ -436,7 +446,7 @@ try {
         foreach ($slot in $slots) {
             if (-not $slot.proc) { continue }
             if ($slot.proc.HasExited) { Complete-Slot $slot; continue }
-            $limit = [int] $slot.request.timeout + $ChildGrace
+            $limit = (Get-TestTimeout $slot.request) + $ChildGrace
             if (((Get-Date) - $slot.started).TotalSeconds -gt $limit) {
                 Log "slot $($slot.name): test $($slot.request.id) still going after $limit s; stopping it"
                 & taskkill.exe /T /F /PID $slot.proc.Id | Out-Null

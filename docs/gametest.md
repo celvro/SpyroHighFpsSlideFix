@@ -30,3 +30,7 @@ Each request costs one restart (about 1–2 minutes), so put everything a change
 - `-DryRun -Once` runs the queue without touching the game (tests the loop itself).
 
 Files: `build\gametest\queue\`, `running\`, `done\<id>\` (`result.json`, `output.txt`, `ue4ss.log`), `coordinator.json` (pid and state). The queue is always in the main checkout's `build\`, found from any worktree through git.
+
+## Keep tests short
+
+A test holds its game for its whole run, and an exclusive one holds every game, so the queue behind it waits. Queue one focused check per request (a replay or two, one measurement), not a batch that idles at the title screen or waits on something else; split long work into several requests so others' tests interleave. Use `-Exclusive` only when the framerate must not be shared (high-cap runs, frame-time measurements, video capture), and keep those shortest. The coordinator enforces it: a script is stopped after `-MaxTimeout` (600 s) or, exclusive, `-MaxExclusiveTimeout` (420 s), whatever `-Timeout` the request asked for.
