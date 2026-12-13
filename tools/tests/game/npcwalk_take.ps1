@@ -36,7 +36,7 @@ function P([string] $command, [int] $timeout = 60) {
 
 . "$PSScriptRoot\npcwalk_go.ps1"
 if ($Level) { Go-Level $Level }
-P 'settle' 90 | Out-Null
+Wait-Settled 90
 $state = P 'state'
 Write-Host $state
 if ($state -notmatch 'rel=(-?[\d.]+),(-?[\d.]+),(-?[\d.]+)') { throw "no rel= in state" }

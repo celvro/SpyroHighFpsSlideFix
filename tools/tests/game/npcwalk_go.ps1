@@ -7,16 +7,20 @@ function Invoke-P([string] $command, [int] $timeout = 60) {
     if ($LASTEXITCODE -ne 0) { throw "probe '$command' -> exit $LASTEXITCODE $($out.Trim())" }
     return $out.Trim()
 }
+# settle can wait for good in a hub (a text box it cannot close): give up after a while and just wait.
+function Wait-Settled([int] $timeout = 45) {
+    try { Invoke-P 'settle' $timeout | Out-Null } catch { Write-Host "settle gave up ($timeout s); waiting 5 s"; Start-Sleep -Seconds 5 }
+}
 function Go-Level([string] $level) {
     $state = Invoke-P 'state'
     $current = if ($state -match 'level=(LS\d{3})') { $Matches[1] } else { '' }
-    if ($current -eq $level) { Invoke-P 'settle' 120 | Out-Null; return }
+    if ($current -eq $level) { Wait-Settled; return }
     if ($current.Substring(2, 1) -ne $level.Substring(2, 1)) {
         Write-Host (Invoke-P "swap $($level.Substring(2, 1))" 240)
         Start-Sleep -Seconds 5
-        Invoke-P 'settle' 120 | Out-Null
+        Wait-Settled
     }
     Write-Host (Invoke-P "travel $level" 240)
     Start-Sleep -Seconds 3
-    Invoke-P 'settle' 120 | Out-Null
+    Wait-Settled
 }
