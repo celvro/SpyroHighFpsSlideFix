@@ -112,6 +112,6 @@ $null = P "mode full actors=on"
 if ($ProfileLines) {
     Write-Output "--- profile lines (UE4SS.log; the eval lines mark the phases)"
     Get-Content -LiteralPath $ue4ssLog | Select-Object -Skip $logStart |
-        Where-Object { $_ -match 'profile|cmd .*(idle|replay) (full|replay|off) \d' } | ForEach-Object { "  $_" }
+        Where-Object { $_ -match 'profile|cmd .*(idle|replay) (full|replay|off)\S* \d' } | ForEach-Object { "  $_" }
 }
 exit 0
