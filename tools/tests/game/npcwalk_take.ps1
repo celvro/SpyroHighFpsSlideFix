@@ -61,7 +61,13 @@ P ("teleport {0:0} {1:0} {2:0} yaw={3:0} rel" -f $tx, $ty, ($c.Z + 60), $yaw) | 
 # Point the camera the same way, so W walks toward the character.
 P ("eval pc:SetControlRotation({{ Pitch = -10, Yaw = {0:0}, Roll = 0 }}); return true" -f $yaw) | Out-Null
 P 'cap 30' | Out-Null
-Start-Sleep -Seconds 3
+# Let him land and the area stream in: recording starts with a level reset onto this spot, which gives up
+# if he is still falling ("never settled on the start spot").
+for ($i = 0; $i -lt 20; $i++) {
+    Start-Sleep -Milliseconds 500
+    if ((P 'state') -match 'speed=0\.0 vz=0\.0 mode=(Nav)?Walking') { break }
+}
+Wait-Settled 30
 
 if ($Walk -gt 0) {
     P "eval local k = require('lib.realkeys'); k.start(); return k.ready()" | Out-Null
