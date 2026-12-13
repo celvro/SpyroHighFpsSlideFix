@@ -24,6 +24,8 @@ Each request costs one restart (about 1–2 minutes), so put everything a change
 - `build\gametest\pause` (any file) holds new tests while you play; delete it to resume.
 - `build\gametest\stop` makes it exit after the current test.
 - When the queue drains, it restarts once more with the main checkout's mods, so the game is left as `main` has it (`-NoRestore` skips that).
+- **Crashes and hangs:** while a test runs, the game is checked every 2 s. If it exits, or stays Not Responding for 90 s (`-HangSeconds`; a `hang.dmp` is written first), the test is stopped and marked `crashed`/`hung`, and `crash.txt` in its done folder holds the crash folders, the DumpInfo stack (UE4SS frames named when the map exists) and the Windows Application Error events. The next test's restart brings the game back. Three bad results in a row (crash, hang, or a restart/travel that failed) pause the queue: `build\gametest\pause` says why; delete it to resume. Don't run `tools\Watch-Game.ps1` alongside: the coordinator does its job.
+- `-Level` in another game than the loaded one is reached with `swap` first; if travel still fails the test is not run (`error`).
 - `-DryRun -Once` runs the queue without touching the game (tests the loop itself).
 
 Files: `build\gametest\queue\`, `running\`, `done\<id>\` (`result.json`, `output.txt`, `ue4ss.log`), `coordinator.json` (pid and state). The queue is always in the main checkout's `build\`, found from any worktree through git.

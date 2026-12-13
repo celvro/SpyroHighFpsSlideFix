@@ -92,4 +92,6 @@ Reported: charging up the first ramp in Cloud Temples (LS224), Spyro gets stuck 
 - Gotcha: `FHitResult`'s `bBlockingHit` and `bStartPenetrating` are one-bit fields sharing a byte, and this UE4SS build reads each as the whole byte, so every blocking hit also reads as penetrating. Judge sweeps by `Time` (1 clear, 0 started inside something).
 
 **Verified** (cap 320, ~277 FPS average with the probe): 6 of 6 runs step up at t 1.595 s at full speed (30 FPS: 1.600 s), and the path at 3.0 s matches 30 FPS within ~15 units. Caps 240 and 180 pass too, and 30 FPS is unchanged.
+
+**Cap sweep, 2026-12-12** (`tools/Sweep-ReplayCaps.ps1`, `docs/cap-sweep.md`): same take, 2 runs per cap, judged on how long Spyro stalls at the beam while the 30 FPS run keeps going. With `FIX_STEP_UP` off he stalls 0.56–1.16 s in 6 of 12 runs above 120 FPS (126, 144, 180, 320; 132 and 240 passed both runs) and in none of 8 runs at 30–120. So the threshold is about 126 FPS (3.6 units a frame), lower than the ~180 above, and above it the stall is intermittent. With the fix on, none of 16 runs at 30–320 stalled (up to ~198 FPS reached).
 - Untested: walking (not charging) onto such edges, and the cost when charging into a steep slope low enough to qualify (up to 5 tries of 4 sweeps per frame while it lasts).
