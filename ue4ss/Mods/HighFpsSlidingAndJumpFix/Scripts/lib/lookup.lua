@@ -64,26 +64,34 @@ function lookup.hookLevelFunction(target, callback, name)
     return "failed"
 end
 
-local watched = {} -- class path -> { object name -> lookup state }
+local watched = {} -- class path -> { object name -> list of lookup states }
 
--- Grants `state` fresh lookups whenever an object called `name` of that class is created.
+-- Grants `state` fresh lookups whenever an object called `name` of that class is created. Several
+-- states may watch the same object (the charge and walk-off fixes both hook Spyro's input component).
 function lookup.watch(classPath, name, state)
     local names = watched[classPath]
     if not names then
         names = {}
         watched[classPath] = names
     end
-    names[name] = state
+    local states = names[name]
+    if not states then
+        states = {}
+        names[name] = states
+    end
+    states[#states + 1] = state
 end
 
 local function objectName(object)
     return object:GetFName():ToString()
 end
 
-local function startLookups(state)
-    if not state then return end
-    state.lookups = NEW_OBJECT_LOOKUPS
-    state.retryIn = 0
+local function startLookups(states)
+    if not states then return end
+    for i = 1, #states do
+        states[i].lookups = NEW_OBJECT_LOOKUPS
+        states[i].retryIn = 0
+    end
 end
 
 -- Installs the notifications, once every fix has registered what it watches for. The callback only

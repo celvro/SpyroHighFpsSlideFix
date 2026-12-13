@@ -148,7 +148,7 @@ foreach ($e in ($runnable | Sort-Object { if ($_.take.Substring(2, 1) -eq $game)
     Write-Host ''
     Write-Host "== $($e.name): $($e.take) ($($e.fix))"
     try {
-        if (-not $NoReplay) { Enter-Level $level }
+        if (-not $NoReplay) { Install-RepoTake $e.take; Enter-Level $level }
         $traces = [ordered]@{}
         foreach ($cap in $caps) {
             $traces["$cap"] = Invoke-Replay $e.take $cap $timeout
