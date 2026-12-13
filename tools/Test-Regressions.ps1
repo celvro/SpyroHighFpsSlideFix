@@ -78,7 +78,7 @@ if ($List) {
 
 $probe = Join-Path $PSScriptRoot 'Invoke-Probe.ps1'
 function Invoke-ProbeCmd([double] $timeout, [string[]] $words) {
-    $out = & $probe -Quiet -Timeout $timeout @words 2>&1 | ForEach-Object { "$_" }
+    $out = & $script:probe -Quiet -Timeout $timeout @words 2>&1 | ForEach-Object { "$_" }
     [pscustomobject]@{ code = $LASTEXITCODE; text = ($out -join "`n").Trim() }
 }
 
@@ -126,14 +126,14 @@ function Sync-Take([string] $take) {
 }
 
 # A probe measurement (tools\regress.lua in the probe): value from "value=<number>".
-function Invoke-Measure($probe, [int] $cap) {
+function Invoke-Measure($spec, [int] $cap) {
     if ($NoReplay) { throw 'probe entries need the game (-NoReplay has nothing to re-read)' }
     $r = Invoke-ProbeCmd 30 @('cap', "$cap")
     if ($r.code -ne 0) { throw "cap $cap failed: $($r.text)" }
     Start-Sleep -Seconds 3 # the frame time settles (and the fixes' frame-time averages with it)
-    $words = @('regress', $probe.measure) + @(([string](Get-Prop $probe 'args' '')) -split '\s+' | Where-Object { $_ })
-    $r = Invoke-ProbeCmd ([double](Get-Prop $probe 'timeout' 120)) $words
-    if ($r.code -ne 0) { return New-CheckResult $null $null $null "regress $($probe.measure) at $cap failed: $($r.text)" }
+    $words = @('regress', $spec.measure) + @(([string](Get-Prop $spec 'args' '')) -split '\s+' | Where-Object { $_ })
+    $r = Invoke-ProbeCmd ([double](Get-Prop $spec 'timeout' 120)) $words
+    if ($r.code -ne 0) { return New-CheckResult $null $null $null "regress $($spec.measure) at $cap failed: $($r.text)" }
     if ($r.text -notmatch 'value=(-?[\d.]+(?:[eE][-+]?\d+)?)') { return New-CheckResult $null $null $null "no value in: $($r.text)" }
     $st = Invoke-ProbeCmd 30 @('state')
     $fps = if ($st.text -match 'fps=([\d.]+)') { $Matches[1] } else { '?' }
@@ -142,23 +142,23 @@ function Invoke-Measure($probe, [int] $cap) {
 
 # One probe entry: the measure at every cap, then each check on each value (probeValue in RegressionMeasures.ps1).
 function Invoke-ProbeEntry($e, [int[]] $caps) {
-    $probe = $e.probe
-    $level = $probe.level
-    $argText = [string](Get-Prop $probe 'args' '')
+    $spec = $e.probe
+    $level = $spec.level
+    $argText = [string](Get-Prop $spec 'args' '')
     if ($argText -match 'take=(LS\d{3}_\d{8}_\d{6})') { Sync-Take $Matches[1]; if (-not $level) { $level = $Matches[1].Substring(0, 5) } }
     if ($level) { Enter-Level $level }
     $values = [ordered]@{}
     foreach ($cap in $caps) {
         # Set-up the measure needs before each run (egg-reset ...), then a fresh load of the level (travel to
         # `fresh` and back) for fights and quest states a probe reset cannot put back.
-        foreach ($c in @(([string](Get-Prop $probe 'before' '')) -split ';' | ForEach-Object { $_.Trim() } | Where-Object { $_ })) {
+        foreach ($c in @(([string](Get-Prop $spec 'before' '')) -split ';' | ForEach-Object { $_.Trim() } | Where-Object { $_ })) {
             $r = Invoke-ProbeCmd 60 @($c -split '\s+')
             Write-Host "  $c -> $($r.text -replace "`n", ' | ')"
             if ($r.code -ne 0) { Add-Row $e.name $cap 'before' (New-CheckResult $null $null $null "$c failed: $($r.text)"); return }
         }
-        $fresh = Get-Prop $probe 'fresh' $null
+        $fresh = Get-Prop $spec 'fresh' $null
         if ($fresh) { Enter-Level $fresh; Enter-Level $level }
-        $v = Invoke-Measure $probe $cap
+        $v = Invoke-Measure $spec $cap
         if ($v -is [hashtable] -and $v.ContainsKey('fps')) {
             $values["$cap"] = $v
             Write-Host "  cap $cap (fps $($v.fps)): $($v.text)"
