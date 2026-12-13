@@ -50,14 +50,15 @@
     },
     {
       "name": "diving-duck",
-      "fix": "npcwalk.lua (FIX_NPC_WALK), any walker: BP_CFS3339_DivingDuck_C (acceleration 100)",
+      "fix": "npcwalk.lua (FIX_NPC_WALK), any walker: BP_CFS3339_DivingDuck_C (acceleration 100, corrected above 40 FPS)",
       "doc": "docs/findings/npc-stalls.md",
       "switch": "FIX_NPC_WALK",
-      "take": "LS305_20261120_010846",
-      "what": "Seashell Shore (3.1 s, a hand take recorded for the sand blocks): a diving duck (acceleration 100) walks off from rest at ~1 s",
-      "harness": { "until": 3.1, "max": 5 },
+      "take": "LS305_20261213_040524",
+      "what": "Seashell Shore (13.1 s, scripted with tools\\tests\\game\\npcwalk_take.ps1: Spyro stands near the ducks): Duck_02 walks off from rest at 1.9 s",
+      "harness": { "until": 2.0, "max": 8, "why": "Spyro stops a walk at ~1.9 s and some 30 FPS runs end it 5-6 units off the recording; the duck starts at 1.9" },
       "checks": [
-        { "kind": "actorStarts", "class": "DivingDuck_C", "until": 3.1, "maxT90": 0.8, "min": 1, "why": "the take sends Duck_03 and/or Duck_06 off at 30 FPS in about 3 runs of 5 (none in the others: ERROR, not exercised); paired with a 30 FPS run that started one, fixed at 225-241 FPS t90 0.64-0.69 (3 runs), unfixed at ~245 FPS no walking duck moved in 3 runs of 3 (npc-stalls.md, 2026-12-13)" }
+        { "kind": "actorT90", "class": "DivingDuck_C", "until": 3.0, "maxSlower": 0.033, "why": "Duck_02 at 1.9 s: t90 0.63 at 30 (5 runs of 5); fixed at 203-240 FPS 0.64-0.65 (2 of 3 runs started at 1.9 s; the third, on an earlier build, at 5.2) (npc-stalls.md, 2026-12-13)" },
+        { "kind": "actorStarts", "class": "DivingDuck_C", "until": 3.0, "maxT90": 0.8, "min": 1, "why": "unfixed at ~206 FPS Duck_02 never moves (0 units in 13 s) where the 30 FPS run of the same request walked it 92 units: actorT90 has no pair then, this fails" }
       ]
     },
     {
