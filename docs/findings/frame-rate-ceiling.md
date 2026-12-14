@@ -291,7 +291,7 @@ So a high-cap test should run in `mode replay` (and `actors=off` unless it needs
 
 The question behind this section: why don't our tests reach 320 FPS? The user expects this CPU to reach 320 everywhere, and has seen 500–600 FPS in uncapped runs of their own. The candidates were Windows (throttling, hybrid cores, focus), the way the window is shown, overlays, engine config caps, neighbours, and the levels themselves.
 
-**Answer: the limit is the game's own work on its game thread, about 3.2–3.5 ms a frame. Every lever outside the game is ruled out.** The measurements below are of Spyro standing at the start of Seashell Shore (LS305), probe in `mode off`, fix mod on:
+**Answer: two limits, depending on the level.**
 
 - **The frame**: 280–310 FPS. Consecutive 5 s windows vary ±5%. The median frame is 3.2–3.6 ms, and 5% of frames take over 5.1 ms.
 - **The threads**: the game thread is 88–99% busy; the render thread takes 1.4–3.0 ms a frame; the GPU is busy ~1 ms.
@@ -300,18 +300,18 @@ The question behind this section: why don't our tests reach 320 FPS? The user ex
   - 0.45–0.5 ms is Windows: mostly `SetEvent` waking other threads, `QueryPerformanceCounter` and the heap.
   - 0.24–0.27 ms is UE4SS (the fix mod plus the probe's command channel), and 0.15 ms PhysX.
   - 14–16% of its samples are waits: for the render thread, and UE4's frame-rate wait.
-- **Every Spyro 1 level presents at 301–320 FPS standing, with the game thread at 2.9–3.1 ms.** The cost barely depends on how many actors are loaded (719 to 2871). The other games are in "Per level" below.
-- **Nothing reached 500–600 FPS.** No level measured here comes near that standing still, uncapped, with the probe off: it would need a frame under 2 ms, and the game thread alone takes ~3 ms.
+- **Every Spyro 1 level presents at 301–320 FPS standing with vsync on**: held by vsync, not by its work. The cost barely depends on how many actors are loaded (719 to 2871). The other games, measured with vsync off, are in "Per level" below.
+- **Nothing reached 500–600 FPS.** The fastest window measured, Stone Hill standing with vsync off, reached 401 FPS with the game thread busy ~2.4 ms a frame. 500–600 would need a frame under 2 ms.
 
 - **Windows' throttling, focus, priority and core choice change nothing.** The game thread already runs on a P-core at 4.79 GHz.
 - **NVIDIA Instant Replay was recording the game the whole time.** It cost ~4%. It is now off.
 - **A covered or hidden game window runs as fast as an uncovered one.** PresentMon just miscounts it: in "Composed: Flip" it misses half or more of the presents.
 - **Graphics barely matter.** The copies' low graphics gain 7%; 1920x1080 gains nothing; the GPU is busy ~1 ms a frame.
 - **No frame cap from the settings is in force at `cap 0`.** Each of these was switched live, and none moved the framerate past the ±5% noise:
-  - the player's `FrameRateLimit` (320) and vsync;
+  - the player's `FrameRateLimit` (320), and vsync in a heavy level (see the next bullet for light ones);
   - the engine's `FixedFrameRate`;
   - frame-rate smoothing, which the pak turns on.
-- **The Steam overlay waits for vblank on the render thread while `r.VSync` is 1.** It spends 9–14% of that thread's time there, but turning vsync off doesn't change the framerate.
+- **The Steam overlay waits for vblank on the render thread while `r.VSync` is 1.** It spends 9–16% of that thread's time there.
 - **The CPU sampler's "os ~1.1 ms" on the game thread was mostly waiting** (`cpu_profile.ps1` counts waits as busy). Real Windows work is ~0.5 ms.
 - **Exclusive tests may now run in a game copy.** Since the coordinator's frozen batch mode, an `-Exclusive` request can land in a copy, with low graphics and composed presents. A framerate measurement meant for the main game should pass `-Main` (new in `Request-GameTest.ps1`).
 
@@ -396,14 +396,14 @@ Instant Replay off. Steps in order:
   - `Measure-FrameTime.ps1` prints the game's own frames (probe `ping`) beside PresentMon's, and flags a composed capture.
   - `level_fps.ps1` takes its FPS from the probe.
 
-### Engine and driver caps: none in force
+### Engine and driver caps: none in force at `cap 0`, except vsync
 
 - **Pak config** (`chunk0\Falcon\Config`):
   - `DefaultEngine.ini`: `bUseFixedFrameRate=True`, `FixedFrameRate=30`, `bSmoothFrameRate=False`.
   - `ConsoleVariables.ini`: `t.MaxFPS=30`.
 - **The user's `GameUserSettings.ini`**: `bUseVSync=True`, `FrameRateLimit=320`.
 - **None of these caps a test.** The probe's `cap 0` sets `t.MaxFPS 0`, and the game then runs past 320: 325 standing here, 348 in Zephyr on 2026-12-12. (`console get` can't read cvars in 4.19, which has no Kismet getter for them.)
-- **The 2026-11-19 driver cap at 3.125 ms is not in force either**: frames go below it.
+- **The 2026-11-19 "driver cap" at 3.125 ms was the player's vsync**: with `r.VSync 1` a light level can't present more than once per 320 Hz refresh. `r.VSync 0` at runtime lifts it; the driver's own settings (global vsync On, G-SYNC on, no Max Frame Rate) don't cap a game that presents with tearing allowed.
 
 ### Where the game thread's time goes
 
