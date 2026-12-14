@@ -188,7 +188,8 @@ end
 -- level, actor location, root and mesh world locations, mesh scale, physics, state. For each whirlwind: its
 -- particle system active/visible, and its Inactive/Saved/InUse flags.
 function exp.props(x, y, z, r)
-    x, y, z, r = x or -2530, y or 296, z or 373, r or 400
+    -- Default: the start of LS224_20261212_210309 in world space (LS224 sits at 300000,-300000).
+    x, y, z, r = x or 297470, y or -299704, z or 373, r or 1500
     local parts = {}
     for _, c in ipairs(FindAllOf("BP_TreasureChest_BASE_C") or {}) do
         if valid(c) then

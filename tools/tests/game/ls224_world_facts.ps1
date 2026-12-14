@@ -19,8 +19,9 @@ P "eval require('tools.worldexp').props()"
 "===== after a short replay (reload, chests respawned)"
 P "replay take=$take cap=30 to=0.3" 120
 P "eval require('tools.worldexp').props()"
-"===== after Begin() on every whirlwind"
-P "eval for _, w in ipairs(FindAllOf('BP_Whirlwind_C') or {}) do w:Begin() end return 'ok'"
+"===== after a second full replay and a short one (does the vase sink further each respawn?)"
+P "replay take=$take cap=30" 120
+P "replay take=$take cap=30 to=0.3" 120
 P "eval require('tools.worldexp').props()"
 "===== UE4SS.log replay lines"
 Select-String -Path (Join-Path $GameDir 'Falcon\Binaries\Win64\ue4ss\UE4SS.log') -Pattern 'replay: chests|PlayerReady|error' |
