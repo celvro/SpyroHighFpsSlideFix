@@ -330,7 +330,10 @@ if ($RefreshPlacements -or -not (Test-File $Placements)) {
     if ((Test-File $exe) -and $roots.Count) {
         $dir = Split-Path -Parent $Placements
         if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Force $dir | Out-Null }
-        $text = & $exe --placements @roots 2>$null
+        # AssetDump prints a summary line on stderr; with 'Stop' Windows PowerShell 5.1 turns that into a
+        # terminating NativeCommandError even through 2>$null, so relax it for this call.
+        $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+        try { $text = & $exe --placements @roots 2>$null } finally { $ErrorActionPreference = $eap }
         if ($LASTEXITCODE -eq 0) { [IO.File]::WriteAllLines($Placements, [string[]]@($text)) }
         else { Write-Warning "AssetDump --placements failed ($LASTEXITCODE): build it with dotnet build tools/AssetDump -c Release -o build/AssetDump" }
     } else { Write-Warning "no AssetDump or no unpacked levels: rows come from the route and the recordings only" }
