@@ -123,6 +123,44 @@ The 2026-12-12 finding that "a game at 30 costs the other nothing" holds for one
 - **Implemented (2026-12-13): `-HighCap` requests** (`Request-GameTest.ps1 -HighCap`). One runs in `main` while the copies keep running ordinary 30 FPS tests: 258–273 FPS next to four copies standing in a level, 300 next to two, but much less next to copies that are working. Proof run (`tools/tests/game/highcap_proof.ps1`, a private coordinator over copies h, e and f): the LS102 take at cap 320 reached **153 and 157 FPS** while the two copies restarted, loaded LS224/LS301 and replayed, against **243 and 247** with the copies idle (`-Alone`, the same copy and take). That is a 37% drop, mostly from level loads. A high-cap request waiting for `main` reserves it, and ordinary requests behind it go to the copies only. So such a test reports the framerate it reached (replays print `fps=`) and judges against it. A bug that only shows above ~200 FPS (Sheila's stall above ~250, the step-edge stall above ~180) stays `-Exclusive`. Frame-time measurements, cap sweeps and video stay `-Exclusive`. The main game's graphics are the player's own and are left alone.
 - **Implemented: copies draw as little as they can.** `New-GameCopy.ps1 -Graphics low` (the default on create; a `-Refresh` keeps the copy's previous choice, stored in `gamecopy.json`; `-Graphics keep` leaves the settings alone), and `Restart-Game.ps1` applies it again before every copy launch, so the live copies get it without a refresh, writes into the copy's own user config: half resolution, and no AA, shadows, post-processing or reflections (`sg.ResolutionQuality 50`, `sg.AntiAliasingQuality`/`ShadowQuality`/`PostProcessQuality`/`TextureQuality` 0, and the menu's `r.*` keys in `Engine.ini` `[SystemSettings]` at their lowest). A copy at 30 then costs the main game less (273 against 258 with four). View distance, effects and foliage keep the player's settings on purpose. Low effects lower the detail mode, which can drop particle effects that regressions count (charge dust, flame lines). A shorter view distance changes which meshes count as rendered, and so which skeletal meshes tick their animation. Graphics settings don't touch gameplay timing otherwise. The live copies `a`–`d` get it with `New-GameCopy.ps1 -Name <x> -Refresh` from the main checkout, while their games are closed. The game honours them from the ini (its menu writes its own keys into `[SystemSettings]` too): the `copy-graphics` run in `docs/ini-tweaks.md` launched a copy with exactly these values and its GPU time fell from 1.17 to 0.47 ms a frame. Setting every group to 0 from the ini (`lowest-graphics`) was no faster on this CPU-bound game.
 
+## Copies beside a high-cap test (2026-12-14)
+
+Question (#1 in `docs/gametest.md`'s ranking): could the copies keep running ordinary 30 FPS tests while a high-cap test runs in main, if they were kept off main's cores? If so, the outcome-judged exclusive tests (tours, regressions, npcwalk, `char_*`) could run `-HighCap`. The copies would then stop standing idle through them, about 170 copy-min per active hour.
+
+**No. Two working copies beside it cost the high-cap game 20–28%, whatever the placement.**
+
+The coordinator switches, all off by default:
+- `-CopyAffinity` and `-CopyPriority` go to every other slot's game, launcher and shipping process.
+- `-HighCapAffinity` and `-HighCapPriority` go to the high-cap test's own game.
+- An affinity is a mask or `P`/`E`; on the i7-12700K, `P` is 0xFFFF (logical 0–15) and `E` is 0xF0000 (16–19).
+- The coordinator applies them within ~2 s of a game starting while the high-cap test runs, and puts every game back on every processor at Normal when it ends.
+- `tools\tests\Test-Coordinator.ps1` checks this in a dry run.
+
+How it was measured: `tools\tests\game\affinity_proof.ps1 -Variant <v>`, an exclusive test.
+- A private coordinator runs over copy h as main (the player's graphics, 1280x720) and copies e and f at low graphics.
+- Main replays `LS102_20261116_233040` at cap 320 eight times, with the probe in `mode replay actors=off`.
+- The copies restart, load and replay six LS224/LS320 takes at 30. The requests are the same in every variant.
+- Vsync is off. The real coordinator's other games stayed frozen throughout.
+
+| Variant | Placement | Main FPS, median (range) of 8 runs | Against alone | Copies' 30 FPS replays reached | Copy load, median |
+|---|---|---|---|---|---|
+| alone | no copies | 279.9 (276.9–283.3) | | | |
+| none | copies working, no placement | 201.4 (180.5–264.9) | −28% | 29.9–30.0 | 44 s |
+| ecores | copies on the E-cores at BelowNormal | 211.1 (202.4–248.6) | −25% | 28.1–30.0 | 54 s |
+| ecores-main | that, plus main on the P-cores at AboveNormal | 224.9 (208.8–269.8) | −20% | 27.6–30.0 | 53 s |
+
+Results are in `build\gametest\done\20261213_2259*_strange-mclean-f0c192\output.txt`. `affinity_proof.ps1 -Analyze <dir>` re-reports a run from `build\multicopy\affinity_<variant>_<stamp>`.
+
+- **Alone, 280 FPS is the LS102 replay's own ceiling on this CPU**, not a harness cost: the frozen-copy prototype below reached 274–285 in the same mode.
+- **Placement wins back at most a third of the loss.** Each run's framerate follows what the copies were doing. Runs with both copies loading the whole time were the slowest: 180–201 FPS unplaced, 209–253 with ecores-main. Runs where they mostly replayed were the fastest: 243–270.
+  - So the loads cost the most, and not as core time alone: on the E-cores they still share the L3 cache, memory and the GPU with main.
+  - Even copies only standing at 30 cost an uncapped main 1–6% (318 → 300 FPS with two, above).
+- **The copies pay too.** Pinned to four E-cores at BelowNormal, their loads take ~54 s instead of ~44 s. Their 30 FPS replays fall to 27.6–29.5 FPS, and a 30 FPS run that doesn't hold 30 is no 30 FPS reference.
+- **What follows.** An outcome-judged test at a high cap must reach the level's own ceiling, so this is a no-go for anything judged at 320.
+  - Such tests stay `-Exclusive`, where frozen batch mode already keeps their loads off the critical path.
+  - The switches stay in the coordinator, off by default, for re-measuring on other hardware.
+  - `-HighCap` (copies working, no placement) stays for tests that report the framerate they reached and judge against it. With the probe in `mode replay actors=off` that framerate is ~200 FPS here, against 153–157 in full mode.
+
 ## Frozen copies (prototype, 2026-12-13)
 
 The idea: load several copies at once while nothing is being measured, freeze every copy that is waiting (the whole process, `NtSuspendProcess`), then thaw one at a time and run its test. It gets the machine to itself, and no restart or level load sits in front of it. `tools/tests/game/freeze_proto.ps1` (exclusive; copies h, e and f; main waiting at 30):

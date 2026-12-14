@@ -41,3 +41,101 @@ Files: `build\gametest\queue\`, `running\`, `done\<id>\` (`result.json`, `output
 ## Keep tests short
 
 A test holds its game for its whole run, and an exclusive one holds every game, so the queue behind it waits. Queue one focused check per request (a replay or two, one measurement), not a batch that idles at the title screen or waits on something else; split long work into several requests so others' tests interleave. Use `-Exclusive` only when the framerate must not be shared (frame-time measurements, cap sweeps, video capture), and keep those shortest. A test that needs a high framerate but not frame-time precision (a replay at 320 judged by where things end up) is queued with `-HighCap`: it runs in `main` while the copies keep running ordinary tests, one high-cap test at a time, and its framerate drops while the copies restart and load levels: a Stone Hill replay at 320 reached 153–157 FPS next to two busy copies against 243–247 alone (2026-12-13). So it must report the framerate it reached (replays print `fps=`) and judge against that, and a bug that only shows above ~200 FPS stays `-Exclusive` (`docs/multicopy.md`). The coordinator enforces it: a script is stopped after `-MaxTimeout` (600 s) or, exclusive, `-MaxExclusiveTimeout` (420 s), whatever `-Timeout` the request asked for.
+
+## Throughput (2026-12-13)
+
+How much testing the coordinator gets done, and where the rest of the time goes: `tools\Get-TestThroughput.ps1` reads every `done\<id>\result.json` (about 2 s for 400 results; self-test `tools\tests\Test-TestThroughput.ps1`).
+
+```powershell
+.\tools\Get-TestThroughput.ps1 -From '2026-12-13 18:43' -Split '2026-12-13 21:54' -Opportunities
+.\tools\Get-TestThroughput.ps1 -Hourly
+```
+
+- **Active hours.** Every per-hour figure is per hour with a request queued or running. Stretches of 5 min or more where requests waited but no slot ran anything (coordinator stopped or paused) are left out.
+- **Figures.**
+  - script busy share and script-seconds per hour;
+  - tests per hour by kind;
+  - load (start to script, minus any frozen wait) per slot type;
+  - the gap between back-to-back exclusive scripts;
+  - queue waits;
+  - slot-minutes lost to crashed, hung, error and timeout results;
+  - **blocked copy-minutes**: a copy slot standing idle while an ordinary request waited, split into time during an exclusive script (copies must be idle then) and other time.
+  - **idle copy-minutes, queue non-empty**: a copy slot standing idle while any request waited, same split. The part outside exclusive scripts is what scheduling alone could win back.
+- **Requests without a result yet.** Requests still in `queue\` or `running\` count as waiting, or as holding their slot, up to now (`-NoPending` leaves them out). Without that, a period that ends now looks unblocked while requests in it are still waiting. Copies come from `-Copies`, else the copies the period's tests ran in, the `coordinatorSlots` their results name, and the running coordinator's.
+- **Opportunities.** `-Opportunities` adds back-to-back same-checkout pairs (a game that could have been reused), exclusive tests by worker, repeated scripts and the failures.
+- **More detail from 2026-12-13.** `result.json` now also records the request's `arguments`, `level`, `priority` and `main`.
+
+Today's history (active hours; four copies, a–d; the first three periods read at 23:18, the last at 00:59, with the requests still queued counted; the coordinator stalled 23:33–23:38 on a heartbeat write, fixed in 67bcc3c, and that window is left out):
+
+| | 18:43–21:54 (before frozen batch mode) | 21:54–22:49 (batch mode) | 22:49–23:12 (Steam release fix, e2f04d0) | 23:38–00:59 (head-of-line fixes 1afb9c5 and 7bb376e, Spyro 2 intro skip d1784f7) |
+|---|---|---|---|---|
+| Tests | 92 in 3.0 h | 27 in 0.9 h | 5 in 0.4 h | 25 in 1.4 h |
+| Script busy | 66% | 69% | 77% | 79% |
+| Script-seconds per hour | 2492 | 2710 | 2789 | 3029 |
+| Tests per hour (ordinary / high cap / exclusive) | 30.3 (5.9 / 0.7 / 23.7) | 29.2 (10.8 / 1.1 / 17.3) | 13.1 (0 / 0 / 13.1) | 18.5 (5.2 / 1.5 / 11.8) |
+| Load, main (median) | 33 s | 61 s (Steam wait, fixed in 7cc0419: the close phase went from 31 s to 4–7 s) | 42 s | 54 s (copies 48 s) |
+| Exclusive back-to-back gap (median) | 34 s | 68 s | 50 s | 58 s |
+| Ordinary queue wait, median | 42 min | 55 min | (none started) | 13 min |
+| Copies idle while ordinary requests waited (blocked) | 570 copy-min (360 during exclusive scripts), **188 per hour** | 164 copy-min (97), **177 per hour** | 69 copy-min (53), **180 per hour** | 238 copy-min (167), **175 per hour** |
+| Copies idle while anything was queued, per hour (outside exclusive scripts) | 228 (89) | 210 (85) | 240 (54) | 182 (54) |
+| Lost to crashes, hangs, errors, timeouts | 2.9 slot-min (2 crashes) | 0 | 16.4 machine-min (2 timeouts) | 8.8 machine-min (1 timeout, `char_sheila.ps1` at 410 s) |
+
+What the numbers say:
+- **Three quarters of the tests are exclusive.** 86 of the 88 before batch mode ran in main, one after another. Their loads sit on the critical path, and the copies stand idle the whole time.
+- **The largest loss is head-of-line blocking.** Ordinary requests wait behind exclusive ones (often a priority-300 stream), while the copies are free. Batch mode did not change it: three ordinary `char_*` requests queued at 22:01–22:06 were still waiting at 23:18. About two thirds of the idle copy-minutes fall during exclusive scripts, when the copies must be idle anyway. The rest, 54–89 copy-min per hour, is lost between and around them: loads, and requests that can only use main.
+- **After main's head-of-line fixes (23:38–00:59), ordinary requests wait a median 13 min instead of 42–55.**
+  - The copies stand idle as much as before: 175 blocked copy-min per hour, 70% of it during exclusive scripts. Those stay exclusive, because #1 below is a no-go.
+  - Of the 16 exclusive tests in the period, all 16 loaded ahead (frozen wait median 37 s) and 7 ran in a copy.
+  - Script busy rose to 79%.
+- **Long exclusive scripts lose everything at the cap.** Two `level_fps.ps1` sweeps were stopped at the 420 s exclusive cap after measuring 8 and 12 levels (~40 s a level, 127 s for one that would not settle). That cost 16.4 machine-min, and no rows were kept, because the script writes `results.jsonl` only after its loop. Remedies: at most ~6 levels per request, or a script that writes each row as it is measured.
+- **Failures cost little otherwise.** Most `failed` results are genuine fix-off A/B outcomes. Of the quick ones (script under 30 s), most are short regression entries, not broken harnesses.
+- **Game reuse.** 32 of the 122 tests (26%) started within 120 s of a test from the same checkout ending. Their loads add up to 25 slot-min, 22 of them exclusive.
+
+Ideas ranked by projected time saved per active hour:
+
+| # | Idea | Projected saving | Status |
+|---|---|---|---|
+| 1 | While a `-HighCap` test runs, put the copies on the E-cores at low priority, so outcome-judged exclusive tests (tours, regressions, npcwalk, char_*: ~70% of exclusive script time) can run `-HighCap` while the copies keep working | up to ~130 of the 188 idle copy-min/h, if the high-cap game keeps its framerate | **measured 2026-12-14: no-go.** Beside two working copies the LS102 replay at 320 reached 201 FPS unplaced, 211 with the copies on the E-cores, and 225 with main also on the P-cores, against 280 alone. The copies' own 30 FPS replays fell to 27.6 FPS (`docs/multicopy.md`, "Copies beside a high-cap test"). The switches stay, off by default |
+| 2 | A second "main-class" copy (player's graphics, main's window) for `-Main` tests | Loads never overlap an exclusive script, so main-class slots load two at a time and halve the gap: ~20 s per `-Main` test, ~5 min/h during a `-Main` stream | **measured 2026-12-14: the copy does not meet the framerate-limit session's conditions.** It presents through the legacy blt path ("Composed: Copy with GPU GDI") where main is upgraded to Independent Flip. It runs ~3% slower with vsync on and matches within noise with vsync off. Not built ("Main-class copy A/B" below) |
+| 3 | Reuse a loaded game (same checkout, same deploy, the test opts in) | ~4–5 machine-min/h (26% of tests, ~75% of their load) | not built: state leaks (probe mode, cap, cvars, one UE4SS.log for several tests) |
+| 4 | Let ordinary requests run ahead of a high-priority exclusive stream | none (it moves time from exclusive to ordinary tests) | a policy choice |
+| 5 | Fail-fast, caching 30 FPS runs, shortest job first, grouping by level, more load trimming | under 2 min/h each (regression scripts take 4–20 s, so loads dominate; SJF only moves latency) | not built |
+
+### Main-class copy A/B (2026-12-14)
+
+Question (#2 above): can a copy with the player's settings and main's window measure what main measures? Then `-Main` framerate tests could also run there, and two of them load at once. The framerate-limit session named the conditions:
+- the Steam overlay loaded;
+- the player's `GameUserSettings.ini` and graphics;
+- main's client size, uncovered, in "Hardware: Independent Flip";
+- PresentMon by process id.
+
+`tools\tests\game\maincopy_ab.ps1` (`-Exclusive -Main`, five requests) builds the copy and measures it:
+- It makes copy g at main's live window rectangle with `-Graphics keep`, and copies the player's `bUseVSync`, `FrameRateLimit`, `bUseDynamicResolution`, `[ScalabilityGroups]` and Engine.ini `[SystemSettings]` into its config.
+- It checks the conditions and runs that session's own checks in main and in the copy in turn, the other game standing at cap 30:
+  - `vsync_check.ps1`: seven windows in LS102, each taking about 3 s;
+  - `level_fps.ps1 -Levels LS305`: three rounds.
+
+| Request | Check | copy/main FPS, mean (range over windows) |
+|---|---|---|
+| `20261213_232310_647` | vsync off, main first | 1.045 (0.991–1.113) |
+| `_772` | vsync off, copy first | 0.961 (0.926–0.997) |
+| `_843` | vsync on, main first | 0.984 (0.951–1.044) |
+| `_918` | vsync on, copy first | 0.961 (0.948–0.978) |
+| `_992` | LS305, vsync off, 3 rounds | 0.978 (rounds 0.965, 0.943, 1.030) |
+
+- **Conditions met:**
+  - the overlay is loaded in both;
+  - the client size is the same (640x480);
+  - all 32 settings keys match;
+  - the vsync state held in every window of both games (every present at the expected `SyncInterval`).
+- **Not met: the present mode, in every window of every run.** Main is "Hardware: Independent Flip" with vsync off and "Hardware Composed: Independent Flip" with it on. The copy is always "Composed: Copy with GPU GDI", the legacy blt model presented through DWM, even while topmost and uncovered. Every copy has always presented that way (`docs/findings/frame-rate-ceiling.md`).
+  - **Likely cause, untested:** Windows' game list (`HKCU\System\GameConfigStore\Children`) matches only main's exe path (`MatchedExeFullPath`, a `TitleId`). A copy's exe under `C:\SpyroCopies` is not on it, so Windows does not upgrade its windowed blt swap chain to flip.
+  - Nothing in `HKCU\Software\Microsoft\DirectX\UserGpuPreferences` sets the upgrade for either path.
+- **The framerate, vsync off: the same within run variance.** The game that runs second is ~4% faster in both orders. Averaged over the two orders, copy/main is 1.003, and LS305 gives 0.978.
+- **The framerate, vsync on: the copy is ~3% slower.** It is 0.973 over both orders, and lower in 13 of the 14 windows.
+- **What follows.** A main-class copy is not main for anything about vsync, frame pacing or the present path, which is what most `-Main` framerate tests are about. The saving was ~5 min/h, so #2 is not built.
+  - It might become equivalent if Windows treated the copy's exe as a game: the "Optimizations for windowed games" switch under Settings > System > Display > Graphics, for `C:\SpyroCopies\g\Falcon\Binaries\Win64\Spyro-Win64-Shipping.exe`. That is a Windows setting, so it is the user's call; then rerun the A/B.
+- **Unexplained, not reproduced.** In the first request, main's `GameUserSettings.ini` was rewritten during the test from 640x480 windowed to 1920x1080 fullscreen (`ResolutionSize`, `FullscreenMode`, `PreferredFullscreenMode`). The coordinator restored it.
+  - Nothing in the script writes that file.
+  - Steam's remote storage for the game holds only the save.
+  - The other four requests compared the file after each step (making the copy, starting it, each run, closing it) and saw no write.

@@ -106,7 +106,18 @@ param(
     [int] $PreloadMax = 4,
     [int] $MaxPreloadWait = 3600,
     # Internal (child): load the request's game, report ready, and wait to be thawed before running the script.
-    [switch] $Preload
+    [switch] $Preload,
+    # CPU placement while a -HighCap test runs (docs/multicopy.md, "Copies beside a high-cap test"): the other slots'
+    # games get -CopyAffinity and -CopyPriority, the high-cap test's own game -HighCapAffinity and -HighCapPriority, so
+    # the copies' 30 FPS tests and level loads stay off the cores the measured game runs on. An affinity is a
+    # logical-processor mask (0xF0000) or P / E (this CPU's performance or efficiency cores); a priority is a
+    # ProcessPriorityClass (Idle, BelowNormal, Normal, AboveNormal). Empty leaves it alone. When no high-cap test
+    # runs, every game is put back on every processor at Normal. Measured 2026-12-14: it does not keep the high-cap
+    # game's framerate (LS102 at 320: 225 FPS beside two working copies at best, 280 alone), so it is off by default.
+    [string] $CopyAffinity = '',
+    [string] $CopyPriority = '',
+    [string] $HighCapAffinity = '',
+    [string] $HighCapPriority = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -449,8 +460,12 @@ function Invoke-Request($request) {
         # UE4SS starts its log over each launch, so this is the whole launch the test ran in.
         try { Copy-Item -LiteralPath $ue4ssLog (Join-Path $doneDir 'ue4ss.log') } catch { }
     }
+    # Every slot the coordinator had (tools\Get-TestThroughput.ps1 counts idle copies from it).
+    $coordSlots = try { @((Get-GameTestCoordinator).slots | ForEach-Object { $_.name }) } catch { @() }
     Write-JsonAtomic (Join-Path $doneDir 'result.json') ([ordered]@{
         id = $id; worker = $request.worker; checkout = $request.checkout; script = $request.script
+        arguments = @($request.arguments); level = $request.level; priority = $request.priority; main = [bool] $request.main
+        coordinatorSlots = $coordSlots
         status = $status; exitCode = $exitCode; note = $note
         slot = $SlotName; gameDir = $GameDir; exclusive = [bool] $request.exclusive; highCap = [bool] $request.highCap; deployed = $deployed
         started = $started.ToString('o'); seconds = [math]::Round(((Get-Date) - $started).TotalSeconds, 1)
@@ -481,7 +496,7 @@ if ($existing -and $existing.pid -ne $PID) { throw "Another coordinator is runni
 function New-Slot([string] $name, [string] $dir) {
     [pscustomobject]@{ name = $name; gameDir = $dir; proc = $null; request = $null; runningFile = $null; started = $null
         deployed = $null; gameOpen = $true; phase = 'idle'; preload = $false; frozen = $false; frozenPids = @(); goAt = $null; readyAt = $null; order = 0
-        priority = 0; basePriority = 0 }
+        priority = 0; basePriority = 0; placement = 'default'; placedPids = '' }
 }
 
 # Slots: the game this was started for (the install, or SPYRO_GAME_DIR), then each copy.
@@ -514,7 +529,7 @@ function Update-Heartbeat {
     Write-JsonAtomic (Get-GameTestPath 'coordinator.json') ([ordered]@{
         pid = $PID; processStart = $myStart; code = $myCode; loaded = $myLoaded; state = $state.state
         current = $(if ($main.request) { $main.request.id } else { $null })
-        slots = @($slots | ForEach-Object { [ordered]@{ name = $_.name; gameDir = $_.gameDir; current = $(if ($_.request) { $_.request.id } else { $null }); exclusive = [bool]($_.request -and $_.request.exclusive); highCap = [bool]($_.request -and $_.request.highCap); phase = $_.phase; frozen = [bool] $_.frozen } })
+        slots = @($slots | ForEach-Object { [ordered]@{ name = $_.name; gameDir = $_.gameDir; current = $(if ($_.request) { $_.request.id } else { $null }); exclusive = [bool]($_.request -and $_.request.exclusive); highCap = [bool]($_.request -and $_.request.highCap); phase = $_.phase; frozen = [bool] $_.frozen; placement = $_.placement } })
         updated = (Get-Date -Format o); dryRun = [bool] $DryRun
     })
     } catch { Write-Warning "heartbeat not written: $_" }
@@ -570,6 +585,84 @@ function Resume-SlotGame($slot) {
     Log "thawed the game in slot $($slot.name)"
     Update-Heartbeat
 }
+# ---- CPU placement beside a high-cap test (-CopyAffinity, -CopyPriority, -HighCapAffinity, -HighCapPriority) ----
+# A logical-processor mask from 0x..., a number, or P / E: this CPU's performance or efficiency cores (on the
+# i7-12700K, P = 0xFFFF, logical 0-15, and E = 0xF0000, logical 16-19). $null for '' (leave alone).
+function Get-CoreMask([string] $spec) {
+    if (-not $spec) { return $null }
+    if ($spec -match '^0x([0-9a-f]+)$') { return [Convert]::ToInt64($Matches[1], 16) }
+    if ($spec -match '^\d+$') { return [int64] $spec }
+    if ($spec -notin 'P', 'E') { throw "Bad affinity '$spec': a mask (0xF0000) or P / E." }
+    if (-not ('GameTestCpu' -as [type])) {
+        Add-Type -TypeDefinition @"
+using System; using System.Runtime.InteropServices;
+public static class GameTestCpu {
+    [DllImport("kernel32.dll", SetLastError = true)] static extern bool GetLogicalProcessorInformationEx(int rel, IntPtr buf, ref int len);
+    // The mask of the cores with the highest (performance) or lowest (efficiency) EfficiencyClass.
+    public static long Mask(bool performance) {
+        int len = 0; GetLogicalProcessorInformationEx(0, IntPtr.Zero, ref len);
+        IntPtr buf = Marshal.AllocHGlobal(len);
+        try {
+            if (!GetLogicalProcessorInformationEx(0, buf, ref len)) return 0;
+            int best = performance ? -1 : 256; long mask = 0;
+            for (int off = 0; off < len; ) {
+                IntPtr p = new IntPtr(buf.ToInt64() + off);
+                int rel = Marshal.ReadInt32(p), size = Marshal.ReadInt32(p, 4);
+                if (rel == 0) {   // RelationProcessorCore: Flags, EfficiencyClass, Reserved[20], GroupCount, GroupMask[0]
+                    int eff = Marshal.ReadByte(p, 9); long m = Marshal.ReadInt64(p, 32);
+                    if (eff == best) mask |= m;
+                    else if (performance ? eff > best : eff < best) { best = eff; mask = m; }
+                }
+                off += size;
+            }
+            return mask;
+        } finally { Marshal.FreeHGlobal(buf); }
+    }
+}
+"@
+    }
+    $m = [GameTestCpu]::Mask($spec -eq 'P')
+    if (-not $m) { throw "Could not read this CPU's $spec cores." }
+    return $m
+}
+$allCpus = [int64]([Math]::Pow(2, [Environment]::ProcessorCount) - 1)
+$placementOn = [bool]($CopyAffinity -or $CopyPriority -or $HighCapAffinity -or $HighCapPriority)
+$placements = @{
+    default = @{ mask = $allCpus; priority = 'Normal' }
+    copy    = @{ mask = (Get-CoreMask $CopyAffinity); priority = $CopyPriority }
+    highcap = @{ mask = (Get-CoreMask $HighCapAffinity); priority = $HighCapPriority }
+}
+# Puts a slot's game processes in a placement (default, copy or highcap), once per set of processes: a game
+# relaunched under a placement is picked up on the next poll. A frozen game takes it too.
+function Set-SlotPlacement($slot, [string] $name) {
+    if ($DryRun) {
+        if ($slot.placement -ne $name) { Log "placement: slot $($slot.name) -> $name"; $slot.placement = $name; Update-Heartbeat }
+        return
+    }
+    $procs = @(Get-GameProcesses -Dir $slot.gameDir)
+    $pids = ($procs | ForEach-Object Id | Sort-Object) -join ','
+    if ($slot.placement -eq $name -and ($name -eq 'default' -or $slot.placedPids -eq $pids)) { return }
+    $want = $placements[$name]
+    foreach ($p in $procs) {
+        try { if ($want.mask) { $p.ProcessorAffinity = [IntPtr] $want.mask } } catch { Log "  placement: affinity of pid $($p.Id) failed: $_" }
+        try { if ($want.priority) { $p.PriorityClass = $want.priority } } catch { Log "  placement: priority of pid $($p.Id) failed: $_" }
+    }
+    if ($procs.Count -and ($slot.placement -ne $name -or $slot.placedPids -ne $pids)) {
+        Log ("placement: slot {0} -> {1} (affinity 0x{2:X}, {3}; pids {4})" -f $slot.name, $name, $(if ($want.mask) { $want.mask } else { 0 }), $(if ($want.priority) { $want.priority } else { 'priority unchanged' }), $pids)
+    }
+    $slot.placement = $name; $slot.placedPids = $pids
+    Update-Heartbeat
+}
+# While a high-cap test runs, its game gets the highcap placement and every other slot's the copy one.
+function Update-Placements {
+    if (-not $placementOn) { return }
+    $hc = @($slots | Where-Object { $_.proc -and $_.request.highCap -and $_.phase -eq 'running' })
+    foreach ($s in $slots) {
+        $name = if (-not $hc.Count) { 'default' } elseif ($hc -contains $s) { 'highcap' } else { 'copy' }
+        Set-SlotPlacement $s $name
+    }
+}
+
 # Must this request run in main? Video (OBS can't tell the games apart), tools that find the game by process
 # name, and Request-GameTest.ps1 -Main.
 function Test-NeedsMain($request) {
@@ -830,6 +923,7 @@ try {
             }
         }
 
+        try { Update-Placements } catch { Log "placement failed: $_" }
         $busy = @($slots | Where-Object { $_.proc })
         $queued = @(Get-ChildItem (Get-GameTestPath 'queue') -Filter *.json -ErrorAction SilentlyContinue).Count
         $state.state = if ($busy.Count) { 'testing' } elseif ($paused) { 'paused' } else { 'idle' }
@@ -856,6 +950,7 @@ try {
         if ($slot.proc -and -not $slot.proc.HasExited) { & taskkill.exe /T /F /PID $slot.proc.Id | Out-Null }
         # Nothing is left suspended: a frozen game would sit there forever.
         try { Resume-SlotGame $slot } catch { }
+        if ($placementOn) { try { Set-SlotPlacement $slot 'default' } catch { } }
     }
     Remove-Item -LiteralPath (Get-GameTestPath 'coordinator.json') -ErrorAction SilentlyContinue
     Log 'coordinator stopped'
