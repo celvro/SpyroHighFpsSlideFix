@@ -522,6 +522,7 @@ The coordinator was proved with `tools/tests/game/vsync_check.ps1` at LS102, thr
 
 `tools/tests/game/level_fps.ps1`, queued `-Exclusive -Main` with vsync off, in chunks of up to 12 levels per launch (2026-12-13/14).
 - **Per level:** travel there, then the probe's `settle`, `mode off`, `cap 0` and `r.VSync 0`. After 1.5 s, measure 4 s standing at the level's start.
+- **Probe mode:** every window here, and in `level_cost.ps1` and `os_time.ps1` below, ran with the probe in `mode off` (only its command channel). The ~0.8 ms that `mode full` adds to the game thread is in none of these numbers; a test in `mode full` would read lower. The fix mod was on, all 24 fixes.
 - **Columns:** FPS from the probe's frame counter; game-thread and render-thread CPU per frame from the threads' CPU times; CPUBusy and GPUBusy from PresentMon; the actor and component counts, taken after the window.
 - **Order:** each game is sorted by CPUBusy.
 - **"Bound by"** names the thread more than 0.25 ms busier per frame.
