@@ -99,6 +99,7 @@ local cmd = require("lib.cmd")
 local controller = require("lib.controller")
 -- How much of sample() runs: config.MODE, or `mode full|replay|off` through cmd.txt (lib/mode.lua).
 local mode = require("lib.mode")
+local akmute = require("lib.akmute")
 
 -- Which trackers run is config.lua, because each one costs frame time on the game thread (see the
 -- comments there). A tracker that is off is still loaded, so its constants still read as themselves
@@ -399,6 +400,8 @@ NotifyOnNewObject("/Script/Engine.ParticleSystemComponent", function(object)
     flames.onNewComponent(object)
 end)
 NotifyOnNewObject("/Script/Engine.AudioComponent", animtest.onNewAudio)
+-- Test-only Wwise tick switch (`mode ... ak=off`, lib/akmute.lua); the callback returns at once while it is off.
+NotifyOnNewObject(akmute.CLASS, akmute.onNew)
 -- One notification per class, fanned out: the trackers that want every character share a callback.
 -- It fires on every character the game constructs, so it is only registered when one of them is on.
 -- (The startup crashes while this was being written were two unrelated pak mods, not a second
@@ -433,6 +436,7 @@ end
 quicksave.load()
 
 LoopInGameThreadAfterFrames(1, function()
+    pcall(akmute.update)
     local ok, err = pcall(sample)
     if not ok and not state.errorLogged then
         state.errorLogged = true
@@ -458,9 +462,13 @@ cmd.register("mode", function(_, args)
         if args.actors ~= "on" and args.actors ~= "off" then return "error", "actors=on|off" end
         config.REPLAY_ACTORS = args.actors == "on"
     end
+    -- ak=on|off: Wwise component ticks (lib/akmute.lua), test-only; mode full always puts them back.
+    if args.ak and args.ak ~= "on" and args.ak ~= "off" then return "error", "ak=on|off" end
+    local akChanged = 0
+    if args.ak then akChanged = akmute.set(args.ak == "off") end
     local actorsText = " actors=" .. (config.REPLAY_ACTORS and "on" or "off")
     local name = args[1]
-    if not name then return "ok", "mode " .. mode.get() .. actorsText end
+    if not name then return "ok", "mode " .. mode.get() .. actorsText .. " ak=" .. (akmute.on() and "off" or "on") .. (akChanged > 0 and (" (" .. akChanged .. " changed)") or "") end
     name = name:lower()
     -- (The montage sweep, tools/animtest.lua, has no running() to ask: don't switch during one.)
     if name ~= "full" and (worldtour.running() or scansweep.running() or minigame.running()) then
@@ -470,8 +478,9 @@ cmd.register("mode", function(_, args)
     if not ok then return "error", why end
     -- The previous row may be a cut-down one, which full's row.build and trackers must not compare against.
     state.prevRow = nil
-    return "ok", "mode " .. name .. actorsText
-end, { help = "mode [full|replay|off] [actors=on|off] - how much of the probe runs each frame (lib/mode.lua), and whether replays trace the other characters (REPLAY_ACTORS); no argument: the current ones" })
+    if name == "full" and not args.ak and akmute.on() then akChanged = akmute.set(false) end
+    return "ok", "mode " .. name .. actorsText .. " ak=" .. (akmute.on() and "off" or "on") .. (akChanged > 0 and (" (" .. akChanged .. " changed)") or "")
+end, { help = "mode [full|replay|off] [actors=on|off] [ak=on|off] - how much of the probe runs each frame (lib/mode.lua), and whether replays trace the other characters (REPLAY_ACTORS), and (test-only) whether Wwise components tick; no argument: the current ones" })
 
 if config.TRACE then
     log("writing %s", paths.trace)
