@@ -144,6 +144,21 @@ contact sheet beside it (`.sheet.jpg`):
 The fix-off clip ran from a scratch checkout of this branch with `FIX_SPARX_SHOT_RATE = false`. At 854x480 the
 difference shows as tighter spacing between the bolts in the fix-off clip (63 units apart against 83).
 
+Why the 320-cap clips fell short (both: main game alone, `-Exclusive` with the copies' games closed, vsync off,
+the main game's own graphics settings, probe `mode replay actors=off`, OBS recording, other processes 2.5–2.7% of
+the machine with OBS the largest at 0.6–0.8%):
+
+- 320 cap, fix on, 230 FPS: the last of six runs in one game session (Sweeper and Rocket pickups at 30 and 320
+  before it). The same script in the same game without OBS just before reached 253 and 254, so OBS cost ~23 FPS here.
+- 320 cap, fix off, 280 FPS: the first run in a fresh game. The same fire script without OBS reached 254–256 FPS
+  late in a session, after four full-script runs (fix off, 00:42; fix on 241–266, 00:43). So a fresh game most likely
+  runs this script faster (not measured head to head), and OBS costs less than that difference.
+- The fix itself costs nothing measurable. Fix off against fix on, no OBS, same script and conditions: full
+  script 298 / 286 FPS against 287 / 301; held fire 254–256 against 241–266 and 253–254. `sparxshot.lua` reads five
+  floats a frame and writes only when the smoothed delay moves by more than 0.5 ms.
+- The 320 cap itself is not reached in LS309 with the probe loaded, OBS or not (286–301 FPS at best, see
+  Framerate above).
+
 ## Not covered
 
 - The other three Sparx levels. They use the same component; Starfish Reef has its own Blueprint
