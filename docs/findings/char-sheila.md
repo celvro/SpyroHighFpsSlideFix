@@ -35,7 +35,7 @@ Run `20261214_032039_167` (vsync off): copy a, cap 30 at 30.0 FPS, cap 320 at 31
 | Double jump: vz the second jump sets, height it adds | 286.9, 56.0 | 286.9, 55.1 | matches |
 | Stomp: hover, fall acceleration | 0.333 s, 2572.5 | 0.32 s, 2572 | matches (the landing speed only follows the hover height) |
 | Running jump: length | 212.3 | 200.3 / 202.4 | follows the held jump (taken off with the jump held) |
-| Kick: walking speed while it lasts, length | 204.75 (0.65 × 315), 0.700 s | 204.75, 0.623–0.628 s | **lasts 0.075 s (11%) longer at 30**: phase timers end on whole frames (Kick, below) |
+| Kick: walking speed while it lasts, length | 204.75 (0.65 × 315), 0.700 s | 204.75, 0.650 s unfixed, 0.700 fixed | **fixed** (`FIX_SUBCHAR_MELEE`): phase timers ended on whole frames at 30 (Kick, below) |
 
 ### Braking
 
@@ -64,14 +64,29 @@ The kick is `m_melee`'s one attack (`Kick`: `m_timeMax` = 0.05, 0.2, 0.25, 0.15 
 | held at 204.75 for (s) | 0.700 | 0.623–0.628 |
 | distance 0.5 to 1.25 s | 157.25 | 153.9–155.1 |
 
-The start is the three-frame input latency (0.1 s at 30, 0.009 at 320) plus a frame. The length is the four phase timers (0.65 s in all), each ending on the first frame at or past its time. At 30 FPS that rounds each phase up to whole frames, 2 + 6 + 8 + 5 = 21 frames = 0.700 s, while at 320 the phases end within 3 ms of their times. So a kick at 30 FPS holds her slowed 0.075 s (11%) longer, and the hit window inside it starts at 0.067 s instead of 0.05. The Shift and mouse kicks match each other at both caps. Not fixed: it is small and it is a feel difference, not a reach one.
+The start is the three-frame input latency (0.1 s at 30, 0.009 at 320) plus a frame. The length is the four phase timers (0.65 s in all), each ending on the first frame at or past its time. At 30 FPS that rounds each phase up to whole frames, 2 + 6 + 8 + 5 = 21 frames = 0.700 s, while at 320 the phases end within 3 ms of their times. So unfixed, a kick at 30 FPS holds her slowed 0.050 s longer (0.700 against 0.650; the plateau figures above read 0.075 because at 320 the plateau starts after a short braking ramp), and the hit window inside it starts at 0.067 s instead of 0.05. The Shift and mouse kicks match each other at every cap. The 0.133 against 0.035 s start is input latency and is left alone.
 
-In the two runs that did cap 30 first (`20261214_075018_662`, `20261214_075658_434`), the mouse kick did nothing at 30, every pass, and then kicked at 320. With 320 first, it kicked at both. That points to the posted mouse message, not the framerate, and was not looked into further. The run that first did nothing standing with Shift used VK 0x10.
+**Fixed: `FIX_SUBCHAR_MELEE`** (`fixes/submelee.lua`). Above 30 FPS, every frame, each phase length of each of the pawn's `m_melee.m_attacks` is set so that the phase ends within half a frame of its 30 FPS end. The frame counts come from the cumulative 30 FPS boundaries, round(C_i / dt) − round(C_(i−1) / dt), so the half-frame errors do not add up over four phases. At 30 FPS or slower, and when the pawn changes, the original lengths go back. The same code runs Bentley's club (`Melee/Spin` 0.633 s at 30 against 0.604 at 320, `docs/findings/char-bentley.md`), so the fix covers any SP3 sub-character with melee attacks, but only Sheila's kick was measured with it. `lua tools\tests\submelee_test.lua` runs the real module against a model of the native timers. From 40 FPS up, every phase starts and the attack ends within a frame of 30 FPS (0.700 at 60, 120, 240, 320 and 500). At 31–33 FPS it is never further off than the engine alone.
+
+The kick is measured from the frame her speed drops to the frame it ends. That last frame is one engine braking frame with no acceleration, at every cap (see below). Moves `walkkick3` (Left Shift) and `walkkicklmb3` (mouse), kicked at 0.4 s, 3 each. Run order 320, 120, 30 (the mouse quirk below); vsync off; `mode replay actors=off`:
+
+| kick length (s) | 30 FPS | 120 FPS | 320 FPS |
+|---|---:|---:|---:|
+| fix on (`20261214_081538_938`, 120 at 119.9–120.0, 320 at 318.6–319.8) | 0.700 | 0.700 | 0.698–0.703 |
+| fix off (`20261214_081539_360`, branch `claude/sheila-melee-fixoff`, never merged; 320 at 319.6–319.8) | 0.700 | 0.650 | 0.650–0.655 |
+
+Regression: `subchar-melee` in `tools/regressions.json` is a script entry (`tools/tests/game/char_sheila.ps1 -Only walkkick3 -Passes 3 -Regression`). Script entries need `Test-Regressions.ps1` from Agent 9's branch (`claude/happy-bhaskara-0ffb9c`), not yet on main. On the runs above its lines read fix on `120 kickLength +0.0000 PASS`, `320 +0.0002 PASS` (limit a frame at the cap plus 0.001 s: 0.0093 and 0.0041), and fix off `120 -0.0500 FAIL`, `320 -0.0498 FAIL`.
+
+Clips (`-Video`, alone in the main game, `walkkick3` once, 854x480, contact sheet beside each), in `build\gametest\done\`: fix on `20261214_082121_804_happy-dijkstra-9e08a4\sheila_cap320.mp4` (kick 0.699 s) and `sheila_cap30.mp4` (0.700), fix off `20261214_082122_216_sheila-melee-fixoff\sheila_cap320.mp4` (0.650). The 0.05 s is a few frames of the kick pose at this size: the regression line is the proof.
+
+**The kick's end brakes one frame, and that frame is not fixed.** On the frame a walking kick ends, the engine brakes with no acceleration (friction 16, deceleration 150), then she accelerates again. At 30 FPS that frame is two 1/60 s braking steps: 204.4 → 105.6, a loss of 98.8. At 120 it loses 28.75 and at 320 10.8, in every run. So after each walking kick the 30 FPS Sheila starts again from about 105 against 196 at 320, about 7 units further behind. It is the same one-frame braking as `docs/findings/braking.md`. `FIX_BRAKING_30FPS` (branch `claude/braking-30fps`) brakes such frames as 1/30 s and may cover it, but that was not measured.
+
+The mouse quirk: in the two runs that did cap 30 first (`20261214_075018_662`, `20261214_075658_434`), the mouse kick did nothing at 30, every pass, and then kicked at 320. With 320 first, it kicked at every cap in every run (`080038_699`, `081538_938`, `081539_360`). That points to the posted mouse message (Sparx's helper), not the framerate, so runs with the mouse do 320 first. The standing Shift kick that first did nothing used VK 0x10.
 
 
 ## Open
 
-- **The kick** (above): 0.075 s longer at 30 FPS, from its phase timers ending on whole frames. Not fixed: a fix would hold each phase to the next 1/30 s at high FPS. Standing, it shows in nothing this tool reads (no montage, no movement), so it is measured walking.
+- **The kick's end** (above): one braking frame loses 98.8 speed at 30 and 10.8 at 320; possibly covered by `FIX_BRAKING_30FPS`, not measured. The kick's length is fixed (`FIX_SUBCHAR_MELEE`).
 - **Braking** (above): fixed for every walker by `FIX_BRAKING_30FPS` (branch `claude/braking-30fps`, `docs/findings/braking.md`), measured on Spyro first (8.9 at 30, 14.3 before and 9.0 after at 320); Sheila is covered by the offline test only, no in-game take yet.
 - **The held jump** (above): fixed by `FIX_SUBCHAR_HELD_JUMP` on `claude/jolly-gauss-0dfd66` (117.35 at both caps).
 - The CSVs: `build\chartest\sheila_20261214_041504\` (gitignored).
