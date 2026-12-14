@@ -65,24 +65,28 @@ How much testing the coordinator gets done, and where the rest of the time goes:
 - **Opportunities.** `-Opportunities` adds back-to-back same-checkout pairs (a game that could have been reused), exclusive tests by worker, repeated scripts and the failures.
 - **More detail from 2026-12-13.** `result.json` now also records the request's `arguments`, `level`, `priority` and `main`.
 
-Baseline, today's history (active hours; four copies, a–d; read at 23:18 with the requests still queued counted):
+Today's history (active hours; four copies, a–d; the first three periods read at 23:18, the last at 00:59, with the requests still queued counted; the coordinator stalled 23:33–23:38 on a heartbeat write, fixed in 67bcc3c, and that window is left out):
 
-| | 18:43–21:54 (before frozen batch mode) | 21:54–22:49 (batch mode) | 22:49–23:12 (Steam release fix, e2f04d0) |
-|---|---|---|---|
-| Tests | 92 in 3.0 h | 27 in 0.9 h | 5 in 0.4 h |
-| Script busy | 66% | 69% | 77% |
-| Script-seconds per hour | 2492 | 2710 | 2789 |
-| Tests per hour (ordinary / high cap / exclusive) | 30.3 (5.9 / 0.7 / 23.7) | 29.2 (10.8 / 1.1 / 17.3) | 13.1 (0 / 0 / 13.1) |
-| Load, main (median) | 33 s | 61 s (Steam wait, fixed in 7cc0419: the close phase went from 31 s to 4–7 s) | 42 s |
-| Exclusive back-to-back gap (median) | 34 s | 68 s | 50 s |
-| Ordinary queue wait, median | 42 min | 55 min | (none started) |
-| Copies idle while ordinary requests waited (blocked) | 570 copy-min (360 during exclusive scripts), **188 per hour** | 164 copy-min (97), **177 per hour** | 69 copy-min (53), **180 per hour** |
-| Copies idle while anything was queued, per hour (outside exclusive scripts) | 228 (89) | 210 (85) | 240 (54) |
-| Lost to crashes, hangs, errors, timeouts | 2.9 slot-min (2 crashes) | 0 | 16.4 machine-min (2 timeouts) |
+| | 18:43–21:54 (before frozen batch mode) | 21:54–22:49 (batch mode) | 22:49–23:12 (Steam release fix, e2f04d0) | 23:38–00:59 (head-of-line fixes 1afb9c5 and 7bb376e, Spyro 2 intro skip d1784f7) |
+|---|---|---|---|---|
+| Tests | 92 in 3.0 h | 27 in 0.9 h | 5 in 0.4 h | 25 in 1.4 h |
+| Script busy | 66% | 69% | 77% | 79% |
+| Script-seconds per hour | 2492 | 2710 | 2789 | 3029 |
+| Tests per hour (ordinary / high cap / exclusive) | 30.3 (5.9 / 0.7 / 23.7) | 29.2 (10.8 / 1.1 / 17.3) | 13.1 (0 / 0 / 13.1) | 18.5 (5.2 / 1.5 / 11.8) |
+| Load, main (median) | 33 s | 61 s (Steam wait, fixed in 7cc0419: the close phase went from 31 s to 4–7 s) | 42 s | 54 s (copies 48 s) |
+| Exclusive back-to-back gap (median) | 34 s | 68 s | 50 s | 58 s |
+| Ordinary queue wait, median | 42 min | 55 min | (none started) | 13 min |
+| Copies idle while ordinary requests waited (blocked) | 570 copy-min (360 during exclusive scripts), **188 per hour** | 164 copy-min (97), **177 per hour** | 69 copy-min (53), **180 per hour** | 238 copy-min (167), **175 per hour** |
+| Copies idle while anything was queued, per hour (outside exclusive scripts) | 228 (89) | 210 (85) | 240 (54) | 182 (54) |
+| Lost to crashes, hangs, errors, timeouts | 2.9 slot-min (2 crashes) | 0 | 16.4 machine-min (2 timeouts) | 8.8 machine-min (1 timeout, `char_sheila.ps1` at 410 s) |
 
 What the numbers say:
 - **Three quarters of the tests are exclusive.** 86 of the 88 before batch mode ran in main, one after another. Their loads sit on the critical path, and the copies stand idle the whole time.
 - **The largest loss is head-of-line blocking.** Ordinary requests wait behind exclusive ones (often a priority-300 stream), while the copies are free. Batch mode did not change it: three ordinary `char_*` requests queued at 22:01–22:06 were still waiting at 23:18. About two thirds of the idle copy-minutes fall during exclusive scripts, when the copies must be idle anyway. The rest, 54–89 copy-min per hour, is lost between and around them: loads, and requests that can only use main.
+- **After main's head-of-line fixes (23:38–00:59), ordinary requests wait a median 13 min instead of 42–55.**
+  - The copies stand idle as much as before: 175 blocked copy-min per hour, 70% of it during exclusive scripts. Those stay exclusive, because #1 below is a no-go.
+  - Of the 16 exclusive tests in the period, all 16 loaded ahead (frozen wait median 37 s) and 7 ran in a copy.
+  - Script busy rose to 79%.
 - **Long exclusive scripts lose everything at the cap.** Two `level_fps.ps1` sweeps were stopped at the 420 s exclusive cap after measuring 8 and 12 levels (~40 s a level, 127 s for one that would not settle). That cost 16.4 machine-min, and no rows were kept, because the script writes `results.jsonl` only after its loop. Remedies: at most ~6 levels per request, or a script that writes each row as it is measured.
 - **Failures cost little otherwise.** Most `failed` results are genuine fix-off A/B outcomes. Of the quick ones (script under 30 s), most are short regression entries, not broken harnesses.
 - **Game reuse.** 32 of the 122 tests (26%) started within 120 s of a test from the same checkout ending. Their loads add up to 25 slot-min, 22 of them exclusive.
@@ -91,7 +95,7 @@ Ideas ranked by projected time saved per active hour:
 
 | # | Idea | Projected saving | Status |
 |---|---|---|---|
-| 1 | While a `-HighCap` test runs, put the copies on the E-cores at low priority, so outcome-judged exclusive tests (tours, regressions, npcwalk, char_*: ~70% of exclusive script time) can run `-HighCap` while the copies keep working | up to ~130 of the 188 idle copy-min/h, if the high-cap game keeps its framerate | coordinator switch built; measured below |
+| 1 | While a `-HighCap` test runs, put the copies on the E-cores at low priority, so outcome-judged exclusive tests (tours, regressions, npcwalk, char_*: ~70% of exclusive script time) can run `-HighCap` while the copies keep working | up to ~130 of the 188 idle copy-min/h, if the high-cap game keeps its framerate | **measured 2026-12-14: no-go.** Beside two working copies the LS102 replay at 320 reached 201 FPS unplaced, 211 with the copies on the E-cores, and 225 with main also on the P-cores, against 280 alone. The copies' own 30 FPS replays fell to 27.6 FPS (`docs/multicopy.md`, "Copies beside a high-cap test"). The switches stay, off by default |
 | 2 | A second "main-class" copy (player's graphics, main's window) for `-Main` tests | Loads never overlap an exclusive script, so main-class slots load two at a time and halve the gap: ~20 s per `-Main` test, ~5 min/h during a `-Main` stream | the framerate-limit session agrees, if the copy has the Steam overlay loaded (the vsync-on vblank wait comes from its Present hook), the player's GameUserSettings and graphics, and main's window size, uncovered (Independent Flip). A/B queued: `tools\tests\game\maincopy_ab.ps1` (vsync_check off and on, level_fps LS305, main and copy alternating). Copies a–d already load the overlay |
 | 3 | Reuse a loaded game (same checkout, same deploy, the test opts in) | ~4–5 machine-min/h (26% of tests, ~75% of their load) | not built: state leaks (probe mode, cap, cvars, one UE4SS.log for several tests) |
 | 4 | Let ordinary requests run ahead of a high-priority exclusive stream | none (it moves time from exclusive to ordinary tests) | a policy choice |

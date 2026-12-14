@@ -112,7 +112,8 @@ param(
     # the copies' 30 FPS tests and level loads stay off the cores the measured game runs on. An affinity is a
     # logical-processor mask (0xF0000) or P / E (this CPU's performance or efficiency cores); a priority is a
     # ProcessPriorityClass (Idle, BelowNormal, Normal, AboveNormal). Empty leaves it alone. When no high-cap test
-    # runs, every game is put back on every processor at Normal.
+    # runs, every game is put back on every processor at Normal. Measured 2026-12-14: it does not keep the high-cap
+    # game's framerate (LS102 at 320: 225 FPS beside two working copies at best, 280 alone), so it is off by default.
     [string] $CopyAffinity = '',
     [string] $CopyPriority = '',
     [string] $HighCapAffinity = '',
