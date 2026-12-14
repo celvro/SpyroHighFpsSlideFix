@@ -41,3 +41,54 @@ Files: `build\gametest\queue\`, `running\`, `done\<id>\` (`result.json`, `output
 ## Keep tests short
 
 A test holds its game for its whole run, and an exclusive one holds every game, so the queue behind it waits. Queue one focused check per request (a replay or two, one measurement), not a batch that idles at the title screen or waits on something else; split long work into several requests so others' tests interleave. Use `-Exclusive` only when the framerate must not be shared (frame-time measurements, cap sweeps, video capture), and keep those shortest. A test that needs a high framerate but not frame-time precision (a replay at 320 judged by where things end up) is queued with `-HighCap`: it runs in `main` while the copies keep running ordinary tests, one high-cap test at a time, and its framerate drops while the copies restart and load levels: a Stone Hill replay at 320 reached 153–157 FPS next to two busy copies against 243–247 alone (2026-12-13). So it must report the framerate it reached (replays print `fps=`) and judge against that, and a bug that only shows above ~200 FPS stays `-Exclusive` (`docs/multicopy.md`). The coordinator enforces it: a script is stopped after `-MaxTimeout` (600 s) or, exclusive, `-MaxExclusiveTimeout` (420 s), whatever `-Timeout` the request asked for.
+
+## Throughput (2026-12-13)
+
+How much testing the coordinator gets done, and where the rest of the time goes: `tools\Get-TestThroughput.ps1` reads every `done\<id>\result.json` (about 2 s for 400 results; self-test `tools\tests\Test-TestThroughput.ps1`).
+
+```powershell
+.\tools\Get-TestThroughput.ps1 -From '2026-12-13 18:43' -Split '2026-12-13 21:54' -Opportunities
+.\tools\Get-TestThroughput.ps1 -Hourly
+```
+
+- **Active hours.** Every per-hour figure is per hour with a request queued or running. Stretches of 5 min or more where requests waited but no slot ran anything (coordinator stopped or paused) are left out.
+- **Figures.**
+  - script busy share and script-seconds per hour;
+  - tests per hour by kind;
+  - load (start to script, minus any frozen wait) per slot type;
+  - the gap between back-to-back exclusive scripts;
+  - queue waits;
+  - slot-minutes lost to crashed, hung, error and timeout results;
+  - **blocked copy-minutes**: a copy slot standing idle while an ordinary request waited, split into time during an exclusive script (copies must be idle then) and other time.
+- **Opportunities.** `-Opportunities` adds back-to-back same-checkout pairs (a game that could have been reused), exclusive tests by worker, repeated scripts and the failures.
+- **More detail from 2026-12-13.** `result.json` now also records the request's `arguments`, `level`, `priority` and `main`.
+
+Baseline, today's history (active hours):
+
+| | 18:43–21:54 (before frozen batch mode) | 21:54–22:48 (batch mode) |
+|---|---|---|
+| Tests | 92 in 3.0 h | 27 in 0.9 h |
+| Script busy | 66% | 69% |
+| Script-seconds per hour | 2492 | 2743 |
+| Tests per hour (ordinary / high cap / exclusive) | 30.3 (5.9 / 0.7 / 23.7) | 29.6 (11 / 1.1 / 17.5) |
+| Load, main (median) | 33 s | 61 s (Steam wait, fixed in 7cc0419: the close phase went from 31 s to 4–7 s) |
+| Exclusive back-to-back gap (median) | 34 s | 68 s |
+| Ordinary queue wait, median | 42 min | 55 min |
+| Copies idle while ordinary requests waited | 570 copy-min (360 during exclusive scripts), **188 per hour** | 32 copy-min, 36 per hour |
+| Lost to crashes, hangs, errors, timeouts | 2.9 slot-min (2 crashes) | 0 |
+
+What the numbers say:
+- **Three quarters of the tests are exclusive.** 86 of the 88 before batch mode ran in main, one after another. Their loads sit on the critical path, and the copies stand idle the whole time.
+- **The largest loss is head-of-line blocking.** Ordinary requests wait behind exclusive ones (often a priority-300 stream), while the copies are free.
+- **Failures cost little.** Most `failed` results are genuine fix-off A/B outcomes. Of the quick ones (script under 30 s), most are short regression entries, not broken harnesses.
+- **Game reuse.** 32 of the 122 tests (26%) started within 120 s of a test from the same checkout ending. Their loads add up to 25 slot-min, 22 of them exclusive.
+
+Ideas ranked by projected time saved per active hour:
+
+| # | Idea | Projected saving | Status |
+|---|---|---|---|
+| 1 | While a `-HighCap` test runs, put the copies on the E-cores at low priority, so outcome-judged exclusive tests (tours, regressions, npcwalk, char_*: ~70% of exclusive script time) can run `-HighCap` while the copies keep working | up to ~130 of the 188 idle copy-min/h, if the high-cap game keeps its framerate | coordinator switch built; measured below |
+| 2 | A second "main-class" copy (player's graphics, main's window) for `-Main` tests | Loads never overlap an exclusive script, so main-class slots load two at a time and halve the gap: ~20 s per `-Main` test, ~5 min/h during a `-Main` stream | asked fps-limits whether a copy would do |
+| 3 | Reuse a loaded game (same checkout, same deploy, the test opts in) | ~4–5 machine-min/h (26% of tests, ~75% of their load) | not built: state leaks (probe mode, cap, cvars, one UE4SS.log for several tests) |
+| 4 | Let ordinary requests run ahead of a high-priority exclusive stream | none (it moves time from exclusive to ordinary tests) | a policy choice |
+| 5 | Fail-fast, caching 30 FPS runs, shortest job first, grouping by level, more load trimming | under 2 min/h each (regression scripts take 4–20 s, so loads dominate; SJF only moves latency) | not built |
