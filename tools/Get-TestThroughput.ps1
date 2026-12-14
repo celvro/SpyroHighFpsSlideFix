@@ -53,10 +53,15 @@
 param(
     [Nullable[datetime]] $From,
     [Nullable[datetime]] $To,
-    [datetime[]] $Split = @(),
+    # Times, or one comma-separated string of them (as powershell -File passes a list).
+    [string[]] $Split = @(),
     [switch] $Hourly,
     [switch] $Opportunities,
     [string] $DoneDir,
+    # The coordinator's copy slots. Default, per period: the copies its tests ran in, the coordinator's slots its
+    # results name (coordinatorSlots, from 2026-12-13 23:15), and the running coordinator's if the period ends after
+    # it loaded (a period where the copies ran nothing still had them standing idle).
+    [string[]] $Copies,
     [int] $StallMinutes = 5,
     [switch] $PassThru
 )
@@ -65,6 +70,7 @@ $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\Config.ps1"
 . "$PSScriptRoot\GameTest.ps1"
 if (-not $DoneDir) { $DoneDir = Get-GameTestPath 'done' }
+[datetime[]] $Split = @($Split | ForEach-Object { $_ -split ',' } | Where-Object { $_.Trim() } | ForEach-Object { [datetime] $_.Trim() })
 
 $culture = [Globalization.CultureInfo]::InvariantCulture
 function Get-QueuedTime([string] $id) {
@@ -96,6 +102,7 @@ foreach ($d in Get-ChildItem -LiteralPath $DoneDir -Directory) {
         ScriptSec = $(if ($scriptStart) { ($end - $scriptStart).TotalSeconds } else { 0 })
         Seconds = [double] $r.seconds; Checkout = [string] $r.checkout; Script = [string] $r.script
         Worker = [string] $r.worker; Note = [string] $r.note
+        CoordCopies = @(if ($r.PSObject.Properties['coordinatorSlots']) { @($r.coordinatorSlots) | Where-Object { $_ -and $_ -ne 'main' } })
     })
 }
 if (-not $tests.Count) { throw "No results in $DoneDir" }
@@ -116,6 +123,13 @@ if ($Hourly) {
     foreach ($s in $Split | Sort-Object) { if ($s -gt $From -and $s -lt $To) { $bounds.Add($s) } }
 }
 $bounds.Add($To)
+
+$fixedCopies = if ($Copies) { @($Copies | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ -and $_ -ne 'main' }) }
+# The running coordinator's copies count for periods after it loaded (result.json does not say which copies an
+# earlier coordinator had, so before that only the copies a test ran in count).
+$live = Get-GameTestCoordinator
+$liveCopies = if ($live -and $live.slots) { @($live.slots | Where-Object { $_.name -ne 'main' } | ForEach-Object name) } else { @() }
+$liveSince = if ($live -and $live.loaded) { [datetime] $live.loaded } else { [datetime]::MaxValue }
 
 function Get-Median($xs) {
     $s = @($xs | Where-Object { $_ -ne $null } | ForEach-Object { [double] $_ } | Sort-Object)
@@ -153,8 +167,11 @@ $periods = for ($p = 0; $p -lt $bounds.Count - 1; $p++) {
     $tEnd = ($mine | Measure-Object -Property End -Maximum).Maximum
     if ($tEnd -lt $p1) { $tEnd = $p1 }
     $n = [int][Math]::Ceiling(($tEnd - $t0).TotalSeconds) + 1
-    $slotNames = @($mine.Slot | Sort-Object -Unique)
-    $copyNames = @($slotNames | Where-Object { $_ -ne 'main' })
+    $copyNames = if ($fixedCopies) { $fixedCopies } else {
+        @(@($mine | Where-Object SlotType -eq 'copy' | ForEach-Object Slot) + @($mine | ForEach-Object { $_.CoordCopies }) +
+            $(if ($p1 -gt $liveSince) { $liveCopies }) | Where-Object { $_ } | Sort-Object -Unique)
+    }
+    $slotNames = @(@('main') + $copyNames | Sort-Object -Unique)
 
     $dDemand = New-Object 'int[]' ($n + 1); $dScript = New-Object 'int[]' ($n + 1); $dAnySlot = New-Object 'int[]' ($n + 1)
     $dOrdWait = New-Object 'int[]' ($n + 1); $dExclScript = New-Object 'int[]' ($n + 1); $dCopyBusy = New-Object 'int[]' ($n + 1)

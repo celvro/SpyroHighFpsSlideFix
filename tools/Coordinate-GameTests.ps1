@@ -459,9 +459,12 @@ function Invoke-Request($request) {
         # UE4SS starts its log over each launch, so this is the whole launch the test ran in.
         try { Copy-Item -LiteralPath $ue4ssLog (Join-Path $doneDir 'ue4ss.log') } catch { }
     }
+    # Every slot the coordinator had (tools\Get-TestThroughput.ps1 counts idle copies from it).
+    $coordSlots = try { @((Get-GameTestCoordinator).slots | ForEach-Object { $_.name }) } catch { @() }
     Write-JsonAtomic (Join-Path $doneDir 'result.json') ([ordered]@{
         id = $id; worker = $request.worker; checkout = $request.checkout; script = $request.script
         arguments = @($request.arguments); level = $request.level; priority = $request.priority; main = [bool] $request.main
+        coordinatorSlots = $coordSlots
         status = $status; exitCode = $exitCode; note = $note
         slot = $SlotName; gameDir = $GameDir; exclusive = [bool] $request.exclusive; highCap = [bool] $request.highCap; deployed = $deployed
         started = $started.ToString('o'); seconds = [math]::Round(((Get-Date) - $started).TotalSeconds, 1)

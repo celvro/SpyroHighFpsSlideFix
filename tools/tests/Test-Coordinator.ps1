@@ -298,6 +298,7 @@ Check ($moves -contains 'main>default' -and $moves -contains 'a>default' -and $m
 Check ($moves.Count -eq 6) "placement: each change logged once ($($moves -join ', '))"
 Check (-not ($placeLog | Where-Object { $_ -match 'placement failed|Bad affinity|Could not read' })) 'placement: P and E resolve on this CPU'
 Check ($pl.hp2.arguments -contains '-Sleep' -and $pl.hp2.PSObject.Properties['level']) 'result.json carries the request''s arguments and level'
+Check ((@($pl.hp2.coordinatorSlots) -join ',') -eq 'main,a,b') "result.json names the coordinator's slots ($(@($pl.hp2.coordinatorSlots) -join ','))"
 
 # Assert-GameFree per game folder, against a heartbeat naming this very process (so it counts as alive).
 $hbScript = Join-Path $tmp 'assert.ps1'
