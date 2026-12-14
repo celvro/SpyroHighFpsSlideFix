@@ -78,17 +78,35 @@ function Get-PriorityMap {
     return $map
 }
 
-# The queue in serving order: highest priority first, then first come (ids sort by time). A request's
-# priority is the larger of its own -Priority (default 0) and its session's standing priority (Get-PriorityMap).
+# Aging (the user's choice, 2026-12-14): a waiting request gains $GameTestAgePerMinute priority a minute, up to
+# $GameTestAgeCap, the level of the 320 FPS and probe work. A steady stream of priority-300 requests starved the
+# priority-0 ones (the character tests got no slot for over 2 hours on 2026-12-13); now a priority-0 request
+# reaches 300 after an hour and, being older, goes before the fresh 300s. A priority at or above the cap never
+# changes, so a request above it (310, 330) still goes first. Age counts from the request's id (yyyyMMdd_HHmmss,
+# its queue time, kept when a request is put back), so it keeps counting while it waits loaded in a slot.
+# SPYRO_GAMETEST_AGING=<priority per minute> overrides the rate (0: no aging).
+$GameTestAgePerMinute = if ($env:SPYRO_GAMETEST_AGING) { [double] $env:SPYRO_GAMETEST_AGING } else { 5 }
+$GameTestAgeCap = 300
+function Get-AgedPriority([int] $priority, [string] $id, [datetime] $now = (Get-Date)) {
+    if ($GameTestAgePerMinute -le 0 -or $priority -ge $GameTestAgeCap -or $id -notmatch '^(\d{8}_\d{6})') { return $priority }
+    $queued = [datetime]::ParseExact($Matches[1], 'yyyyMMdd_HHmmss', [Globalization.CultureInfo]::InvariantCulture)
+    $aged = $priority + [int][Math]::Floor([Math]::Max(0, ($now - $queued).TotalMinutes) * $GameTestAgePerMinute)
+    return [Math]::Min($GameTestAgeCap, $aged)
+}
+
+# The queue in serving order: highest priority first, then first come (ids sort by time). A request's base
+# priority is the larger of its own -Priority (default 0) and its session's standing priority (Get-PriorityMap);
+# its Priority is that, aged (Get-AgedPriority).
 function Get-GameTestQueue {
     $map = Get-PriorityMap
+    $now = Get-Date
     $items = foreach ($f in Get-ChildItem (Get-GameTestPath 'queue') -Filter *.json -ErrorAction SilentlyContinue) {
         try { $r = Get-Content -LiteralPath $f.FullName -Raw | ConvertFrom-Json } catch { continue }
         $p = if ($r.PSObject.Properties['priority'] -and $r.priority -ne $null) { [int] $r.priority } else { 0 }
         foreach ($key in @($r.worker, $(if ($r.checkout) { Split-Path -Leaf $r.checkout }))) {
             if ($key -and $map.ContainsKey($key) -and $map[$key] -gt $p) { $p = $map[$key] }
         }
-        [pscustomobject]@{ File = $f; Id = $f.BaseName; Priority = $p; Request = $r }
+        [pscustomobject]@{ File = $f; Id = $f.BaseName; Priority = (Get-AgedPriority $p $f.BaseName $now); BasePriority = $p; Request = $r }
     }
     @($items | Sort-Object @{ Expression = 'Priority'; Descending = $true }, @{ Expression = 'Id'; Descending = $false })
 }

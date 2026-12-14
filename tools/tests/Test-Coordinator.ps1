@@ -39,9 +39,10 @@ exit $Code
 '$GameDir = $env:SPYRO_GAME_DIR' | Set-Content (Join-Path $tmp 'legacy\tools\Config.ps1') -Encoding ascii
 
 $n = 0
-function Add-Request([string] $name, [int] $sleep, [int] $code, [switch] $exclusive, [string] $checkout = $repo, [int] $timeout = 60, [switch] $highCap, [string] $vsync, [string] $touch, [switch] $main, [int] $priority = -1) {
+function Add-Request([string] $name, [int] $sleep, [int] $code, [switch] $exclusive, [string] $checkout = $repo, [int] $timeout = 60, [switch] $highCap, [string] $vsync, [string] $touch, [switch] $main, [int] $priority = -1, [int] $ageMinutes = -1) {
     $script:n++
-    $id = '{0:D3}_{1}' -f $script:n, $name
+    # -ageMinutes: a real-style id (queue time first) that many minutes old, so the request ages; plain ids don't.
+    $id = if ($ageMinutes -ge 0) { '{0:yyyyMMdd_HHmmss}_{1:D3}_{2}' -f (Get-Date).AddMinutes(-$ageMinutes), $script:n, $name } else { '{0:D3}_{1}' -f $script:n, $name }
     [ordered]@{ id = $id; worker = $name; checkout = $checkout; script = $script
         arguments = @('-Name', $name, '-Sleep', "$sleep", '-Code', "$code", '-LogDir', $log) + @(if ($touch) { '-Touch', $touch })
         level = $null; timeout = $timeout; exclusive = [bool] $exclusive; highCap = [bool] $highCap; vsync = $(if ($vsync) { $vsync } else { $null }); created = (Get-Date -Format o)
@@ -214,6 +215,32 @@ Check (@($pr.Values | Where-Object { $_.status -eq 'passed' }).Count -eq 4) 'pri
 Check ($p.oH.Start -lt $p.eL.Start -and $p.oH.Slot -ne $pr.eL.slot) 'priority: a higher-priority ordinary request runs before a loaded lower-priority exclusive one'
 Check (-not (Test-Overlap $p.eL $p.oH) -and -not (Test-Overlap $p.eL $p.pB)) 'priority: the exclusive one still runs alone'
 Check ($p.oL.Start -ge $p.eL.End) 'priority: an ordinary request of its priority still waits for it'
+
+# Aging (2026-12-14): a waiting request gains 5 a minute up to 300 (Get-AgedPriority, GameTest.ps1).
+$saved = $env:SPYRO_GAMETEST_DIR; $env:SPYRO_GAMETEST_DIR = $gt
+try { . (Join-Path $repo 'tools\Config.ps1'); . (Join-Path $repo 'tools\GameTest.ps1') } finally { $env:SPYRO_GAMETEST_DIR = $saved }
+$t0 = Get-Date '2026-12-14T00:00:00'
+Check ((Get-AgedPriority 0 '20261213_220000_x' $t0) -eq 300) 'aging: priority 0 queued two hours ago is at the cap (300)'
+Check ((Get-AgedPriority 0 '20261213_234000_x' $t0) -eq 100) 'aging: twenty minutes add 100'
+Check ((Get-AgedPriority 250 '20261213_234000_x' $t0) -eq 300) 'aging: it stops at the cap'
+Check ((Get-AgedPriority 310 '20261213_220000_x' $t0) -eq 310) 'aging: a priority above the cap is unchanged'
+Check ((Get-AgedPriority 0 '007_plain' $t0) -eq 0) 'aging: an id without a queue time does not age'
+Check ((Get-AgedPriority 0 '20261214_001000_x' $t0) -eq 0) 'aging: a queue time in the future adds nothing'
+# One slot, so the queue order is the run order: hi (310, new) first, then old (0, queued 90 min ago: aged to 300
+# and older than new300), then new300 (300, new), then mid (0, 20 min: 100).
+Add-Request 'agMid' 1 0 -ageMinutes 20
+Add-Request 'agNew300' 1 0 -ageMinutes 0 -priority 300
+Add-Request 'agOld' 1 0 -ageMinutes 90
+Add-Request 'agHi' 1 0 -ageMinutes 0 -priority 310
+$env:SPYRO_GAMETEST_DIR = $gt
+try {
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'tools\Coordinate-GameTests.ps1') `
+        -DryRun -Once -Poll 1 -GameProcess 'NoSuchProcessForTest' | Out-Null
+} finally { Remove-Item Env:\SPYRO_GAMETEST_DIR }
+$ag = @('agHi', 'agOld', 'agNew300', 'agMid' | ForEach-Object { Get-Run $_ })
+Check (@($ag | Where-Object { $_ }).Count -eq 4) 'aging: every request ran'
+$order = @($ag | Where-Object { $_ } | Sort-Object Start | ForEach-Object Name) -join ','
+Check ($order -eq 'agHi,agOld,agNew300,agMid') "aging: an old priority-0 request goes before a fresh 300 but after a 310 (order: $order)"
 
 # Vsync and the player's settings (fifth run): a request without a vsync field (an older checkout's) and one asking
 # for 'off' get vsync off, one asking for 'on' gets it on, all recorded; a test that writes the settings file fails

@@ -481,7 +481,7 @@ if ($existing -and $existing.pid -ne $PID) { throw "Another coordinator is runni
 function New-Slot([string] $name, [string] $dir) {
     [pscustomobject]@{ name = $name; gameDir = $dir; proc = $null; request = $null; runningFile = $null; started = $null
         deployed = $null; gameOpen = $true; phase = 'idle'; preload = $false; frozen = $false; frozenPids = @(); goAt = $null; readyAt = $null; order = 0
-        priority = 0 }
+        priority = 0; basePriority = 0 }
 }
 
 # Slots: the game this was started for (the install, or SPYRO_GAME_DIR), then each copy.
@@ -596,7 +596,8 @@ function Start-SlotRequest($slot, $file, $request, [switch] $Preload, [int] $Pri
     $script:startOrder++
     $slot.request = $request; $slot.runningFile = $runningFile; $slot.started = Get-Date; $slot.gameOpen = $true
     $slot.preload = [bool] $Preload; $slot.phase = if ($Preload) { 'preparing' } else { 'running' }; $slot.goAt = $null; $slot.order = $script:startOrder
-    $slot.priority = $Priority
+    # Base priority (unaged); the loop ages it every poll, so a test waiting loaded keeps its place (Get-AgedPriority).
+    $slot.basePriority = $Priority; $slot.priority = Get-AgedPriority $Priority $request.id
     Update-Heartbeat
     $saved = $env:SPYRO_GAME_DIR
     $env:SPYRO_GAME_DIR = $slot.gameDir
@@ -623,7 +624,7 @@ function Undo-SlotPreload($slot, [string] $why) {
     Move-Item -LiteralPath $slot.runningFile (Join-Path (Get-GameTestPath 'queue') (Split-Path $slot.runningFile -Leaf)) -Force -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath (Join-Path (Get-GameTestPath 'done') $slot.request.id) -Recurse -Force -ErrorAction SilentlyContinue
     $slot.proc = $null; $slot.request = $null; $slot.runningFile = $null; $slot.started = $null
-    $slot.phase = 'idle'; $slot.preload = $false; $slot.goAt = $null; $slot.priority = 0
+    $slot.phase = 'idle'; $slot.preload = $false; $slot.goAt = $null; $slot.priority = 0; $slot.basePriority = 0
 }
 
 # A finished child: its result, the bad-in-a-row count, the slot freed.
@@ -646,7 +647,7 @@ function Complete-Slot($slot) {
     Resume-SlotGame $slot   # a child that died while its game was frozen
     foreach ($x in $slot.runningFile, "$($slot.runningFile).ready", "$($slot.runningFile).go") { Remove-Item -LiteralPath $x -ErrorAction SilentlyContinue }
     $slot.proc = $null; $slot.request = $null; $slot.runningFile = $null; $slot.started = $null
-    $slot.phase = 'idle'; $slot.preload = $false; $slot.goAt = $null; $slot.priority = 0
+    $slot.phase = 'idle'; $slot.preload = $false; $slot.goAt = $null; $slot.priority = 0; $slot.basePriority = 0
     # Idle games frozen for an exclusive test are thawed when it ends (Invoke-Probe may talk to an idle slot);
     # the next exclusive test freezes them again.
     if ($wasExclusive) { foreach ($s in $slots) { if (-not $s.proc -and $s.frozen) { Resume-SlotGame $s } } }
@@ -734,6 +735,8 @@ try {
         # first and is let go before a lower one that was already waiting loaded (letting that one go at once
         # would make the higher one wait a whole test).
         $exclusiveRunning = @($busy | Where-Object { $_.request.exclusive -and $_.phase -eq 'running' }).Count -gt 0
+        # Loaded tests age like queued ones (Get-AgedPriority), so the guards and the let-go below compare like with like.
+        foreach ($s in $slots) { if ($s.request) { $s.priority = Get-AgedPriority $s.basePriority $s.request.id } }
         if (-not $paused -and -not $exclusiveRunning) {
             # While a loaded-ahead exclusive request waits, nothing ordinary of its priority or lower starts (it
             # would hold it back); a higher-priority ordinary request still does, and the loaded one waits for it.
@@ -772,7 +775,7 @@ try {
                     # and requests behind it may take slots it can't use.
                     if (-not $free.Count) { continue }
                     $restored = $false
-                    $null = Start-SlotRequest $free[0] $next $request -Preload -Priority $q.Priority
+                    $null = Start-SlotRequest $free[0] $next $request -Preload -Priority $q.BasePriority
                     continue
                 }
                 if ($holdOrdinary -or ($null -ne $preloadTop -and $q.Priority -le $preloadTop)) { break }
