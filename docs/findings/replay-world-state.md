@@ -92,6 +92,72 @@ The recording knocks cowleks back 5 times (c04 3, c05 2).
 - **The superflame happens** in every run with the state file (gate lit at play start; granted when the
   take passes it), and without it after a restart it never does.
 
+## Random state choices, and every character with random AI (2026-12-13)
+
+**The second kind of randomness.** The cowleks' randomness is their Wander steering. The Seashell Shore
+diving duck (`BP_CFS3339_DivingDuck_C`) has another kind: its states' triggers set `bChooseRandomNextState`.
+After 3.333 s of `State_FodderIdle` it draws Idle 25, Idle_Alt 25 or Wander 50 (an Idle draw re-enters
+Idle). After 1.701 s of Wander it draws again from the same set. So whether and when it walks off is a draw
+every 3.3 s. In the 13.1 s regression take, 30 FPS runs sent Duck_02 off at 1.9, 5.2 or 11.4 s, or not
+at all, and the fixed `diving-duck` entry FAILed on such a run (`npc-stalls.md`). This is the same CRT
+`rand()` as the wander, but feeding the moves cannot fix it: the draw decides whether there is a move at all.
+
+**Every character with random AI** (`tools/Scan-RandomStates.ps1`, ~6.5 min over all 1438 Blueprints that
+name `FalconEnemyStateComponent`; characters also live in level plugins, like the cowlek in
+`Levels\LS213_Zephyr`). It writes `lib/randomstates.lua` (generated, committed) and
+`build\scan\random-states.txt`:
+- 141 classes with a random state choice (169 triggers). In 43 of them the draw chooses between moving and
+  standing, or between routes: fodder Idle/Wander (duckling, slug, rabbit, kiwi, turtle, beetle, the diving
+  duck, ...), Spyro 2's ladybug, snakes, pigs and peacocks, patrol-or-idle (ice-pick and Pyradama rhynocs,
+  gardener, bomb tosser, scorpions, giant crab, mosquito, flying beaver), alternative routes (ninja rhynoc
+  MoveTo/MoveToAlt, Scorch's MoveCW/CCW, vulture and shark patrols, the tractor and bear rides, Spyro 1's
+  gnorc sentry). The other 98 only draw idle variants, which shift when the next move or attack starts.
+- 25 classes with a Wander state, including every fodder class through `BP_Base_Fodder_C`.
+- The list for the defeat matrix: `side-session-notes\...\random-ai-characters.md`.
+
+**Fed back** (`lib/npcmoves.lua`, config `REPLAY_RANDOM_AI`, on by default): every character whose class
+chain is in the table is recorded with the take, with one more column per row:
+- `sn`: the state's own name (`GetStateName`, which the triggers choose by).
+- `k`: an entry counter. In a state that holds a random trigger, a re-entry is seen as its
+  `GetCurrentStateTime` going back, since an Idle-to-Idle draw changes no component.
+
+In a replay, each state entry the character makes is paired in order with the recording's next entry from
+the same state (time drift does not matter; a non-random change such as a hit, Alert or the player coming
+close resyncs it within 1.5 s). When the pair drew different options of one random trigger, the character
+is put into the recording's choice at once (`FalconEnemyComponent.BP_ChangeState_StateComponent`, forced).
+The request the drawn state's AI already wrote for that frame is cleared. Otherwise a Wander draw moved
+the duck for one frame, a counted start at 30 FPS. Only the outcome of the draw is fed, never when a
+trigger fires, so the AI's timing at each framerate stays the game's own.
+
+The wander moves are fed as before, with two changes:
+- The request's length is rescaled to the frame time, as the AI's own is (walk speed over frame time:
+  2,001 at 30 FPS, 13,700-20,100 at ~250), so it changes every frame at a high cap and npcwalk's
+  live-request test still sees the move.
+- The direction is interpolated between recorded frames.
+
+Log: `replay: npc moves: Duck_02 chose Idle_Alt at 5.18 s, fed the take's Idle` (the first 20 per run),
+and the end-of-run summary gives the number of choices per character.
+
+**Offline:** `lua tools\tests\npcmoves_test.lua` models the duck's AI (seeded draws, re-entries, Wander
+requests), records it at 30 FPS and replays it at 30 and ~320 with other seeds:
+- Every entry matches, including with the replay's timers 0.3 s apart.
+- No request is left after a fed choice, and fed requests change from frame to frame at 320.
+- An Alert is never forced or undone.
+- With the feed switched off, it reports 34 failures.
+
+**In game:** take `LS305_20261213_194518` (25.3 s, `npcwalk_take.ps1 LS305,DivingDuck_C,700,25,0`, Spyro
+700 units from Duck_02). The recording sends Duck_02 off at 8.47, 13.60 and 22.10 s. Replays with the
+fed choices (requests `20261213_193830_784`, `195010_291`):
+
+| run | Duck_02 walks off at |
+|---|---|
+| 30 FPS (two runs) | 8.70 / 13.87 / 22.44 and 8.72 / 13.89 / 22.49 |
+| ~200 FPS (six runs) | 8.53-8.57 / 13.60-13.64 / 21.99-22.02, every run |
+
+The 30 FPS runs' AI timers run ~0.25 s behind the recording's from the start, and the pairing absorbs
+that. In the same runs, about 20 other characters had choices fed: sailor, swimming and seashell rhynocs,
+and the octopus (2-7 a run each). Before the in-order pairing and the request clearing, two 30 FPS runs
+still went their own way (Duck_02 at 1.92 / 5.32 / 8.72 / 13.88 / 19.02 and at 5.32 / 21.55).
 ## Open
 
 - A take recorded with this code (real recorded requests rather than ones derived from velocity) has not
@@ -99,5 +165,4 @@ The recording knocks cowleks back 5 times (c04 3, c05 2).
   parrots (or have the gate lit), superflame, flame and charge cowleks, no deaths or menus.
 - Feeding the flee/return states (`FleeFromPlayer` 3, `ReturnToOrigin` 8) would make hit cowleks repeat
   if their flee direction is random too; not measured.
-- Other wanderers (fodder, birds) can be added to `REPLAY_NPC_MOVES` if they move by requested moves;
-  not measured.
+- Other wanderers: done 2026-12-13, every class with a Wander state or a random state choice is fed (section above).

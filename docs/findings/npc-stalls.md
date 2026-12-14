@@ -347,8 +347,10 @@ it walking (46 of 46, 17-67 units/s, none at 0; requests `20261213_185921_631` o
 the proof that does not depend on the AI's timing. The replay entry does: a fixed run on
 `20261213_185316_630` FAILed because its 30 FPS run sent Duck_02 off only at 11.4 s and the 320 run (192
 FPS) not within the take's 13.1 s, and across the take's 25 runs the 30 FPS starts fall at 1.9, 5.2 or 11.4
-s or not at all. Treat a single `diving-duck` FAIL as a re-run, not a regression, until the entry is made
-independent of the wander timing.
+s or not at all. The cause is the duck's random state choice (Idle 25 / Idle_Alt 25 / Wander 50 every 3.3 s),
+not the framerate. The level replay now feeds the recording's draws back (`replay-world-state.md`, "Random
+state choices"). In take `LS305_20261213_194518`, Duck_02 walks off at the recorded 8.5 / 13.6 / 22.0 s in
+every replay at 30 and ~200 FPS (8 of 8).
 
 Not provable from existing takes: sheep reach speed within one 30 FPS frame (t90 0.03, launched, not
 accelerated), and at 320 two of three in the rams take never start, with or without this fix, so that is
