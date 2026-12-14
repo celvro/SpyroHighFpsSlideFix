@@ -60,7 +60,7 @@ Projectiles are pooled. A spent one is parked at the world origin and reused, ne
 
 ## Measured: LS309, 2 passes per cap (2026-12-13 22:19, main game, `-HighCap`)
 
-The 30 FPS passes repeated each other exactly. The 320 runs reached **226 and 234 FPS** (main game, copies running
+**Provisional:** these runs had vsync on (the test games waited for a 320 Hz monitor), so the 320 cap fell short. They are to be rerun once the coordinator switches vsync off in every test game. The 30 FPS passes repeated each other exactly. The 320 runs reached **226 and 234 FPS** (main game, copies running
 beside it). The comparison does not depend on reaching 320: the shot gap shows from 60 FPS up (see the fix below).
 
 | ability | 30 FPS | 320 cap (226–234 FPS) | verdict |
