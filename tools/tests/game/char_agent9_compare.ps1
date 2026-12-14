@@ -46,6 +46,9 @@ function Measure-Phase($run, $phase, $nextStart) {
     $m['fps'] = $fps
     $peak = ($w | Measure-Object hs -Maximum).Maximum
     $m['top speed'] = $peak
+    # the stop and t50/t90 use the third-highest speed: a landing frame at 320 read 293 for one frame (0.003 s)
+    $sortedHs = @($w | ForEach-Object { $_.hs } | Sort-Object -Descending)
+    if ($sortedHs.Count -ge 3) { $peak = $sortedHs[2] }
     $onset = $w | Where-Object { $_.hs -gt 5 } | Select-Object -First 1
     if ($onset -and $peak -gt 20) {
         $i0 = [array]::IndexOf($w, $onset)
