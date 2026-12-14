@@ -63,11 +63,12 @@ Write-Output "coordinator code differs from main ($what): restarting it"
 $copies = @($hb.slots | Where-Object { $_.name -ne 'main' } | ForEach-Object { $_.name })
 Write-Output "stopping the coordinator (pid $($hb.pid)) after its current tests..."
 New-Item -ItemType File -Force (Get-GameTestPath 'stop') | Out-Null
-$p = Get-Process -Id $hb.pid -ErrorAction SilentlyContinue
+# The pid is the shell hosting the coordinator, which stays open after it stops; the coordinator removes
+# coordinator.json when it exits, so wait for that.
 $t0 = Get-Date
-while ($p -and -not $p.HasExited) {
+while (Get-GameTestCoordinator) {
     if (((Get-Date) - $t0).TotalSeconds -gt $Timeout) { throw "the coordinator is still running after $Timeout s; the stop file is left in place" }
-    Start-Sleep 3; $p.Refresh()
+    Start-Sleep 3
 }
 Remove-Item -LiteralPath (Get-GameTestPath 'stop') -ErrorAction SilentlyContinue
 Write-Output ("coordinator stopped after {0:N0} s" -f ((Get-Date) - $t0).TotalSeconds)
