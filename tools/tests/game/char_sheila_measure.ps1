@@ -38,7 +38,7 @@ function Measure-Move([string] $name, $rows) {
     $m = [ordered]@{}
     switch -Regex ($name) {
         '^(walk|sidestart)$' {
-            $release = if ($name -eq 'walk') { 1.4 } else { 1.2 }
+            $release = if ($name -eq 'walk') { 1.4 } else { 1.0 }
             $hold = @($rows | Where-Object { $_.t -lt $release })
             $onset = $hold | Where-Object { (Hd $_ $rows[0]) -gt 0.5 } | Select-Object -First 1
             $top = ($hold | ForEach-Object { Hs $_ } | Measure-Object -Maximum).Maximum
@@ -66,17 +66,17 @@ function Measure-Move([string] $name, $rows) {
             }
         }
         '^turn$' {
-            $at = $rows | Where-Object { $_.t -ge 0.8 } | Select-Object -First 1
-            $after = @($rows | Where-Object { $_.t -ge 0.8 -and $_.t -lt 1.8 })
+            $at = $rows | Where-Object { $_.t -ge 0.6 } | Select-Object -First 1
+            $after = @($rows | Where-Object { $_.t -ge 0.6 -and $_.t -lt 1.4 })
             $target = [math]::Abs((AngDiff $after[-1].yaw $at.yaw))
-            $m['speed at 0.8 s (W to D)'] = Hs $at
-            $m['yaw turned by 1.8 s'] = $target
+            $m['speed at 0.6 s (W to D)'] = Hs $at
+            $m['yaw turned by 1.4 s'] = $target
             foreach ($f in 0.5, 0.9) {
                 $hit = $after | Where-Object { [math]::Abs((AngDiff $_.yaw $at.yaw)) -ge $f * $target } | Select-Object -First 1
-                $m["t to $([int]($f*100))% of turn (s)"] = if ($hit) { $hit.t - 0.8 } else { $null }
+                $m["t to $([int]($f*100))% of turn (s)"] = if ($hit) { $hit.t - 0.6 } else { $null }
             }
             $m['min speed in turn'] = ($after | ForEach-Object { Hs $_ } | Measure-Object -Minimum).Minimum
-            $m['dist 0.8-1.8 s'] = Hd $after[-1] $at
+            $m['dist 0.6-1.4 s'] = Hd $after[-1] $at
         }
         '^ex\d+$' {
             $fall = $rows | Where-Object { $_.mode -ne 1 } | Select-Object -First 1
@@ -133,6 +133,17 @@ foreach ($file in $files) {
         $fps = 1 / (($rows | Where-Object { $_.dt -gt 0 } | Measure-Object dt -Average).Average)
         $metrics = Measure-Move $name $rows
         $metrics['fps'] = $fps
+        # A fall out of the level (mode 0, or 500 below home) spoils this move and her input for ~20 s after.
+        $metrics['DIED'] = if (@($rows | Where-Object { $_.mode -eq 0 -or $_.z -lt -500 }).Count) { 1 } else { 0 }
+        # Anim montages (the kick does not move her): when each started and how long it played.
+        if ($rows[0].PSObject.Properties['anim']) {
+            $names = $rows | ForEach-Object { if ($_.anim -and $_.anim -ne '?') { $_.anim } } | Sort-Object -Unique
+            foreach ($n in $names) {
+                $on = @($rows | Where-Object { $_.anim -eq $n })
+                $metrics["montage $n at (s)"] = $on[0].t
+                $metrics["montage $n for (s)"] = ($on | Measure-Object dt -Sum).Sum
+            }
+        }
         # Abilities (SP3_CharacterComponent's active flags): when each first came on and how long it stayed on.
         if ($rows[0].PSObject.Properties['abil']) {
             $names = $rows | ForEach-Object { if ($_.abil -and $_.abil -ne '?') { $_.abil -split '\+' } } | Sort-Object -Unique

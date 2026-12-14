@@ -31,8 +31,8 @@ local MOVES = {
     -- (+X) and D ~600 (-Y), so no move reaches a ledge: a fall costs a respawn that blocks her input for
     -- 20 s or more.
     { "walk",      3.0, { { 0, "d", "W" }, { 1.4, "u", "W" } } },
-    { "turn",      3.5, { { 0, "d", "W" }, { 0.8, "u", "W" }, { 0.8, "d", "D" }, { 1.8, "u", "D" } } },
-    { "sidestart", 2.5, { { 0, "d", "D" }, { 1.2, "u", "D" } } },
+    { "turn",      3.0, { { 0, "d", "W" }, { 0.6, "u", "W" }, { 0.6, "d", "D" }, { 1.4, "u", "D" } } },
+    { "sidestart", 2.5, { { 0, "d", "D" }, { 1.0, "u", "D" } } },
     { "jumptap",   2.0, { { 0, "d", "SPACE" }, { 0.05, "u", "SPACE" } } },
     { "jumphold",  2.5, { { 0, "d", "SPACE" }, { 1.0, "u", "SPACE" } } },
     { "double",    3.0, { { 0, "d", "SPACE" }, { 0.15, "u", "SPACE" }, { 0.45, "d", "SPACE" }, { 1.2, "u", "SPACE" } } },
@@ -106,6 +106,21 @@ local function abilities(pawn)
     return table.concat(out, "+")
 end
 
+-- The anim montage playing on her mesh (the kick is a montage that does not move her), or "".
+local function montage(pawn)
+    if not (run.anim and run.anim:IsValid()) then
+        run.anim = nil
+        pcall(function() run.anim = pawn.Mesh:GetAnimInstance() end)
+        if not (run.anim and run.anim:IsValid()) then run.anim = nil return "?" end
+    end
+    local name = ""
+    pcall(function()
+        local m = run.anim:GetCurrentActiveMontage()
+        if m and m:IsValid() then name = m:GetFName():ToString() end
+    end)
+    return name
+end
+
 local function tick()
     if not run then return end
     local pc = controller.get()
@@ -151,9 +166,9 @@ local function tick()
     local l = pawn:K2_GetActorLocation()
     local v = cmc.Velocity
     local rot = pawn:K2_GetActorRotation()
-    run.file:write(string.format("%s,%d,%.5f,%.5f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%d,%.2f,%s,%s\n",
+    run.file:write(string.format("%s,%d,%.5f,%.5f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%d,%.2f,%s,%s,%s\n",
         move[1], run.pass, mt, dt, l.X - run.home.X, l.Y - run.home.Y, l.Z - run.home.Z,
-        v.X, v.Y, v.Z, cmc.MovementMode, rot.Yaw, keymask(), abilities(pawn)))
+        v.X, v.Y, v.Z, cmc.MovementMode, rot.Yaw, keymask(), abilities(pawn), montage(pawn)))
     if cmc.MovementMode == 0 or l.Z - run.home.Z < -500 then run.died = true end
     if mt >= move[2] then
         releaseAll()
@@ -185,16 +200,26 @@ function M.start(opts)
         if picked or (not opts.only and not m[1]:match("^ex")) then order[#order + 1] = i end
     end
     if #order == 0 then return "error: no moves picked" end
-    local l = pawn:K2_GetActorLocation()
-    l = { X = l.X + (tonumber(opts.dx) or 0), Y = l.Y + (tonumber(opts.dy) or 0), Z = l.Z + (tonumber(opts.dz) or 0) }
-    local r = pawn:K2_GetActorRotation()
+    -- Home is fixed on the first start of a game run: a later start (the next cap) would otherwise
+    -- add the offset to wherever the last move left her, which put the cap-320 run over the void.
+    local saved = rawget(_G, "CHARTEST_SHEILA_HOME")
+    local l, r
+    if saved and not opts.rehome then
+        l, r = saved.l, saved.r
+    else
+        local p = pawn:K2_GetActorLocation()
+        l = { X = p.X + (tonumber(opts.dx) or 0), Y = p.Y + (tonumber(opts.dy) or 0), Z = p.Z + (tonumber(opts.dz) or 0) }
+        local pr = pawn:K2_GetActorRotation()
+        r = { Yaw = pr.Yaw }
+        rawset(_G, "CHARTEST_SHEILA_HOME", { l = l, r = r })
+    end
     local c = nil
     pcall(function() local cr = pc:GetControlRotation(); c = { Pitch = cr.Pitch, Yaw = cr.Yaw, Roll = 0 } end)
     local path = string.format("%s\\chartest_sheila_%s_cap%s.csv", paths.modDir, os.date("%Y%m%d_%H%M%S"),
         tostring(opts.cap or "x"))
     local file = io.open(path, "w")
     if not file then return "error: cannot write " .. path end
-    file:write("move,pass,t,dt,x,y,z,vx,vy,vz,mode,yaw,keys,abil\n")
+    file:write("move,pass,t,dt,x,y,z,vx,vy,vz,mode,yaw,keys,abil,anim\n")
     run = { home = { X = l.X, Y = l.Y, Z = l.Z }, rot = { Pitch = 0, Yaw = r.Yaw, Roll = 0 }, control = c,
             order = order, index = 1, yaw = tonumber(opts.yaw) or 0, pass = 1, passes = opts.passes or 1, cap = opts.cap, path = path,
             file = file, down = {}, phase = "keys", t0 = now(pawn) }

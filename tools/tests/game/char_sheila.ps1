@@ -11,7 +11,7 @@
     standstill, real keys, one CSV row per frame. The CSVs are copied to build\chartest\<stamp>\ and
     tools\tests\game\char_sheila_measure.ps1 prints the comparison.
 #>
-param([string] $Caps = '30,320', [int] $Passes = 2, [string] $Only = '', [double] $Yaw = 0, [double] $Dx = -300, [double] $Dy = 300, [double] $Dz = 15, [switch] $Map, [string] $Out = '')
+param([string] $Caps = '30,320', [int] $Passes = 2, [string] $Only = '', [double] $Yaw = 0, [double] $Dx = -300, [double] $Dy = -100, [double] $Dz = 15, [switch] $Map, [string] $Out = '')
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path
 $probe = Join-Path $root 'tools\Invoke-Probe.ps1'
