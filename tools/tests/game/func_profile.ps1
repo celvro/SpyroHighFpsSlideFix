@@ -135,7 +135,9 @@ try {
             $vt.Add(("{0}`t{1}`t{2:X}`t{3}" -f ($c[4] -replace '^Class ', ''), $(if ($super) { $super[4] -replace '^Class ', '' } else { '' }), ($vtab - $base), ($slots -join ',')))
         }
         # GNatives and UE4SS's own anchors, from this launch's UE4SS.log.
-        $log = [IO.File]::ReadAllText((Join-Path $GameDir 'Falcon\Binaries\Win64\ue4ss\UE4SS.log'))
+        # The game holds the log open for writing: read it with sharing allowed.
+        $fs = [IO.File]::Open((Join-Path $GameDir 'Falcon\Binaries\Win64\ue4ss\UE4SS.log'), 'Open', 'Read', 'ReadWrite')
+        try { $log = (New-Object IO.StreamReader($fs)).ReadToEnd() } finally { $fs.Dispose() }
         $gn = [regex]::Matches($log, 'Found GNatives: 0x([0-9a-fA-F]+)') | Select-Object -Last 1
         if ($gn) {
             $tbl = [GameMem]::Read($h, [Convert]::ToInt64($gn.Groups[1].Value, 16), 8 * 256)
