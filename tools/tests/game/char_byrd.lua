@@ -3,7 +3,7 @@
 -- (`eval dofile(...)`), which then sends `byrd-home` once and `byrd-run` per cap.
 --
 --   byrd-home           remember where Byrd stands now (and his yaw) as every run's start
---   byrd-run [tag=...]  put Byrd back on the start, wait until he stands still, play the schedule; done
+--   byrd-run [tag=...] [len=s]  put Byrd back on the start, wait until he stands still, play the schedule; done
 --                       with the paths of the two CSVs it wrote
 --
 -- Inputs are real key and mouse-button messages posted to the game window (tools/tests/game/char_keys.ps1),
@@ -159,8 +159,11 @@ end, { pawn = true, help = "byrd-home - Byrd's start for byrd-run (tools/tests/g
 
 cmd.register("byrd-run", function(ctx, args)
     if not B.home then return "error", "byrd-home first" end
-    local tag = "run"
-    for _, a in ipairs(args) do tag = a:match("^tag=(.+)$") or tag end
+    local tag, len = "run", LENGTH
+    for _, a in ipairs(args) do
+        tag = a:match("^tag=(.+)$") or tag
+        len = tonumber(a:match("^len=([%d.]+)$") or "") or len
+    end
     local statics = UEHelpers.GetGameplayStatics()
     local stamp = os.date("%Y%m%d_%H%M%S")
     local mainPath = string.format("%s\\byrd_%s_%s.csv", paths.modDir, tag, stamp)
@@ -250,7 +253,7 @@ cmd.register("byrd-run", function(ctx, args)
                 rocket.active, rocket.dead = false, true
             end
         end
-        if s.t >= LENGTH then
+        if s.t >= len then
             setKeys({})
             main:close()
             rk:close()
@@ -266,7 +269,7 @@ cmd.register("byrd-run", function(ctx, args)
         setKeys(held)
         return nil
     end, 90
-end, { pawn = true, help = "byrd-run [tag=x] - Byrd's scripted move sequence from byrd-home (tools/tests/game/char_byrd.lua)" })
+end, { pawn = true, help = "byrd-run [tag=x] [len=s] - Byrd's scripted move sequence from byrd-home (tools/tests/game/char_byrd.lua)" })
 
 log("byrd: commands byrd-home and byrd-run registered")
 return "byrd test loaded"

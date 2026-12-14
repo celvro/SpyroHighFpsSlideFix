@@ -37,6 +37,14 @@ if ($r.Code -ne 0) { Write-Host 'FAIL: char_byrd.lua did not load'; exit 1 }
 $homeR = Probe 'byrd-home'
 if ($homeR.Code -ne 0) { exit 1 }
 
+# warm-up: the first walk forward from the start runs into a one-time talk trigger about 100 units ahead
+# (test 3, 2026-12-14: a path-following walk-in at t=1.6 s, then Byrd stood still for the rest of the 30 FPS
+# run; the 320 run after it walked straight through). Walk it once and close the text box, so every measured
+# run starts alike.
+Probe 'cap 30' | Out-Null
+Probe 'byrd-run tag=warmup len=4' 60 | Out-Null
+Probe 'settle quiet=2 timeout=60' 80 | Out-Null
+
 $failed = $false
 foreach ($cap in ($Caps -split ',')) {
     # high caps run with the probe trimmed to what a replay needs (CLAUDE.md: full mode costs ~40-60 FPS);
