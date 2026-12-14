@@ -102,9 +102,19 @@ local function row()
         end
     end)
     if not okAnim then bstate = "?" end
-    A9.file:write(string.format("%.5f,%.5f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%d,%.3f,%.3f,%.3f,%.3f,%.3f,%d,%d,%.3f,%.3f,%.3f,%s,%s,%.3f,%.3f,%d\n",
+    -- The pose itself: the gap between the two foot bones swings while a run or walk cycle plays and stays still
+    -- while he stands (A9.findFeet picks the bones; -1 until it has).
+    local feet = -1
+    if A9.feet then
+        pcall(function()
+            local m = pawn.Mesh
+            local a, b = m:GetSocketLocation(A9.feet[1]), m:GetSocketLocation(A9.feet[2])
+            feet = math.sqrt((a.X - b.X) ^ 2 + (a.Y - b.Y) ^ 2 + (a.Z - b.Z) ^ 2)
+        end)
+    end
+    A9.file:write(string.format("%.5f,%.5f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%d,%.3f,%.3f,%.3f,%.3f,%.3f,%d,%d,%.3f,%.3f,%.3f,%s,%s,%.3f,%.3f,%d,%.2f\n",
         t, dt, l.X, l.Y, l.Z, v.X, v.Y, v.Z, cmc.MovementMode, rot.Yaw, cr.Yaw, cr.Pitch, camYaw, camPitch,
-        A9.shots, pid, px, py, pz, bstate, bsub, bx, by, A9.talking() and 1 or 0))
+        A9.shots, pid, px, py, pz, bstate, bsub, bx, by, A9.talking() and 1 or 0, feet))
 end
 
 -- Is a conversation's text box up? Only when A9.watchTalk is set (the professor test): the box is looked up
@@ -150,6 +160,35 @@ function A9.widgets()
     return #out > 0 and table.concat(out, " ") or "none"
 end
 
+-- Agent 9's two foot bones (names with "foot" and l/r), as FNames for GetSocketLocation; for the pose column.
+function A9.findFeet()
+    local pc = controller.get()
+    local pawn = pc and pc:IsValid() and pc.Pawn
+    if not (pawn and pawn:IsValid()) then return "no pawn" end
+    local m = pawn.Mesh
+    local l, r, names = nil, nil, {}
+    for i = 0, m:GetNumBones() - 1 do
+        local n = m:GetBoneName(i):ToString()
+        local low = n:lower()
+        if low:find("foot") or low:find("ankle") then
+            names[#names + 1] = n
+            if not l and (low:match("^l_") or low:match("_l$") or low:match("_l_") or low:find("left")) then l = m:GetBoneName(i) end
+            if not r and (low:match("^r_") or low:match("_r$") or low:match("_r_") or low:find("right")) then r = m:GetBoneName(i) end
+        end
+    end
+    if not (l and r) then return "no foot pair among: " .. table.concat(names, " ") end
+    A9.feet = { l, r }
+    return "feet " .. l:ToString() .. " " .. r:ToString() .. " (of " .. table.concat(names, " ") .. ")"
+end
+
+-- The anim instance's BaseState, for leaving free look before a run.
+function A9.baseState()
+    local pc = controller.get()
+    local pawn = pc and pc:IsValid() and pc.Pawn
+    local ok, s = pcall(function() return pawn.Mesh:GetAnimInstance().BaseState:ToString() end)
+    return ok and s or "?"
+end
+
 -- Distance from Agent 9 to the Professor (A9.prof, found by A9.profSpot).
 function A9.profDist()
     local pc = controller.get()
@@ -165,7 +204,7 @@ function A9.start(name)
     local path = paths.modDir .. "\\a9_" .. name .. ".csv"
     A9.file = assert(io.open(path, "w"))
     A9.path = path
-    A9.file:write("t,dt,x,y,z,vx,vy,vz,mode,yaw,cyaw,cpitch,camyaw,campitch,shots,pid,px,py,pz,bstate,bsub,bx,by,talk\n")
+    A9.file:write("t,dt,x,y,z,vx,vy,vz,mode,yaw,cyaw,cpitch,camyaw,campitch,shots,pid,px,py,pz,bstate,bsub,bx,by,talk,feet\n")
     A9.shots, A9.projs, A9.lastTime, A9.lastShotAddr = 0, {}, nil, nil
     A9.recording = true
     if not A9.loopStarted then

@@ -136,6 +136,15 @@ even when closed, so a later box would never have been seen. The test now taps L
 still runs, searches for an open box again whenever the cached one is shut, and lists the visible widgets when none
 opens.
 
+Sixth run (`20261214_032713_468`, copy c, vsync off, 290 FPS at cap 320): LeftControl, like F, toggles **free look**
+(`BaseState` FreeLook), in which W only pitches the camera: that is why W "stopped moving him" after every earlier
+first run. In the one run that left free look (the press toggled it off), he ran at the Professor with W held,
+**stopped by himself ~100 units from him at 30 FPS, turned to face him, and the box opened 1.0 s later**: the
+conversation starts on approach (the first run of the fifth test stopped at the same distance; the box check missed
+it). From the stop on, speed 0 within a frame, `BaseState` Locomotion, `BaseInput` (0, 0), which reads (0, 0) while
+he runs too, so it is not the locomotion's speed. The test now presses no talk key, leaves free look before each run,
+and records the gap between his two foot bones every frame (the pose: a run cycle swings it), with `-Video` for a clip.
+
 ## Regression and clip
 
 `tools/regressions.json` entry `sp3-gun` is the first **script entry** (`tools/Test-Regressions.ps1` runs a script
