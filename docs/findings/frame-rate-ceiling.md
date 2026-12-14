@@ -855,3 +855,20 @@ All runs below are in the main game with the probe in `mode off`, `cap 0` and vs
   - `ak` needs a narrower version that keeps audio right. Most of the ticking Wwise components belong to gems, chests and ambient sounds, so a version that skips only components with nothing playing would be the next try. It needs another test of "playing" than `HasActiveEvents`, which changed nothing.
 - **AlwaysTickPose for off-screen meshes is already the game's setting** for 99 of LS212's 105 meshes. It is the baseline these cuts were measured against, so it has nothing left to give.
 - **Both cuts can be set from Lua** (a property write or `SetComponentTickEnabled` when an object spawns): no native patch is needed. Whether to build either is the user's call.
+
+**Wwise ticks off as a test-only probe switch: no-go (2026-12-14).** The idea: tests don't need sound, so high-cap tests could switch the Wwise component ticks off. Not in the fix mod: a moving sound would stop following its source. I built it as `mode ... ak=off` in the probe, tested it and took it back out. The commits are kept on the branch with their reverts (6ce2f5f to 9c7c0b1).
+
+- **The switch didn't hold through a replay.** A replay's level reload turns Wwise ticks back on: 234 ticking, 0 after the switch, 153 again after one LS213 replay and still 2 s later. Two re-apply schemes didn't catch them: new components muted two frames after creation, then one pass when the reload is done. The reload probably re-registers the components later than either point.
+- **It crashed the game.** An access violation in `UE4SS.dll` (`FFieldClassVariant::GetFName`) came right after the regression suite travelled from LS213 to LS224 with the switch on. That is CLAUDE.md's freed or reused object case: the switch kept the component wrappers it changed and touched them again, and `pcall` doesn't catch it. A redo would have to keep no wrapper across a level change, and to need no restore list.
+- **Gameplay:**
+  - In the first pair of runs, with the leaky switch, every regression entry and the actor traces matched. The rams' biggest gap, Ram2 at 11.47 s, also happened in a normal run on 2026-12-13.
+  - The rerun with the switch off failed `jump-height` at 320 (5.73 against a limit of 1.0, jump 2 at 78.9 against 84.6). By the merge rule it counts as a gameplay change until a same-launch on/off pair shows otherwise.
+- **FPS at cap 320** (`mode replay actors=off`, 4 alternating pairs per level in one launch, off minus on with its standard error). With most ticks back on after the reload, this is a partial mute:
+
+  | Level, take | FPS with Wwise ticking | FPS with it off | Off minus on |
+  |---|---|---|---|
+  | LS305_20261213_194518 | 273.3 | 274.5 | +1.2 ± 3.8 (noise) |
+  | LS213_20261117_161516 | 280.6 | 286.0 | +5.4 ± 1.3 |
+  | LS224_20261212_210309 | 292.5 | 295.9 | +3.4 ± 1.0 |
+
+  That is about 1–2%. An earlier round of 3 pairs, before the re-apply, gave +5.5 ± 6.8, +4.1 ± 1.9 and −4.5 ± 2.2.
