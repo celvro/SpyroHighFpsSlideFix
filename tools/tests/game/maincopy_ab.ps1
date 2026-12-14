@@ -1,29 +1,42 @@
 <#
 .SYNOPSIS
-    Game-test script (queue -Exclusive -Main -Level LS102): is a game copy with the player's graphics and main's
-    window as fast as the main game? level_fps.ps1 in main and in copy -Copy, in turn, the other game standing at
-    cap 30.
+    Game-test script (queue -Exclusive -Main -Level LS102 for -Check vsync, -Level LS305 for -Check level): does a
+    game copy with the player's settings and main's window measure the same framerate as the main game? Runs the
+    framerate-limit session's own checks in main and in copy -Copy in turn, the other game standing at cap 30.
 
 .DESCRIPTION
     For docs/gametest.md "Throughput", idea 2: -Main framerate tests could also run in such a copy (a "main-class"
-    slot), so two of them load at once instead of one after another in main. That is only valid if the copy measures
-    the same framerate as main.
-
-    The copy is made or refreshed with -Graphics keep (the player's settings, copied from the install's user config)
-    and main's window (SPYRO_MAIN_WINDOW, default game area 8,31,640,480, so tile 0,0,656,519), started into the
-    first level, and capped at 30 while main is measured. Main is capped at 30 while the copy is measured. Each game
-    runs level_fps.ps1 -Levels (topmost, vsync off, PresentMon by process id) -Rounds times, alternating. Prints both
-    tables and a per-level comparison. -Levels must all be in one game (travel can't cross games).
+    slot), so two of them load at once instead of one after another in main. That only holds if the copy measures
+    what main measures. The framerate-limit session's conditions (2026-12-13), each checked and printed:
+      overlay   gameoverlayrenderer64.dll loaded in both games (with r.VSync 1 the vblank wait comes from its
+                Present hook)
+      settings  the player's bUseVSync, FrameRateLimit, bUseDynamicResolution and [ScalabilityGroups] from
+                GameUserSettings.ini, and Engine.ini [SystemSettings], copied into the copy's user config before it
+                starts (New-GameCopy.ps1 -Graphics keep), and compared again once it is up
+      window    the copy made at main's window rectangle as it is now (same client size); the measuring scripts
+                make the measured game topmost, so it is uncovered; the present mode of each window is printed
+                ("Hardware: Independent Flip" expected; PresentMon miscounts "Composed: Flip")
+    The checks, as that session asked for them:
+      vsync     tools\tests\game\vsync_check.ps1 -Set <-VSync> (game FPS, r.VSync read back, SyncInterval share,
+                present mode per window). ~80 s a run, so one round (main, copy) per request; queue it 2-3 times per
+                vsync setting, with -CopyFirst on every other request. A run ends in LS103 (its travel window).
+      level     tools\tests\game\level_fps.ps1 -Levels <-Level> (game FPS, PresentMon FPS, present mode), -Rounds
+                rounds of main then copy (copy then main with -CopyFirst).
+    Single runs vary by about +-5%, so the verdict is the average ratio over runs and requests.
 #>
 param(
     [string] $Copy = 'g',
-    [string[]] $Levels = @('LS102', 'LS127'),
-    [int] $Rounds = 2,
+    [ValidateSet('vsync', 'level')] [string] $Check = 'vsync',
+    [ValidateSet('off', 'on')] [string] $VSync = 'off',
+    [string] $Level = 'LS305',
+    [int] $Rounds = 0,
+    [switch] $CopyFirst,
     [int] $Seconds = 4
 )
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\..\..\Config.ps1"
-$Levels = @($Levels | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim().ToUpper() } | Where-Object { $_ })
+if (-not $Rounds) { $Rounds = if ($Check -eq 'vsync') { 1 } else { 3 } }
+$startLevel = if ($Check -eq 'vsync') { 'LS102' } else { $Level.ToUpper() }
 $probe = Join-Path $RepoRoot 'tools\Invoke-Probe.ps1'
 $copiesRoot = if ($env:SPYRO_COPIES_ROOT) { $env:SPYRO_COPIES_ROOT } else { 'C:\SpyroCopies' }
 $copyDir = Join-Path $copiesRoot $Copy
@@ -33,39 +46,120 @@ function Use-Game([string] $dir, [scriptblock] $body) {
     $saved = $env:SPYRO_GAME_DIR; $env:SPYRO_GAME_DIR = $dir
     try { & $body } finally { $env:SPYRO_GAME_DIR = $saved }
 }
+Add-Type -Path (Join-Path $RepoRoot 'tools\GameWindow.cs') -ReferencedAssemblies System.Windows.Forms, System.Drawing
 
-# Main's window: the game area SPYRO_MAIN_WINDOW asks for (Restart-Game.ps1), as a copy tile (+8 / +31 frame).
-$spec = if ($env:SPYRO_MAIN_WINDOW -and $env:SPYRO_MAIN_WINDOW -ne 'none') { $env:SPYRO_MAIN_WINDOW } else { '8,31,640,480' }
-$x, $y, $w, $h = @($spec -split ',' | ForEach-Object { [int] $_ })
-$tile = '{0},{1},{2},{3}' -f ($x - 8), ($y - 31), ($w + 16), ($h + 39)
+function Get-Shipping([string] $dir) { @(Get-GameProcesses -Names 'Spyro-Win64-Shipping' -Dir $dir)[0] }
+function Get-Overlay($proc) {
+    if (-not $proc) { return 'not running' }
+    try { $m = @($proc.Modules | Where-Object { $_.ModuleName -like 'gameoverlayrenderer*' }) } catch { return "unreadable ($($_.Exception.Message))" }
+    if ($m.Count) { 'loaded' } else { 'MISSING' }
+}
+function Get-WindowSize($proc) {
+    if (-not $proc) { return $null }
+    $h = [GameWindow]::Find($proc.Id)
+    if ($h -eq [IntPtr]::Zero) { return $null }
+    $r = [GameWindow]::Rect($h)
+    [pscustomobject]@{ X = $r.L; Y = $r.T; W = $r.R - $r.L; H = $r.B - $r.T }
+}
+function Read-IniLines([string] $path) {
+    $l = New-Object System.Collections.Generic.List[string]
+    if (Test-Path -LiteralPath $path) { $l.AddRange([string[]](Get-Content -LiteralPath $path)) }
+    , $l
+}
+# Every key=value of one section (the last one wins, as the game reads it).
+function Get-IniSection($lines, [string] $name, [string[]] $only) {
+    $out = [ordered]@{}
+    $at = $lines.IndexOf("[$name]")
+    if ($at -lt 0) { return $out }
+    for ($i = $at + 1; $i -lt $lines.Count -and -not $lines[$i].StartsWith('['); $i++) {
+        if ($lines[$i] -match '^([^=;]+)=(.*)$' -and (-not $only -or $only -contains $Matches[1])) { $out[$Matches[1]] = $Matches[2] }
+    }
+    $out
+}
+$realConfig = Join-Path $env:LOCALAPPDATA 'Falcon\Saved\Config\WindowsNoEditor'
+$gusKeys = @('bUseVSync', 'FrameRateLimit', 'bUseDynamicResolution')
+function Get-Settings([string] $configDir) {
+    $gus = Read-IniLines (Join-Path $configDir 'GameUserSettings.ini')
+    $eng = Read-IniLines (Join-Path $configDir 'Engine.ini')
+    $all = [ordered]@{}
+    foreach ($e in (Get-IniSection $gus '/Script/Engine.GameUserSettings' $gusKeys).GetEnumerator()) { $all[$e.Key] = $e.Value }
+    foreach ($e in (Get-IniSection $gus 'ScalabilityGroups').GetEnumerator()) { $all[$e.Key] = $e.Value }
+    foreach ($e in (Get-IniSection $eng 'SystemSettings').GetEnumerator()) { $all["Engine $($e.Key)"] = $e.Value }
+    $all
+}
+function Compare-Settings([string] $copyConfig) {
+    $m = Get-Settings $realConfig; $c = Get-Settings $copyConfig
+    $diff = @(foreach ($k in @($m.Keys) + @($c.Keys) | Select-Object -Unique) { if ("$($m[$k])" -ne "$($c[$k])") { "$k main=$($m[$k]) copy=$($c[$k])" } })
+    [pscustomobject]@{ Count = $m.Count; Diff = $diff }
+}
+
+# ---- the copy: main's window as it is now, the player's settings ----
+$mainProc = Get-Shipping $mainDir
+if (-not $mainProc) { Write-Output 'main game not running'; exit 1 }
+$mainWin = Get-WindowSize $mainProc
+if (-not $mainWin) { Write-Output 'main game window not found'; exit 1 }
+$tile = '{0},{1},{2},{3}' -f $mainWin.X, $mainWin.Y, $mainWin.W, $mainWin.H
 $exists = Test-Path (Join-Path $copyDir 'gamecopy.json')
 & (Join-Path $RepoRoot 'tools\New-GameCopy.ps1') -Name $Copy -Refresh:$exists -Graphics keep -Window $tile 2>&1 | ForEach-Object { Say "  $_" }
+$copyConfig = Join-Path ((Get-Content (Join-Path $copyDir 'gamecopy.json') -Raw | ConvertFrom-Json).savedDir) 'Config\WindowsNoEditor'
+New-Item -ItemType Directory -Force $copyConfig | Out-Null
+$src = Read-IniLines (Join-Path $realConfig 'GameUserSettings.ini'); $dst = Read-IniLines (Join-Path $copyConfig 'GameUserSettings.ini')
+Set-IniSection $dst '/Script/Engine.GameUserSettings' (Get-IniSection $src '/Script/Engine.GameUserSettings' $gusKeys)
+Set-IniSection $dst 'ScalabilityGroups' (Get-IniSection $src 'ScalabilityGroups')
+[IO.File]::WriteAllLines((Join-Path $copyConfig 'GameUserSettings.ini'), $dst)
+$src = Read-IniLines (Join-Path $realConfig 'Engine.ini'); $dst = Read-IniLines (Join-Path $copyConfig 'Engine.ini')
+Set-IniSection $dst 'SystemSettings' (Get-IniSection $src 'SystemSettings')
+[IO.File]::WriteAllLines((Join-Path $copyConfig 'Engine.ini'), $dst)
 
 $mainState = (@(& $probe state -Quiet 2>&1) -join ' ')
-$mainCap = if ($mainState -match 'cap=(\d+)') { $Matches[1] } else { '0' }
+$mainCap = if ($mainState -match 'cap=(\d+)') { $Matches[1] } else { '30' }
 $null = & $probe 'cap 30' -Quiet
 
-$tables = @{ main = @(); copy = @() }
+$runs = New-Object System.Collections.Generic.List[object]
+$conditions = New-Object System.Collections.Generic.List[string]
+$failedRuns = 0
 try {
-    Say "starting copy $Copy into $($Levels[0])"
+    Say "starting copy $Copy into $startLevel"
     Use-Game $copyDir {
         $file = Join-Path $copyDir 'Falcon\Binaries\Win64\ue4ss\Mods\SpyroFpsProbe\resume.txt'
-        [IO.File]::WriteAllText($file, "$($Levels[0]) $([int]$Levels[0].Substring(2, 1) - 1) 0`r`n", [Text.UTF8Encoding]::new($false))
+        [IO.File]::WriteAllText($file, "$startLevel $([int]$startLevel.Substring(2, 1) - 1) 0`r`n", [Text.UTF8Encoding]::new($false))
         & (Join-Path $RepoRoot 'tools\Restart-Game.ps1') -Wait 240 2>&1 | ForEach-Object { Say "  [$Copy] $_" }
-        & $probe "settle level=$($Levels[0]) timeout=90" -Timeout 105 2>&1 | ForEach-Object { Say "  [$Copy] $_" }
+        & $probe "settle level=$startLevel timeout=90" -Timeout 105 2>&1 | ForEach-Object { Say "  [$Copy] $_" }
         $null = & $probe 'cap 30' -Quiet
     }
+    $copyProc = Get-Shipping $copyDir
+    $copyWin = Get-WindowSize $copyProc
+    $set = Compare-Settings $copyConfig
+    $conditions.Add(('overlay      main {0}, copy {1}' -f (Get-Overlay $mainProc), (Get-Overlay $copyProc)))
+    $conditions.Add(('window       main {0}x{1} at {2},{3}; copy {4}' -f $mainWin.W, $mainWin.H, $mainWin.X, $mainWin.Y,
+        $(if ($copyWin) { '{0}x{1} at {2},{3}' -f $copyWin.W, $copyWin.H, $copyWin.X, $copyWin.Y } else { 'not found' })))
+    $conditions.Add(('settings     {0} keys compared, {1}' -f $set.Count, $(if ($set.Diff.Count) { "DIFFERENT: $($set.Diff -join '; ')" } else { 'all the same' })))
+    $conditions | ForEach-Object { Say $_ }
+
+    $order = if ($CopyFirst) { @('copy', 'main') } else { @('main', 'copy') }
     for ($r = 1; $r -le $Rounds; $r++) {
-        foreach ($which in 'main', 'copy') {
+        foreach ($which in $order) {
             $dir = if ($which -eq 'main') { $mainDir } else { $copyDir }
             $other = if ($which -eq 'main') { $copyDir } else { $mainDir }
             Use-Game $other { $null = & $probe 'cap 30' -Quiet }
             Say "round $r, $which ($dir)"
-            $out = Use-Game $dir { @(& powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'level_fps.ps1') -Levels ($Levels -join ',') -Seconds $Seconds 2>&1 | ForEach-Object { "$_" }) }
+            $script = if ($Check -eq 'vsync') { 'vsync_check.ps1' } else { 'level_fps.ps1' }
+            $scriptArgs = if ($Check -eq 'vsync') { @('-Set', $VSync) } else { @('-Levels', $Level, '-Seconds', $Seconds, '-VSync', $(if ($VSync -eq 'on') { 1 } else { 0 })) }
+            $out = Use-Game $dir { @(& powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot $script) @scriptArgs 2>&1 | ForEach-Object { "$_" }) }
+            $code = $LASTEXITCODE
+            if ($code) { $failedRuns++ }
             $out | ForEach-Object { Say "  [$which] $_" }
             foreach ($line in $out) {
-                if ($line -match '^\|\s*(LS\d+)\s*\|\s*([\d.]+)\s*\|\s*([\d.]*)\s*\|\s*([\d.]*)\s*\|\s*([\d.]*)\s*\|\s*([\d.]*)\s*\|\s*([\d.]*)\s*\|\s*([\d.]*)\s*\|\s*([\d.]*)\s*\|.*\|\s*([^|]+?)\s*\|\s*$') {
-                    $tables[$which] += [pscustomobject]@{ round = $r; level = $Matches[1]; fps = [double] $Matches[2]; pmFps = $Matches[3]; gtMs = $Matches[4]; cpuBusy = $Matches[6]; gpuBusy = $Matches[8]; mode = $Matches[10] }
+                $cells = @($line.Trim() -split '\|' | ForEach-Object { $_.Trim() })
+                if ($cells.Count -lt 4 -or $cells[1] -match '^(window|level|-+)$') { continue }
+                if ($Check -eq 'vsync' -and $cells.Count -ge 8 -and $cells[2] -match '^[\d,.]+$') {
+                    # | window | game FPS | PresentMon FPS | presents at SyncInterval n | r.VSync reads | present mode |
+                    $runs.Add([pscustomobject]@{ round = $r; game = $which; window = $cells[1]; fps = [double]($cells[2] -replace ',', '')
+                        sync = $cells[4]; read = $cells[5]; mode = $cells[6]; exit = $code })
+                } elseif ($Check -eq 'level' -and $cells[1] -match '^LS\d+$' -and $cells[2] -match '^[\d,.]+$') {
+                    # | level | FPS | PresentMon FPS | ... | present mode |
+                    $runs.Add([pscustomobject]@{ round = $r; game = $which; window = $cells[1]; fps = [double]($cells[2] -replace ',', '')
+                        sync = ''; read = $cells[3]; mode = $cells[$cells.Count - 2]; exit = $code })
                 }
             }
         }
@@ -76,17 +170,22 @@ try {
 }
 
 Write-Output ''
-Write-Output "== main ($mainDir) against copy $Copy ($copyDir): the probe's FPS standing at each level's start, uncapped, vsync off"
-Write-Output ('{0,-6} {1,-28} {2,-28} {3}' -f 'level', 'main FPS (rounds)', "copy FPS (rounds)", 'copy/main')
-$worst = 0.0
-foreach ($lvl in $Levels) {
-    $m = @($tables.main | Where-Object level -eq $lvl); $c = @($tables.copy | Where-Object level -eq $lvl)
-    if (-not $m.Count -or -not $c.Count) { Write-Output "$lvl  missing a measurement"; $worst = 1; continue }
+Write-Output ("== main against copy $Copy ($copyDir), $Check check, vsync $VSync, $(if ($CopyFirst) { 'copy first' } else { 'main first' })")
+$conditions | ForEach-Object { Write-Output "  $_" }
+$extra = if ($Check -eq 'vsync') { 'SyncInterval share main / copy' } else { 'PresentMon FPS main / copy' }
+Write-Output ('| window | main FPS | copy FPS | copy/main | {0} | present mode main / copy |' -f $extra)
+Write-Output '|---|---|---|---|---|---|'
+$ratios = @()
+foreach ($w in @($runs | ForEach-Object window | Select-Object -Unique)) {
+    $m = @($runs | Where-Object { $_.window -eq $w -and $_.game -eq 'main' }); $c = @($runs | Where-Object { $_.window -eq $w -and $_.game -eq 'copy' })
+    if (-not $m.Count -or -not $c.Count) { Write-Output "| $w | missing a measurement | | | | |"; continue }
     $mAvg = ($m.fps | Measure-Object -Average).Average; $cAvg = ($c.fps | Measure-Object -Average).Average
-    $ratio = $cAvg / $mAvg
-    $worst = [Math]::Max($worst, [Math]::Abs(1 - $ratio))
-    Write-Output ('{0,-6} {1,-28} {2,-28} {3:N3}   modes: {4} / {5}' -f $lvl, (($m.fps | ForEach-Object { '{0:N1}' -f $_ }) -join ', '), (($c.fps | ForEach-Object { '{0:N1}' -f $_ }) -join ', '), $ratio,
-        (($m.mode | Select-Object -Unique) -join ','), (($c.mode | Select-Object -Unique) -join ','))
+    $ratio = if ($mAvg) { $cAvg / $mAvg } else { $null }
+    if ($ratio) { $ratios += $ratio }
+    $x = if ($Check -eq 'vsync') { '{0} / {1}' -f ($m.sync -join ','), ($c.sync -join ',') } else { '{0} / {1}' -f ($m.read -join ','), ($c.read -join ',') }
+    Write-Output ('| {0} | {1} | {2} | {3:N3} | {4} | {5} / {6} |' -f $w, (($m.fps | ForEach-Object { '{0:N1}' -f $_ }) -join ', '), (($c.fps | ForEach-Object { '{0:N1}' -f $_ }) -join ', '),
+        $ratio, $x, (($m.mode | Select-Object -Unique) -join ','), (($c.mode | Select-Object -Unique) -join ','))
 }
-Write-Output ('largest difference: {0:P1}' -f $worst)
-exit 0
+if ($ratios.Count) { Write-Output ('copy/main over {0} windows: mean {1:N3}, range {2:N3}-{3:N3}' -f $ratios.Count, ($ratios | Measure-Object -Average).Average, ($ratios | Measure-Object -Minimum).Minimum, ($ratios | Measure-Object -Maximum).Maximum) }
+if ($failedRuns) { Write-Output "$failedRuns run(s) exited non-zero" }
+exit $(if ($runs.Count -and -not (@($conditions) -match 'MISSING|DIFFERENT|not found')) { 0 } else { 1 })
