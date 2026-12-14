@@ -83,6 +83,44 @@ boxes = {}
 run(1)
 check(count("text box closed after 10 press%(es%)") == 1, "the box is logged when it goes")
 
+-- up(): the question list first (it takes the key), else the text box.
+local questions = {}
+FindAllOf = function(class)
+    if class == "UI_DialogueQuestions_C" then return questions end
+    return class == "UI_Dialogue_C" and boxes or {}
+end
+local q = box({ name = "UI_DialogueQuestions_C_0" })
+q["question shown"] = true
+questions, boxes = { q }, { live }
+local up, kind = dialogue.up()
+check(up == q and kind == "question", "up() prefers the question list")
+q["returned reply"] = true
+up, kind = dialogue.up()
+check(up == live and kind == "text box", "up() falls back to the text box once the question is answered")
+boxes, questions = {}, {}
+check(dialogue.up() == nil, "up() is nil with nothing up")
+
+-- speakerGone(): only a box whose speaker can be read and is not alive.
+check(dialogue.speakerGone(live) == false, "speakerGone() false for a live speaker")
+check(dialogue.speakerGone(orphan) == true, "speakerGone() true for a dead speaker")
+check(dialogue.speakerGone(box({})) == true, "speakerGone() true for no speaker at all")
+local unreadable = box({})
+setmetatable(unreadable, { __index = function(_, k) if k == "callback actor" then error("no such property") end end })
+unreadable["callback actor"] = nil
+check(dialogue.speakerGone(unreadable) == false, "speakerGone() false when the speaker can't be read")
+
+-- advance(every): a faster pace for the travel's close (every 1 s).
+logLines, presses = {}, 0
+boxes = { box({ speaker = actor("x", true) }) }
+run(10)
+local slow = presses
+presses = 0
+boxes = { box({ speaker = actor("y", true) }) }
+for _ = 1, 10 do dialogue.advance(1) now = now + 1 end
+check(slow == 5 and presses == 10, string.format("advance() every 2 s by default (%d in 10 s), every 1 s when asked (%d)", slow, presses))
+boxes = {}
+run(1)
+
 -- A box that closes before the 4th press says nothing about being stuck.
 logLines = {}
 boxes = { live }

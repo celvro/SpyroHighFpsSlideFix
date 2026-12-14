@@ -45,13 +45,15 @@ package.preload["lib.levels"] = function()
 end
 -- settle's view of the game: the game state (nil = unreadable), igc's cinematic, a text box; and the keys
 -- it pressed.
-local scene = { state = 3, cinematic = false, box = false, spaces = 0, enters = 0 }
+local scene = { state = 3, cinematic = false, box = false, orphan = false, spaces = 0, enters = 0 }
 package.preload["lib.gamestate"] = function()
     return { IN_PLAY = 3, CUTSCENE = 5, current = function() return scene.state end }
 end
 package.preload["lib.igc"] = function() return { active = function() return scene.cinematic end } end
 package.preload["lib.dialogue"] = function()
-    return { open = function() return scene.box end, advance = function() scene.enters = scene.enters + 1 end }
+    return { open = function() return scene.box end, advance = function() scene.enters = scene.enters + 1 end,
+             speakerGone = function() return scene.orphan end,
+             describe = function() return 'speaker gone, reply returned true, text "Spyro, we want"' end }
 end
 package.preload["lib.realkeys"] = function()
     return { SPACE = 32, start = function() end, ready = function() return true end,
@@ -308,7 +310,7 @@ check(last("e3").status == "error", "a syntax error is an error")
 -- (5), or on igc's word when the state can't be read; igc alone in state 3 is waited on, without a press, and
 -- then ignored after IGC_TRUST (20 s).
 local function settleCase(id, setup, seconds, cleared)
-    scene.state, scene.cinematic, scene.box, scene.spaces, scene.enters = 3, false, false, 0, 0
+    scene.state, scene.cinematic, scene.box, scene.orphan, scene.spaces, scene.enters = 3, false, false, false, 0, 0
     setup()
     write("@" .. id .. " settle quiet=1\n")
     frames(10)
@@ -331,6 +333,11 @@ d, r = settleCase("q4", function() scene.box = true end, 3, function() scene.box
 check(d.enters >= 2 and d.spaces == 0 and r.status == "done", "a text box gets Enter, never Space")
 d, r = settleCase("q5", function() end, 0)
 check(r.status == "done" and scene.spaces == 0 and scene.enters == 0, "a quiet level settles with no key pressed")
+-- A text box whose speaker is gone (a travel left it up, 2026-12-14) never closes: an error at once, no press.
+d = settleCase("q6", function() scene.box, scene.orphan = true, true end, 0)
+check(d.status == "error" and d.enters == 0 and d.spaces == 0
+    and last("q6").text:match("^text box in LS102 will never close, its speaker is gone: speaker gone"),
+    "a box whose speaker is gone fails settle at once, without a press: " .. tostring(last("q6").text))
 
 -- help lists every verb
 write("@h1 help\n")

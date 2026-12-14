@@ -23,8 +23,10 @@
 -- speaker closes the box. A box whose speaker is gone never closes: a travel (BP_LoadIntoLevel) made in
 -- the middle of a conversation streams the speaker out with its level, while the box lives in the HUD,
 -- which a travel inside one game keeps, so it stays drawn in the next level until another conversation
--- replaces it (LS227's pre-fight speech in LS229, 2026-12-14, docs/restart-loop.md). STUCK_PRESSES presses
--- into one box, the log says what it is and whether its speaker is still there.
+-- replaces it (LS227's pre-fight speech in LS229, 2026-12-14, docs/restart-loop.md). So a travel presses a
+-- conversation through before it loads (tools/quicksave.lua), and settle gives up at once on a box whose
+-- speaker is gone (dialogue.speakerGone; lib/cmd.lua). STUCK_PRESSES presses into one box, the log says what
+-- it is and whether its speaker is still there.
 --
 --   "dialogue" lines  each text box or question pressed through, and how many presses it took; a box
 --                     still up after STUCK_PRESSES presses, with its speaker and text
@@ -68,6 +70,26 @@ function dialogue.question()
     return nil
 end
 
+-- Whatever is up and takes the key: the list of answers first, else the text box. The widget and its kind
+-- ("question" or "text box"), or nil.
+function dialogue.up()
+    local box = dialogue.question()
+    if box then return box, "question" end
+    box = dialogue.open()
+    if box then return box, "text box" end
+    return nil
+end
+
+-- True when the box's speaker (its "callback actor", whom Enter hands the reply to and who closes the box)
+-- is no longer a live object: nothing will ever close that box. False when it can't be read.
+function dialogue.speakerGone(box)
+    local ok, gone = pcall(function()
+        local actor = box["callback actor"]
+        return not (actor and actor:IsValid())
+    end)
+    return ok and gone == true
+end
+
 -- What a box is, for the log: whether its speaker is still alive (and which it is), whether its reply has
 -- gone out, and the start of its text. Reads properties only; the box is one FindAllOf just returned.
 function dialogue.describe(box)
@@ -87,11 +109,10 @@ function dialogue.press()
     return realkeys.tap(realkeys.ENTER)
 end
 
--- Presses Continue on whatever is up, at most every PRESS_EVERY seconds. Returns true while a text box or
--- a question is on screen.
-function dialogue.advance()
-    local box, kind = dialogue.question(), "question"
-    if not box then box, kind = dialogue.open(), "text box" end
+-- Presses Continue on whatever is up, at most every `every` seconds (default PRESS_EVERY; whole seconds,
+-- os.time). Returns true while a text box or a question is on screen.
+function dialogue.advance(every)
+    local box, kind = dialogue.up()
     if not box then
         if current then
             log("dialogue: %s closed after %d press(es)", current.kind, current.presses)
@@ -106,7 +127,7 @@ function dialogue.advance()
         log("dialogue: %s open; pressing Enter", kind)
     end
     local now = os.time()
-    if lastPress and now - lastPress < PRESS_EVERY then return true end
+    if lastPress and now - lastPress < (every or PRESS_EVERY) then return true end
     if dialogue.press() then
         lastPress = now
         current.presses = current.presses + 1
