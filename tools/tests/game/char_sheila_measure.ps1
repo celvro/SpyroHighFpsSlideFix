@@ -25,15 +25,19 @@ function Hs($r) { [math]::Sqrt($r.vx * $r.vx + $r.vy * $r.vy) }
 function Hd($a, $b) { [math]::Sqrt(($a.x - $b.x) * ($a.x - $b.x) + ($a.y - $b.y) * ($a.y - $b.y)) }
 function AngDiff([double] $a, [double] $b) { $d = ($a - $b) % 360; if ($d -gt 180) { $d -= 360 }; if ($d -lt -180) { $d += 360 }; $d }
 
-# The kick of a walkkick*3 move (kicked at 0.4 s while walking): from the first frame her speed drops to the first
-# frame, at least 0.2 s later, that it rises past 205 off the kick's 0.65 x 315 = 204.75. $null when either is missing.
+# The kick of a walkkick*3 move (kicked at 0.4 s while walking): from the first frame her speed drops (the kick holds
+# her at 0.65 x 315 = 204.75) to the frame it ends. That frame is one engine braking frame with no acceleration, at every
+# cap: the first frame, at least 0.2 s after the start, whose speed drops by more than 0.5 from the frame before
+# (30 FPS: 204.4 -> 105.6, two 1/60 s braking steps; 320: 206.8 -> 196.0). $null when either is missing.
 function Get-Kick($rows) {
     $start = $null; $prev = $null
     foreach ($r in $rows) {
         if ($r.t -lt 0.4) { continue }
         $s = Hs $r
         if (-not $start) { if ($null -ne $prev -and $s -lt $prev - 1) { $start = $r } }
-        elseif ($r.t -gt $start.t + 0.2 -and $s -gt 205) { return @{ start = $start.t; end = $r.t; length = $r.t - $start.t } }
+        elseif ($r.t -gt $start.t + 0.2 -and $s -lt $prev - 0.5) {
+            return @{ start = $start.t; end = $r.t; length = $r.t - $start.t; dip = $prev - $s }
+        }
         $prev = $s
     }
     return $null
@@ -106,6 +110,7 @@ function Measure-Move([string] $name, $rows) {
             $m['kick from (s)'] = if ($k) { $k.start } else { $null }
             $m['kick to (s)'] = if ($k) { $k.end } else { $null }
             $m['kick length (s)'] = if ($k) { $k.length } else { $null }
+            $m['speed lost at its end'] = if ($k) { $k.dip } else { $null }
         }
         '^walkkick.*2$' {
             # Kicked at 0.5 s: the kick holds her at 0.65 x 315 = 204.75 while it lasts.
