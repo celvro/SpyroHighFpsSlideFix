@@ -115,21 +115,49 @@ function A9.talking()
     local box = A9.box
     if box and box:IsValid() then
         local ok, yes = pcall(function() return box.closed ~= true and box:IsVisible() == true end)
-        return ok and yes
+        if ok and yes then return true end
     end
+    -- the cached box is gone or hidden: a new conversation can open a new box, so look again (at most once a
+    -- second; 2026-12-14: caching a closed box hid every later conversation)
     A9.box = nil
     local clock = os.clock()
     if A9.boxSearched and clock - A9.boxSearched < 1 then return false end
     A9.boxSearched = clock
     for _, b in ipairs(FindAllOf("UI_Dialogue_C") or {}) do
-        local ok, name = pcall(function() return b:IsValid() and b:GetFName():ToString() end)
-        if ok and name and not name:match("^Default__") then
+        local ok, yes = pcall(function()
+            return b:IsValid() and not b:GetFName():ToString():match("^Default__") and b.closed ~= true and b:IsVisible() == true
+        end)
+        if ok and yes then
             A9.box = b
-            local okVis, yes = pcall(function() return b.closed ~= true and b:IsVisible() == true end)
-            return okVis and yes
+            return true
         end
     end
     return false
+end
+
+-- Every visible user widget's class, once (called by the professor test when no text box was seen).
+function A9.widgets()
+    local seen, out = {}, {}
+    for _, w in ipairs(FindAllOf("UserWidget") or {}) do
+        pcall(function()
+            if w:IsValid() and w:IsVisible() == true then
+                local c = w:GetClass():GetFName():ToString()
+                if not seen[c] then seen[c] = true; out[#out + 1] = c end
+            end
+        end)
+    end
+    table.sort(out)
+    return #out > 0 and table.concat(out, " ") or "none"
+end
+
+-- Distance from Agent 9 to the Professor (A9.prof, found by A9.profSpot).
+function A9.profDist()
+    local pc = controller.get()
+    local pawn = pc and pc:IsValid() and pc.Pawn
+    local p = A9.prof
+    if not (pawn and pawn:IsValid() and p and p:IsValid()) then return -1 end
+    local a, b = pawn:K2_GetActorLocation(), p:K2_GetActorLocation()
+    return math.floor(math.sqrt((a.X - b.X) ^ 2 + (a.Y - b.Y) ^ 2) + 0.5)
 end
 
 function A9.start(name)

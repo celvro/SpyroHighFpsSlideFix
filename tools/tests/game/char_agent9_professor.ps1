@@ -1,8 +1,8 @@
 # Game-test script (queue: tools\Request-GameTest.ps1 -Script tools\tests\game\char_agent9_professor.ps1 -Level LS333 -Exclusive):
 # the user's report "agent 9 kept his running animation while talking to the professor" (2026-12-13).
 #
-# Agent 9 is put 300 units from the Professor (BP_LS333_TheProfessor_C), facing him, and walked into him with a
-# real W held until the conversation's text box is up. Two ways to meet him, at each cap:
+# Agent 9 is put 300 units from the Professor (BP_LS333_TheProfessor_C), facing him, and walked at him with a
+# real W held; within 200 units the talk button (LeftControl) is tapped while he still runs, until the box is up. Two ways to meet him, at each cap:
 #   release  W let go as soon as the box is seen (within an eval round trip, ~0.1-0.4 s)
 #   hold     W kept down 3 s into the conversation, as a player still pushing forward would
 # then Enter (UI_Confirm) every 1.2 s until the box has gone, and 2 s more. Every frame (paused ones too) goes to
@@ -86,7 +86,7 @@ Write-Host (Invoke-Eval ('local w = pawn.Weapon; if not (w and w:IsValid()) then
 # drowned, and after that drown W moved him in none of the later runs). So A9.profSpot puts him $Distance behind the
 # Professor on the camera's own line when that line is dry ground; when it is wet, free look (F, a toggle; A turns
 # yaw down at ~183 deg/s, D up; measured 2026-12-14: A for 0.6 s took the camera from 180 to 69) turns the camera onto the nearest dry ray first.
-$A = 0x41; $D = 0x44; $F = 0x46
+$A = 0x41; $D = 0x44; $F = 0x46; $LCTRL = 0x11 <# VK_CONTROL; Unreal tells left from right by the scan code (0x1D, left) #>
 function Go-Spot {
     for ($try = 0; $try -lt 4; $try++) {
         $r = Invoke-Eval "return A9.profSpot($Distance)" -Timeout 30
@@ -139,10 +139,20 @@ foreach ($cap in ($Caps -split ',')) {
         Start-Sleep -Milliseconds 500
         [void][A9ProfKeys]::Key($window, $W, $true)
         $sw = [Diagnostics.Stopwatch]::StartNew()
-        $open = Wait-Talk $true 8
+        # Talking is press-to-talk (BP_PressToTalk): Triangle, SP3_Char_FaceU = F or LeftControl (F also toggles free
+        # look). Walking into him starts nothing, so tap LeftControl once he is within 200 units, still running.
+        $near = -1
+        while ($sw.Elapsed.TotalSeconds -lt 4) {
+            $near = [int](Invoke-Eval 'return A9.profDist()')
+            if ($near -ge 0 -and $near -le 200) { break }
+            Start-Sleep -Milliseconds 30
+        }
+        Tap $LCTRL
+        Write-Host ('  talk pressed at {0:F2} s, {1} units from him' -f $sw.Elapsed.TotalSeconds, $near)
+        $open = Wait-Talk $true 6
         if ($open -lt 0) {
             [void][A9ProfKeys]::Key($window, $W, $false)
-            Write-Host '  no conversation within 8 s of walking at him'
+            Write-Host "  no text box within 6 s of the talk press; visible widgets: $(Invoke-Eval 'return A9.widgets()' -Timeout 30)"
         } else {
             Write-Host ('  text box up {0:F2} s after W' -f $sw.Elapsed.TotalSeconds)
             if ($way -eq 'hold') { Start-Sleep -Seconds 3 }

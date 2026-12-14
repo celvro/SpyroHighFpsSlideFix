@@ -127,6 +127,15 @@ off; `20261214_004957_202`, copy a, vsync on): no ground under the Professor, a 
 `pawn` and `pc` as globals, which exist only in the probe's eval environment, so every trace had no world context. The fix mod's NaN animation-speed guard healed the Professor twice as
 LS333 loaded in that run (`BP_LS333_TheProfessor_C`, animation speed not a number).
 
+Fifth run (`20261214_022636_178`, copy a, vsync on, 248-258 FPS at cap 320): placed on dry ground at last, but no text box
+was seen. The Professor is quest-driven (`Agent9FoyerNpc`, a `QuestMobileDenizenController`, press-to-talk:
+`BP_PressToTalk`), so walking into him starts nothing: talking is Triangle, `SP3_Char_FaceU` = F or LeftControl. In the
+first 30 FPS run Agent 9 walked 238 units and stopped about 100 units short of him with W still held, and in every later
+run W did not move him: what the drowned runs showed too. `A9.talking` also kept the first `UI_Dialogue_C` it found
+even when closed, so a later box would never have been seen. The test now taps LeftControl within 200 units while he
+still runs, searches for an open box again whenever the cached one is shut, and lists the visible widgets when none
+opens.
+
 ## Regression and clip
 
 `tools/regressions.json` entry `sp3-gun` is the first **script entry** (`tools/Test-Regressions.ps1` runs a script
