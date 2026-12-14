@@ -183,6 +183,25 @@ foreach ($cap in ($Caps -split ',')) {
     if (Test-Path -LiteralPath $csv) { Copy-Item -LiteralPath $csv (Join-Path $outDir "a9_$label.csv") } else { Write-Host "missing $csv"; $exit = 1 }
     Write-Host (Invoke-Eval 'return A9.info()')
 }
+# The spot's own ceiling (CLAUDE.md: a cap-320 run below 320 says why): 3 s uncapped, standing, same probe mode.
+if (-not $exit -and @($Caps -split ',' | Where-Object { [int]$_ -gt 60 }).Count) {
+    & $probe 'cap 0' -Timeout 20 | Out-Null
+    & $probe 'mode replay actors=off' -Timeout 20 | Out-Null
+    Start-Sleep -Seconds 1
+    Invoke-Eval "return A9.start('ceiling')" | Out-Null
+    Start-Sleep -Seconds 3
+    $csv = (Invoke-Eval 'return A9.stop()') -replace '^(ok|done):\s*', ''
+    & $probe 'mode full' -Timeout 20 | Out-Null
+    if (Test-Path -LiteralPath $csv.Trim()) {
+        Copy-Item -LiteralPath $csv.Trim() (Join-Path $outDir 'ceiling_uncapped.csv')
+        $dts = @(Get-Content -LiteralPath $csv.Trim() | Select-Object -Skip 1 | Where-Object { $_ -notlike '#*' } |
+            ForEach-Object { [double]::Parse($_.Split(',')[1], [Globalization.CultureInfo]::InvariantCulture) } | Where-Object { $_ -gt 0 } | Sort-Object)
+        if ($dts.Count) {
+            Write-Host ('ceiling: uncapped, standing in the test room, mode replay actors=off: mean {0:F1} FPS, median {1:F1} ({2} frames)' -f
+                ($dts.Count / ($dts | Measure-Object -Sum).Sum), (1 / $dts[[int]($dts.Count / 2)]), $dts.Count)
+        }
+    }
+}
 if (-not $Map) { Write-Host (Invoke-Eval 'require("tools.testroom").leave(pawn, A9.room); return "left the test room"') }
 & $probe 'cap 30' -Timeout 20 | Out-Null
 Write-Host "out: $outDir"
