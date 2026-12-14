@@ -292,6 +292,13 @@ frame can stall it:
   (6.1-6.5). Without the braking part the general rule missed him entirely: the offline model's push
   (`npcwalk_test.lua`, "braking") goes 116.8 units in 2 s, as unfixed. Details in
   `s3-reports-2026-11.md`, "Lost Fleet skateboard and Hunter".
+- **Cost** (`PROFILE` and `GC_PROFILE`, `tools\tests\game\npcwalk_cost.ps1`, Zephyr uncapped, 2026-12-13).
+  The whole fix mod with the class list: 0.17-0.20 ms a frame, NPC walk 0.24-0.50 KB a frame. The general
+  rule before braking: 0.22-0.25 ms, 1.2-1.4 KB. With braking (request `20261213_084057_445`), standing
+  0.231-0.234 ms and replaying `LS213_20261119_151147` 0.229-0.313 ms (frames 3.2-4.6 ms), NPC walk
+  1.94-2.22 KB a frame. The extra `Velocity` read costs about 0.7 KB and no measurable time. Stone Hill
+  (before braking): 0.190-0.220 ms, against 0.194-0.223 with the class list. All well under the 0.5 ms
+  budget.
 
 Offline model (`lua tools\tests\npcwalk_test.lua`: float32 rounding, jittered frame times, the engine's
 requested-move code): t90 at 320 FPS with the fix 0.350 / 0.069 / 0.184 s for a ram (512/180), a default
