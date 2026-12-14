@@ -93,6 +93,24 @@ function Compare-Settings([string] $copyConfig) {
     [pscustomobject]@{ Count = $m.Count; Diff = $diff }
 }
 
+# Main's GameUserSettings.ini, step by step. The first run (20261213_232310_647) left it rewritten from 640x480
+# windowed to 1920x1080 fullscreen (ResolutionSize, FullscreenMode, PreferredFullscreenMode), which the coordinator
+# caught and restored; this names the step after which it changed. Nothing here writes it.
+$mainGus = Join-Path $realConfig 'GameUserSettings.ini'
+function Read-MainGus { if (Test-Path -LiteralPath $mainGus) { [IO.File]::ReadAllText($mainGus) } else { '' } }
+$gusLast = Read-MainGus
+$gusWrites = New-Object System.Collections.Generic.List[string]
+function Watch-MainSettings([string] $step) {
+    $now = Read-MainGus
+    if ($now -eq $script:gusLast) { return }
+    $read = { param($t) $h = @{}; foreach ($l in ($t -split "\r?\n")) { if ($l -match '^([^=;\[]+)=(.*)$') { $h[$Matches[1]] = $Matches[2] } }; $h }
+    $a = & $read $script:gusLast; $b = & $read $now
+    $d = @(foreach ($k in @(@($a.Keys) + @($b.Keys) | Select-Object -Unique)) { if ("$($a[$k])" -ne "$($b[$k])") { "$k $($a[$k]) -> $($b[$k])" } })
+    $msg = "main's GameUserSettings.ini changed after $step (file written $((Get-Item -LiteralPath $mainGus).LastWriteTime.ToString('HH:mm:ss.fff'))): $(if ($d.Count) { $d -join '; ' } else { 'rewritten, no value changed' })"
+    Say $msg; $gusWrites.Add($msg)
+    $script:gusLast = $now
+}
+
 # ---- the copy: main's window as it is now, the player's settings ----
 $mainProc = Get-Shipping $mainDir
 if (-not $mainProc) { Write-Output 'main game not running'; exit 1 }
@@ -110,6 +128,7 @@ Set-IniSection $dst 'ScalabilityGroups' (Get-IniSection $src 'ScalabilityGroups'
 $src = Read-IniLines (Join-Path $realConfig 'Engine.ini'); $dst = Read-IniLines (Join-Path $copyConfig 'Engine.ini')
 Set-IniSection $dst 'SystemSettings' (Get-IniSection $src 'SystemSettings')
 [IO.File]::WriteAllLines((Join-Path $copyConfig 'Engine.ini'), $dst)
+Watch-MainSettings 'making the copy'
 
 $mainState = (@(& $probe state -Quiet 2>&1) -join ' ')
 $mainCap = if ($mainState -match 'cap=(\d+)') { $Matches[1] } else { '30' }
@@ -127,6 +146,7 @@ try {
         & $probe "settle level=$startLevel timeout=90" -Timeout 105 2>&1 | ForEach-Object { Say "  [$Copy] $_" }
         $null = & $probe 'cap 30' -Quiet
     }
+    Watch-MainSettings 'starting the copy'
     $copyProc = Get-Shipping $copyDir
     $copyWin = Get-WindowSize $copyProc
     $set = Compare-Settings $copyConfig
@@ -149,6 +169,7 @@ try {
             $code = $LASTEXITCODE
             if ($code) { $failedRuns++ }
             $out | ForEach-Object { Say "  [$which] $_" }
+            Watch-MainSettings "round $r, $which"
             # The scripts' markdown tables, columns found by their header (vsync_check: window, game FPS, presents at
             # SyncInterval n, r.VSync reads, present mode; level_fps: level, FPS, PresentMon FPS, present mode).
             $col = $null
@@ -174,6 +195,8 @@ try {
     }
 } finally {
     foreach ($p in Get-GameProcesses -Dir $copyDir) { $null = $p.CloseMainWindow(); if (-not $p.WaitForExit(20000)) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue } }
+    Start-Sleep -Seconds 2
+    Watch-MainSettings 'closing the copy'
     $null = & $probe "cap $mainCap" -Quiet
 }
 
@@ -183,17 +206,23 @@ $conditions | ForEach-Object { Write-Output "  $_" }
 $extra = if ($Check -eq 'vsync') { 'SyncInterval share main / copy' } else { 'PresentMon FPS main / copy' }
 Write-Output ('| window | main FPS | copy FPS | copy/main | {0} | present mode main / copy |' -f $extra)
 Write-Output '|---|---|---|---|---|---|'
-$ratios = @()
+$ratios = @(); $modeDiff = 0
 foreach ($w in @($runs | ForEach-Object window | Select-Object -Unique)) {
     $m = @($runs | Where-Object { $_.window -eq $w -and $_.game -eq 'main' }); $c = @($runs | Where-Object { $_.window -eq $w -and $_.game -eq 'copy' })
     if (-not $m.Count -or -not $c.Count) { Write-Output "| $w | missing a measurement | | | | |"; continue }
     $mAvg = ($m.fps | Measure-Object -Average).Average; $cAvg = ($c.fps | Measure-Object -Average).Average
     $ratio = if ($mAvg) { $cAvg / $mAvg } else { $null }
     if ($ratio) { $ratios += $ratio }
-    $x = if ($Check -eq 'vsync') { '{0} / {1}' -f ($m.sync -join ','), ($c.sync -join ',') } else { '{0} / {1}' -f ($m.read -join ','), ($c.read -join ',') }
+    if ((($m.mode | Select-Object -Unique) -join ',') -ne (($c.mode | Select-Object -Unique) -join ',')) { $modeDiff++ }
+    $x =if ($Check -eq 'vsync') { '{0} / {1}' -f ($m.sync -join ','), ($c.sync -join ',') } else { '{0} / {1}' -f ($m.read -join ','), ($c.read -join ',') }
     Write-Output ('| {0} | {1} | {2} | {3:N3} | {4} | {5} / {6} |' -f $w, (($m.fps | ForEach-Object { '{0:N1}' -f $_ }) -join ', '), (($c.fps | ForEach-Object { '{0:N1}' -f $_ }) -join ', '),
         $ratio, $x, (($m.mode | Select-Object -Unique) -join ','), (($c.mode | Select-Object -Unique) -join ','))
 }
 if ($ratios.Count) { Write-Output ('copy/main over {0} windows: mean {1:N3}, range {2:N3}-{3:N3}' -f $ratios.Count, ($ratios | Measure-Object -Average).Average, ($ratios | Measure-Object -Minimum).Minimum, ($ratios | Measure-Object -Maximum).Maximum) }
 if ($failedRuns) { Write-Output "$failedRuns run(s) exited non-zero" }
-exit $(if ($runs.Count -and -not (@($conditions) -match 'MISSING|DIFFERENT|not found')) { 0 } else { 1 })
+# The copies are not on Windows' game list (HKCU\System\GameConfigStore matches main's exe path only), and they
+# present through the legacy blt path ("Composed: Copy with GPU GDI") where main is upgraded to flip
+# ("Hardware: Independent Flip"): a copy that differs here does not measure what main measures.
+if ($modeDiff) { Write-Output "present mode DIFFERENT between main and the copy in $modeDiff window(s)" }
+if ($gusWrites.Count) { $gusWrites | ForEach-Object { Write-Output "  $_" } } else { Write-Output "main's GameUserSettings.ini: unchanged through every step" }
+exit $(if ($runs.Count -and -not $modeDiff -and -not (@($conditions) -match 'MISSING|DIFFERENT|not found')) { 0 } else { 1 })
