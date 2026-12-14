@@ -221,7 +221,8 @@ cmd.register("byrd-run", function(ctx, args)
             -- hold the start heading every frame: a teleport made while the last run was still landing came
             -- out facing the other way (2026-12-14: cap 320 started at yaw 86.6 instead of -105)
             local yawOff = math.abs(((pawn:K2_GetActorRotation().Yaw - h.yaw + 180) % 360) - 180)
-            if yawOff > 0.5 then pawn:K2_SetActorRotation({ Pitch = 0, Yaw = h.yaw, Roll = 0 }, false) end
+            -- the actor yaw is not forced here: doing it every frame made it flip by up to 168 deg at 320 and
+            -- never settle (2026-12-14); the teleport sets it once and the camera/control rotation hold it
             face(pawn, pc)
             if speed < 1 and cmc.MovementMode == 1 then s.still = s.still + dt else s.still = 0 end
             s.t = s.t + dt
