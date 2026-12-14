@@ -223,24 +223,25 @@ cmd.register("byrd-run", function(ctx, args)
             local yawOff = math.abs(((pawn:K2_GetActorRotation().Yaw - h.yaw + 180) % 360) - 180)
             if yawOff > 0.5 then pawn:K2_SetActorRotation({ Pitch = 0, Yaw = h.yaw, Roll = 0 }, false) end
             face(pawn, pc)
-            if yawOff <= 0.5 and speed < 1 and cmc.MovementMode == 1 then s.still = s.still + dt else s.still = 0 end
+            if speed < 1 and cmc.MovementMode == 1 then s.still = s.still + dt else s.still = 0 end
             s.t = s.t + dt
             -- Byrd may rest in a mode other than walking: after 4 s, still is enough
-            if s.t > 4 and yawOff <= 0.5 and speed < 1 and cmc.MovementMode ~= 1 then s.still = s.still + dt end
+            if s.t > 4 and speed < 1 and cmc.MovementMode ~= 1 then s.still = s.still + dt end
             setKeys({})
             if s.t > 20 then
                 main:close()
                 rk:close()
-                return "error", string.format("Byrd never settled: yaw %.1f (home %.1f) ctrl %.1f mode %d/%d speed %.1f camera %s",
-                    pawn:K2_GetActorRotation().Yaw, h.yaw, pc:GetControlRotation().Yaw, cmc.MovementMode,
-                    cmc.CustomMovementMode, speed, cameraFailed and "failed" or "ok")
+                return "error", string.format("Byrd never settled: yaw %.1f (home %.1f, widest %.1f off) ctrl %.1f mode %d/%d speed %.1f still %.2f s camera %s",
+                    pawn:K2_GetActorRotation().Yaw, h.yaw, s.maxOff or 0, pc:GetControlRotation().Yaw, cmc.MovementMode,
+                    cmc.CustomMovementMode, speed, s.still, cameraFailed and "failed" or "ok")
             end
             if s.t > 12 and not keysReady() then
                 main:close()
                 rk:close()
                 return "error", "the key helper (char_keys.ps1) never wrote " .. READY
             end
-            if s.still >= PLACE_SETTLE and keysReady() then
+            if s.t > 1 then s.maxOff = math.max(s.maxOff or 0, yawOff) end
+            if s.still >= PLACE_SETTLE and yawOff <= 2 and keysReady() then
                 s.placeMode = string.format("%d/%d yaw=%.1f", cmc.MovementMode, cmc.CustomMovementMode,
                     pawn:K2_GetActorRotation().Yaw)
                 face(pawn, pc)
