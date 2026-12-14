@@ -42,6 +42,12 @@
     a copy. For framerate measurements meant to describe the game as the player runs it: the copies run low
     graphics in a composed window (docs/findings/frame-rate-ceiling.md).
 
+.PARAMETER VSync
+    off (default): the coordinator sets r.VSync 0 at runtime once the level has settled, so the test isn't held at
+    one frame per 320 Hz refresh (CLAUDE.md: tests run with vsync off). on: r.VSync 1, as the player has it, for a
+    bug a player reported (test those both ways). Runtime only: the player's GameUserSettings.ini is never written,
+    and the coordinator fails a test that changes it.
+
 .PARAMETER Worker
     A name for this request in the queue listing (default: this checkout's folder name).
 
@@ -78,6 +84,7 @@ param(
     [switch] $Exclusive,
     [switch] $HighCap,
     [switch] $Main,
+    [ValidateSet('on', 'off')] [string] $VSync = 'off',
     [string] $Worker,
     [switch] $Async,
     [int] $Wait = 7200,
@@ -96,8 +103,9 @@ function Show-Result([string] $id) {
     # Write-Host: anything written to the output stream would become part of the return value.
     if (Test-Path $out) { Get-Content -LiteralPath $out | ForEach-Object { Write-Host $_ } }
     Write-Host ''
-    Write-Host ("== test {0}: {1} (exit {2}, {3:N0} s{5}){4}" -f $id, $res.status, $res.exitCode, $res.seconds,
-        $(if ($res.note) { " - $($res.note)" } else { '' }), $(if ($res.slot) { ", slot $($res.slot)" } else { '' }))
+    Write-Host ("== test {0}: {1} (exit {2}, {3:N0} s{5}{6}){4}" -f $id, $res.status, $res.exitCode, $res.seconds,
+        $(if ($res.note) { " - $($res.note)" } else { '' }), $(if ($res.slot) { ", slot $($res.slot)" } else { '' }),
+        $(if ($res.vsync) { ", vsync $($res.vsync)$(if ($res.vsyncSet -like 'failed*') { ' NOT SET' })" } else { '' }))
     Write-Host "== UE4SS log lines from the test: $(Join-Path $dir 'ue4ss.log')"
     if ($res.status -eq 'passed' -or $res.status -eq 'failed') { return [int] $res.exitCode }
     return 3
@@ -114,7 +122,7 @@ if ($Status) {
     else { Write-Output 'coordinator: not running (queued tests wait until it starts)' }
     if (Test-Path (Get-GameTestPath 'pause')) { Write-Output 'paused: the pause file exists, no new test starts' }
     foreach ($q in Get-GameTestQueue) {
-        Write-Output ("queued  p{0,-4} {1}  {2}  {3}{4}" -f $q.Priority, $q.Id, $q.Request.worker, $q.Request.script, $(if ($q.Request.exclusive) { '  (exclusive)' } elseif ($q.Request.highCap) { '  (high cap)' }))
+        Write-Output ("queued  p{0,-4} {1}  {2}  {3}{4}{5}" -f $q.Priority, $q.Id, $q.Request.worker, $q.Request.script, $(if ($q.Request.exclusive) { '  (exclusive)' } elseif ($q.Request.highCap) { '  (high cap)' }), $(if ($q.Request.vsync -eq 'on') { '  (vsync on)' }))
     }
     exit 0
 }
@@ -143,6 +151,7 @@ $request = [ordered]@{
     exclusive = [bool] $Exclusive
     highCap   = [bool] $HighCap -and -not $Exclusive
     main      = [bool] $Main
+    vsync     = $VSync
     created   = (Get-Date -Format o)
 }
 Write-JsonAtomic (Join-Path $queue "$id.json") $request

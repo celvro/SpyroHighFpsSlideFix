@@ -15,7 +15,7 @@
          game and waits for the probe's resume to put Spyro back in a level;
       2. travels to the request's -Level, if it gave one;
       3. runs the request's script from its checkout (working directory = that checkout, with
-         SPYRO_GAMETEST_ID, SPYRO_GAMETEST_SLOT and SPYRO_GAME_DIR set, so its tools\Invoke-Probe.ps1 calls
+         SPYRO_GAMETEST_ID, SPYRO_GAMETEST_SLOT, SPYRO_GAMETEST_VSYNC and SPYRO_GAME_DIR set, so its tools\Invoke-Probe.ps1 calls
          reach this slot's game and are let through), stopping it after its timeout;
       4. writes build\gametest\done\<id>\result.json, output.txt and the UE4SS.log of that launch.
 
@@ -25,6 +25,13 @@
 
     A test starts only once the level has settled: three probe `state` answers in a row, 4 s apart, in the
     level with travelling=false swapping=false, after the restart and again after any swap or travel.
+
+    Vsync: once the level has settled (and again after a thaw in frozen batch mode), the coordinator sets
+    r.VSync 0 through the probe's command channel (`console`, or `eval` for an older probe), whichever checkout
+    queued the test, so no test is held at the 320 Hz refresh by the player's vsync; a request with
+    vsync = 'on' (Request-GameTest.ps1 -VSync on) gets r.VSync 1. result.json says which (vsync, vsyncSet). The
+    slot's GameUserSettings.ini is compared around the script: a test that wrote it fails, and the file is put
+    back (settingsChanged in result.json).
 
     Exclusive requests (Request-GameTest.ps1 -Exclusive: high caps, cap sweeps, frame-time measurements) run
     in the main slot alone: the queue waits for every slot to finish, the copies' games are closed, and no
@@ -189,6 +196,52 @@ function Enter-Level([string] $level) {
     throw "could not travel to $level, so the test did not run"
 }
 
+# Tests run with vsync off (CLAUDE.md, 2026-12-13): the player's bUseVSync=True sets r.VSync 1, which holds a light
+# level at one frame per 320 Hz refresh (Stone Hill standing: 311 against 384 FPS, docs/findings/frame-rate-ceiling.md).
+# Set at runtime through the console, which outranks the game setting (ECVF_SetByConsole) and is never written to
+# GameUserSettings.ini: the probe's `console` verb, or `eval` with ExecuteConsoleCommand for a probe without it.
+# A request with vsync = 'on' (Request-GameTest.ps1 -VSync on: a bug a player reported) gets r.VSync 1.
+# Returns how it was set, for result.json: "console", "eval", "dry run" or "failed: <answer>".
+function Set-TestVSync($request) {
+    $want = if ("$($request.vsync)" -eq 'on') { 1 } else { 0 }
+    if ($DryRun) { return 'dry run' }
+    $probe = Join-Path $PSScriptRoot 'Invoke-Probe.ps1'
+    $text = (@(& $probe "console r.VSync $want" -Timeout 20 -Quiet 2>&1 | ForEach-Object { "$_" }) -join ' ').Trim()
+    if ($LASTEXITCODE -eq 0) { Log "  r.VSync $want"; return 'console' }
+    $how = 'console'
+    if ($text -match 'unknown command') {
+        $how = 'eval'
+        $text = (@(& $probe "eval UEHelpers.GetKismetSystemLibrary():ExecuteConsoleCommand(pc, 'r.VSync $want', pc) or 'r.VSync $want'" -Timeout 20 -Quiet 2>&1 | ForEach-Object { "$_" }) -join ' ').Trim()
+        if ($LASTEXITCODE -eq 0) { Log "  r.VSync $want (eval: this probe has no console verb)"; return 'eval' }
+    }
+    Log "  WARNING: could not set r.VSync $want ($how): $text"
+    return "failed: $text"
+}
+
+# The slot's GameUserSettings.ini (the player's settings for the main game). A test may change settings at runtime,
+# never on disk: the coordinator compares it around every script, restores it and fails the test if it changed.
+# SPYRO_GAMETEST_USERSETTINGS points it elsewhere, {slot} standing for the slot's name (tools\tests\Test-Coordinator.ps1).
+# A dry run without it checks nothing (it must never restore the real file under a real coordinator's restart).
+function Get-UserSettingsPath {
+    if ($env:SPYRO_GAMETEST_USERSETTINGS) { return $env:SPYRO_GAMETEST_USERSETTINGS.Replace('{slot}', $SlotName) }
+    if ($DryRun) { return $null }
+    return Join-Path $SavedDir 'Config\WindowsNoEditor\GameUserSettings.ini'
+}
+function Read-UserSettings {
+    $f = Get-UserSettingsPath
+    if ($f -and (Test-Path -LiteralPath $f)) { return , [IO.File]::ReadAllBytes($f) } else { return $null }
+}
+function Get-BytesKey($bytes) { if ($null -eq $bytes) { '' } else { [Convert]::ToBase64String($bytes) } }
+# The keys whose value differs between two snapshots, as "key: before -> after".
+function Compare-UserSettings($before, $after, [string[]] $only) {
+    $read = { param($b) $h = [ordered]@{}; if ($b) { foreach ($l in ([Text.Encoding]::UTF8.GetString($b) -split "\r?\n")) { if ($l -match '^([^=;\[]+)=(.*)$') { $h[$Matches[1]] = "$($h[$Matches[1]])$(if ($h.Contains($Matches[1])) { ',' })$($Matches[2])" } } }; $h }
+    $a = & $read $before; $b = & $read $after
+    foreach ($k in @(@($a.Keys) + @($b.Keys) | Select-Object -Unique)) {
+        if ($only -and $k -notin $only) { continue }
+        if ("$($a[$k])" -ne "$($b[$k])") { "${k}: $(if ($a.Contains($k)) { $a[$k] } else { '(none)' }) -> $(if ($b.Contains($k)) { $b[$k] } else { '(none)' })" }
+    }
+}
+
 # A minidump of the hung game (type 0x1000, as docs/probe.md "Touching a text box during a replay" describes; read it with DumpInfo --threads).
 function Save-HangDump([int] $gamePid, [string] $path) {
     if (-not ("GameTestDump" -as [type])) {
@@ -251,14 +304,21 @@ function Invoke-Request($request) {
     $out = Join-Path $doneDir 'output.txt'
     $started = Get-Date
     $status = 'error'; $exitCode = $null; $note = $null; $deployed = $null; $scriptStarted = $null; $waited = $null
+    $vsync = if ("$($request.vsync)" -eq 'on') { 'on' } else { 'off' }; $vsyncSet = $null; $settingsChanged = $null; $gameStarted = $null
+    $settingsBefore = Read-UserSettings
     try {
-        Log "test $id ($($request.worker)$(if ($request.exclusive) { ', exclusive' } elseif ($request.highCap) { ', high cap' })): $($request.script)"
+        Log "test $id ($($request.worker)$(if ($request.exclusive) { ', exclusive' } elseif ($request.highCap) { ', high cap' })$(if ($vsync -eq 'on') { ', vsync on' })): $($request.script)"
         Restart-WithCheckout $request.checkout $request.level
         $deployed = $request.checkout
         if (-not $DryRun) {
             Wait-LevelSettled
             if ($request.level -and -not (Test-InLevel $request.level)) { Enter-Level $request.level; Wait-LevelSettled $request.level }
         }
+        $vsyncSet = Set-TestVSync $request
+        # The player's vsync and frame limit across the restart: the game or the previous test's game on exit.
+        # (Restart-Game.ps1 itself writes the window size keys there.)
+        $restartChange = @(Compare-UserSettings $settingsBefore (Read-UserSettings) @('bUseVSync', 'FrameRateLimit'))
+        if ($restartChange.Count) { Log "  WARNING: GameUserSettings.ini changed during the restart: $($restartChange -join '; ')"; $settingsChanged = @($restartChange | ForEach-Object { "during the restart: $_" }) }
         $game = Get-SlotGame
         if (-not $game -and -not $DryRun) { throw 'the game is not running after the restart' }
         $deadlineFrom = $started
@@ -277,9 +337,15 @@ function Invoke-Request($request) {
             if (-not $DryRun) { Wait-LevelSettled $request.level 60 }
             $game = Get-SlotGame
             if (-not $game -and -not $DryRun) { throw 'the game is not running after the thaw' }
+            $vsyncSet = Set-TestVSync $request
         }
+        $settingsAtScript = Read-UserSettings
+        # When the game process started: driver settings (an NVIDIA profile) are read at launch, so a framerate is
+        # comparable only between runs whose games started under the same ones.
+        if ($game) { try { $gameStarted = $game.StartTime.ToString('o') } catch { } }
         $env:SPYRO_GAMETEST_ID = $id
         $env:SPYRO_GAMETEST_SLOT = $SlotName
+        $env:SPYRO_GAMETEST_VSYNC = $vsync   # what the coordinator set (off, or on for -VSync on)
         $argList = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$($request.script)`"") +
             @($request.arguments | ForEach-Object { if ($_ -match '\s') { "`"$_`"" } else { $_ } })
         $errFile = "$out.stderr"
@@ -334,6 +400,19 @@ function Invoke-Request($request) {
             $game.Refresh()
             if ($game.HasExited) { $note = "the game exited right after the test (script status $status)"; $status = 'crashed' }
         }
+        # The player's settings file must come out as it went in.
+        $settingsAfter = Read-UserSettings
+        if ((Get-UserSettingsPath) -and (Get-BytesKey $settingsAtScript) -ne (Get-BytesKey $settingsAfter)) {
+            $diff = @(Compare-UserSettings $settingsAtScript $settingsAfter)
+            if (-not $diff.Count) { $diff = @('rewritten, no value changed') }
+            if ($settingsAtScript) { [IO.File]::WriteAllBytes((Get-UserSettingsPath), $settingsAtScript) }
+            $settingsChanged = @(@($settingsChanged) + @($diff | ForEach-Object { "during the test: $_" }) | Where-Object { $_ })
+            $why = "the test wrote GameUserSettings.ini ($($diff -join '; ')); restored"
+            Log "  FAILED: $why"
+            $note = if ($note) { "$note; $why" } else { $why }
+            if ($status -eq 'passed') { $status = 'failed' }
+            Add-Content -LiteralPath $out -Value "`n--- coordinator: $why ---"
+        }
         if ($status -in 'crashed', 'hung') {
             $summary = Save-CrashReport $doneDir $started $hangDump
             if ($summary) { $note = "$note; $summary" }
@@ -353,6 +432,7 @@ function Invoke-Request($request) {
     } finally {
         Remove-Item Env:\SPYRO_GAMETEST_ID -ErrorAction SilentlyContinue
         Remove-Item Env:\SPYRO_GAMETEST_SLOT -ErrorAction SilentlyContinue
+        Remove-Item Env:\SPYRO_GAMETEST_VSYNC -ErrorAction SilentlyContinue
     }
     $ue4ssLog = Join-Path $GameDir 'Falcon\Binaries\Win64\ue4ss\UE4SS.log'
     if (-not $DryRun -and (Test-Path $ue4ssLog)) {
@@ -366,6 +446,7 @@ function Invoke-Request($request) {
         started = $started.ToString('o'); seconds = [math]::Round(((Get-Date) - $started).TotalSeconds, 1)
         scriptStarted = if ($scriptStarted) { $scriptStarted.ToString('o') } else { $null }
         preloaded = [bool] $Preload; waitedFrozen = if ($waited -ne $null) { [math]::Round($waited, 1) } else { $null }
+        vsync = $vsync; vsyncSet = $vsyncSet; settingsChanged = $settingsChanged; gameStarted = $gameStarted
     })
     Log "  -> $id $status$(if ($exitCode -ne $null) { " (exit $exitCode)" })"
 }
