@@ -60,6 +60,8 @@ local JUMP_SCHEDULE = {
     { 8.0, 10.0, {} },
 }
 local JUMP_LENGTH = 10.0
+-- `sched=idle`: no keys at all, for the framerate cost of the run itself (char_byrd_fps.ps1)
+local IDLE_SCHEDULE = { { 0.0, 1000.0, {} } }
 local schedule = SCHEDULE
 local PLACE_SETTLE = 1.5 -- seconds standing still before the schedule starts
 
@@ -196,7 +198,7 @@ cmd.register("byrd-run", function(ctx, args)
     local tag, len = "run", LENGTH
     -- lib/cmd.lua hands key=value tokens over as named fields (args.tag), not as list entries
     tag = args.tag or tag
-    schedule = args.sched == "jump" and JUMP_SCHEDULE or SCHEDULE
+    schedule = args.sched == "jump" and JUMP_SCHEDULE or args.sched == "idle" and IDLE_SCHEDULE or SCHEDULE
     if args.sched == "jump" then len = JUMP_LENGTH end
     len = tonumber(args.len or "") or len
     local statics = UEHelpers.GetGameplayStatics()
