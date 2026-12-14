@@ -14,6 +14,17 @@
       ]
     },
     {
+      "name": "braking-30fps",
+      "fix": "walking.lua (FIX_BRAKING_30FPS)",
+      "doc": "docs/findings/braking.md",
+      "take": "LS102_20261116_223337",
+      "what": "the same walking take: its first stop from full speed (2.6 s) brakes over 8.93 units at 30 FPS",
+      "harness": { "until": 4.4, "max": 5, "why": "as the braking entry: every replay is deflected at 4.5 s" },
+      "checks": [
+        { "kind": "spyroStops", "until": 4.4, "minTop": 150, "maxDiff": 1, "why": "measured 2026-12-14 at 320: 8.98 with the fix against 8.93 at 30 FPS, 14.14 without it (the engine's braking at 1/320 s steps; braking.md)" }
+      ]
+    },
+    {
       "name": "jump-height",
       "fix": "jump.lua (no switch)",
       "doc": "docs/findings/jump-glide.md",
