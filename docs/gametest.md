@@ -96,7 +96,46 @@ Ideas ranked by projected time saved per active hour:
 | # | Idea | Projected saving | Status |
 |---|---|---|---|
 | 1 | While a `-HighCap` test runs, put the copies on the E-cores at low priority, so outcome-judged exclusive tests (tours, regressions, npcwalk, char_*: ~70% of exclusive script time) can run `-HighCap` while the copies keep working | up to ~130 of the 188 idle copy-min/h, if the high-cap game keeps its framerate | **measured 2026-12-14: no-go.** Beside two working copies the LS102 replay at 320 reached 201 FPS unplaced, 211 with the copies on the E-cores, and 225 with main also on the P-cores, against 280 alone. The copies' own 30 FPS replays fell to 27.6 FPS (`docs/multicopy.md`, "Copies beside a high-cap test"). The switches stay, off by default |
-| 2 | A second "main-class" copy (player's graphics, main's window) for `-Main` tests | Loads never overlap an exclusive script, so main-class slots load two at a time and halve the gap: ~20 s per `-Main` test, ~5 min/h during a `-Main` stream | the framerate-limit session agrees, if the copy has the Steam overlay loaded (the vsync-on vblank wait comes from its Present hook), the player's GameUserSettings and graphics, and main's window size, uncovered (Independent Flip). A/B queued: `tools\tests\game\maincopy_ab.ps1` (vsync_check off and on, level_fps LS305, main and copy alternating). Copies a–d already load the overlay |
+| 2 | A second "main-class" copy (player's graphics, main's window) for `-Main` tests | Loads never overlap an exclusive script, so main-class slots load two at a time and halve the gap: ~20 s per `-Main` test, ~5 min/h during a `-Main` stream | **measured 2026-12-14: the copy does not meet the framerate-limit session's conditions.** It presents through the legacy blt path ("Composed: Copy with GPU GDI") where main is upgraded to Independent Flip. It runs ~3% slower with vsync on and matches within noise with vsync off. Not built ("Main-class copy A/B" below) |
 | 3 | Reuse a loaded game (same checkout, same deploy, the test opts in) | ~4–5 machine-min/h (26% of tests, ~75% of their load) | not built: state leaks (probe mode, cap, cvars, one UE4SS.log for several tests) |
 | 4 | Let ordinary requests run ahead of a high-priority exclusive stream | none (it moves time from exclusive to ordinary tests) | a policy choice |
 | 5 | Fail-fast, caching 30 FPS runs, shortest job first, grouping by level, more load trimming | under 2 min/h each (regression scripts take 4–20 s, so loads dominate; SJF only moves latency) | not built |
+
+### Main-class copy A/B (2026-12-14)
+
+Question (#2 above): can a copy with the player's settings and main's window measure what main measures? Then `-Main` framerate tests could also run there, and two of them load at once. The framerate-limit session named the conditions:
+- the Steam overlay loaded;
+- the player's `GameUserSettings.ini` and graphics;
+- main's client size, uncovered, in "Hardware: Independent Flip";
+- PresentMon by process id.
+
+`tools\tests\game\maincopy_ab.ps1` (`-Exclusive -Main`, five requests) builds the copy and measures it:
+- It makes copy g at main's live window rectangle with `-Graphics keep`, and copies the player's `bUseVSync`, `FrameRateLimit`, `bUseDynamicResolution`, `[ScalabilityGroups]` and Engine.ini `[SystemSettings]` into its config.
+- It checks the conditions and runs that session's own checks in main and in the copy in turn, the other game standing at cap 30:
+  - `vsync_check.ps1`: seven windows in LS102, each taking about 3 s;
+  - `level_fps.ps1 -Levels LS305`: three rounds.
+
+| Request | Check | copy/main FPS, mean (range over windows) |
+|---|---|---|
+| `20261213_232310_647` | vsync off, main first | 1.045 (0.991–1.113) |
+| `_772` | vsync off, copy first | 0.961 (0.926–0.997) |
+| `_843` | vsync on, main first | 0.984 (0.951–1.044) |
+| `_918` | vsync on, copy first | 0.961 (0.948–0.978) |
+| `_992` | LS305, vsync off, 3 rounds | 0.978 (rounds 0.965, 0.943, 1.030) |
+
+- **Conditions met:**
+  - the overlay is loaded in both;
+  - the client size is the same (640x480);
+  - all 32 settings keys match;
+  - the vsync state held in every window of both games (every present at the expected `SyncInterval`).
+- **Not met: the present mode, in every window of every run.** Main is "Hardware: Independent Flip" with vsync off and "Hardware Composed: Independent Flip" with it on. The copy is always "Composed: Copy with GPU GDI", the legacy blt model presented through DWM, even while topmost and uncovered. Every copy has always presented that way (`docs/findings/frame-rate-ceiling.md`).
+  - **Likely cause, untested:** Windows' game list (`HKCU\System\GameConfigStore\Children`) matches only main's exe path (`MatchedExeFullPath`, a `TitleId`). A copy's exe under `C:\SpyroCopies` is not on it, so Windows does not upgrade its windowed blt swap chain to flip.
+  - Nothing in `HKCU\Software\Microsoft\DirectX\UserGpuPreferences` sets the upgrade for either path.
+- **The framerate, vsync off: the same within run variance.** The game that runs second is ~4% faster in both orders. Averaged over the two orders, copy/main is 1.003, and LS305 gives 0.978.
+- **The framerate, vsync on: the copy is ~3% slower.** It is 0.973 over both orders, and lower in 13 of the 14 windows.
+- **What follows.** A main-class copy is not main for anything about vsync, frame pacing or the present path, which is what most `-Main` framerate tests are about. The saving was ~5 min/h, so #2 is not built.
+  - It might become equivalent if Windows treated the copy's exe as a game: the "Optimizations for windowed games" switch under Settings > System > Display > Graphics, for `C:\SpyroCopies\g\Falcon\Binaries\Win64\Spyro-Win64-Shipping.exe`. That is a Windows setting, so it is the user's call; then rerun the A/B.
+- **Unexplained, not reproduced.** In the first request, main's `GameUserSettings.ini` was rewritten during the test from 640x480 windowed to 1920x1080 fullscreen (`ResolutionSize`, `FullscreenMode`, `PreferredFullscreenMode`). The coordinator restored it.
+  - Nothing in the script writes that file.
+  - Steam's remote storage for the game holds only the save.
+  - The other four requests compared the file after each step (making the copy, starting it, each run, closing it) and saw no write.
