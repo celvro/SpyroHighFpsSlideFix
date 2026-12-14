@@ -121,6 +121,10 @@
       "measure": "the thief's anim Speed staying finite (not in the traces)" },
     { "name": "hunter-braking", "fix": "npcwalk.lua (FIX_NPC_WALK), BP_CNS3707_HunterSkater_C", "doc": "docs/findings/s3-reports-2026-11.md", "switch": "FIX_NPC_WALK",
       "needsTake": "Lost Fleet (LS320), 30 FPS, hand-recorded (the race needs its real conversation start): beside Hunter, talk, race him, then talk to him again and stand still ~10 s. Until then tools/tests/game/hunter_brake.ps1 (a push at 30 and 320) is the A/B: unfixed 25.9 units and still moving at 0.5 s, fixed 6.5 units, 30 FPS 4.7.",
-      "measure": "actorPosition class HunterSkater at the end of the talk, max ~10 units from the 30 FPS run (unfixed creeps one 1/32 step a frame, 14 units/s at 320)" }
+      "measure": "actorPosition class HunterSkater at the end of the talk, max ~10 units from the 30 FPS run (unfixed creeps one 1/32 step a frame, 14 units/s at 320)" },
+    { "name": "sp3-gun", "fix": "sp3gun.lua (FIX_SP3_GUN_RATE)", "doc": "docs/findings/char-agent9.md", "switch": "FIX_SP3_GUN_RATE",
+      "script": "tools/tests/game/char_agent9.ps1", "level": "LS333", "scriptArgs": { "Only": "firehold", "Regression": true },
+      "what": "Agent 9 in the sky test room holds X (the blaster) for 3 s at each cap; replays cannot drive the SP3 sub-characters' native input, so the script posts real keys",
+      "why": "held-fire gap 0.367 s at 30, 0.334 at 320 unfixed (ceil(0.33 / dt) * dt + dt); gunGap fails beyond 0.010 s from the 30 FPS run" }
   ]
 }

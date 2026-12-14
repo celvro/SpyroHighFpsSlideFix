@@ -19,6 +19,12 @@
     a replay failed, the take did not exercise the fix, the harness drifted). Entries with 'needsTake'
     have no take yet and are listed as TODO; they never fail the suite.
 
+    A script entry ('script' instead of 'take', with 'level' and optional 'scriptArgs', an object of named
+    parameters) is for what a replay cannot drive, such as the Spyro 3 sub-characters' native input: the suite
+    gets into 'level', runs the script with -Caps <caps> and its scriptArgs, and reads each line it writes of the
+    form "REGRESSION <cap> <check> <value> <limit> PASS|FAIL|ERROR <note>" as a row. The script does its own
+    30 FPS reference and judging (tools\tests\game\char_agent9.ps1 -Regression is the first).
+
     Meant to be queued with the game test coordinator (docs/gametest.md):
         tools\Request-GameTest.ps1 -Script tools\Test-Regressions.ps1 -Timeout 3600
     and works the same against a game you started yourself when no coordinator runs.
@@ -65,12 +71,12 @@ $Only = @($Only | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() 
 $known = @($m.entries | ForEach-Object { $_.name })
 foreach ($n in $Only) { if ($known -notcontains $n) { throw "-Only: no entry '$n' in $Manifest (entries: $($known -join ', '))" } }
 
-$runnable = @($m.entries | Where-Object { $_.take -and -not $_.needsTake -and (-not $Only.Count -or $Only -contains $_.name) })
+$runnable = @($m.entries | Where-Object { ($_.take -or $_.script) -and -not $_.needsTake -and (-not $Only.Count -or $Only -contains $_.name) })
 $todo = @($m.entries | Where-Object { $_.needsTake -and (-not $Only.Count -or $Only -contains $_.name) })
 
 if ($List) {
     Write-Output 'Runnable:'
-    $runnable | ForEach-Object { Write-Output ("  {0,-22} {1,-24} {2}" -f $_.name, $_.take, $_.fix) }
+    $runnable | ForEach-Object { Write-Output ("  {0,-22} {1,-24} {2}" -f $_.name, $(if ($_.take) { $_.take } else { "$($_.level) script" }), $_.fix) }
     Write-Output 'Needs a take (record by hand):'
     $todo | ForEach-Object { Write-Output ("  {0,-22} {1}" -f $_.name, $_.needsTake) }
     exit 0
@@ -139,12 +145,36 @@ if (-not $NoReplay) {
     $st = Invoke-ProbeCmd 150 @('state')
     if ($st.code -eq 0 -and $st.text -match 'level=LS(\d)') { $game = $Matches[1] }
 }
-foreach ($e in ($runnable | Sort-Object { if ($_.take.Substring(2, 1) -eq $game) { 0 } else { 1 } }, { $_.take })) {
-    $level = $e.take.Substring(0, 5)
+function Get-EntryLevel($e) { if ($e.take) { $e.take.Substring(0, 5) } else { [string]$e.level } }
+foreach ($e in ($runnable | Sort-Object { if ((Get-EntryLevel $_).Substring(2, 1) -eq $game) { 0 } else { 1 } }, { Get-EntryLevel $_ })) {
+    $level = Get-EntryLevel $e
     $caps = if ($Caps) { $Caps } else { @(Get-Prop $e 'caps' $m.defaults.caps) }
     $caps = @(@(30) + @($caps | Where-Object { $_ -ne 30 }))
     $harness = Get-Prop $e 'harness' $m.defaults.harness
     $timeout = [double](Get-Prop $e 'replayTimeout' $m.defaults.replayTimeout)
+    if ($e.script) {
+        Write-Host ''
+        Write-Host "== $($e.name): $($e.script) in $level ($($e.fix))"
+        if ($NoReplay) { Write-Host '  skipped: a script entry needs the game'; continue }
+        try {
+            Enter-Level $level
+            $sa = @{ Caps = ($caps -join ',') }
+            $given = Get-Prop $e 'scriptArgs' $null
+            if ($given) { foreach ($p in $given.PSObject.Properties) { $sa[$p.Name] = $p.Value } }
+            $seen = 0
+            & (Join-Path $RepoRoot $e.script) @sa | ForEach-Object {
+                if ("$_" -match '^REGRESSION (\S+) (\S+) (\S+) (\S+) (PASS|FAIL|ERROR) ?(.*)$') {
+                    $seen++
+                    $pass = switch ($Matches[5]) { 'PASS' { $true } 'FAIL' { $false } default { $null } }
+                    Add-Row $e.name $Matches[1] $Matches[2] (New-CheckResult $Matches[3] $Matches[4] $pass $Matches[6])
+                }
+            }
+            if (-not $seen) { Add-Row $e.name '-' 'script' (New-CheckResult $null $null $null 'the script wrote no REGRESSION line') }
+        } catch {
+            Add-Row $e.name '-' 'script' (New-CheckResult $null $null $null $_.Exception.Message)
+        }
+        continue
+    }
     Write-Host ''
     Write-Host "== $($e.name): $($e.take) ($($e.fix))"
     try {
