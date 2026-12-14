@@ -5,7 +5,7 @@
 # the probe's `settle` presses through cutscenes and text boxes with real keys, and a real Space is tapped
 # until the pawn is Sparx. Then tools/sparxtest.lua (loaded through eval, so main.lua is untouched) plays
 # the same scripted inputs at each cap and prints its summary; CSVs and dumps are copied to build\sparx\.
-param([string] $Caps = '30,320', [switch] $InfoOnly, [int] $Repeat = 1, [string] $Powerups = '', [switch] $SkipFull, [double] $Tolerance = 0.04)
+param([string] $Caps = '30,320', [switch] $InfoOnly, [int] $Repeat = 1, [string] $Powerups = '', [switch] $SkipFull, [double] $Tolerance = 0.04, [string] $Clip = '')
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot '..\..\Config.ps1')
 $probe = Join-Path $PSScriptRoot '..\..\Invoke-Probe.ps1'
@@ -15,6 +15,23 @@ $helper = (Resolve-Path (Join-Path $PSScriptRoot 'sparx_keys.ps1')).Path -replac
 function Invoke-P([string] $command, [int] $timeout = 30) {
     $out = & $probe $command -Timeout $timeout 2>&1 | Out-String
     return $out.Trim()
+}
+
+# A high cap that falls short of 320 is judged by what else used the CPU meanwhile (as fps_ceiling.ps1 on main).
+$cores = [Environment]::ProcessorCount
+function Get-CpuTimes { $h = @{}; foreach ($p in Get-Process) { if ($p.CPU) { $h[$p.Id] = @{ n = $p.ProcessName; c = $p.CPU } } }; $h }
+function Invoke-Run([string] $command, [int] $timeout) {
+    $gameIds = @(Get-Process Spyro-Win64-Shipping -ErrorAction SilentlyContinue | ForEach-Object Id)
+    $t0 = Get-Date; $a = Get-CpuTimes
+    $out = Invoke-P $command $timeout
+    $secs = ((Get-Date) - $t0).TotalSeconds; $b = Get-CpuTimes
+    $use = foreach ($id in $b.Keys) {
+        if ($gameIds -contains $id -or -not $a.ContainsKey($id)) { continue }
+        [pscustomobject]@{ n = $b[$id].n; pct = 100 * ($b[$id].c - $a[$id].c) / $secs / $cores }
+    }
+    $others = ($use | Measure-Object pct -Sum).Sum
+    $top = ($use | Sort-Object pct -Descending | Select-Object -First 4 | ForEach-Object { '{0} {1:N1}' -f $_.n, $_.pct }) -join ', '
+    return $out + ("`nother processes: {0:N1}% of the machine; top {1}" -f $others, $top)
 }
 
 $pawnLua = 'eval local p = UEHelpers.GetPlayerController().Pawn; return (p and p:IsValid()) and p:GetClass():GetFName():ToString() or "none"'
@@ -50,7 +67,7 @@ if (-not $InfoOnly) {
             Invoke-P "cap $cap" 15 | Out-Null
             Start-Sleep -Milliseconds 800
             Write-Host "== cap $cap (pass $i)"
-            $out = Invoke-P "sparx run label=p$i helper=$helper" 150
+            $out = Invoke-Run "sparx run label=p$i helper=$helper" 150
             Write-Host $out
             if ($out -match 'mean interval ([\d.]+) s') { $intervals += ,@([int]$cap, [double]$Matches[1]) }
         }
@@ -63,7 +80,20 @@ if (-not $InfoOnly) {
             Write-Host "== $name, cap $cap"
             Write-Host (Invoke-P "sparx powerup $name" 15)
             Start-Sleep -Milliseconds 500
-            Write-Host (Invoke-P "sparx run script=fire label=$name helper=$helper" 120)
+            Write-Host (Invoke-Run "sparx run script=fire label=$name helper=$helper" 120)
+        }
+    }
+    # Video proof (-Clip '<label>', with -SkipFull; queue -Exclusive, OBS can't tell game copies apart): the
+    # default shot held for 5 s at each cap, one clip per cap (sparx_fire_cap<cap>.mp4 and its contact sheet
+    # in the test's done folder).
+    if ($Clip) {
+        foreach ($cap in ($Caps -split ',')) {
+            Invoke-P "cap $cap" 15 | Out-Null
+            Start-Sleep -Milliseconds 500
+            Write-Host "== clip, cap $cap"
+            & (Join-Path $PSScriptRoot '..\..\Record-Clip.ps1') -Start -Out "sparx_fire_cap$cap.mp4" -Label "$Clip, cap $cap"
+            Write-Host (Invoke-Run "sparx run script=fire label=clip helper=$helper" 120)
+            & (Join-Path $PSScriptRoot '..\..\Record-Clip.ps1') -Stop
         }
     }
     Invoke-P 'cap 30' 15 | Out-Null

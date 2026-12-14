@@ -64,7 +64,8 @@ SCRIPT[#SCRIPT + 1] = { 1.5, "end" }
 
 -- Only the shot, held (for a power-up's weapon: `sparx powerup <Name>` first). Long enough to empty a 9-shot weapon.
 local FIRE_SCRIPT = {
-    { 0.5, "idle" },
+    { 0.7, "pickup", keys = { "D" } }, -- walk into the power-up, spawned 120 to Sparx's right (+Y, D)
+    { 0.8, "idle" },
     { 5.0, "fire_hold", keys = { "MOUSE" } }, { 1.0, "fire_off" },
     { 2.0, "fire2_hold", keys = { "MOUSE" } }, { 1.5, "end" },
 }
@@ -494,7 +495,8 @@ cmd.register("sparx", function(ctx, args)
         return "ok", string.format("home %.1f %.1f %.1f yaw %.1f", home.loc.X, home.loc.Y, home.loc.Z, home.rot.Yaw)
     end
     if verb == "powerup" then
-        -- Spawned on Sparx, who picks it up by touching it, as he would one dropped by a crate.
+        -- Spawned 120 units to Sparx's right (+Y, the D key): he walks into it, as into one dropped by a crate.
+        -- (Spawned on top of him it is never picked up: no overlap begins.)
         local name = args[2] or "Sweeper"
         local path = string.format("/CPS3344_Sparx/Blueprints/Powerups/BP_CPS3344_SparxPowerup%s.BP_CPS3344_SparxPowerup%s_C", name, name)
         local cls = StaticFindObject(path)
@@ -503,14 +505,14 @@ cmd.register("sparx", function(ctx, args)
             cls = StaticFindObject(path)
         end
         if not (cls and cls:IsValid()) then return "error", "no class " .. path end
-        local loc = pawn:K2_GetActorLocation()
-        local transform = { Rotation = { X = 0, Y = 0, Z = 0, W = 1 }, Translation = { X = loc.X, Y = loc.Y, Z = loc.Z },
+        local loc = home and home.loc or pawn:K2_GetActorLocation() -- runs start at home
+        local transform = { Rotation = { X = 0, Y = 0, Z = 0, W = 1 }, Translation = { X = loc.X, Y = loc.Y + 120, Z = loc.Z },
             Scale3D = { X = 1, Y = 1, Z = 1 } }
         local statics = UEHelpers.GetGameplayStatics()
         local actor = statics:BeginDeferredActorSpawnFromClass(pawn, cls, transform, 2, nil)
         if not (actor and actor:IsValid()) then return "error", "spawn failed" end
         statics:FinishSpawningActor(actor, transform)
-        return "ok", "spawned " .. name .. " on Sparx"
+        return "ok", "spawned " .. name .. " 120 right of the run start"
     end
     if verb ~= "run" then return "error", "sparx info|home|powerup <Name>|run helper=<ps1> [script=full|fire] [label=x]" end
     if run and not run.done then return "error", "a run is going" end
