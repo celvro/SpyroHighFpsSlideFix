@@ -704,3 +704,79 @@ The render thread spends 3.1–3.4 ms a frame in both levels: 1.9–2.3 ms in th
   - Post-processing at 0 makes it ~7% slower, consistently over 3 rounds. Not explained.
 - **The game thread's extra time in those levels is the game's own code.** It runs 2.64 ms a frame there against 2.0–2.3 in LS305. Lua (0.31 ms) and Windows (0.5–0.7 ms) add up to about what they cost in LS305.
 - **Naming that code would need symbols.** The sampler only attributes the exe by offset. A next step would count samples under the Blueprint VM, animation and physics entry points: UE4SS logs `ProcessEvent` and friends at startup.
+
+### Shadows, level by level (ShadowQuality 3, 2, 1, 0; 2026-12-14)
+
+**Decision (the user, 2026-12-14): shadows are off in every game, the install's included.** `tools/Restart-Game.ps1` writes `sg.ShadowQuality=0` into each game's `GameUserSettings.ini`, and `ShadowQuality=0` into its `Engine.ini` for the graphics menu, before every launch. The coordinator also sets the value at runtime and records it in `result.json`; see `docs/gametest.md`.
+
+Every framerate in this doc measured before that change ran at the player's 3. `level_fps.ps1` rows now record `shadowQuality`. Compare a row only with rows at the same value.
+
+`level_cost.ps1 -Levels <two levels> -Steps 'sq2=sg.ShadowQuality 2,sq1=sg.ShadowQuality 1,sq0=sg.ShadowQuality 0'` ran six requests, two levels each, in the main game.
+- The player's 3 was measured against each lower setting, 3 rounds per level, every step judged against the baselines either side of it.
+- Changes were made at runtime only. Each set and restore was read back, and every run ended reading `sg.ShadowQuality 3`.
+- Before and after each level the game state read 3 (in play).
+- Other processes used 1.1–1.9% of the machine.
+
+The game keeps the engine's own shadow levels (`Engine/Config/BaseScalability.ini`; `Falcon/Config/DefaultScalability.ini` has no shadow section):
+
+| Setting | Sun-shadow cascades | Shadow resolution | Also |
+|---|---|---|---|
+| 3 (the player's) | 10 | 2048 | distance-field shadows and AO, volumetric fog (8 px grid) |
+| 2 | 4 | 1024 (CSM 2048) | as 3, volumetric fog at a 16 px grid |
+| 1 | 1 | 1024 | no distance-field shadows, no volumetric fog, lights drawn to half distance |
+| 0 | 1 | 512 | as 1, light functions off, lights' draw distance 0 |
+
+FPS change against the baselines either side, median and range over 3 rounds. The last column is the render thread's ms per frame at 3 and at 0:
+
+| Level | bound by | FPS at 3 (10 windows) | 2 | 1 | 0 | render thread ms, 3 → 0 |
+|---|---|---|---|---|---|---|
+| LS127 Lofty Castle | render | 284 (276–287) | +23 (+22 to +36) | **+75** (+75 to +76) | +92 (+89 to +106) | 3.46 → 2.44 |
+| LS120 Terrace Village | render | 302 (297–311) | +10 (−2 to +12) | +29 (+27 to +29) | +53 (+50 to +55) | 3.24 → 2.69 |
+| LS135 Gnasty's Loot | render | 336 (326–350) | +7 (−2 to +15) | +23 (+16 to +31) | +75 (+55 to +84) | 2.89 → 2.35 |
+| LS125 Dream Weaver home | render | 309 (274–312) | +8 (+5 to +11) | +6 (−2 to +33) | +37 (+27 to +50) | 3.14 → 2.81 |
+| LS130 Jacques | render | 339 (325–346) | +1 (−6 to +17) | +20 (+4 to +20) | +85 (+60 to +86) | 2.86 → 2.29 |
+| LS128 Haunted Towers | both | 362 (340–368) | −5 (−8 to +19) | +28 (+7 to +34) | +62 (+43 to +63) | 2.68 → 1.95 |
+| LS224 Cloud Temples | render | 250 (242–255) | +4 (−2 to +6) | +12 (+3 to +14) | +39 (+34 to +41) | 3.92 → 3.39 |
+| LS204 Colossus | render | 258 (243–268) | +2 (−11 to +11) | +16 (−29 to +17) | +44 (+42 to +57) | 3.78 → 3.10 |
+| LS222 Winter Tundra home | render | 246 (244–252) | +9 (+1 to +10) | +20 (+3 to +24) | +46 (+40 to +50) | 3.98 → 3.28 |
+| LS323 Charmed Ridge | both | 268 (254–274) | +5 (0 to +11) | +16 (+11 to +18) | +17 (−5 to +37) | 3.61 → 3.22 |
+| LS203 Idol Springs (control) | game | 300 (285–307) | +3 (−8 to +10) | +1 (−5 to +10) | +20 (+16 to +24) | 3.16 → 2.38 |
+| LS312 Enchanted Towers (control) | game | 273 (267–280) | +4 (−3 to +4) | +6 (+6 to +8) | +1 (−3 to +9) | 2.98 → 2.31 |
+
+These two came from the all-groups run above:
+
+| Level | bound by | FPS at 3 | 0 |
+|---|---|---|---|
+| LS212 Skelos Badlands | game | 249 | −3 |
+| LS322 Fireworks Factory | game | 261 | +17 |
+
+- **2 (four cascades) gains nothing measurable**, except +23 (+8%) in Lofty Castle.
+- **1 (one cascade, no distance-field shadows or fog) is the middle setting worth having.** It wins most of the gain only in Lofty Castle: +75 of +92, +26%, from 284 to ~356. Elsewhere it gives +12 to +29 (+4–10%).
+- **0 gains the most: +37 to +92 FPS (+12–32%) in the render-bound levels.** It is also the setting where shadows look lowest.
+- **Spyro 2's slow levels stay render-bound with shadows at 0.** Cloud Temples, Colossus and Winter Tundra keep a 3.1–3.4 ms render thread, so shadows are only part of their cost. Spyro 1's render-bound levels drop to 2.3–2.8 ms.
+- **The controls behave as expected.**
+  - In the game-bound Enchanted Towers and Skelos Badlands, the render thread loses 0.67 ms and the framerate doesn't move.
+  - Charmed Ridge, limited by both threads, tops out at +16–17, held by its 3.5 ms game thread.
+- **The ranking's Spyro 1 numbers read low.** Each level's baseline here is 12–24% above its ranking row: Lofty Castle 284 against 248, Gnasty's Loot 336 against 270, Jacques 339 against 302, Haunted Towers 362 against 303. Those ranking rows were measured in launches at 22:34 and 22:43, while another session's trace decodes (`xperf`) were using the machine. `level_fps.ps1` now records other processes' CPU per level (`othersCpu`), and those levels are queued again.
+
+### The game-bound levels: fix mod against none (cpu_profile, 2026-12-14)
+
+`tools/tests/game/cpu_profile.ps1 -Level LS212` and `-Level LS322` ran in spare copy h, uncapped and standing, at the copy's own graphics. The copy runs in a composed window, so its FPS sits below the main game's: LS212 222–241 here against 249 there. Read the game-thread split, not the FPS.
+
+The split is the stack sampler's, in ms per frame:
+
+| | LS212 Skelos Badlands, fix mod | LS212, without | LS322 Fireworks Factory, fix mod | LS322, without |
+|---|---|---|---|---|
+| FPS (unsampled) | 222 | 241 | 236 | 240 |
+| game thread busy | 4.39 | 4.04 | 4.09 | 4.10 |
+| game code | 2.80 | 2.57 | 2.90 | 2.80 |
+| Windows | 0.84 | 0.88 | 0.67 | 0.84 |
+| all Lua | 0.34 | 0.20 | 0.36 | 0.24 |
+| UE4SS outside Lua | 0.14 | 0.09 | 0.06 | 0.08 |
+| PhysX | 0.28 | 0.32 | 0.17 | 0.15 |
+
+- **The fix mod costs 0.12–0.14 ms of Lua a frame in both levels**, the same as the ~0.15 measured in LS305.
+- **The probe (command channel) and UE4SS's default mods** account for the other 0.20–0.24 ms of Lua.
+- **Without any mod, at most ~0.5 ms would come back** (all Lua plus UE4SS outside it), about 10% of the frame.
+- **The game's own code is 2.6–2.9 ms of a 4.0–4.4 ms game thread** in both levels, and that is what holds them near 250 FPS.
+- **The FPS gap between the LS212 runs (222 against 241) is bigger than its Lua and UE4SS difference (0.19 ms).** Their game code differs by 0.23 ms too, between two launches, so the rest is launch-to-launch noise. LS322's two runs differ by 0.07 ms.

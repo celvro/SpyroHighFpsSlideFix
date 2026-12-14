@@ -48,6 +48,7 @@
     bug a player reported (test those both ways). Runtime only: the player's GameUserSettings.ini is never written,
     and the coordinator fails a test that changes it.
 
+
 .PARAMETER Worker
     A name for this request in the queue listing (default: this checkout's folder name).
 
@@ -103,9 +104,10 @@ function Show-Result([string] $id) {
     # Write-Host: anything written to the output stream would become part of the return value.
     if (Test-Path $out) { Get-Content -LiteralPath $out | ForEach-Object { Write-Host $_ } }
     Write-Host ''
-    Write-Host ("== test {0}: {1} (exit {2}, {3:N0} s{5}{6}){4}" -f $id, $res.status, $res.exitCode, $res.seconds,
+    Write-Host ("== test {0}: {1} (exit {2}, {3:N0} s{5}{6}{7}){4}" -f $id, $res.status, $res.exitCode, $res.seconds,
         $(if ($res.note) { " - $($res.note)" } else { '' }), $(if ($res.slot) { ", slot $($res.slot)" } else { '' }),
-        $(if ($res.vsync) { ", vsync $($res.vsync)$(if ($res.vsyncSet -like 'failed*') { ' NOT SET' })" } else { '' }))
+        $(if ($res.vsync) { ", vsync $($res.vsync)$(if ($res.vsyncSet -like 'failed*') { ' NOT SET' })" } else { '' }),
+        $(if ($res.shadows) { ", shadows $($res.shadows)$(if ($res.shadowsSet -like 'failed*') { ' NOT SET' })" } else { '' }))
     Write-Host "== UE4SS log lines from the test: $(Join-Path $dir 'ue4ss.log')"
     if ($res.status -eq 'passed' -or $res.status -eq 'failed') { return [int] $res.exitCode }
     return 3

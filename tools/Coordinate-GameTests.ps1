@@ -221,21 +221,33 @@ function Enter-Level([string] $level) {
 # Returns how it was set, for result.json: "console" or "eval" (with ", reads <n>" when it could be read back), "dry run"
 # or "failed: <answer>".
 function Set-TestVSync($request) {
-    $want = if ("$($request.vsync)" -eq 'on') { 1 } else { 0 }
+    Set-TestCvar 'r.VSync' $(if ("$($request.vsync)" -eq 'on') { 1 } else { 0 })
+}
+
+# Shadows are off in every game (the user, 2026-12-14): Restart-Game.ps1 writes sg.ShadowQuality 0 into each game's
+# GameUserSettings.ini before it starts (Config.ps1 Set-ShadowsOff), and the coordinator sets it at runtime too and
+# reads it back, as proof in result.json (shadowsSet) and for a game started some other way. 12-32% more FPS in
+# the render-bound levels, and no test looks at shadows (docs/findings/frame-rate-ceiling.md). A test measuring
+# shadows sets them itself at runtime (tools\tests\game\level_cost.ps1 -Steps 'sq3=sg.ShadowQuality 3').
+function Set-TestShadows($request) {
+    Set-TestCvar 'sg.ShadowQuality' 0
+}
+
+# Sets an int console variable in the slot's game and reads it back (KismetSystemLibrary's int getter through eval;
+# in 4.19 it takes a world context first, and the float getter reads an int cvar as 0).
+function Set-TestCvar([string] $name, [int] $want) {
     if ($DryRun) { return 'dry run' }
     $probe = Join-Path $PSScriptRoot 'Invoke-Probe.ps1'
-    $text = (@(& $probe "console r.VSync $want" -Timeout 20 -Quiet 2>&1 | ForEach-Object { "$_" }) -join ' ').Trim()
+    $text = (@(& $probe "console $name $want" -Timeout 20 -Quiet 2>&1 | ForEach-Object { "$_" }) -join ' ').Trim()
     $how = 'console'
     if ($LASTEXITCODE -ne 0 -and $text -match 'unknown command') {
         $how = 'eval'
-        $text = (@(& $probe "eval UEHelpers.GetKismetSystemLibrary():ExecuteConsoleCommand(pc, 'r.VSync $want', pc) or 'r.VSync $want'" -Timeout 20 -Quiet 2>&1 | ForEach-Object { "$_" }) -join ' ').Trim()
+        $text = (@(& $probe "eval UEHelpers.GetKismetSystemLibrary():ExecuteConsoleCommand(pc, '$name $want', pc) or '$name $want'" -Timeout 20 -Quiet 2>&1 | ForEach-Object { "$_" }) -join ' ').Trim()
     }
-    if ($LASTEXITCODE -ne 0) { Log "  WARNING: could not set r.VSync $want ($how): $text"; return "failed: $text" }
-    # Read it back (KismetSystemLibrary's getter through eval; in 4.19 it takes a world context first): the value the
-    # renderer will use.
-    $read = (@(& $probe "eval local ok, v = pcall(function() return UEHelpers.GetKismetSystemLibrary():GetConsoleVariableIntValue(pc, 'r.VSync') end) return ok and v or '?'" -Timeout 20 -Quiet 2>&1 | ForEach-Object { "$_" }) -join ' ').Trim() -replace '^ok:\s*', ''
-    if ($read -match '^\d+$' -and [int]$read -ne $want) { Log "  WARNING: set r.VSync $want ($how) but it reads $read"; return "failed: set $want ($how), reads $read" }
-    Log "  r.VSync $want ($how$(if ($read -match '^\d+$') { ", reads $read" }))"
+    if ($LASTEXITCODE -ne 0) { Log "  WARNING: could not set $name $want ($how): $text"; return "failed: $text" }
+    $read = (@(& $probe "eval local ok, v = pcall(function() return UEHelpers.GetKismetSystemLibrary():GetConsoleVariableIntValue(pc, '$name') end) return ok and v or '?'" -Timeout 20 -Quiet 2>&1 | ForEach-Object { "$_" }) -join ' ').Trim() -replace '^ok:\s*', ''
+    if ($read -match '^\d+$' -and [int]$read -ne $want) { Log "  WARNING: set $name $want ($how) but it reads $read"; return "failed: set $want ($how), reads $read" }
+    Log "  $name $want ($how$(if ($read -match '^\d+$') { ", reads $read" }))"
     return "$how$(if ($read -match '^\d+$') { ", reads $read" })"
 }
 
@@ -325,7 +337,8 @@ function Invoke-Request($request) {
     $out = Join-Path $doneDir 'output.txt'
     $started = Get-Date
     $status = 'error'; $exitCode = $null; $note = $null; $deployed = $null; $scriptStarted = $null; $waited = $null
-    $vsync = if ("$($request.vsync)" -eq 'on') { 'on' } else { 'off' }; $vsyncSet = $null; $settingsChanged = $null; $gameStarted = $null
+    $vsync = if ("$($request.vsync)" -eq 'on') { 'on' } else { 'off' }; $vsyncSet = $null
+    $shadows = 'off'; $shadowsSet = $null; $settingsChanged = $null; $gameStarted = $null
     $settingsBefore = Read-UserSettings
     try {
         Log "test $id ($($request.worker)$(if ($request.exclusive) { ', exclusive' } elseif ($request.highCap) { ', high cap' })$(if ($vsync -eq 'on') { ', vsync on' })): $($request.script)"
@@ -336,8 +349,9 @@ function Invoke-Request($request) {
             if ($request.level -and -not (Test-InLevel $request.level)) { Enter-Level $request.level; Wait-LevelSettled $request.level }
         }
         $vsyncSet = Set-TestVSync $request
+        $shadowsSet = Set-TestShadows $request
         # The player's vsync and frame limit across the restart: the game or the previous test's game on exit.
-        # (Restart-Game.ps1 itself writes the window size keys there.)
+        # (Restart-Game.ps1 itself writes the window size keys and sg.ShadowQuality=0 there.)
         $restartChange = @(Compare-UserSettings $settingsBefore (Read-UserSettings) @('bUseVSync', 'FrameRateLimit'))
         if ($restartChange.Count) { Log "  WARNING: GameUserSettings.ini changed during the restart: $($restartChange -join '; ')"; $settingsChanged = @($restartChange | ForEach-Object { "during the restart: $_" }) }
         $game = Get-SlotGame
@@ -359,6 +373,7 @@ function Invoke-Request($request) {
             $game = Get-SlotGame
             if (-not $game -and -not $DryRun) { throw 'the game is not running after the thaw' }
             $vsyncSet = Set-TestVSync $request
+            $shadowsSet = Set-TestShadows $request
         }
         $settingsAtScript = Read-UserSettings
         # When the game process started: driver settings (an NVIDIA profile) are read at launch, so a framerate is
@@ -367,6 +382,7 @@ function Invoke-Request($request) {
         $env:SPYRO_GAMETEST_ID = $id
         $env:SPYRO_GAMETEST_SLOT = $SlotName
         $env:SPYRO_GAMETEST_VSYNC = $vsync   # what the coordinator set (off, or on for -VSync on)
+        $env:SPYRO_GAMETEST_SHADOWS = $shadows   # off: sg.ShadowQuality 0
         $argList = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$($request.script)`"") +
             @($request.arguments | ForEach-Object { if ($_ -match '\s') { "`"$_`"" } else { $_ } })
         $errFile = "$out.stderr"
@@ -471,7 +487,7 @@ function Invoke-Request($request) {
         started = $started.ToString('o'); seconds = [math]::Round(((Get-Date) - $started).TotalSeconds, 1)
         scriptStarted = if ($scriptStarted) { $scriptStarted.ToString('o') } else { $null }
         preloaded = [bool] $Preload; waitedFrozen = if ($waited -ne $null) { [math]::Round($waited, 1) } else { $null }
-        vsync = $vsync; vsyncSet = $vsyncSet; settingsChanged = $settingsChanged; gameStarted = $gameStarted
+        vsync = $vsync; vsyncSet = $vsyncSet; shadows = $shadows; shadowsSet = $shadowsSet; settingsChanged = $settingsChanged; gameStarted = $gameStarted
     })
     Log "  -> $id $status$(if ($exitCode -ne $null) { " (exit $exitCode)" })"
 }

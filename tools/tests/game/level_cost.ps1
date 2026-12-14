@@ -21,6 +21,11 @@
     view distance, shadows, effects (particles), foliage, post-processing. Nothing is saved: the coordinator's
     GameUserSettings.ini check covers that, and the next test restarts the game anyway.
 
+    Shadows are off in every game since 2026-12-14 (sg.ShadowQuality 0 in the ini and, from the coordinator, at
+    runtime: SPYRO_GAMETEST_SHADOWS=off), so the default shadow step measures nothing: step shadows up instead
+    ('sq3=sg.ShadowQuality 3,sq1=sg.ShadowQuality 1'). The start values are checked against GameUserSettings.ini,
+    except sg.ShadowQuality under the coordinator's shadows off, which must read 0.
+
     -Levels LS###,LS### measures several levels of the game the coordinator loaded, in one launch: each is reached
     by travel and the probe's `settle`, and measured only if the game state reads 3 (in play; lib/gamestate.lua) before
     its first window and after its last. A level that would not finish inside -Budget s is not started.
@@ -121,13 +126,17 @@ foreach ($c in ($stepList.Values | ForEach-Object { $_ } | ForEach-Object Name |
     $orig[$c] = Get-CvarValue $c
     if ($null -eq $orig[$c]) { Out-Line "cannot read $c; not measured"; exit 1 }
 }
-Out-Line ("player's values: {0}" -f (($orig.Keys | Sort-Object | ForEach-Object { "$_ $($orig[$_])" }) -join ', '))
+$shadowsOff = $env:SPYRO_GAMETEST_SHADOWS -eq 'off'
+Out-Line ("values at the start: {0}{1}" -f (($orig.Keys | Sort-Object | ForEach-Object { "$_ $($orig[$_])" }) -join ', '), $(if ($shadowsOff) { ' (coordinator: shadows off, sg.ShadowQuality 0)' } else { " (the player's)" }))
+if ($shadowsOff -and $orig.ContainsKey('sg.ShadowQuality') -and [double]$orig['sg.ShadowQuality'] -ne 0) {
+    Out-Line "FAILED: the coordinator set shadows off but sg.ShadowQuality reads $($orig['sg.ShadowQuality']); not measured"; exit 1
+}
 # The scalability groups the game read at launch, from this game's GameUserSettings.ini: a read that disagrees
 # means the getter is wrong, and putting its value back would change the player's graphics for the rest of the run.
 $userIni = Join-Path $SavedDir 'Config\WindowsNoEditor\GameUserSettings.ini'
 if (Test-Path $userIni) {
     foreach ($line in [IO.File]::ReadAllLines($userIni)) {
-        if ($line -match '^(sg\.\w+)=([\d.]+)$' -and $orig.ContainsKey($Matches[1]) -and [double]$orig[$Matches[1]] -ne [double]$Matches[2]) {
+        if ($line -match '^(sg\.\w+)=([\d.]+)$' -and $orig.ContainsKey($Matches[1]) -and -not ($shadowsOff -and $Matches[1] -eq 'sg.ShadowQuality') -and [double]$orig[$Matches[1]] -ne [double]$Matches[2]) {
             Out-Line "FAILED: $($Matches[1]) reads $($orig[$Matches[1]]) but GameUserSettings.ini has $($Matches[2]); not measured"; exit 1
         }
     }
