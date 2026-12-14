@@ -340,6 +340,16 @@ at 30 and 0 and 0 at ~290. At 30 FPS a wanderer's `RequestedVelocity` holds one 
 so the change test sees the move; `bHasRequestedVelocity` reads false at rest and true while walking
 (`tools\tests\game\npcwalk_flag.ps1`) and would be the fallback if a wanderer ever held its request still.
 
+**The stall itself, sampled** (`npcwalk_flag.ps1 LS305,BP_CFS3339_DivingDuck_C,60,320`, ~3 samples a second
+for 60 s, 2026-12-13): with the fix off, every sample in which Duck_02 asks to move (flag true, request
+12,700-19,400) has it at speed 0 (66 of 66, stretches of up to 5 s); with the fix on, every such sample has
+it walking (46 of 46, 17-67 units/s, none at 0; requests `20261213_185921_631` off, `_486` on). That is
+the proof that does not depend on the AI's timing. The replay entry does: a fixed run on
+`20261213_185316_630` FAILed because its 30 FPS run sent Duck_02 off only at 11.4 s and the 320 run (192
+FPS) not within the take's 13.1 s, and across the take's 25 runs the 30 FPS starts fall at 1.9, 5.2 or 11.4
+s or not at all. Treat a single `diving-duck` FAIL as a re-run, not a regression, until the entry is made
+independent of the wander timing.
+
 Not provable from existing takes: sheep reach speed within one 30 FPS frame (t90 0.03, launched, not
 accelerated), and at 320 two of three in the rams take never start, with or without this fix, so that is
 something else. Zephyr's breezebuilder falcons and caterpillars (2048) reach speed within a 30 FPS frame at
