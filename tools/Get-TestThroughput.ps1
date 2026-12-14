@@ -22,6 +22,8 @@
                       held every slot, so it also counts as machine-minutes
       blocked         copy-minutes a copy slot stood idle while an ordinary request waited: head-of-line
                       blocking (split: while an exclusive script ran, when copies must be idle; otherwise)
+      idle, queued    copy-minutes a copy slot stood idle while any request waited (the raw loss, same split;
+                      the part outside exclusive scripts is what better scheduling can win back)
 
     -Opportunities adds what the history says about the ideas in docs/gametest.md ("Throughput"): back-to-back
     tests in one slot from the same checkout in the same level (a loaded game could be reused), the share of
@@ -156,6 +158,7 @@ $periods = for ($p = 0; $p -lt $bounds.Count - 1; $p++) {
 
     $dDemand = New-Object 'int[]' ($n + 1); $dScript = New-Object 'int[]' ($n + 1); $dAnySlot = New-Object 'int[]' ($n + 1)
     $dOrdWait = New-Object 'int[]' ($n + 1); $dExclScript = New-Object 'int[]' ($n + 1); $dCopyBusy = New-Object 'int[]' ($n + 1)
+    $dAnyWait = New-Object 'int[]' ($n + 1)
     # Every test that overlaps the period counts towards its time arrays (a test started just before still
     # holds its slot); only tests started in it count towards the per-test figures.
     foreach ($t in $tests) {
@@ -168,9 +171,11 @@ $periods = for ($p = 0; $p -lt $bounds.Count - 1; $p++) {
             if ($t.Kind -eq 'exclusive') { Add-Span $dExclScript $t0 $t.ScriptStart $t.End }
         }
         if ($t.Kind -eq 'ordinary') { Add-Span $dOrdWait $t0 $t.Queued $t.Start }
+        Add-Span $dAnyWait $t0 $t.Queued $t.Start
     }
     $demand = Get-Levels $dDemand; $script = Get-Levels $dScript; $anySlot = Get-Levels $dAnySlot
     $ordWait = Get-Levels $dOrdWait; $exclScript = Get-Levels $dExclScript; $copyBusy = Get-Levels $dCopyBusy
+    $anyWait = Get-Levels $dAnyWait
 
     # Active seconds: demand, minus long stalls (demand but no slot busy for StallMinutes or more).
     $limit = [int][Math]::Floor(($p1 - $t0).TotalSeconds)
@@ -186,13 +191,19 @@ $periods = for ($p = 0; $p -lt $bounds.Count - 1; $p++) {
         if ($demand[$k] -gt 0) { $active[$k] = $true }
         $k++
     }
-    $activeS = 0; $scriptAnyS = 0; $scriptSum = 0; $blockedExcl = 0; $blockedOther = 0; $stallS = 0
+    $activeS = 0; $scriptAnyS = 0; $scriptSum = 0; $blockedExcl = 0; $blockedOther = 0; $stallS = 0; $idleQueuedExcl = 0; $idleQueuedOther = 0
     for ($k = 0; $k -lt $limit; $k++) {
         if ($demand[$k] -gt 0 -and $anySlot[$k] -eq 0) { $stallS++ }
         if (-not $active[$k]) { continue }
         $activeS++
         if ($script[$k] -gt 0) { $scriptAnyS++ }
         $scriptSum += $script[$k]
+        # Every idle copy while anything at all waits in the queue (the raw loss; some of it unavoidable, e.g. during
+        # an exclusive script or while a main-only request waits for main).
+        if ($copyNames.Count -and $anyWait[$k] -gt 0) {
+            $idleCopies = $copyNames.Count - $copyBusy[$k]
+            if ($idleCopies -gt 0) { if ($exclScript[$k] -gt 0) { $idleQueuedExcl += $idleCopies } else { $idleQueuedOther += $idleCopies } }
+        }
         if ($copyNames.Count -and $ordWait[$k] -gt 0) {
             $idleCopies = $copyNames.Count - $copyBusy[$k]
             if ($idleCopies -gt 0) {
@@ -244,6 +255,10 @@ $periods = for ($p = 0; $p -lt $bounds.Count - 1; $p++) {
         BlockedExclMin  = [Math]::Round($blockedExcl / 60.0, 1)
         BlockedOtherMin = [Math]::Round($blockedOther / 60.0, 1)
         BlockedPerH     = if ($activeH) { [Math]::Round(($blockedExcl + $blockedOther) / 60.0 / $activeH, 1) } else { $null }
+        IdleQueuedExclMin  = [Math]::Round($idleQueuedExcl / 60.0, 1)
+        IdleQueuedOtherMin = [Math]::Round($idleQueuedOther / 60.0, 1)
+        IdleQueuedPerH  = if ($activeH) { [Math]::Round(($idleQueuedExcl + $idleQueuedOther) / 60.0 / $activeH, 1) } else { $null }
+        IdleQueuedOtherPerH = if ($activeH) { [Math]::Round($idleQueuedOther / 60.0 / $activeH, 1) } else { $null }
     }
 }
 
@@ -275,6 +290,8 @@ $rowsSpec = [ordered]@{
     'lost slot-min per hour'           = 'LostPerH'
     'copies idle, ordinary waiting, min' = { param($x) '{0} excl script + {1} other' -f $x.BlockedExclMin, $x.BlockedOtherMin }
     'blocked copy-min per hour'        = 'BlockedPerH'
+    'copies idle, queue non-empty, min' = { param($x) '{0} excl script + {1} other' -f $x.IdleQueuedExclMin, $x.IdleQueuedOtherMin }
+    'idle copy-min per hour (queue non-empty)' = { param($x) '{0} ({1} outside excl scripts)' -f $x.IdleQueuedPerH, $x.IdleQueuedOtherPerH }
 }
 $table = foreach ($label in $rowsSpec.Keys) {
     $row = [ordered]@{ metric = $label }

@@ -10,7 +10,9 @@
       t4 exclusive slot main  queued 100  start 140  script 180  end 300  failed
     Expected: 300 active s; scripts run in [40,140] and [180,300], 220 s = 73%; 340 script-s = 4080 per hour; 48
     tests per hour; loads main 40, copy 50; exclusive gap 40 s (t4 was queued before t2 ended); t3 waited 140 s, of
-    which copy a stood idle 40 s (110-150), 30 s of it during t2's exclusive script; t3's 110 s are lost.
+    which copy a stood idle 40 s (110-150), 30 s of it during t2's exclusive script; t3's 110 s are lost. t5
+    (exclusive, starting at the period's end) waits 270-300 with the copy idle during t4's exclusive script: idle while
+    the queue is non-empty, but not blocked (no ordinary request waited).
         powershell -File tools\tests\Test-TestThroughput.ps1
 #>
 $ErrorActionPreference = 'Stop'
@@ -33,6 +35,8 @@ Add-Result 't1' 0 0 50 110 'a' 'passed'
 Add-Result 't2' 0 0 40 140 'main' 'passed' -exclusive
 Add-Result 't3' 10 150 200 260 'a' 'crashed'
 Add-Result 't4' 100 140 180 300 'main' 'failed' -exclusive
+# Starts at the period's end: outside its per-test figures, but its wait (270-300) is inside.
+Add-Result 't5' 270 300 330 360 'main' 'passed' -exclusive
 
 try {
     $p = & (Join-Path $repo 'tools\Get-TestThroughput.ps1') -DoneDir (Join-Path $tmp 'done') -From $t0 -To $t0.AddSeconds(300) -PassThru
@@ -50,6 +54,7 @@ Check ($p.ExclGapMed -eq 40 -and $p.ExclGaps -eq 1) "exclusive gap 40 s, one cou
 Check ($p.WaitOrdMed -eq 70 -and $p.WaitExclMed -eq 20) "queue waits: ordinary median 70, exclusive 20 ($($p.WaitOrdMed), $($p.WaitExclMed))"
 Check ($p.BlockedExclMin -eq 0.5 -and $p.BlockedOtherMin -eq 0.2) "copy idle while t3 waited: 30 s during an exclusive script, 10 s otherwise ($($p.BlockedExclMin), $($p.BlockedOtherMin) min)"
 Check ($p.Bad -eq 1 -and $p.Failed -eq 1 -and $p.LostSlotMin -eq 1.8 -and $p.LostMachineMin -eq 0) "t3's 110 s lost, t4 only failed ($($p.Bad), $($p.LostSlotMin))"
+Check ($p.IdleQueuedExclMin -eq 1.0 -and $p.IdleQueuedOtherMin -eq 0.2) "copy idle with anything queued: t3's 40 s plus t5's 30 s, 60 s of it during exclusive scripts ($($p.IdleQueuedExclMin), $($p.IdleQueuedOtherMin) min)"
 
 Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
 if ($failures.Count) { Write-Host "$($failures.Count) check(s) failed"; exit 1 }
