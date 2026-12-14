@@ -285,6 +285,20 @@ $v.wr4 = Get-Result 'wr4'
 Check ($v.wr4.slot -eq 'main' -and $v.wr4.status -eq 'failed' -and $v.wr4.note -match 'GameUserSettings' -and "$($v.wr4.settingsChanged)" -match 'bUseVSync: True -> False') 'settings: a test that writes GameUserSettings.ini fails, the change is named'
 Check ([IO.File]::ReadAllText((Join-Path $tmp 'GameUserSettings_main.ini')) -eq $iniText) 'settings: the file is put back'
 
+# CPU placement beside a high-cap test (sixth run): while hp2 runs in main, main gets the highcap placement and the
+# copies the copy one; before and after, every slot is on the default. P / E must resolve on this CPU.
+Add-Request 'po1' 7 0
+Add-Request 'hp2' 4 0 -highCap
+$placeLog = @(Invoke-Coordinator @('-Once', '-CopyAffinity', 'E', '-CopyPriority', 'BelowNormal', '-HighCapAffinity', 'P'))
+$pl = @{}; foreach ($k in 'po1', 'hp2') { $pl[$k] = Get-Result $k }
+$moves = @($placeLog | Where-Object { $_ -match 'placement: slot (\S+) -> (\S+)' } | ForEach-Object { "$($Matches[1])>$($Matches[2])" })
+Check (@($pl.Values | Where-Object { $_.status -eq 'passed' }).Count -eq 2) 'placement: both requests passed'
+Check ($moves -contains 'main>highcap' -and $moves -contains 'a>copy' -and $moves -contains 'b>copy') 'placement: the high-cap game gets the highcap placement, every other slot the copy one'
+Check ($moves -contains 'main>default' -and $moves -contains 'a>default' -and $moves -contains 'b>default') 'placement: put back on the default when the high-cap test ends'
+Check ($moves.Count -eq 6) "placement: each change logged once ($($moves -join ', '))"
+Check (-not ($placeLog | Where-Object { $_ -match 'placement failed|Bad affinity|Could not read' })) 'placement: P and E resolve on this CPU'
+Check ($pl.hp2.arguments -contains '-Sleep' -and $pl.hp2.PSObject.Properties['level']) 'result.json carries the request''s arguments and level'
+
 # Assert-GameFree per game folder, against a heartbeat naming this very process (so it counts as alive).
 $hbScript = Join-Path $tmp 'assert.ps1'
 @"
