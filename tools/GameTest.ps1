@@ -169,5 +169,17 @@ function Update-StalePriorities {
 function Write-JsonAtomic([string] $path, $object) {
     $tmp = "$path.$PID.tmp"
     [IO.File]::WriteAllText($tmp, ($object | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
-    Move-Item -LiteralPath $tmp -Destination $path -Force
+    # A reader holding the file open (the dashboard, Request-GameTest -Status) makes the replace fail for a
+    # moment, so it is retried for up to 2 s: a single failed heartbeat write stopped the coordinator at 23:33 on
+    # 2026-12-13 ("Cannot create a file when that file already exists"), with a loaded test left in running\.
+    for ($try = 1; ; $try++) {
+        try {
+            # [NullString]::Value: a plain $null reaches a .NET string parameter as "" (no backup file wanted).
+            if (Test-Path -LiteralPath $path) { [IO.File]::Replace($tmp, $path, [NullString]::Value) } else { [IO.File]::Move($tmp, $path) }
+            return
+        } catch {
+            if ($try -ge 40) { Remove-Item -LiteralPath $tmp -ErrorAction SilentlyContinue; throw }
+            Start-Sleep -Milliseconds 50
+        }
+    }
 }

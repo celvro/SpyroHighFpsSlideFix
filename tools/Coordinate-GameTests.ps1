@@ -502,14 +502,18 @@ $myCode = try { git -C $RepoRoot rev-parse HEAD 2>$null } catch { $null }
 $myLoaded = Get-Date -Format o
 # Rewritten on every state change. Readers trust it while process $PID with this start time is alive.
 # "current" is the main slot's test, which is all a checkout from before slots existed reads.
+# The heartbeat is rewritten every poll, so one that cannot be written is logged and skipped: it must never stop
+# the coordinator (a failed write did, at 23:33 on 2026-12-13).
 function Update-Heartbeat {
     $main = $slots[0]
+    try {
     Write-JsonAtomic (Get-GameTestPath 'coordinator.json') ([ordered]@{
         pid = $PID; processStart = $myStart; code = $myCode; loaded = $myLoaded; state = $state.state
         current = $(if ($main.request) { $main.request.id } else { $null })
         slots = @($slots | ForEach-Object { [ordered]@{ name = $_.name; gameDir = $_.gameDir; current = $(if ($_.request) { $_.request.id } else { $null }); exclusive = [bool]($_.request -and $_.request.exclusive); highCap = [bool]($_.request -and $_.request.highCap); phase = $_.phase; frozen = [bool] $_.frozen } })
         updated = (Get-Date -Format o); dryRun = [bool] $DryRun
     })
+    } catch { Write-Warning "heartbeat not written: $_" }
 }
 Update-Heartbeat
 
@@ -655,10 +659,14 @@ function Complete-Slot($slot) {
 Log "coordinator up (pid $PID), slots $(($slots | ForEach-Object { "$($_.name)=$($_.gameDir)" }) -join ', '), queue $(Get-GameTestPath 'queue')$(if ($DryRun) { ' [dry run]' })"
 $restored = $false
 try {
-    # A request left in running\ by a coordinator that died is put back at the head of the queue.
+    # A request left in running\ by a coordinator that died is put back at the head of the queue, and its
+    # loaded-ahead markers (.ready, .go) are dropped: left behind, a .ready would read as "loaded" the moment the
+    # request started again, before its game had even restarted.
     foreach ($f in Get-ChildItem (Get-GameTestPath 'running') -Filter *.json) {
         Move-Item -LiteralPath $f.FullName (Join-Path (Get-GameTestPath 'queue') $f.Name) -Force
     }
+    Get-ChildItem (Get-GameTestPath 'running') -File | Where-Object { $_.Name -match '\.json\.(ready|go)$' } |
+        Remove-Item -Force -ErrorAction SilentlyContinue
     $nextPrune = [datetime]::MinValue
     while ($true) {
         # Finished sessions' standing priorities (merged or deleted checkouts), every few minutes.
