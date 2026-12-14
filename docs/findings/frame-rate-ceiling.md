@@ -300,8 +300,18 @@ The question behind this section: why don't our tests reach 320 FPS? The user ex
   - 0.45–0.5 ms is Windows: mostly `SetEvent` waking other threads, `QueryPerformanceCounter` and the heap.
   - 0.24–0.27 ms is UE4SS (the fix mod plus the probe's command channel), and 0.15 ms PhysX.
   - 14–16% of its samples are waits: for the render thread, and UE4's frame-rate wait.
-- **Every Spyro 1 level presents at 301–320 FPS standing with vsync on**: held by vsync, not by its work. The cost barely depends on how many actors are loaded (719 to 2871). The other games, measured with vsync off, are in "Per level" below.
-- **Nothing reached 500–600 FPS.** The fastest window measured, Stone Hill standing with vsync off, reached 401 FPS with the game thread busy ~2.4 ms a frame. 500–600 would need a frame under 2 ms.
+- **With vsync on, every Spyro 1 level presents at 301–320 FPS standing**: held by vsync, not by its work.
+- **With vsync off (how tests now run), standing still**, measured level by level in "Per level" below:
+
+  | Game | FPS range | Levels below 320 FPS |
+  |---|---|---|
+  | Spyro 1 | 248–446 | 7 of 30 |
+  | Spyro 2 | 228–405 | 15 of 21 |
+  | Spyro 3 | 230–508 | 16 of 29 |
+
+  - The slow levels are held by the game thread or by the render thread, depending on the level. Their actor, skeletal-mesh and particle counts don't predict which.
+  - In Lofty Castle, a render-bound level, shadows cost ~100 FPS.
+- **500–700 FPS only in small maps.** The boss arenas, standing idle, reach 588–706 FPS, and Sheila's Alp reaches 508. Every full level is held at 228–446.
 
 - **Windows' throttling, focus, priority and core choice change nothing.** The game thread already runs on a P-core at 4.79 GHz.
 - **NVIDIA Instant Replay was recording the game the whole time.** It cost ~4%. It is now off.
@@ -510,4 +520,140 @@ The coordinator was proved with `tools/tests/game/vsync_check.ps1` at LS102, thr
 
 ### Per level
 
-LEVEL_RANKING
+`tools/tests/game/level_fps.ps1`, queued `-Exclusive -Main` with vsync off, in chunks of up to 12 levels per launch (2026-12-13/14).
+- **Per level:** travel there, then the probe's `settle`, `mode off`, `cap 0` and `r.VSync 0`. After 1.5 s, measure 4 s standing at the level's start.
+- **Columns:** FPS from the probe's frame counter; game-thread and render-thread CPU per frame from the threads' CPU times; CPUBusy and GPUBusy from PresentMon; the actor and component counts, taken after the window.
+- **Order:** each game is sorted by CPUBusy.
+- **"Bound by"** names the thread more than 0.25 ms busier per frame.
+- **Not measured:**
+  - the speedways and flight levels, which have no standing start;
+  - LS229 Dragon Shores: a text box was still up after 60 s of settle;
+  - LS338, the Sorceress's throne room: its travel did not finish in 90 s.
+- **Invalid:** LS227 Ripto's Arena. It settled, but a text box came up during its window.
+
+**Below 320 FPS standing:** 7 of 30 Spyro 1 levels, 15 of 21 Spyro 2 levels and 16 of 29 Spyro 3 levels (boss arenas and invalid rows left out). The slowest is 228 FPS.
+
+**The five slowest in Spyro 2 and 3, by CPUBusy:**
+
+| Level | CPUBusy ms | FPS | bound by | actors / skeletal meshes / particle systems |
+|---|---|---|---|---|
+| LS212 Skelos Badlands | 4.28 | 228 | game thread (4.32 ms) | 3552 / 107 / 430 |
+| LS322 Fireworks Factory | 4.20 | 230 | game thread (4.35 ms) | 2981 / 446 / 526 |
+| LS224 Cloud Temples | 4.13 | 233 | render thread (4.21 ms) | 3171 / 59 / 176 |
+| LS323 Charmed Ridge | 4.01 | 241 | both (4.07 / 4.00 ms) | 2967 / 162 / 362 |
+| LS204 Colossus | 3.86 | 252 | render thread (3.92 ms) | 4199 / 73 / 392 |
+
+- **Each game is limited by a different thread.**
+  - Spyro 1's slow levels are held by the render thread (LS127, LS120, LS135, LS125, LS130).
+  - Most Spyro 3 levels are held by the game thread.
+  - Spyro 2 is mixed.
+- **The counts don't predict the cost.**
+  - Colossus (4199 actors) runs at 252, and Gnasty Gnorc (4181) at 357.
+  - The levels with the most particle systems (Midnight Mountain 1136, Desert Ruins 937) run at 274.
+  - Fireworks Factory has by far the most skeletal meshes (446), and it is the slowest Spyro 3 level.
+- **500–700 FPS is real in small maps.** The boss arenas, standing idle (400–660 actors), reach 588–706 FPS, and Sheila's Alp reaches 508. The user's 500–600 FPS fits those. The big levels are held at 230–400 by one thread or the other.
+- **Boss arenas are measured idle.** Spyro 2 and 3 bosses don't move until Spyro walks forward, so these rows understate a fight. At 588–706 idle, none is near the slow end.
+- **The launch matters.**
+  - Spyro 1 LS113–LS124 ran in a launch from 22:34, before the NVIDIA profile; every other row ran in a launch after it.
+  - Each row's launch time is in the table and in `build\levelfps\results.jsonl` (`gameStarted`).
+**Spyro 1**
+
+| Level | FPS | CPUBusy ms | game thread ms | render thread ms | GPUBusy ms | actors | skeletal meshes | particle systems | bound by | launch |
+|---|---|---|---|---|---|---|---|---|---|---|
+| LS127 Lofty Castle | 248 | 3.86 | 3.35 | 3.92 | 1.35 | 1227 | 84 | 269 | render | 22:43 |
+| LS120 Terrace Village | 254 | 3.77 | 3.40 | 3.78 | 1.08 | 2682 | 67 | 418 | render | 22:34 |
+| LS135 Gnasty Loot | 270 | 3.50 | 2.91 | 3.56 | 1.01 | 1742 | 19 | 139 | render | 22:43 |
+| LS125 Dream Weaver Home | 275 | 3.46 | 2.94 | 3.38 | 0.94 | 1686 | 52 | 288 | render | 22:43 |
+| LS130 Jacques | 302 | 3.16 | 2.84 | 3.15 | 1.09 | 2431 | 46 | 191 | render | 22:43 |
+| LS119 Beast Home | 308 | 3.13 | 3.04 | 3.03 | 1.00 | 1684 | 35 | 413 | both | 22:34 |
+| LS128 Haunted Towers | 303 | 3.10 | 3.20 | 3.06 | 1.18 | 1991 | 77 | 243 | both | 22:43 |
+| LS114 Alpine Ridge | 321 | 2.99 | 3.06 | 2.14 | 0.83 | 3634 | 60 | 272 | game | 22:34 |
+| LS108 Dry Canyon | 337 | 2.85 | 2.90 | 2.66 | 1.00 | 1899 | 182 | 286 | both | 00:04 |
+| LS109 Cliff Town | 344 | 2.80 | 2.86 | 2.56 | 0.83 | 1150 | 73 | 422 | game | 00:04 |
+| LS122 Tree Tops | 347 | 2.79 | 2.51 | 2.82 | 0.73 | 3024 | 53 | 304 | render | 22:34 |
+| LS115 High Caves | 348 | 2.76 | 2.73 | 2.75 | 0.89 | 3919 | 47 | 288 | both | 22:34 |
+| LS132 Gnorc Cove | 345 | 2.74 | 2.85 | 2.08 | 1.13 | 1901 | 58 | 151 | game | 22:43 |
+| LS101 Artisans Home | 356 | 2.71 | 2.46 | 2.78 | 1.08 | 1377 | 78 | 144 | render | 00:04 |
+| LS113 Magic Home | 358 | 2.68 | 2.76 | 2.50 | 0.84 | 2731 | 56 | 180 | game | 22:34 |
+| LS110 Ice Cavern | 361 | 2.67 | 2.38 | 2.67 | 0.86 | 2882 | 69 | 199 | render | 00:04 |
+| LS103 Dark Hollow | 360 | 2.66 | 2.41 | 2.73 | 1.24 | 1883 | 43 | 139 | render | 00:04 |
+| LS134 Gnasty Gnorc | 357 | 2.64 | 2.11 | 2.76 | 0.89 | 4181 | 11 | 158 | render | 22:43 |
+| LS104 Townsquare | 369 | 2.61 | 2.69 | 2.37 | 0.85 | 742 | 40 | 915 | game | 00:04 |
+| LS102 Stone Hill | 371 | 2.59 | 2.64 | 2.60 | 1.06 | 1314 | 52 | 132 | both | 00:04 |
+| LS126 Dark Passage | 362 | 2.59 | 2.67 | 2.22 | 0.79 | 1419 | 105 | 460 | game | 22:43 |
+| LS124 Metal Head | 378 | 2.56 | 2.41 | 2.52 | 0.84 | 2641 | 66 | 254 | both | 22:34 |
+| LS107 Peacekeeper Home | 375 | 2.54 | 2.57 | 1.78 | 0.86 | 1399 | 114 | 493 | game | 00:04 |
+| LS121 Misty Bog | 384 | 2.50 | 2.50 | 2.49 | 0.86 | 2547 | 85 | 402 | both | 22:34 |
+| LS118 Blowhard | 387 | 2.47 | 2.40 | 2.52 | 0.97 | 1815 | 28 | 164 | both | 22:34 |
+| LS116 Wizard Peak | 390 | 2.46 | 2.51 | 2.37 | 0.82 | 1758 | 60 | 310 | both | 22:34 |
+| LS131 Gnasty Home | 397 | 2.34 | 2.16 | 2.41 | 0.90 | 573 | 21 | 69 | both | 22:43 |
+| LS106 Toasty | 414 | 2.33 | 2.14 | 2.35 | 0.90 | 1074 | 35 | 44 | both | 00:04 |
+| LS112 Dr Shemp | 444 | 2.14 | 2.20 | 2.12 | 0.86 | 957 | 45 | 80 | both | 00:04 |
+| LS133 Twilight Harbour | 446 | 2.08 | 2.21 | 2.03 | 0.70 | 1721 | 67 | 180 | both | 22:43 |
+
+**Spyro 2**
+
+| Level | FPS | CPUBusy ms | game thread ms | render thread ms | GPUBusy ms | actors | skeletal meshes | particle systems | bound by | launch |
+|---|---|---|---|---|---|---|---|---|---|---|
+| LS212 Skelos Badlands | 228 | 4.28 | 4.32 | 3.49 | 1.05 | 3552 | 107 | 430 | game | 23:38 |
+| LS224 Cloud Temples | 233 | 4.13 | 2.91 | 4.21 | 1.31 | 3171 | 59 | 176 | render | 23:43 |
+| LS204 Colossus | 252 | 3.86 | 3.12 | 3.92 | 1.09 | 4199 | 73 | 392 | render | 23:25 |
+| LS222 Winter Tundra (home) | 252 | 3.80 | 2.85 | 3.95 | 1.16 | 2396 | 23 | 147 | render | 23:43 |
+| LS217 Magma Cone | 274 | 3.52 | 3.62 | 3.07 | 1.18 | 1648 | 51 | 220 | game | 23:38 |
+| LS213 Zephyr | 280 | 3.44 | 3.36 | 3.12 | 1.15 | 3796 | 68 | 423 | both | 23:38 |
+| LS203 Idol Springs | 280 | 3.43 | 3.53 | 3.31 | 0.99 | 2287 | 83 | 576 | both | 23:25 |
+| LS207 Aquaria Towers | 288 | 3.35 | 3.45 | 2.34 | 0.81 | 2759 | 77 | 392 | game | 23:38 |
+| LS205 Hurricos | 290 | 3.32 | 3.28 | 3.25 | 1.25 | 1478 | 57 | 274 | both | 23:25 |
+| LS223 Mystic Marsh | 292 | 3.27 | 3.26 | 3.29 | 1.17 | 2224 | 81 | 553 | both | 23:43 |
+| LS216 Fracture Hills | 302 | 3.22 | 3.25 | 2.47 | 0.93 | 1975 | 71 | 561 | game | 23:38 |
+| LS210 Autumn Plains (home) | 307 | 3.14 | 2.68 | 3.15 | 1.08 | 1586 | 25 | 265 | render | 23:38 |
+| LS211 Crystal Glacier | 315 | 3.06 | 3.13 | 2.33 | 0.87 | 1835 | 107 | 321 | game | 23:38 |
+| LS214 Breeze Harbor | 316 | 3.04 | 3.06 | 2.89 | 0.89 | 2161 | 59 | 499 | both | 23:38 |
+| LS215 Scorch | 318 | 3.01 | 3.08 | 2.67 | 0.99 | 1319 | 59 | 275 | game | 23:38 |
+| LS202 Glimmer | 324 | 2.97 | 2.99 | 2.93 | 1.09 | 3632 | 42 | 194 | both | 23:25 |
+| LS206 Sunny Beach | 346 | 2.79 | 2.83 | 2.69 | 0.92 | 1666 | 56 | 408 | both | 23:25 |
+| LS201 Summer Forest (home) | 347 | 2.77 | 2.86 | 2.60 | 1.01 | 2078 | 48 | 314 | game | 23:25 |
+| LS226 Robotica Farms | 350 | 2.71 | 2.85 | 2.54 | 1.01 | 1423 | 49 | 181 | game | 23:43 |
+| LS218 Shady Oasis | 366 | 2.62 | 2.66 | 2.53 | 0.84 | 1458 | 49 | 264 | both | 23:38 |
+| LS225 Metropolis | 405 | 2.32 | 2.45 | 2.20 | 0.86 | 1312 | 51 | 292 | both | 23:43 |
+| LS227 Ripto's Arena | 559 | 1.66 | 1.71 | 1.51 | 0.71 | 604 | 27 | 82 | invalid: a text box came up | 23:43 |
+| LS219 Gulp's Overlook | 588 | 1.56 | 1.61 | 1.52 | 0.70 | 528 | 10 | 24 | boss idle | 23:43 |
+| LS208 Crush's Dungeon | 645 | 1.48 | 1.51 | 1.45 | 0.70 | 405 | 10 | 33 | boss idle | 23:38 |
+
+**Spyro 3**
+
+| Level | FPS | CPUBusy ms | game thread ms | render thread ms | GPUBusy ms | actors | skeletal meshes | particle systems | bound by | launch |
+|---|---|---|---|---|---|---|---|---|---|---|
+| LS322 Fireworks Factory | 230 | 4.20 | 4.35 | 3.58 | 1.18 | 2981 | 446 | 526 | game | 23:55 |
+| LS323 Charmed Ridge | 241 | 4.01 | 4.07 | 4.00 | 1.20 | 2967 | 162 | 362 | both | 23:55 |
+| LS312 Enchanted Towers | 253 | 3.80 | 3.90 | 3.27 | 1.06 | 1921 | 137 | 310 | game | 23:51 |
+| LS320 Lost Fleet | 254 | 3.79 | 3.83 | 3.13 | 0.86 | 2330 | 114 | 386 | game | 23:55 |
+| LS321 Frozen Altars | 256 | 3.74 | 3.87 | 2.67 | 0.80 | 1443 | 87 | 846 | game | 23:55 |
+| LS330 Desert Ruins | 274 | 3.57 | 3.60 | 2.54 | 0.80 | 2611 | 92 | 937 | game | 23:59 |
+| LS328 Midnight Mountain (home) | 274 | 3.57 | 3.54 | 3.35 | 1.05 | 1819 | 75 | 1136 | both | 23:59 |
+| LS329 Crystal Islands | 273 | 3.55 | 3.63 | 3.09 | 1.02 | 2633 | 169 | 338 | game | 23:59 |
+| LS304 Molten Crater | 281 | 3.46 | 3.52 | 3.03 | 1.05 | 3280 | 119 | 399 | game | 23:51 |
+| LS327 Starfish Reef | 288 | 3.36 | 2.86 | 1.84 | 0.66 | 2191 | 195 | 240 | game | 23:59 |
+| LS319 Evening Lake (home) | 293 | 3.27 | 3.21 | 3.15 | 0.93 | 1993 | 87 | 434 | both | 23:55 |
+| LS302 Sunny Villa | 298 | 3.25 | 3.35 | 2.97 | 1.13 | 1095 | 128 | 279 | game | 23:51 |
+| LS313 Spooky Swamp | 300 | 3.24 | 3.32 | 2.53 | 0.91 | 2804 | 100 | 495 | game | 23:55 |
+| LS333 Agent 9's Lab | 301 | 3.21 | 3.28 | 2.55 | 0.92 | 1708 | 104 | 190 | game | 23:59 |
+| LS305 Seashell Shore | 304 | 3.19 | 3.23 | 2.60 | 0.96 | 1828 | 222 | 594 | game | 23:51 |
+| LS315 Sgt Byrd Base | 319 | 3.04 | 3.12 | 2.87 | 1.09 | 1374 | 142 | 265 | both | 23:55 |
+| LS303 Cloud Spires | 324 | 3.01 | 2.97 | 2.63 | 0.93 | 2108 | 122 | 237 | game | 23:51 |
+| LS318 Spider Town | 325 | 2.95 | 2.62 | 1.71 | 0.76 | 993 | 119 | 153 | game | 23:55 |
+| LS331 Haunted Tomb | 330 | 2.93 | 3.03 | 2.44 | 0.74 | 2128 | 69 | 219 | game | 23:59 |
+| LS314 Bamboo Terrace | 334 | 2.88 | 2.91 | 2.20 | 0.88 | 1377 | 171 | 251 | game | 23:55 |
+| LS311 Icy Peak | 336 | 2.88 | 2.95 | 2.67 | 0.79 | 3155 | 102 | 203 | game | 23:51 |
+| LS309 Crawdad Farm | 343 | 2.82 | 2.63 | 1.48 | 0.68 | 1575 | 143 | 74 | game | 23:51 |
+| LS337 Super Bonus Round | 354 | 2.74 | 2.76 | 1.80 | 0.71 | 3101 | 64 | 306 | game | 23:59 |
+| LS301 Sunrise Spring (home) | 354 | 2.72 | 2.67 | 2.72 | 0.99 | 1592 | 97 | 178 | both | 23:51 |
+| LS310 Midday Gardens (home) | 357 | 2.70 | 2.78 | 2.36 | 0.98 | 1378 | 66 | 350 | game | 23:51 |
+| LS332 Dino Mines | 368 | 2.62 | 2.68 | 2.08 | 0.77 | 2125 | 106 | 265 | game | 23:59 |
+| LS336 Bugbot Factory | 395 | 2.44 | 2.19 | 1.37 | 0.62 | 1534 | 92 | 80 | game | 23:59 |
+| LS324 Bentley's Outpost | 458 | 2.09 | 2.14 | 2.06 | 0.82 | 1153 | 60 | 141 | both | 23:55 |
+| LS306 Sheila's Alp | 508 | 1.88 | 1.94 | 1.54 | 0.74 | 1348 | 36 | 90 | game | 23:51 |
+| LS317 Spike's Arena | 611 | 1.55 | 1.60 | 1.48 | 0.69 | 410 | 14 | 36 | boss idle | 23:55 |
+| LS308 Buzz's Dungeon | 619 | 1.52 | 1.57 | 1.50 | 0.87 | 396 | 12 | 36 | boss idle | 23:51 |
+| LS335 Sorceress Lair | 644 | 1.47 | 1.51 | 1.39 | 0.65 | 542 | 19 | 71 | boss idle | 23:59 |
+| LS326 Scorch's Pit | 706 | 1.33 | 1.36 | 1.35 | 0.67 | 659 | 9 | 30 | boss idle | 23:59 |
