@@ -90,7 +90,9 @@ runs it and turns each `REGRESSION <cap> <check> <value> <limit> PASS|FAIL|ERROR
 a row. `-NoReplay` skips these entries (there is nothing to read back without running the script), and `-List`
 shows them as `<level> script`. First one: `sp3-gun` (`tools/tests/game/char_agent9.ps1 -Only firehold
 -Regression`, `docs/findings/char-agent9.md`): FAIL unfixed at 144 (-0.026 s) and 320 (-0.032 s), PASS fixed
-(+0.000 s at 314 FPS).
+(+0.000 s at 314 FPS). Then `subchar-melee` (Sheila's kick, `char_sheila.ps1`), `byrd-jump`
+(`char_byrd_jump.ps1`) and `subchar-held-jump` (Bentley's held jump, `subjump.ps1`), each documented in its
+character's findings doc.
 
 ## Proven (2026-12-12, through the coordinator)
 

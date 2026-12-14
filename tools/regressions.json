@@ -147,6 +147,10 @@
     { "name": "byrd-jump", "fix": "byrdjump.lua (FIX_BYRD_JUMP_RAMP)", "doc": "docs/findings/char-byrd.md", "switch": "FIX_BYRD_JUMP_RAMP",
       "script": "tools/tests/game/char_byrd_jump.ps1", "level": "LS315", "caps": [30, 120, 320], "scriptArgs": { "Regression": true },
       "what": "a script, not a take (replays do not drive Spyro 3 sub-characters): Sgt. Byrd taps Space twice for 0.1 s and holds it 1 s with real keys, at 30, 120 and 320; passes when each rise at 120 and 320 is within 2% of 30 FPS",
-      "why": "tap rise 33.60 at 30, 42.12 unfixed at 293 FPS (+25%); see char-byrd.md for the fixed numbers" }
+      "why": "tap rise 33.60 at 30, 42.12 unfixed at 293 FPS (+25%); see char-byrd.md for the fixed numbers" },
+    { "name": "subchar-held-jump", "fix": "subjump.lua (FIX_SUBCHAR_HELD_JUMP)", "doc": "docs/findings/char-bentley.md", "switch": "FIX_SUBCHAR_HELD_JUMP",
+      "script": "tools/tests/game/subjump.ps1", "level": "LS324", "scriptArgs": { "Character": "Bentley", "Regression": true },
+      "what": "Bentley (he holds the controller as soon as LS324 loads) on the sky test room taps and holds jump with real keys at each cap; the same native jump serves Agent 9 and Sheila",
+      "why": "held apex 34.46 at 30, 37.39 unfixed at 320 (+8.5%; the hold boost arrives early and smoothly above 30 FPS), 34.49 fixed; heldApex and tapApex fail beyond 2% of the 30 FPS run" }
   ]
 }

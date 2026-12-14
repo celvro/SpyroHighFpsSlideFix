@@ -159,8 +159,8 @@ disabled and his flappy jump has its own fix (`fixes/byrdjump.lua`).
   - An earlier fix-on run (`055628_659`) read the button through the pawn's axis. That read 0, so every high-cap held
     jump lost its whole boost (apex 20.00): the reason the button is read from the key state.
 - **Regression:** `subjump.ps1 -Regression` writes `REGRESSION <cap> heldApex|tapApex <%> <limit> PASS|FAIL` lines in
-  Agent 9's script-entry format (`-Expect off` passes a held jump over +2%). The `tools/regressions.json` entry waits
-  for that entry kind to reach main.
+  Agent 9's script-entry format (`-Expect off` passes a held jump over +2%). Its `tools/regressions.json` entry is
+  `subchar-held-jump` (Bentley in LS324, caps 30 and 320).
 - **Clips** (fix on, Bentley, tap then held jump, request `20261214_071341_498`, exclusive in the main game):
   `build\gametest\done\20261214_071341_498_jolly-gauss-0dfd66\subjump_Bentley_cap30.mp4` and `..._cap320.mp4`, each
   with a `.sheet.jpg`. The same run re-checked the rebound guard (default keys read down at the launch): held 34.49
