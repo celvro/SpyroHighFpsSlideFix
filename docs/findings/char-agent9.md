@@ -177,3 +177,6 @@ still pose as at 30. The clip (`build\gametest\done\20261214_045001_368_happy-bh
 and `.sheet.jpg`) shows him standing, blaster held, through all three lines. Framerate reached: **219.7 FPS mean**
 (178-244 per second), with OBS recording in the lab itself (the test-room clip run reached 271 with OBS, the room
 alone 330-386 uncapped); the runs queued without video measure it without OBS. Not reproduced so far.
+
+**30 FPS, hold** (`20261214_045001_608`, copy a, vsync off; W kept down 3 s into the talk): box at 1.81 s, speed 0,
+ankle gap swing 19.4 running against 0.0 talking. Still pose.
