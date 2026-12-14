@@ -80,6 +80,40 @@ Notes from the measurement:
    press and believes the game after 20 s; when the state can't be read, igc decides as before.
    `tools/tests/game/cutscene_skip.ps1` (queued `-Level LS201`): LS204 13.2 s, LS202 14.6 s, LS213 13.2 s, each 2-4
    skip presses with the state reading 5, settle 1.7 s with no press and no jump, 2026-12-13.
+   **A text box left over by a travel never closes (LS229, 2026-12-14).** The per-level FPS ranking marked LS229
+   (Dragon Shores) invalid: settle pressed Enter on a text box there for 60 s. LS229 itself is fine: fresh, it has no
+   dialogue widget at all and settles in 1.6 s. The box was Zoe's pre-fight speech from LS227 (Ripto's arena, "Spyro,
+   we want to help you fight Ripto! Elora is using the Orbs..."), which comes up a few seconds after arriving there
+   (4 s in the repro, game state 5 while it is up); the ranking travelled on with it up. Its speaker
+   (`Spyro_IGC_DoEvent_506` in `LS227_Enemy`) is the box's `callback actor`, the one thing that closes it: Enter only
+   skips the text, shows "Continue" and hands the reply to that actor (`UI_Dialogue_C`'s `HandleKeyDown`,
+   `return reply`). A travel (`BP_LoadIntoLevel`) streams the speaker out
+   with LS227, and `Spyro_IGC_Base`'s end-play (`IGC Shutdown`) never hides the box. The HUD, which a travel inside
+   one game keeps, still holds it: `UI_Dialogue_C` in `UI_DialogueFrame_C` in the HUD's
+   `UI_GenericFullScreenContainer_C`, every step visible at opacity 1 and the container in the viewport. So it stays
+   on screen in LS229, and settle's presses go through (text skipped, question shown, reply returned, input back to
+   game-only) to nobody. Only the next conversation, which reuses the frame and replaces the box, or a restart
+   removes it. It is not stale or off screen, not a question list and not a balloonist, and no key closes it; a
+   player can't travel in the middle of a conversation. `lib/dialogue.lua` now logs a box still up after 4 presses
+   with its speaker (`dialogue: text box still up after 4 presses: speaker gone, reply returned false, text "Spyro,
+   we want..."`; the reply went out a press or two later). `tools/dialoguediag.lua` dumps every dialogue widget's
+   state, text, speaker and parent chain up to the viewport; `tools/tests/game/settle_dialogue.ps1` (queued
+   `-Level LS229`, `-Arguments '-Levels','LS204,LS202,LS213'` for the cutscene levels first) reproduces the case:
+   LS229, LS227 until its box is up, LS229 again. Test `20261214_035559_775` (copy a): fresh LS229 settle 1.6 s, no
+   dialogue widget; LS204 travel 15.0 s (2 skips), LS202 15.7 s (4), LS213 13.8 s (2), each settle 1.6 s, no jump;
+   LS227's box up 2.5 s after its settle; back in LS229 settle failed on it after 15 s, no jump.
+   **Handled (2026-12-14):** the probe's travel (`quicksave.travel`, so the command channel, the world tour, the
+   sweeps and B all get it) finishes a conversation before it loads, as a player would: Enter (never Space: the
+   game state can read 3) every 1 s through a box or question whose speaker is alive, until nothing has been up for
+   1 s or 10 s pass, then the load; with the speaker already gone it loads at once and logs that the box stays.
+   Settle fails at once on a box whose speaker is gone (`dialogue.speakerGone`), naming it and its text, instead
+   of pressing until its timeout (nothing closes such a box: `UI_Dialogue_C`'s autoclose timer is never armed).
+   Test `20261214_050951_781` (copy a, `-OrphanMustSettle -Levels LS204,LS202,LS213`, 169 s): LS227's box up 2.4 s
+   after its settle; the travel to LS229 pressed it shut in 4 presses ("conversation over after 3.4 s", the travel
+   8.5 s in all), no box on arrival, LS229 settled in 1.6 s, no jump; LS204 14.4 s (2 skips), LS202 15.4 s (4),
+   LS213 14.0 s (2), each settle 1.6 s, no jump. Once answered, Zoe's speech does not come back on a second visit,
+   so the immediate error is a separate run from a fresh game (`-BareLoad`: a bare `BP_LoadIntoLevel` leaves the
+   box behind); offline it is `cmd_test.lua`'s q6, and `tools/tests/travel_test.lua` drives the travel's side.
    **Straight into a test's level.** A request with `-Level` has the coordinator write that level into the probe's
    resume note while the game is closed, so the restart picks the right game and lands in the level: no game swap
    and travel after the restart (that path crashed at exe+0x115F48B, 2026-12-13). The travel stays as a fallback

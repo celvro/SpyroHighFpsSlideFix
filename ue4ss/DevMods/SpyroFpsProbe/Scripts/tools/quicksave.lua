@@ -9,6 +9,7 @@
 -- The spot is kept relative to its level's LevelTransform: the same level streams in at a different offset
 -- (a multiple of LEVEL_OFFSET) from one load to the next.
 local UEHelpers = require("UEHelpers")
+local dialogue = require("lib.dialogue")
 local dump = require("lib.dump")
 local frontend = require("lib.frontend")
 local gamestate = require("lib.gamestate")
@@ -278,6 +279,36 @@ end
 -- a black void. This worked within a game and from Spyro 1 into Spyro 2 (the level's intro cutscene
 -- plays on a first visit). Spyro1_StreamData is an older LevelStreamingData table the transporter
 -- silently rejects.
+--
+-- A conversation that is up is finished first, the way a player would before leaving: Enter
+-- (dialogue.advance, never Space: that is Jump, and the game state may read 3) every TRAVEL_CLOSE_EVERY s
+-- until nothing has been up for TRAVEL_CLOSE_QUIET s (the next line can follow the last), then the load
+-- (updateTravelIntro). The load streams the speaker out with its level, and a box whose speaker is gone
+-- never closes: the HUD keeps it drawn in the next level, where settle waited on it for 60 s (LS227's
+-- pre-fight speech in LS229, 2026-12-14, docs/restart-loop.md). After TRAVEL_CLOSE_FOR s, or once the speaker
+-- is already gone, it travels anyway and logs it: a refusal would only fail the caller somewhere else.
+local TRAVEL_CLOSE_FOR = 10
+local TRAVEL_CLOSE_EVERY = 1 -- whole seconds (os.time): LS227's speech was still up after 4 presses, 2 s apart
+local TRAVEL_CLOSE_QUIET = 1
+
+-- The portal load itself. `context` is Spyro or the player controller. False (logged) when the call failed.
+local function load(context, s)
+    local game = tonumber(s.level:match("^LS(%d)"))
+    local ok, err = pcall(function()
+        local statics = StaticFindObject("/Script/Falcon.Default__FalconGameplayStatics")
+        statics:SetActiveGameIndex(context, game - 1)
+        statics:SetGameIndex(context, game - 1)
+        UEHelpers.GetGameplayStatics():GetGameState(context):BP_LoadIntoLevel(FName(s.level), FName("None"), 0)
+    end)
+    if not ok then
+        log("travel: BP_LoadIntoLevel failed: %s", tostring(err))
+        return false
+    end
+    s.started = os.clock()
+    log("travel: loading %s (game index %d)", s.level, game - 1)
+    return true
+end
+
 local function travelToLevel(pawn, level, teleport)
     local game = tonumber(level:match("^LS(%d)"))
     if not game then
@@ -285,25 +316,50 @@ local function travelToLevel(pawn, level, teleport)
         return false
     end
     if not findStreamData() then return false end -- BP_LoadIntoLevel reads it; make sure it's loaded
-    local ok, err = pcall(function()
-        local s = StaticFindObject("/Script/Falcon.Default__FalconGameplayStatics")
-        s:SetActiveGameIndex(pawn, game - 1)
-        s:SetGameIndex(pawn, game - 1)
-        UEHelpers.GetGameplayStatics():GetGameState(pawn):BP_LoadIntoLevel(FName(level), FName("None"), 0)
-    end)
-    if not ok then
-        log("travel: BP_LoadIntoLevel failed: %s", tostring(err))
-        return false
+    local s = { level = level, started = os.clock(), settled = 0, teleport = teleport }
+    local box, kind = dialogue.up()
+    if box and not dialogue.speakerGone(box) then
+        s.closing = os.clock()
+        travel = s
+        log("travel: a %s is up (%s); pressing Enter through it before loading %s", kind, dialogue.describe(box), level)
+        return true
     end
-    travel = { level = level, started = os.clock(), settled = 0, teleport = teleport }
-    log("travel: loading %s (game index %d)", level, game - 1)
+    if box then
+        log("travel: a %s is up with its speaker gone (%s); loading %s anyway, it stays drawn", kind,
+            dialogue.describe(box), level)
+    end
+    if not load(pawn, s) then return false end
+    travel = s
     return true
+end
+
+-- The conversation phase of a travel (see travelToLevel): Enter through what is up, then the load. Returns
+-- once the load has started, failed or is still waiting.
+local function updateTravelClose(pc, pawn, s)
+    local now = os.clock()
+    local box, kind = dialogue.up()
+    if box then
+        s.clearSince = nil
+        if now - s.closing < TRAVEL_CLOSE_FOR and not dialogue.speakerGone(box) then
+            dialogue.advance(TRAVEL_CLOSE_EVERY)
+            return
+        end
+        log("travel: the %s is still up after %.0f s (%s); loading %s anyway", kind, now - s.closing,
+            dialogue.describe(box), s.level)
+    else
+        dialogue.advance() -- nothing up: logs the box closing
+        s.clearSince = s.clearSince or now
+        if now - s.clearSince < TRAVEL_CLOSE_QUIET then return end
+        log("travel: conversation over after %.1f s; loading %s", now - s.closing, s.level)
+    end
+    s.closing = nil
+    if not load(pawn or pc, s) then travel = nil end
 end
 
 -- Once the target level is up and Spyro has control, put him on the saved spot.
 local function updateTravel(pawn, pc, cmc, r)
     local s = travel
-    if not s then return end
+    if not s or s.closing then return end
     if os.clock() - s.started > TRAVEL_TIMEOUT then
         travel = nil
         log("travel: %s never loaded (still in %s); StartAtLevelCheckpoint did nothing",
@@ -347,6 +403,10 @@ function quicksave.updateTravelIntro(pc)
     local now = os.clock()
     local pawn = pc:IsValid() and pc.Pawn or nil
     local hasPawn = pawn ~= nil and pawn:IsValid()
+    if s.closing then
+        updateTravelClose(pc, hasPawn and pawn or nil, s)
+        return
+    end
     local state = gamestate.current(pc)
     local cutscene = state == gamestate.CUTSCENE
     if now >= (s.nextNote or s.started + TRAVEL_NOTE_EVERY) then

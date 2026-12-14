@@ -435,7 +435,7 @@ cmd.register("travel", function(ctx, args)
         local arrived = now.pawn and levels.current(now.pawn)
         if arrived == level then return "done", "in " .. level end
         return "error", string.format("travel ended in %s, not %s", tostring(arrived), level)
-    end, 90
+    end, 105 -- quicksave's 90 s load timeout, after up to 11 s pressing through a conversation
 end, { pawn = true, help = "travel <LS###> - load a level of the current game (done once Spyro stands there)" })
 
 -- settle: done once the level is really ready for a test, judged in the game frame by frame rather than
@@ -449,7 +449,7 @@ end, { pawn = true, help = "travel <LS###> - load a level of the current game (d
 -- A cinematic that is up is moved along the way a player would (unless skip=0): Enter on a text box
 -- (lib/dialogue.lua), or a real Space -- the SkipCutscene binding -- on a cutscene, through the key helper
 -- (lib/realkeys.lua), one press every SKIP_EVERY seconds. A first visit to a level plays its intro this
--- way; nothing is ended from Lua.
+-- way; nothing is ended from Lua. A text box whose speaker is gone never closes, so it is an error at once.
 --
 -- What counts as a cutscene is the game's own state first (lib/gamestate.lua: 5 is a cutscene or an intro
 -- movie). Space is also Jump, so it is pressed only in state 5. When the state can't be read, lib/igc.lua
@@ -520,6 +520,11 @@ cmd.register("settle", function(_, args)
             end
             if pending ~= 0 then why = string.format("%s sublevel(s) streaming", tostring(pending))
             elseif box then
+                -- Its speaker is gone (a travel left it up): no key will ever close it (lib/dialogue.lua).
+                if dialogue.speakerGone(box) then
+                    return "error", string.format("text box in %s will never close, its speaker is gone: %s", level,
+                        dialogue.describe(box))
+                end
                 why = "text box in " .. level
                 press("Enter")
             elseif state == gamestate.CUTSCENE then
