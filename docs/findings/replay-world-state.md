@@ -133,6 +133,14 @@ Both were measured with `tools/tests/game/ls224_world_facts.ps1`, using `tools/w
 - In game, every reload logs "4 other level-start actor(s) started". All three active whirlwinds have their
   particles active after each reload. `BP_Whirlwind_542` stays `Inactive`, as on a fresh level.
 
+**Clip (30 FPS, both fixes, test `20261214_002551_261`).** The files are in
+`build\gametest\done\20261214_002551_261_nifty-cori-af75ca\`: `LS224_20261212_210309_cap30.mp4` and its sheets
+`.sheet.jpg`, `.vase_whirlwind.jpg` and `.whirlwind.jpg`.
+- 0.2–0.8 s: both vases stand upright on the ramp.
+- 4.9–6.1 s: the whirlwind lifts Spyro with its blue particles around him.
+- There is no clip with the fixes off to set beside it. The whirlwind's particle state is proven by the
+  measurement above, not by the picture.
+
 **Other level-start handlers.** 179 Blueprints bind a handler to `OnPlayerReady`, 22 of them in LS224's reloaded
 sublevels (list in `onplayerready-handlers.md`). Calling them all blindly started a cinematic
 before (see `docs/probe.md`), so each has to be added to `STARTERS` deliberately, once a replay shows it matters.
