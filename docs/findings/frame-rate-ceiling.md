@@ -657,3 +657,49 @@ The coordinator was proved with `tools/tests/game/vsync_check.ps1` at LS102, thr
 | LS308 Buzz's Dungeon | 619 | 1.52 | 1.57 | 1.50 | 0.87 | 396 | 12 | 36 | boss idle | 23:51 |
 | LS335 Sorceress Lair | 644 | 1.47 | 1.51 | 1.39 | 0.65 | 542 | 19 | 71 | boss idle | 23:59 |
 | LS326 Scorch's Pit | 706 | 1.33 | 1.36 | 1.35 | 0.67 | 659 | 9 | 30 | boss idle | 23:59 |
+
+**The same level reads 5–20% apart between launches, so read the ranking in tiers, not as an exact order.** Repeated measurements, standing:
+
+| Level | Ranking window | Later launches |
+|---|---|---|
+| LS212 Skelos Badlands | 228 | 249 (level_cost baseline, 16 windows 236–263), 250 (os_time) |
+| LS322 Fireworks Factory | 230 | 261 (level_cost, 246–278), 278 (os_time) |
+| LS127 Lofty Castle | 248 | 287 (level_cost, 275–293) |
+
+Reaching a level by travel is not what lowers it. In one launch, Lofty Castle read 270.6 FPS as the launch level, and 260.8 and 278.1 when reached by travel (Dark Passage between them: 411.6, 383.9).
+
+### What a slow level spends its time on
+
+`tools/tests/game/level_cost.ps1` (queued `-Exclusive -Main -Level <level>`) works like this:
+- The player's settings (every scalability group at 3) alternate, standing still, with one group lowered to 0.
+- Each step is judged against the baseline windows on either side of it, 3 rounds in one launch, so the ±5% drift between windows cancels out.
+- Its first run read the groups wrong. `GetConsoleVariableFloatValue` returns 0 for an int cvar, so the run "put back" 0 after each step and ended up lowering everything. The script now asks both getters, checks the value against `GameUserSettings.ini`, and reads back every set and every restore.
+
+FPS change against the baselines either side, median and range over 3 rounds, plus the change in CPU ms per frame where it is clear:
+
+| Level (bound by) | baseline FPS | shadows 0 | view distance 0 | effects 0 | foliage 0 | post-process 0 |
+|---|---|---|---|---|---|---|
+| LS127 Lofty Castle (render) | 287 (275–293) | **+99** (+86 to +118); render −1.06, driver −0.55, game −0.27 ms | +7 (+6 to +10) | +2 (−1 to +5) | +6 (+5 to +8) | +6 (−8 to +7) |
+| LS212 Skelos Badlands (game) | 249 (236–263) | −3 (−25 to +3); render −0.67 ms | −2 (−10 to +2) | −2 (−3 to −1) | +7 (−23 to +8) | −2 (−4 to +4) |
+| LS322 Fireworks Factory (game) | 261 (246–278) | +17 (+3 to +23); render −0.59, game −0.23 ms | +13 (+4 to +16) | +2 (−3 to +12) | +9 (−6 to +18) | −19 (−22 to −7); game +0.26 ms |
+
+`tools/tests/game/os_time.ps1` gives the game thread per frame. The LS305 column is from 2026-12-13 above:
+
+| | LS305 | LS212 | LS322 |
+|---|---|---|---|
+| FPS (unsampled) | 300–312 | 249.5 | 277.8 |
+| game thread busy | 88–99% | 98.9% (3.96 ms) | 98.2% (3.54 ms) |
+| the game's own code | 2.00–2.34 ms | 2.64 ms | 2.64 ms |
+| Windows (mostly `SetEvent` waking workers, timers, heap) | 0.45–0.51 ms | 0.74 ms (`SetEvent` 0.21) | 0.48 ms |
+| UE4SS (fix mod and the probe's command channel) | 0.24–0.27 ms | 0.32 ms | 0.31 ms |
+| PhysX and APEX | 0.13–0.16 ms | 0.25 ms | 0.11 ms |
+
+The render thread spends 3.1–3.4 ms a frame in both levels: 1.9–2.3 ms in the game's render code, ~0.75 ms in d3d11 and the driver, ~0.4 ms in Windows, and it waits 43–46% of the time.
+
+- **In a render-bound level, shadows are the cost.** In Lofty Castle, lowering shadow quality alone gains ~35%, from 287 to ~390 FPS; every other group is within +2 to +7. A player who wants more frames there gets them from shadows.
+- **In a game-bound level, the graphics settings barely help.**
+  - Skelos Badlands gains nothing from any group. Shadows take 0.67 ms off its render thread, but its game thread holds the frame.
+  - Fireworks Factory gains +13 to +17 from view distance or shadows, the work they take off the game thread.
+  - Post-processing at 0 makes it ~7% slower, consistently over 3 rounds. Not explained.
+- **The game thread's extra time in those levels is the game's own code.** It runs 2.64 ms a frame there against 2.0–2.3 in LS305. Lua (0.31 ms) and Windows (0.5–0.7 ms) add up to about what they cost in LS305.
+- **Naming that code would need symbols.** The sampler only attributes the exe by offset. A next step would count samples under the Blueprint VM, animation and physics entry points: UE4SS logs `ProcessEvent` and friends at startup.
