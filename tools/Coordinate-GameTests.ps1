@@ -577,9 +577,17 @@ function Test-NeedsMain($request) {
     return ("$($request.script) $($request.arguments -join ' ')" -match 'video|Record-Clip|Measure-FrameTime|Tour-Unattended|Sweep-AllGames|Test-EnemyAnims|Capture-FlameParticles|Watch-Game')
 }
 
+# A test that records video needs the only game window: OBS's window capture can't tell the copies' windows apart,
+# so tools\Record-Clip.ps1 refuses while more than one game runs, and in frozen batch mode the copies' games stay
+# open (frozen) between tests. Every clip failed that way until 2026-12-14 (smart-replay's LS224 clip: "4 games are
+# running"). Such a test is run like an old checkout's: after every slot is done, with the copies' games closed.
+function Test-NeedsOnlyGame($request) {
+    return ("$($request.script) $($request.arguments -join ' ')" -match 'video|Record-Clip')
+}
+
 function Close-SlotGame($slot) {
     Resume-SlotGame $slot   # a frozen process can't be asked to close
-    if ($DryRun) { $slot.gameOpen = $false; return }
+    if ($DryRun) { if ($slot.gameOpen) { Log "(dry run) would close the game in slot $($slot.name)" }; $slot.gameOpen = $false; return }
     $procs = @(Get-GameProcesses -Dir $slot.gameDir)
     if ($procs.Count) { Log "closing the game in slot $($slot.name)" }
     foreach ($p in $procs) { $null = $p.CloseMainWindow() }
@@ -762,8 +770,13 @@ try {
                     $request | Add-Member -NotePropertyName exclusive -NotePropertyValue $true -Force
                     $request | Add-Member -NotePropertyName exclusiveWhy -NotePropertyValue 'checkout predates game copies' -Force
                 }
+                $onlyGame = $slots.Count -gt 1 -and (Test-NeedsOnlyGame $request)
+                if ($onlyGame -and -not $request.exclusive) {
+                    $request | Add-Member -NotePropertyName exclusive -NotePropertyValue $true -Force
+                    $request | Add-Member -NotePropertyName exclusiveWhy -NotePropertyValue 'records video' -Force
+                }
                 $busyNow = @($slots | Where-Object { $_.proc })
-                if ($request.exclusive -and $slots.Count -gt 1 -and $copyAware -and $PreloadMax -gt 0) {
+                if ($request.exclusive -and $slots.Count -gt 1 -and $copyAware -and $PreloadMax -gt 0 -and -not $onlyGame) {
                     # Load it ahead in a free slot (main for tests that need it; else main first, then copies, or
                     # copies only while a test that needs main is queued); requests behind it may only load ahead too.
                     $holdOrdinary = $true
@@ -780,9 +793,9 @@ try {
                 }
                 if ($holdOrdinary -or ($null -ne $preloadTop -and $q.Priority -le $preloadTop)) { break }
                 if ($request.exclusive -and $slots.Count -gt 1) {
-                    # A checkout that predates game copies: its Restart-Game closes every game, so wait for every
-                    # slot to finish, close the copies' games, then run it alone in main.
-                    # It holds back every request behind it.
+                    # A checkout that predates game copies (its Restart-Game closes every game), or a test that
+                    # records video (Test-NeedsOnlyGame): wait for every slot to finish, close the copies' games,
+                    # then run it alone in main. It holds back every request behind it.
                     if (-not $busyNow.Count) {
                         foreach ($s in $slots | Select-Object -Skip 1) { if ($s.gameOpen) { Close-SlotGame $s } }
                         $restored = $false

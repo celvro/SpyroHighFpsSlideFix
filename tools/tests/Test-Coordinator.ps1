@@ -242,6 +242,27 @@ Check (@($ag | Where-Object { $_ }).Count -eq 4) 'aging: every request ran'
 $order = @($ag | Where-Object { $_ } | Sort-Object Start | ForEach-Object Name) -join ','
 Check ($order -eq 'agHi,agOld,agNew300,agMid') "aging: an old priority-0 request goes before a fresh 300 but after a 310 (order: $order)"
 
+# Video (2026-12-14): a test that records a clip needs the only game window (OBS can't tell the copies' apart), so
+# it waits for every slot, the copies' games are closed, and it runs alone in main. vidV is queued between two
+# exclusive requests; vxA loads in a copy first (main is wanted by vidV), vxB must not load until vidV is done.
+Add-Request 'vxA' 4 0 -exclusive
+Add-Request 'videoV' 2 0 -exclusive
+Add-Request 'vxB' 2 0 -exclusive
+Add-Request 'voC' 1 0
+$env:SPYRO_GAMETEST_DIR = $gt
+try {
+    $vout = @(& powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'tools\Coordinate-GameTests.ps1') `
+        -DryRun -Once -Poll 1 -Copies 'a,b' -CopiesRoot $copies -GameProcess 'NoSuchProcessForTest' | ForEach-Object { "$_" })
+} finally { Remove-Item Env:\SPYRO_GAMETEST_DIR }
+$v = @{}; $vr = @{}; foreach ($k in 'vxA', 'videoV', 'vxB', 'voC') { $v[$k] = Get-Run $k; $vr[$k] = Get-Result $k }
+Check (@($vr.Values | Where-Object { $_.status -eq 'passed' }).Count -eq 4) 'video: every request passed'
+Check ($vr.videoV.slot -eq 'main') "video: the clip test runs in main (slot: $($vr.videoV.slot))"
+Check (-not ($v.Keys | Where-Object { $_ -ne 'videoV' } | Where-Object { Test-Overlap $v[$_] $v.videoV })) 'video: nothing runs beside it'
+$closeAt = [array]::FindIndex([string[]]$vout, [Predicate[string]]{ param($l) $l -match 'would close the game in slot a' })
+$startAt = [array]::FindIndex([string[]]$vout, [Predicate[string]]{ param($l) $l -match 'videoV.*->' })
+Check ($closeAt -ge 0 -and $startAt -gt $closeAt) "video: the copies' games are closed before it starts (close line $closeAt, start line $startAt)"
+Check ($v.vxB.Start -ge $v.videoV.End) 'video: the exclusive request behind it waits for it'
+
 # Vsync and the player's settings (fifth run): a request without a vsync field (an older checkout's) and one asking
 # for 'off' get vsync off, one asking for 'on' gets it on, all recorded; a test that writes the settings file fails
 # and the file is put back.

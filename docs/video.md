@@ -90,6 +90,10 @@ From a session's own worktree, with the fix set as wanted in that checkout's `co
 - **Always `-Exclusive`.** Every game copy's window has the same title, class and exe, so OBS cannot be
   pointed at one slot's game, and `Record-Clip.ps1` refuses to record while more than one game runs. An
   exclusive request also keeps other games off the GPU and CPU while the clip records and encodes.
+  `-Exclusive` alone stopped being enough with the coordinator's frozen batch mode, which keeps the copies' games
+  open (frozen) between tests: every clip failed with "4 games are running". Since 2026-12-14 the coordinator
+  sends a request whose script or arguments mention `video` or `Record-Clip` (`Test-NeedsOnlyGame`) the way it
+  sends an old checkout's: it waits for every slot, closes the copies' games, and runs it alone in main.
 - **One clip per request** (about 1-2 minutes with the restart): the fix on at the high cap, then off (flip it
   in `config.lua`, queue, wait for the result before flipping it back: the coordinator deploys the working
   tree when the request starts), and a 30 FPS reference if the take has none. Add `-Baseline` only when the
