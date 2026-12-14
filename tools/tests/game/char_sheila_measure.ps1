@@ -84,7 +84,35 @@ function Measure-Move([string] $name, $rows) {
             $m['max horiz moved'] = ($rows | ForEach-Object { Hd $_ $rows[0] } | Measure-Object -Maximum).Maximum
             $m['lowest z'] = ($rows | Measure-Object z -Minimum).Minimum
         }
-        '^kick$' {
+        '^walkkick.*2$' {
+            # Kicked at 0.5 s: the kick holds her at 0.65 x 315 = 204.75 while it lasts.
+            $k = @($rows | Where-Object { $_.t -ge 0.5 -and [math]::Abs((Hs $_) - 204.75) -lt 0.5 })
+            $m['kick speed from (s)'] = if ($k) { $k[0].t } else { $null }
+            $m['kick speed to (s)'] = if ($k) { $k[-1].t } else { $null }
+            $m['kick speed for (s)'] = if ($k) { ($k | Measure-Object dt -Sum).Sum } else { 0 }
+            $m['speed at 0.5 s'] = Hs ($rows | Where-Object { $_.t -ge 0.5 } | Select-Object -First 1)
+            $e = $rows | Where-Object { $_.t -ge 1.25 } | Select-Object -First 1
+            $m['dist 0.5 to 1.25 s'] = Hd $e ($rows | Where-Object { $_.t -ge 0.5 } | Select-Object -First 1)
+        }
+        '^walkkick' {
+            # The kick at 0.8 s while walking at 315: m_moveScalar 0.65 slows her while it lasts.
+            $press = $rows | Where-Object { $_.t -ge 0.8 } | Select-Object -First 1
+            $after = @($rows | Where-Object { $_.t -ge 0.8 -and $_.t -lt 2.0 })
+            $slow = $after | Where-Object { (Hs $_) -lt 300 } | Select-Object -First 1
+            $m['speed at press'] = Hs $press
+            $m['slowed below 300 at (s)'] = if ($slow) { $slow.t } else { $null }
+            $m['min speed'] = ($after | ForEach-Object { Hs $_ } | Measure-Object -Minimum).Minimum
+            if ($slow) {
+                $back = $after | Where-Object { $_.t -gt $slow.t -and (Hs $_) -ge 314 } | Select-Object -First 1
+                $m['back to 314 at (s)'] = if ($back) { $back.t } else { $null }
+                $m['slow for (s)'] = if ($back) { $back.t - $slow.t } else { $null }
+            }
+            $end = $rows | Where-Object { $_.t -ge 2.0 } | Select-Object -First 1
+            $m['dist 0.8 to 2.0 s'] = Hd $end $press
+        }
+        '^kick' {
+            $mv = $rows | Where-Object { (Hd $_ $rows[0]) -gt 0.5 } | Select-Object -First 1
+            $m['first moved at (s)'] = if ($mv) { $mv.t } else { $null }
             $m['max horiz moved'] = ($rows | ForEach-Object { Hd $_ $rows[0] } | Measure-Object -Maximum).Maximum
             $m['max z'] = ($rows | Measure-Object z -Maximum).Maximum
             $m['final moved'] = Hd $rows[-1] $rows[0]

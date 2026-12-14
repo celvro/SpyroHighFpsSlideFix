@@ -35,7 +35,7 @@ Run `20261214_032039_167` (vsync off): copy a, cap 30 at 30.0 FPS, cap 320 at 31
 | Double jump: vz the second jump sets, height it adds | 286.9, 56.0 | 286.9, 55.1 | matches |
 | Stomp: hover, fall acceleration | 0.333 s, 2572.5 | 0.32 s, 2572 | matches (the landing speed only follows the hover height) |
 | Running jump: length | 212.3 | 200.3 / 202.4 | follows the held jump (taken off with the jump held) |
-| Kick (LeftShift) | nothing | nothing | not tested: see Open |
+| Kick: walking speed while it lasts, length | 204.75 (0.65 × 315), 0.700 s | 204.75, 0.623–0.628 s | **lasts 0.075 s (11%) longer at 30**: phase timers end on whole frames (Kick, below) |
 
 ### Braking
 
@@ -54,9 +54,24 @@ The held jump adds 3 × m_holdForce = 186.75 to vz at both caps. At 30 it is 62.
 
 That is not verified in the native code. The difference is 5 units on a 117 jump, and higher rather than lower, so nothing becomes impossible. **Fixed** by the shared sub-character held-jump fix (`FIX_SUBCHAR_HELD_JUMP`, branch `claude/jolly-gauss-0dfd66`, c79eb17, made for Bentley): in game 117.35 at 30, and 122.50 before against 117.35 after at 320 (318–319 FPS); a jump released at 0.15 s matches 30 FPS within 0.1 units.
 
+### Kick
+
+The kick is `m_melee`'s one attack (`Kick`: `m_timeMax` = 0.05, 0.2, 0.25, 0.15 s, `m_moveScalar` 0.65, `m_allowAir`). It is on both FaceL and FaceR, so Left Shift (VK 0xA0, as Sparx's dash uses: the generic VK_SHIFT 0x10 did nothing) and the left mouse button both kick. The mouse goes through Sparx's helper `tools/tests/game/sparx_keys.ps1` (WM_LBUTTONDOWN at the window centre). Standing, nothing this tool reads changes, since her moves play no montage the probe can see. So she kicks while walking (W from rest, the kick pressed at 0.5 s, moves `walkkick2` and `walkkicklmb2`): for as long as the kick lasts her speed is held at 0.65 × 315 = 204.75.
+
+| Kick while walking (3 each, run `20261214_080038_699`: 320 at 318–320 FPS, then 30; vsync off; `mode replay actors=off`) | 30 FPS | 320 FPS |
+|---|---:|---:|
+| held at 204.75 from (s after the press) | 0.133 | 0.034–0.040 |
+| held at 204.75 for (s) | 0.700 | 0.623–0.628 |
+| distance 0.5 to 1.25 s | 157.25 | 153.9–155.1 |
+
+The start is the three-frame input latency (0.1 s at 30, 0.009 at 320) plus a frame. The length is the four phase timers (0.65 s in all), each ending on the first frame at or past its time. At 30 FPS that rounds each phase up to whole frames, 2 + 6 + 8 + 5 = 21 frames = 0.700 s, while at 320 the phases end within 3 ms of their times. So a kick at 30 FPS holds her slowed 0.075 s (11%) longer, and the hit window inside it starts at 0.067 s instead of 0.05. The Shift and mouse kicks match each other at both caps. Not fixed: it is small and it is a feel difference, not a reach one.
+
+In the two runs that did cap 30 first (`20261214_075018_662`, `20261214_075658_434`), the mouse kick did nothing at 30, every pass, and then kicked at 320. With 320 first, it kicked at both. That points to the posted mouse message, not the framerate, and was not looked into further. The run that first did nothing standing with Shift used VK 0x10.
+
+
 ## Open
 
-- **The kick is untested.** LeftShift (FaceL) did nothing: no movement and no montage at either cap, and Melee has `m_allowAir`. Her kick may be on the mouse (FaceR is the left button), which `lib/realkeys.lua` cannot press. A hand take or a mouse helper would settle it.
+- **The kick** (above): 0.075 s longer at 30 FPS, from its phase timers ending on whole frames. Not fixed: a fix would hold each phase to the next 1/30 s at high FPS. Standing, it shows in nothing this tool reads (no montage, no movement), so it is measured walking.
 - **Braking** (above): fixed for every walker by `FIX_BRAKING_30FPS` (branch `claude/braking-30fps`, `docs/findings/braking.md`), measured on Spyro first (8.9 at 30, 14.3 before and 9.0 after at 320); Sheila is covered by the offline test only, no in-game take yet.
 - **The held jump** (above): fixed by `FIX_SUBCHAR_HELD_JUMP` on `claude/jolly-gauss-0dfd66` (117.35 at both caps).
 - The CSVs: `build\chartest\sheila_20261214_041504\` (gitignored).

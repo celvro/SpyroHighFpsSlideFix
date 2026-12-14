@@ -20,7 +20,7 @@ local UEHelpers = require("UEHelpers")
 
 local M = {}
 
-local VK = { W = 0x57, A = 0x41, S = 0x53, D = 0x44, SPACE = 0x20, F = 0x46, SHIFT = 0x10 }
+local VK = { W = 0x57, A = 0x41, S = 0x53, D = 0x44, SPACE = 0x20, F = 0x46, SHIFT = 0xA0 } -- 0xA0 Left Shift: the generic 0x10 did nothing (Sparx's dash takes 0xA0)
 local SETTLE = 1.2 -- seconds standing still before each move
 local SETTLE_AFTER_DEATH = 7 -- a respawn takes her input away for a few seconds
 
@@ -38,8 +38,47 @@ local MOVES = {
     { "double",    3.0, { { 0, "d", "SPACE" }, { 0.15, "u", "SPACE" }, { 0.45, "d", "SPACE" }, { 1.2, "u", "SPACE" } } },
     { "stomp",     2.5, { { 0, "d", "SPACE" }, { 0.6, "u", "SPACE" }, { 0.8, "d", "F" }, { 0.9, "u", "F" } } },
     { "kick",      1.5, { { 0, "d", "SHIFT" }, { 0.1, "u", "SHIFT" } } },
+    -- Melee is FaceR, the left mouse button (DefaultInput.ini FireAttack; Shift is FaceL, ChargeAttack), sent
+    -- through Sparx's helper (tools/tests/game/sparx_keys.ps1), since lib/realkeys.lua has no mouse.
+    { "kicklmb",   1.5, { { 0, "d", "LMB" }, { 0.1, "u", "LMB" } } },
+    -- Standing, the kick shows in nothing this tool reads; walking, m_melee's m_moveScalar 0.65 slows her to ~205 while it lasts.
+    { "walkkick",  3.0, { { 0, "d", "W" }, { 0.8, "d", "SHIFT" }, { 0.9, "u", "SHIFT" }, { 2.0, "u", "W" } }, { -300, 0 } },
+    { "walkkicklmb", 3.0, { { 0, "d", "W" }, { 0.8, "d", "LMB" }, { 0.9, "u", "LMB" }, { 2.0, "u", "W" } }, { -300, 0 } },
+    -- Kicked at 0.5 s so the kick ends before whatever stops her near home x = 0 (about 1.35 s in).
+    { "walkkick2", 3.0, { { 0, "d", "W" }, { 0.5, "d", "SHIFT" }, { 0.6, "u", "SHIFT" }, { 2.0, "u", "W" } }, { -300, 0 } },
+    { "walkkicklmb2", 3.0, { { 0, "d", "W" }, { 0.5, "d", "LMB" }, { 0.6, "u", "LMB" }, { 2.0, "u", "W" } }, { -300, 0 } },
     { "runjump",   3.5, { { 0, "d", "W" }, { 0.6, "d", "SPACE" }, { 1.1, "u", "SPACE" }, { 2.0, "u", "W" } }, { -300, 0 } },
 }
+
+-- The mouse helper (start{ mouse = <sparx_keys.ps1> }), started once per probe session.
+local mousePipe, mouseReady = nil, nil
+
+local function startMouse(helper)
+    if mousePipe or not helper then return true end
+    mouseReady = paths.modDir .. "\\sheilamouse.ready"
+    os.remove(mouseReady)
+    local command = string.format('powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "%s" "%s" "%s"',
+        helper, paths.modDir, mouseReady)
+    local ok, handle = pcall(io.popen, command, "w")
+    if not ok or not handle then return false end
+    mousePipe = handle
+    return true
+end
+
+local function mouseIsReady()
+    if not mousePipe then return true end
+    local f = io.open(mouseReady, "r")
+    if not f then return false end
+    f:close()
+    return true
+end
+
+-- One key down or up: the mouse through the helper, the rest through lib/realkeys.lua.
+local function press(key, isDown)
+    if key == "LMB" then
+        if mousePipe then mousePipe:write(isDown and "md\n" or "mu\n"); mousePipe:flush() end
+    elseif isDown then realkeys.down(VK[key]) else realkeys.up(VK[key]) end
+end
 
 local run = nil -- the run in progress
 local last = nil -- the last run's outcome text
@@ -51,7 +90,7 @@ end
 local function releaseAll()
     if not run then return end
     for key, down in pairs(run.down) do
-        if down then realkeys.up(VK[key]) end
+        if down then press(key, false) end
         run.down[key] = false
     end
 end
@@ -79,7 +118,7 @@ end
 
 local function keymask()
     local s = {}
-    for _, k in ipairs({ "W", "A", "S", "D", "SPACE", "F", "SHIFT" }) do
+    for _, k in ipairs({ "W", "A", "S", "D", "SPACE", "F", "SHIFT", "LMB" }) do
         if run.down[k] then s[#s + 1] = k end
     end
     return table.concat(s, "+")
@@ -139,7 +178,7 @@ local function tick()
     run.lastT = t
 
     if run.phase == "keys" then
-        if not realkeys.ready() then
+        if not (realkeys.ready() and mouseIsReady()) then
             if t - run.t0 > 10 then finish("error: key helper not ready") end
             return
         end
@@ -163,7 +202,7 @@ local function tick()
     local events = move[3]
     while run.next <= #events and mt >= events[run.next][1] do
         local e = events[run.next]
-        if e[2] == "d" then realkeys.down(VK[e[3]]) else realkeys.up(VK[e[3]]) end
+        press(e[3], e[2] == "d")
         run.down[e[3]] = e[2] == "d"
         run.next = run.next + 1
     end
@@ -228,6 +267,7 @@ function M.start(opts)
             order = order, index = 1, yaw = tonumber(opts.yaw) or 0, pass = 1, passes = opts.passes or 1, cap = opts.cap, path = path,
             file = file, down = {}, phase = "keys", t0 = now(pawn) }
     realkeys.start()
+    if not startMouse(opts.mouse) then return "error: could not start the mouse helper" end
     if not rawget(_G, "CHARTEST_SHEILA_LOOP") then
         rawset(_G, "CHARTEST_SHEILA_LOOP", true)
         LoopInGameThreadAfterFrames(1, function()
