@@ -60,6 +60,22 @@ the take), unless marked absolute.
 
 Add `"all": true` to a check to judge the 30 FPS run with it too (absolute checks only make sense there).
 
+## Probe entries (no take)
+
+For a fix no replay reaches unattended (a trigger box, a ride, a cutscene), an entry gives `probe` instead of
+`take`: `level`, optional `setup` commands and one `measure` command (usually the probe's `tickwatch`,
+`docs/scanners.md`). At each cap the suite sets the cap, runs them in that level and reads the `key=value`
+numbers of the measuring command's answer (`sum=0,0,-988` also gives `sum.x/.y/.z`).
+
+- **harness** `{ field, expect, tolerance }`: the 30 FPS value must be `expect` within `tolerance` (a
+  fraction), or the probe did not reach the thing and the entry is an ERROR.
+- **`probeValue`** `{ field, maxRatio }`: the value at the other cap over the 30 FPS one, within
+  `1/maxRatio .. maxRatio`.
+
+`-NoReplay` cannot re-analyse a probe entry. Entries: `falling-rocks` (Dino Mines rock fall speed) and
+`rocket-camera` (Spyro 3 rocket camera yaw rate), both added 2026-12-13: fix on PASS (x1.015, x1.010), fix off
+FAIL (x10.1, x9.56), tests `20261213_083431_884_laughing-keller-bc424d` and `20261213_083432_257_laughing-keller-fixoff`.
+
 ## Adding an entry
 
 1. **Record a take** that goes straight at the fix, at 30 FPS, from a fresh level entry (`level-replay`

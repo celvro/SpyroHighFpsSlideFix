@@ -26,14 +26,28 @@ Frames of 1/30 s or longer are left alone. The final arm yaw is unaffected (the 
 snaps it to 180 when the timeline stops).
 
 **Other transporters**:
-- **Spyro 3's rocket (`S3RocketTransporter`, Evening Lake home `LS319`) has the same bug and is not
-  covered by the fix**: its 45 s `Timeline_0_0` update (ubergraph 11804-11969) does
+- **Spyro 3's rocket (`S3RocketTransporter`, Evening Lake home `LS319`) has the same bug, fixed
+  2026-12-13**: its 45 s `Timeline_0_0` update (ubergraph 11804-11969) does
   `SpringArm_0` yaw + 0.5 per tick, started at ubergraph 11106 and stopped (arm reset to roll 90) at 3243,
   the same sequence as the balloon. Found by the step scanner (`docs/scanners.md`) and measured with the
   probe's `tickwatch` (2026-12-13, timeline started directly, tests `20261213_015658_413` and `_692`):
-  15.0 deg/s at 30 FPS, 142.3 deg/s at 285 FPS, 0.5 deg every frame in both. Fixing it is adding a third
-  target to `fixes/balloon.lua` (class `S3RocketTransporter_C`, function `Timeline_0_0__UpdateFunc`, arm
-  `SpringArm_0`); the rocket trip itself has not been watched at high FPS.
+  15.0 deg/s at 30 FPS, 142.3 deg/s at 285 FPS, 0.5 deg every frame in both. `fixes/balloon.lua` now has
+  it as a third target (class `S3RocketTransporter_C`, function `Timeline_0_0__UpdateFunc`, arm
+  `SpringArm_0`; each target names its arm). Verified with the regression entry `rocket-camera`
+  (a probe entry: `tickwatch ... comp=SpringArm_0 what=relrot start=Timeline_0_0`, yaw rate within x1.1 of
+  30 FPS), tests `build\gametest\done\20261213_083431_884_laughing-keller-bc424d` (on) and
+  `20261213_083432_257_laughing-keller-fixoff` (`FIX_BALLOON_CAMERA_SPIN` off):
+
+  | run | cap | fps | per frame | yaw in 3 s | rate |
+  |---|---|---|---|---|---|
+  | fix on | 30 | 30.0 | 0.500 | 45.5 | 15.0 deg/s |
+  | fix on | 320 | 286 | 0.053 | 45.5 | **15.2 deg/s** (x1.010) PASS |
+  | fix off | 30 | 30.0 | 0.500 | 45.0 | 15.0 deg/s |
+  | fix off | 320 | 287 | 0.500 | 430.5 | **143.4 deg/s** (x9.56) FAIL |
+
+  The hook registers on every LS319 load, no `error:` lines. The rocket trip itself (a cutscene and a
+  load) has not been watched by a player at high FPS; the timeline is the same one the trip plays.
+  CLIPS_ROCKET
 - Spyro 3's home world Whirligig (`S3WhirligigTransporter`) runs the same 45 s `Timeline_0` spin
   already scaled by dt: `Yaw += 30 * DeltaSecs * 0.5` (ubergraph 8355). The fix uses the same
   15 deg/s, so it matches what the developers intended. It needs no fix; tested at high FPS, no whirl.

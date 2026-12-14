@@ -35,7 +35,8 @@ Investigation logs live in `docs/`; each fix module in `ue4ss/Mods/HighFpsSlidin
 | `docs/findings/frame-spikes.md` | Hitches from `StaticFindObject` misses | fixed, verified |
 | `docs/findings/charge-wall-stall.md` | Charge stalls against walls at high FPS (zero-displacement blocked frames); stuck at bevelled step edges above ~180 FPS (Cloud Temples ramp beam, `FIX_STEP_UP`) | fixed, verified (step edges 2026-12-12) |
 | `docs/findings/flame-breath.md` | Stray flame lines (`hard_flames_velocity_muzzle`) | fixed (velocity scaling) |
-| `docs/findings/balloon-camera.md` | Camera whirls around the balloonist's balloon (0.5 deg per tick timeline) | fixed, verified |
+| `docs/findings/balloon-camera.md` | Camera whirls around the balloonist's balloon (0.5 deg per tick timeline); same timeline in the Spyro 3 rocket (`S3RocketTransporter`, LS319) | fixed, verified; rocket fixed and verified 2026-12-13 (regression `rocket-camera`) |
+| `docs/findings/dino-mines-rocks.md` | Dino Mines tunnel rocks fall 13 units per tick, ~10x faster at 314 FPS (`fixes/rockfall.lua`) | fixed, verified 2026-12-13 (regression `falling-rocks`) |
 | `docs/findings/buzz-charge-run.md` | Spyro 3 boss Buzz runs in place (car movement from rest rounds to zero), slides after rolls | fixed, verified |
 | `docs/findings/sheila-buzz-walk.md` | Sheila stalls and crawls around Buzz's arena (requested moves from rest round to zero) | fixed, verified |
 | `docs/findings/skelos-badlands.md` | Skelos Badlands orb mission: lava lizard stuck at two steps (blocked sweeps in Phasmid custom mode), steam vent gust | fixed, verified; vent matches 30 FPS |

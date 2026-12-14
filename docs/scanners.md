@@ -131,7 +131,7 @@ has been measured or read since is in "In-game checks" below.
 | 15 | `/GameplayCommon/Cinematics/Util/NPC_IGC_Trigger` | `LootActor.K2_SetActorLocation(... + LootTraversal track)` | loot handed over in a cutscene |
 | 16 | `/GameplayCommon/LevelMechanics/CampfireWood/BP_BigShip` | `SetActorLocation(z + this.OffsetZ)` per `Timeline_0__UpdateFunc` | |
 | 17 | `/GameplayCommon/.../BP_Collectible_Dragon_LeaveFX` | `VectorField.K2_AddLocalRotation` per timeline update | freed-dragon leave effect |
-| 18 | `/GameplayCommon/.../S3RocketTransporter` | `SpringArm_0` yaw + 0.5 per `Timeline_0_0__UpdateFunc` | **the balloon camera bug in the Spyro 3 rocket transporter; `fixes/balloon.lua` does not cover it** |
+| 18 | `/GameplayCommon/.../S3RocketTransporter` | `SpringArm_0` yaw + 0.5 per `Timeline_0_0__UpdateFunc` | the balloon camera bug in the Spyro 3 rocket transporter; fixed 2026-12-13 in `fixes/balloon.lua` |
 | 19 | `/GameplayCommon/.../PortalTransporter` | `SetActorRotation(yaw + 180, -pitch, -roll)` in `UpdatePortalOrientation` | probably a one-off flip (false positive) |
 | 20 | `/GameplayCommon/LevelMechanics/Loot/...` and `TreasureChest/...` | gem, key, orb, talisman and chest gem spins (3 to 10 deg per tick) | cosmetic, many assets |
 
@@ -161,8 +161,8 @@ step per tick shows as the same step per frame at both caps and a per-second rat
 
 | Candidate | Level | How | 30 FPS | High cap | Verdict |
 |---|---|---|---|---|---|
-| Dino Mines falling rocks (`BP_CES3332_FallingRock_Base`, steps #12) | LS332 | Spyro 800 away, `call=TriggerAvalanche` | 13 u/frame, 988 u in 2.53 s (390 u/s) | 13 u/frame, 988 u in 0.24 s (4049 u/s) at 314 FPS | **real at high FPS, gameplay** (`docs/findings/dino-mines-rocks.md`) |
-| Spyro 3 rocket camera (`S3RocketTransporter`, steps #18) | LS319 | `start=Timeline_0_0` | 0.5 deg/frame, 15.0 deg/s | 0.5 deg/frame, 142.3 deg/s at 285 FPS | **real at high FPS**, camera (`docs/findings/balloon-camera.md`, not covered by `fixes/balloon.lua`) |
+| Dino Mines falling rocks (`BP_CES3332_FallingRock_Base`, steps #12) | LS332 | Spyro 800 away, `call=TriggerAvalanche` | 13 u/frame, 988 u in 2.53 s (390 u/s) | 13 u/frame, 988 u in 0.24 s (4049 u/s) at 314 FPS | **real at high FPS, gameplay**; fixed 2026-12-13 (`fixes/rockfall.lua`, 396 u/s at 285 FPS) (`docs/findings/dino-mines-rocks.md`) |
+| Spyro 3 rocket camera (`S3RocketTransporter`, steps #18) | LS319 | `start=Timeline_0_0` | 0.5 deg/frame, 15.0 deg/s | 0.5 deg/frame, 142.3 deg/s at 285 FPS | **real at high FPS**, camera; fixed 2026-12-13 (`fixes/balloon.lua`, 15.2 deg/s at 286 FPS) (`docs/findings/balloon-camera.md`) |
 | Charmed Ridge windmill (`SM_LS323_Windmill_A_BP`, steps #9) | LS323 | `goto=600`, then `forcetick=1` | ~100 deg/s | ~930 deg/s at 286-300 FPS | real at high FPS, cosmetic (tickwatch smoke test) |
 | Haunted Tomb boulder roll (`BP_LS331_FallingBoulder`, steps #10) | LS331 | Spyro into the `BP_BoulderManager` box | not caught: the boulders near Spyro were idle or back in the pool at the origin (Capsule rotation change 0) | same | **code-confirmed, not measured**: the `Rolling` branch adds `RollRotation` (0, 10, 0) to `Capsule` per tick while its travel is `RollSpeed` (500) x dt, the bamboo barrel bug (`fixes/barrelspin.lua`); cosmetic. A retry that watches three boulders twice after standing in the manager box is queued (`20261213_022953_061`/`_187_awesome-pike-d5b0ec`) |
 
