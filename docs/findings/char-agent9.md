@@ -136,3 +136,9 @@ within 0.010 s. Unfixed (the run above): **FAIL** at 144 (-0.026 s) and 320 (-0.
 within 0.001 s at 320 in `20261214_003804_761`. Through the suite
 (`tools\Test-Regressions.ps1 -Only sp3-gun`, test `20261214_003956_424`, main game, vsync off): **PASS**, +0.000 s,
 9 shots vs 9, at 314.1 FPS mean (287.4 5th percentile; uncapped standing ceiling there 331 mean, 341 median).
+
+Clip (2026-12-14, test `20261214_022045_782`, main game alone, vsync off, fix on, held fire 3 s): 30 FPS and cap 320
+(270.6 FPS mean while OBS recorded; held-fire gap 0.367 / 0.366, 9 shots each), in
+`build\gametest\done\20261214_022045_782_happy-bhaskara-0ffb9c\`: `a9_run1_cap30.mp4`, `a9_run2_cap320.mp4` (each with
+a `.sheet.jpg`), side by side `a9_firehold_sbs.mp4` and `a9_firehold_sbs.sheet.jpg`. The clip is queued with `-Video`
+(an alias of `-Clip`) so the coordinator closes the copies' games first (OBS cannot tell their windows apart).
