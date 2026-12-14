@@ -67,6 +67,11 @@ one; gap30 comes from the launcher's own delay, so another gun keeps its own 30 
 the original delay is put back. The launcher is looked up through reflected properties (`pawn.Weapon.ChildActor.
 ProjLauncher`) every 60 frames; a pawn without one (Spyro) costs a property miss every 60 frames.
 
+Verified (2026-12-14, test `20261214_003804_761`, main game, vsync off, fix on): held fire 0.367 s at 30 and 0.367
+at 320 (299 FPS reached in that phase), 9 shots in 3 s at both; walking with fire and the free-look shots 0.367 /
+0.366. The 320 run reached 306.4 FPS mean (259.1 5th percentile); the same spot standing uncapped reached 370 mean,
+386 median, so the shortfall is the run's own load (recording every frame, key posting), not the level.
+
 ### Held jump (open)
 
 Holding jump adds a boost from about 0.1 s after takeoff (per-frame vertical speed, `scratchpad boost.ps1`-style
@@ -85,6 +90,11 @@ between two runs at the same cap. The parameters are native (`SP3CharAbilParamsJ
 `m_holdRange`, `m_lateTime`, `m_inheritVelH/V`, `m_inheritOnlyForward`, `m_gravityScalar`, `m_fallFriction`) and
 shared by every Spyro 3 sub-character, so the formula needs the native jump code (decrypted exe, `build\exe\
 decrypted.exe`). Not fixed.
+
+The running held jump varies more between runs: in the fixed run (`20261214_003804_761`, 311 FPS in that phase) it rose
+80.3 units with 1.001 s of air and 271.3 of air distance, against 64.6 / 0.900 / 247.2 at 30 and 66.1 at 320 in the
+unfixed run; the standing held jump rose 67.3 (30: 64.6). The gun fix does not touch the jump (it only writes
+`DelayTimes`), so this is the same open boost, landing differently from run to run.
 
 ### Walk-off and stop (engine, not Agent 9)
 
@@ -108,9 +118,19 @@ First run (2026-12-14, `20261213_221044_951`, copy d, vsync off): no conversatio
 from the Professor back to Agent 9's start was water (ground z 11; Agent 9 drowned, `Death/Drown`), so the script
 now scans every 10 degrees for a dry ray.
 
+Second run (`20261213_225015_165`, copy a, vsync on, 268-277 FPS at cap 320): the spot was dry, but Agent 9 walks
+along the **camera's** forward, and setting his yaw or the control rotation does not turn the camera; he walked off
+along the camera's 180 deg into the water and drowned, and W moved him in none of the later runs. The script now puts
+him on the camera's own line behind the Professor (`A9.profSpot`), turns the camera with free look onto the nearest
+dry ray when that line is wet, and stops after a death. Third run (`20261214_003715_458`, copy d, vsync off): the trace
+under the Professor found no ground (the same trace had found it in both earlier runs); the spot is now retried for a
+few seconds and the miss logs his position. The fix mod's NaN animation-speed guard healed the Professor twice as
+LS333 loaded in that run (`BP_LS333_TheProfessor_C`, animation speed not a number).
+
 ## Regression and clip
 
 `tools/regressions.json` entry `sp3-gun` is the first **script entry** (`tools/Test-Regressions.ps1` runs a script
 and reads its `REGRESSION <cap> <check> <value> <limit> PASS|FAIL <note>` lines, for what replays cannot drive):
 `char_agent9.ps1 -Only firehold -Regression` holds X for 3 s at each cap and judges the gap against the 30 FPS run,
-within 0.010 s. Unfixed (the run above): **FAIL** at 144 (-0.026 s) and 320 (-0.032 s).
+within 0.010 s. Unfixed (the run above): **FAIL** at 144 (-0.026 s) and 320 (-0.032 s). Fixed: the gap matched to
+within 0.001 s at 320 in `20261214_003804_761`; the suite's own run is queued.
