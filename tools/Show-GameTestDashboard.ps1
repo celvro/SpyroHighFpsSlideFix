@@ -129,7 +129,7 @@ function Get-DashboardData {
         if (-not $s) { continue }
         $cur = if ($s.current -and $running.ContainsKey($s.current)) { $running[$s.current] }
         [ordered]@{
-            name = $s.name; current = $s.current; exclusive = [bool] $s.exclusive; highCap = [bool] $s.highCap
+            name = $s.name; current = $s.current; exclusive = [bool] $s.exclusive; highCap = [bool] $s.highCap; frozen = [bool] $s.frozen; phase = $s.phase
             worker = $(if ($cur) { $cur.r.worker }); script = $(if ($cur) { Get-ScriptName $cur.r })
             level = $(if ($cur) { $cur.r.level }); timeout = $(if ($cur) { $cur.r.timeout })
             seconds = $(if ($cur) { [int] ($now - $cur.since).TotalSeconds })
@@ -210,7 +210,8 @@ th { font-weight: 600; color: #555; font-size: 12px; } td.num { text-align: righ
 <script>
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const dur = s => s == null ? '' : s < 60 ? s + ' s' : s < 3600 ? Math.floor(s/60) + ' min' : (s/3600).toFixed(1) + ' h';
-const kind = x => [x.exclusive ? 'exclusive' : '', x.highCap ? 'high cap' : ''].filter(Boolean).join(', ');
+const kind = x => [x.exclusive ? 'exclusive' : '', x.highCap ? 'high cap' : '', x.phase === 'preparing' ? 'loading ahead' : '', x.phase === 'ready' ? 'loaded, waiting' : ''].filter(Boolean).join(', ');
+const frz = s => s.frozen ? ' <span class="pill warn">frozen</span>' : '';
 const cls = { passed: 'ok', failed: 'bad', crashed: 'bad', hung: 'bad', error: 'bad', timeout: 'warn' };
 async function tick() {
   let d;
@@ -248,9 +249,9 @@ async function tick() {
   document.getElementById('next').innerHTML = (cv.next || []).map(n =>
     `<tr><td><b>${esc(n.level)}</b> ${esc(n.name)}</td><td class="num">${esc(n.never)}</td><td class="num">${esc(n.partial)}</td><td class="num">${esc(n.open)}</td><td class="muted">${esc(n.how)}</td></tr>`).join('');
   document.getElementById('slots').innerHTML = d.slots.map(s => s.current
-    ? `<div class="slot"><b>${esc(s.name)}</b> <span class="pill info">${esc(kind(s) || 'test')}</span><br>${esc(s.worker)}<br><code>${esc(s.script)}</code><br><span class="muted">${esc(s.level)} · ${dur(s.seconds)} of ${dur(s.timeout)}</span>
+    ? `<div class="slot"><b>${esc(s.name)}</b> <span class="pill info">${esc(kind(s) || 'test')}</span>${frz(s)}<br>${esc(s.worker)}<br><code>${esc(s.script)}</code><br><span class="muted">${esc(s.level)} · ${dur(s.seconds)} of ${dur(s.timeout)}</span>
        <div class="prog"><div style="width:${Math.min(100, 100 * s.seconds / (s.timeout || 600))}%"></div></div></div>`
-    : `<div class="slot idle"><b>${esc(s.name)}</b><br><span class="muted">idle</span></div>`).join('');
+    : `<div class="slot idle"><b>${esc(s.name)}</b>${frz(s)}<br><span class="muted">idle</span></div>`).join('');
   document.getElementById('qh').textContent = `Queue (${d.queue.length}, serving order)`;
   document.getElementById('queue').innerHTML = d.queue.map((q, i) =>
     `<tr><td class="num">${i + 1}</td><td class="num">${esc(q.priority)}</td><td>${esc(q.worker)}</td><td><code>${esc(q.script)}</code></td><td>${esc(q.level)}</td><td>${esc(kind(q))}</td><td class="num">${dur(q.waiting)}</td></tr>`).join('')

@@ -100,7 +100,7 @@ if ($Status) {
     if ($hb) {
         Write-Output "coordinator: pid $($hb.pid), $($hb.state)$(if ($hb.current) { ", running $($hb.current)" })"
         foreach ($s in @($hb.slots)) {
-            if ($s) { Write-Output ("  slot {0,-6} {1}  {2}" -f $s.name, $(if ($s.current) { "$($s.current)$(if ($s.exclusive) { ' (exclusive)' } elseif ($s.highCap) { ' (high cap)' })" } else { 'free' }), $s.gameDir) }
+            if ($s) { Write-Output ("  slot {0,-6} {1}  {2}" -f $s.name, $(if ($s.current) { "$($s.current)$(if ($s.exclusive) { ' (exclusive)' } elseif ($s.highCap) { ' (high cap)' })$(if ($s.phase -eq 'preparing') { ', loading ahead' } elseif ($s.phase -eq 'ready') { ', loaded, waiting' })" } else { 'free' })$(if ($s.frozen) { ' [frozen]' }), $s.gameDir) }
         }
     }
     else { Write-Output 'coordinator: not running (queued tests wait until it starts)' }

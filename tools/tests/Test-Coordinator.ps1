@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
     Offline test of the game test coordinator's loop (tools\Coordinate-GameTests.ps1 -DryRun): slots in
-    parallel, exclusive requests, old checkouts, results, timeouts, and Assert-GameFree per game folder.
+    parallel, exclusive requests (frozen batch mode: loading ahead, frozen, one let go at a time, stopping), old checkouts, results, timeouts, and Assert-GameFree per game folder.
 
 .DESCRIPTION
     Never touches the game: the coordinator runs with -DryRun, a queue in a temp SPYRO_GAMETEST_DIR and two
@@ -89,7 +89,7 @@ foreach ($k in 'p1', 'f2', 'p3', 'ex4', 'p5', 'old6') {
     $ok = if ($want) { $r.GameDir -eq $want } else { $r.GameDir -notlike "$copies*" }
     Check ($ok -and $res[$k].slot -eq $r.Slot -and $r.Id -eq $res[$k].id) "$k saw its slot's SPYRO_GAME_DIR and id ($($r.Slot): $($r.GameDir))"
 }
-Check ($runs.ex4.Slot -eq 'main') 'the exclusive request ran in main'
+Check ($res.ex4.preloaded -eq $true) 'the exclusive request loaded ahead (frozen batch mode)'
 $others = 'p1', 'f2', 'p3', 'p5', 'old6' | ForEach-Object { $runs[$_] }
 Check (-not ($others | Where-Object { Test-Overlap $_ $runs.ex4 })) 'nothing ran alongside the exclusive request'
 Check ($runs.p5.Start -ge $runs.ex4.End) 'a request queued behind the exclusive one waited for it'
@@ -120,6 +120,56 @@ Check (Test-Overlap $h.hc2 $h.o1) 'high cap: a high-cap request runs alongside a
 Check (-not (Test-Overlap $h.hc2 $h.hc3)) 'high cap: one high-cap request at a time'
 Check ($h.o4.Start -lt $h.hc3.Start -and $h.o5.Start -lt $h.hc3.Start) 'high cap: requests behind a waiting high-cap one start in free copies'
 Check ($h.o4.Slot -ne 'main' -and $h.o5.Slot -ne 'main') 'high cap: no ordinary request takes main from a waiting high-cap one'
+
+# Frozen batch mode (third run): o1 runs in a copy; exA and exB, both exclusive, load ahead in the free slots at
+# once and wait frozen; exA is let go when o1 ends, alone, then exB; p behind them waits for both.
+function Invoke-Coordinator([string[]] $extra) {
+    $env:SPYRO_GAMETEST_DIR = $gt
+    try {
+        & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'tools\Coordinate-GameTests.ps1') `
+            -DryRun -Poll 1 -Copies 'a,b' -CopiesRoot $copies -GameProcess 'NoSuchProcessForTest' @extra | ForEach-Object { Write-Host "    | $_"; "$_" }
+    } finally { Remove-Item Env:\SPYRO_GAMETEST_DIR }
+}
+Add-Request 'bo1' 6 0
+Add-Request 'exA' 3 0 -exclusive
+Add-Request 'exB' 3 0 -exclusive
+Add-Request 'bp' 2 0
+$coordLog = @(Invoke-Coordinator @('-Once'))
+$b = @{}; foreach ($k in 'bo1', 'exA', 'exB', 'bp') { $b[$k] = Get-Run $k }
+$br = @{}; foreach ($k in 'bo1', 'exA', 'exB', 'bp') { $br[$k] = Get-Result $k }
+Check (@($br.Values | Where-Object { $_.status -eq 'passed' }).Count -eq 4) 'batch: every request passed'
+Check ($br.exA.preloaded -and $br.exB.preloaded -and -not $br.bo1.preloaded) 'batch: exclusive requests load ahead, ordinary ones do not'
+Check ($br.exA.slot -ne $br.exB.slot -and $br.exA.slot -ne $br.bo1.slot) 'batch: each loads in a slot of its own'
+Check ([datetime] $br.exB.started -lt $b.exA.Start) 'batch: the second exclusive request was loading before the first one''s script started'
+Check ($br.exA.waitedFrozen -gt 0 -and $br.exB.waitedFrozen -gt $br.exA.waitedFrozen) 'batch: both waited frozen, the second longer'
+Check (-not (Test-Overlap $b.exA $b.exB) -and -not (Test-Overlap $b.exA $b.bo1) -and -not (Test-Overlap $b.exB $b.bo1)) 'batch: no two scripts overlap'
+Check ($b.exA.Start -lt $b.exB.Start) 'batch: thawed in queue order'
+Check ($b.bp.Start -ge $b.exB.End) 'batch: an ordinary request behind them waits for both'
+Check (@($coordLog | Where-Object { $_ -match "froze the game in slot $($br.exB.slot)" }).Count -ge 1 -and @($coordLog | Where-Object { $_ -match "thawed the game in slot $($br.exB.slot)" }).Count -ge 1) 'batch: the waiting game is frozen, then thawed'
+Check (@($coordLog | Where-Object { $_ -match 'froze the game in slot' }).Count -eq @($coordLog | Where-Object { $_ -match 'thawed the game in slot' }).Count) 'batch: every freeze has its thaw'
+
+# Stopping while a test waits loaded: it goes back to the queue, frozen games are thawed.
+Add-Request 'exC' 8 0 -exclusive
+Add-Request 'exD' 2 0 -exclusive
+$env:SPYRO_GAMETEST_DIR = $gt
+$stopLog = Join-Path $tmp 'stop.log'
+try {
+    $cp = Start-Process powershell.exe -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$(Join-Path $repo 'tools\Coordinate-GameTests.ps1')`"",
+        '-DryRun', '-Poll', '1', '-Copies', 'a,b', '-CopiesRoot', "`"$copies`"", '-GameProcess', 'NoSuchProcessForTest') -RedirectStandardOutput $stopLog -PassThru -WindowStyle Hidden
+} finally { Remove-Item Env:\SPYRO_GAMETEST_DIR }
+$deadline = (Get-Date).AddSeconds(60)
+while ((Get-Date) -lt $deadline -and -not ((Test-Path "$gt\running\*_exC.json.go") -and (Test-Path "$gt\running\*_exD.json.ready"))) { Start-Sleep -Milliseconds 300 }
+Start-Sleep -Seconds 2   # the coordinator writes the heartbeat after freezing
+$hbDuring = try { Get-Content "$gt\coordinator.json" -Raw | ConvertFrom-Json } catch { $null }
+[IO.File]::WriteAllText("$gt\stop", '')
+if (-not $cp.WaitForExit(60000)) { Stop-Process -Id $cp.Id -Force }
+$sl = Get-Content $stopLog -Raw
+Check ($hbDuring -and @($hbDuring.slots | Where-Object { $_.phase -eq 'ready' -and $_.frozen }).Count -ge 1) 'stop: the heartbeat shows a loaded slot as frozen'
+Check ((Get-Result 'exC').status -eq 'passed') 'stop: the running exclusive test finishes'
+Check ((Test-Path "$gt\queue\*_exD.json") -and -not (Get-Result 'exD') -and -not (Get-Run 'exD')) 'stop: the waiting one goes back to the queue, unrun'
+Check (([regex]::Matches($sl, 'froze the game in slot')).Count -eq ([regex]::Matches($sl, 'thawed the game in slot')).Count) 'stop: nothing left frozen'
+Check (-not (Test-Path "$gt\coordinator.json") -and @(Get-ChildItem "$gt\running" -ErrorAction SilentlyContinue).Count -eq 0) 'stop: heartbeat gone, running\ empty'
+Remove-Item "$gt\queue\*_exD.json", "$gt\stop" -ErrorAction SilentlyContinue
 
 # Assert-GameFree per game folder, against a heartbeat naming this very process (so it counts as alive).
 $hbScript = Join-Path $tmp 'assert.ps1'
