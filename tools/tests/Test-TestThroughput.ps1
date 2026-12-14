@@ -56,6 +56,19 @@ Check ($p.BlockedExclMin -eq 0.5 -and $p.BlockedOtherMin -eq 0.2) "copy idle whi
 Check ($p.Bad -eq 1 -and $p.Failed -eq 1 -and $p.LostSlotMin -eq 1.8 -and $p.LostMachineMin -eq 0) "t3's 110 s lost, t4 only failed ($($p.Bad), $($p.LostSlotMin))"
 Check ($p.IdleQueuedExclMin -eq 1.0 -and $p.IdleQueuedOtherMin -eq 0.2) "copy idle with anything queued: t3's 40 s plus t5's 30 s, 60 s of it during exclusive scripts ($($p.IdleQueuedExclMin), $($p.IdleQueuedOtherMin) min)"
 
+# t6: an ordinary request queued at 200 and still in queue\ at 300 (no result yet). It waits 200-300; copy a is idle
+# from 260 (t3 ended), during t4's exclusive script: 40 s more blocked, 10 s more idle-queued (t5 waits from 270).
+$id6 = '{0}_t6' -f $t0.AddSeconds(200).ToString('yyyyMMdd_HHmmss_fff')
+New-Item -ItemType Directory -Force (Join-Path $tmp 'queue') | Out-Null
+[ordered]@{ id = $id6; worker = 't6'; script = 'C:\x\t6.ps1'; exclusive = $false; highCap = $false } | ConvertTo-Json |
+    Set-Content (Join-Path $tmp "queue\$id6.json") -Encoding ascii
+$q = @(& (Join-Path $repo 'tools\Get-TestThroughput.ps1') -DoneDir (Join-Path $tmp 'done') -From $t0 -To $t0.AddSeconds(300) -Now $t0.AddSeconds(300) -PassThru)[0]
+Check ($q.Tests -eq 4 -and [Math]::Abs($q.ActiveH - 300 / 3600.0) -lt 0.01) "a queued request adds no test and no active time ($($q.Tests), $($q.ActiveH) h)"
+Check ($q.BlockedExclMin -eq 1.2 -and $q.BlockedOtherMin -eq 0.2) "t6 still queued: copy a blocked 30+40 s during exclusive scripts ($($q.BlockedExclMin), $($q.BlockedOtherMin) min)"
+Check ($q.IdleQueuedExclMin -eq 1.2) "t6 still queued: idle with anything queued 70 s during exclusive scripts ($($q.IdleQueuedExclMin) min)"
+$n = @(& (Join-Path $repo 'tools\Get-TestThroughput.ps1') -DoneDir (Join-Path $tmp 'done') -From $t0 -To $t0.AddSeconds(300) -Now $t0.AddSeconds(300) -NoPending -PassThru)[0]
+Check ($n.BlockedExclMin -eq 0.5) "-NoPending leaves t6 out ($($n.BlockedExclMin) min)"
+
 Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
 if ($failures.Count) { Write-Host "$($failures.Count) check(s) failed"; exit 1 }
 Write-Host 'all checks passed'

@@ -25,6 +25,9 @@
       idle, queued    copy-minutes a copy slot stood idle while any request waited (the raw loss, same split;
                       the part outside exclusive scripts is what better scheduling can win back)
 
+    Requests still in queue\ or running\ (beside done\) count as waiting, or as holding their slot, up to now, so a
+    period that ends now sees the copies idle behind requests that have no result yet (-NoPending leaves them out).
+
     -Opportunities adds what the history says about the ideas in docs/gametest.md ("Throughput"): back-to-back
     tests in one slot from the same checkout in the same level (a loaded game could be reused), the share of
     exclusive tests that need main, and repeated scripts.
@@ -63,6 +66,10 @@ param(
     # it loaded (a period where the copies ran nothing still had them standing idle).
     [string[]] $Copies,
     [int] $StallMinutes = 5,
+    # Leave out requests still queued or running (default: they count as waiting, or holding their slot, up to now).
+    [switch] $NoPending,
+    # The time pending requests count up to (default: now; the self-test fixes it).
+    [Nullable[datetime]] $Now,
     [switch] $PassThru
 )
 
@@ -107,11 +114,48 @@ foreach ($d in Get-ChildItem -LiteralPath $DoneDir -Directory) {
 }
 if (-not $tests.Count) { throw "No results in $DoneDir" }
 
+# ---- requests still waiting or running (queue\ and running\ beside done\), up to now ----
+# They have no result yet, so they count only towards the time arrays (waiting, slots busy), not the per-test figures:
+# without them a period that ends now misses the copies standing idle behind requests that are still queued.
+if (-not $Now) { $Now = Get-Date }
+$pending = New-Object System.Collections.Generic.List[object]
+if (-not $NoPending) {
+    $root = Split-Path -Parent $DoneDir
+    $beat = $null
+    $beatFile = Join-Path $root 'coordinator.json'
+    if (Test-Path -LiteralPath $beatFile) { try { $beat = Get-Content -LiteralPath $beatFile -Raw | ConvertFrom-Json } catch { } }
+    foreach ($state in 'queue', 'running') {
+        $dir = Join-Path $root $state
+        if (-not (Test-Path -LiteralPath $dir)) { continue }
+        foreach ($f in Get-ChildItem -LiteralPath $dir -Filter '*.json' -File) {
+            try { $r = Get-Content -LiteralPath $f.FullName -Raw | ConvertFrom-Json } catch { continue }
+            $id = [IO.Path]::GetFileNameWithoutExtension($f.Name)
+            $queued = Get-QueuedTime $id
+            if (-not $queued -or $queued -gt $Now) { continue }
+            $kind = if ($r.exclusive) { 'exclusive' } elseif ($r.PSObject.Properties['highCap'] -and $r.highCap) { 'highcap' } else { 'ordinary' }
+            $start = $null; $scriptStart = $null; $slot = $null
+            if ($state -eq 'running') {
+                $start = $f.LastWriteTime   # moved into running\ when a slot took it
+                if ($start -lt $queued) { $start = $queued }
+                $go = "$($f.FullName).go"; $ready = "$($f.FullName).ready"
+                if (Test-Path -LiteralPath $go) { $scriptStart = (Get-Item -LiteralPath $go).LastWriteTime }
+                elseif ($kind -ne 'exclusive' -and (Test-Path -LiteralPath $ready)) { $scriptStart = (Get-Item -LiteralPath $ready).LastWriteTime }
+                if ($beat -and $beat.slots) { $slot = @($beat.slots | Where-Object { $_.current -eq $id } | ForEach-Object name)[0] }
+                if (-not $slot) { $slot = 'main' }
+            }
+            $pending.Add([pscustomobject]@{
+                Id = $id; Kind = $kind; Queued = $queued; Start = $start; ScriptStart = $scriptStart; Slot = $slot
+                SlotType = $(if ($slot -and $slot -ne 'main') { 'copy' } else { 'main' })
+            })
+        }
+    }
+}
+
 if (-not $From) {
     $first = $tests | Where-Object ScriptStart | Sort-Object Start | Select-Object -First 1
     $From = if ($first) { $first.Start } else { ($tests | Sort-Object Start | Select-Object -First 1).Start }
 }
-if (-not $To) { $To = ($tests | Measure-Object -Property End -Maximum).Maximum }
+if (-not $To) { $To = if ($pending.Count) { $Now } else { ($tests | Measure-Object -Property End -Maximum).Maximum } }
 
 # ---- periods ----
 $bounds = New-Object System.Collections.Generic.List[datetime]
@@ -189,6 +233,21 @@ $periods = for ($p = 0; $p -lt $bounds.Count - 1; $p++) {
         }
         if ($t.Kind -eq 'ordinary') { Add-Span $dOrdWait $t0 $t.Queued $t.Start }
         Add-Span $dAnyWait $t0 $t.Queued $t.Start
+    }
+    foreach ($t in $pending) {
+        if ($t.Queued -ge $tEnd) { continue }
+        Add-Span $dDemand $t0 $t.Queued $Now
+        $waitEnd = if ($t.Start) { $t.Start } else { $Now }
+        if ($t.Kind -eq 'ordinary') { Add-Span $dOrdWait $t0 $t.Queued $waitEnd }
+        Add-Span $dAnyWait $t0 $t.Queued $waitEnd
+        if ($t.Start) {
+            Add-Span $dAnySlot $t0 $t.Start $Now
+            if ($t.SlotType -eq 'copy') { Add-Span $dCopyBusy $t0 $t.Start $Now }
+        }
+        if ($t.ScriptStart) {
+            Add-Span $dScript $t0 $t.ScriptStart $Now
+            if ($t.Kind -eq 'exclusive') { Add-Span $dExclScript $t0 $t.ScriptStart $Now }
+        }
     }
     $demand = Get-Levels $dDemand; $script = Get-Levels $dScript; $anySlot = Get-Levels $dAnySlot
     $ordWait = Get-Levels $dOrdWait; $exclScript = Get-Levels $dExclScript; $copyBusy = Get-Levels $dCopyBusy
