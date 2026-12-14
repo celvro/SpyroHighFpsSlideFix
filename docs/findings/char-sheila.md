@@ -52,11 +52,11 @@ So the stop distance grows with framerate for **every** walking character, Spyro
 
 The held jump adds 3 × m_holdForce = 186.75 to vz at both caps. At 30 it is 62.25 on each of three frames. At 320 it is 7.78 a frame (62.25 × 40 /s) for 24 frames (0.075 s). Only the timing differs. Measured from the start of the frame she left the ground in, the boost covers frames starting 0.133, 0.167 and 0.2 s at 30 FPS (centre 0.167), and 0.103 to 0.176 s at 320 (centre 0.14). With gravity g, an impulse I at time t after a launch at v0 peaks at v0²/2g + I(v0 − g·t)/g + I²/2g. With v0 = 280.44, g = 735 and I = 186.75 that gives 117.3 at t = 0.167 and 122.3 at t = 0.14, the two measured peaks. At 30 FPS the boost seems to start one frame late: it begins once the jump has run 0.1 s, and three frames of 1/30 add up to just under 0.1 in float.
 
-That is not verified in the native code. The difference is 5 units on a 117 jump, and higher rather than lower, so nothing becomes impossible. Not fixed.
+That is not verified in the native code. The difference is 5 units on a 117 jump, and higher rather than lower, so nothing becomes impossible. **Fixed** by the shared sub-character held-jump fix (`FIX_SUBCHAR_HELD_JUMP`, branch `claude/jolly-gauss-0dfd66`, c79eb17, made for Bentley): in game 117.35 at 30, and 122.50 before against 117.35 after at 320 (318–319 FPS); a jump released at 0.15 s matches 30 FPS within 0.1 units.
 
 ## Open
 
 - **The kick is untested.** LeftShift (FaceL) did nothing: no movement and no montage at either cap, and Melee has `m_allowAir`. Her kick may be on the mouse (FaceR is the left button), which `lib/realkeys.lua` cannot press. A hand take or a mouse helper would settle it.
-- **Braking** (above): stops from 315 in 16.5 units at 320 against 10.3 at 30. If it holds for Spyro in game, the fix is a change to `fixes/walking.lua` for every character, on its own branch, with Spyro measured first.
-- **The held jump** (above): peaks 5 units higher at 320 (122.4 against 117.35). The boost window is inferred to start a frame late at 30, not checked in the native code.
+- **Braking** (above): fixed for every walker by `FIX_BRAKING_30FPS` (branch `claude/braking-30fps`, `docs/findings/braking.md`), measured on Spyro first (8.9 at 30, 14.3 before and 9.0 after at 320); Sheila is covered by the offline test only, no in-game take yet.
+- **The held jump** (above): fixed by `FIX_SUBCHAR_HELD_JUMP` on `claude/jolly-gauss-0dfd66` (117.35 at both caps).
 - The CSVs: `build\chartest\sheila_20261214_041504\` (gitignored).
