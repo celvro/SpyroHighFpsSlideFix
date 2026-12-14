@@ -47,6 +47,7 @@ $null = [GameWindow]::SetTopmost($hwnd, $true)
 
 $runs = @(); $pace = @(); $failed = $false
 $csv = Join-Path $outDir 'presentmon.csv'
+. "$PSScriptRoot\PresentMonSessions.ps1"; Clear-StalePresentMonSessions $presentMon
 $session = "SpyroVsyncPace$PID"
 $pm = $null
 try {

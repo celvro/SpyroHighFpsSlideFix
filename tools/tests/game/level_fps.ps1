@@ -16,10 +16,19 @@
     the game runs as fast, but PresentMon then misses half or more of its presents and reports a framerate far
     too low (fps_limits.ps1, 2026-12-13). It is put back at the end.
 
+    A level that does not settle (a cutscene or text box still up, Spyro falling, another level) is not measured:
+    it is listed as INVALID and the run fails. So is one that is no longer settled when its window ends. Spyro 2
+    and 3 boss arenas are marked 'boss, measured idle': their boss does not move until Spyro walks forward.
+    No level is started once -Budget s have gone by (the coordinator stops an exclusive test at 420 s, and a
+    stopped run saves nothing); the ones left are listed as not reached.
+
     Prints one line per level and a table sorted slowest first; appends each level to
     build\levelfps\results.jsonl (with the fix mod's state, read from the deployed config.lua).
 #>
-param([string[]] $Levels, [int] $Seconds = 4, [double] $Settle = 1.5, [switch] $NoTopmost, [int] $TravelTimeout = 90, [int] $SettleTimeout = 30, [int] $VSync = 0)
+param([string[]] $Levels, [int] $Seconds = 4, [double] $Settle = 1.5, [switch] $NoTopmost, [int] $TravelTimeout = 90, [int] $SettleTimeout = 60, [int] $VSync = 0, [int] $Budget = 300)
+$scriptStart = Get-Date
+# Spyro 2 and 3 boss arenas: the boss stays idle until Spyro walks or charges forward, so standing measures it idle.
+$bossLevels = 'LS208', 'LS219', 'LS227', 'LS308', 'LS317', 'LS326', 'LS335', 'LS338'
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\..\..\Config.ps1"
 $Levels = @($Levels | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim().ToUpper() } | Where-Object { $_ })
@@ -44,7 +53,7 @@ $fixConfig = Join-Path $GameDir 'Falcon\Binaries\Win64\ue4ss\Mods\HighFpsSliding
 $fixOn = @(Select-String -LiteralPath $fixConfig -Pattern '^\s*FIX_\w+\s*=\s*true' -ErrorAction SilentlyContinue).Count
 $fixAll = @(Select-String -LiteralPath $fixConfig -Pattern '^\s*FIX_\w+\s*=' -ErrorAction SilentlyContinue).Count
 $fixState = "$fixOn of $fixAll fixes on"
-Write-Output ("fix mod: {0}; game window topmost for the run: {1}; r.VSync {2} while measuring" -f $fixState, (-not $NoTopmost), $VSync)
+Write-Output ("fix mod: {0}; game window topmost for the run: {1}; r.VSync {2} while measuring; game started {3:HH:mm:ss}" -f $fixState, (-not $NoTopmost), $VSync, $game.StartTime)
 $qpcFreq = [Diagnostics.Stopwatch]::Frequency
 function Get-Frame { $p = Probe 'ping' 5; if ($p.Text -match 'frame=(\d+)') { [int64]$Matches[1] } else { $null } }
 function Get-QpcMs { [Diagnostics.Stopwatch]::GetTimestamp() * 1000.0 / $qpcFreq }
@@ -56,6 +65,7 @@ function Get-ThreadTimes {
 $countLua = '(function() local function n(c) local t = FindAllOf(c); return t and #t or 0 end; return n("Actor"), n("SkeletalMeshComponent"), n("ParticleSystemComponent") end)()'
 
 $csv = Join-Path $outDir "${stamp}_presentmon.csv"
+. "$PSScriptRoot\PresentMonSessions.ps1"; Clear-StalePresentMonSessions $presentMon
 $session = "SpyroLevelFps$PID"
 $pm = Start-Process -FilePath $presentMon -PassThru -WindowStyle Hidden -ArgumentList @('--process_id', $game.Id, '--timed', 900,
     '--terminate_after_timed', '--no_console_stats', '--qpc_time_ms', '--session_name', $session, '--stop_existing_session', '--output_file', "`"$csv`"")
@@ -66,13 +76,20 @@ Start-Sleep -Seconds 2
 $marks = @()
 $bad = 0
 try {
-    foreach ($level in $Levels) {
+    $longest = 45
+    for ($i = 0; $i -lt $Levels.Count; $i++) {
+        $level = $Levels[$i]
+        if (((Get-Date) - $scriptStart).TotalSeconds + $longest -gt $Budget) {
+            Write-Output ("not reached (budget $Budget s): {0}" -f ($Levels[$i..($Levels.Count - 1)] -join ','))
+            $bad++; break
+        }
         $t0 = Get-Date
         $null = Probe 'mode full'
         $tr = Probe "travel $level" $TravelTimeout
-        if (-not $tr.Ok) { Write-Output "$level travel failed: $($tr.Text)"; $bad++; continue }
+        if (-not $tr.Ok) { Write-Output "$level INVALID, travel failed: $($tr.Text)"; $bad++; continue }
+        $tTravel = ((Get-Date) - $t0).TotalSeconds
         $st = Probe "settle level=$level quiet=1.5 timeout=$SettleTimeout" ($SettleTimeout + 10)
-        if (-not $st.Ok) { Write-Output "$level settle: $($st.Text)" }
+        if (-not $st.Ok) { Write-Output "$level INVALID, not measured: $($st.Text)"; $bad++; continue }
         $null = Probe 'mode off'
         $null = Probe 'cap 0'
         $null = Probe "console r.VSync $VSync"   # the player's vsync (on) holds a level at the 320 Hz refresh: the Steam overlay waits for vblank in Present
@@ -81,11 +98,18 @@ try {
         Start-Sleep -Seconds $Seconds
         $f1 = Get-Frame; $p1 = Get-QpcMs; $q1 = Get-QpcMs; $b = Get-ThreadTimes
         $counts = Probe "eval $countLua"
+        # Still settled at the end of the window (a cutscene, text box or fall that started inside it shows here).
+        $null = Probe 'mode full'
+        $after = Probe "settle level=$level quiet=0 skip=0 timeout=2" 10
+        $valid = $after.Ok
+        if (-not $valid) { $bad++ }
+        $note = @($(if (-not $valid) { "INVALID: $($after.Text -replace '^.*?(not settled.*)$', '$1')" }), $(if ($bossLevels -contains $level) { 'boss, measured idle' })) -ne $null -join '; '
         $d = foreach ($id in $b.Keys) { if ($a.ContainsKey($id)) { [pscustomobject]@{ Id = $id; Ms = $b[$id] - $a[$id] } } }
         $gt = ($d | Where-Object Id -eq $mainThread).Ms
         $rt = ($d | Where-Object Id -ne $mainThread | Sort-Object Ms -Descending | Select-Object -First 1).Ms
-        $marks += [pscustomobject]@{ level = $level; q0 = $q0; q1 = $q1; frames = $(if ($null -ne $f0 -and $null -ne $f1) { $f1 - $f0 }); p0 = $p0; p1 = $p1; gtMs = $gt; rtMs = $rt; counts = ($counts.Text -replace '\s', ''); shown = ('cloaked {0} topmost {1}' -f [GameWindow]::Cloaked($hwnd), [GameWindow]::IsTopmost($hwnd)); secs = ((Get-Date) - $t0).TotalSeconds }
-        Write-Output ("[{0:HH:mm:ss}] {1} measured ({2:N0} s for travel, settle and window)" -f (Get-Date), $level, $marks[-1].secs)
+        $marks += [pscustomobject]@{ level = $level; q0 = $q0; q1 = $q1; frames = $(if ($null -ne $f0 -and $null -ne $f1) { $f1 - $f0 }); p0 = $p0; p1 = $p1; gtMs = $gt; rtMs = $rt; counts = ($counts.Text -replace '\s', ''); shown = ('cloaked {0} topmost {1}' -f [GameWindow]::Cloaked($hwnd), [GameWindow]::IsTopmost($hwnd)); secs = ((Get-Date) - $t0).TotalSeconds; note = $note; settled = ($st.Text -replace '^.*?(settled in .*)$', '$1') }
+        $longest = [math]::Max($longest, $marks[-1].secs + 5)
+        Write-Output ("[{0:HH:mm:ss}] {1} measured ({2:N0} s: travel {3:N0} s, {4}){5}" -f (Get-Date), $level, $marks[-1].secs, $tTravel, $marks[-1].settled, $(if ($note) { " - $note" }))
     }
 } finally {
     if (-not $NoTopmost) { $null = [GameWindow]::SetTopmost($hwnd, $wasTopmost) }
@@ -111,15 +135,15 @@ $out = foreach ($m in $marks) {
         cpuBusy = $(if ($w.Count) { [math]::Round((Avg 'CPUBusy'), 2) }); gpuBusy = $(if ($w.Count) { [math]::Round((Avg 'GPUBusy'), 2) }); cpuWait = $(if ($w.Count) { [math]::Round((Avg 'CPUWait'), 2) }); vsync = $VSync; pmFps = $(if ($pmFps) { [math]::Round($pmFps, 1) })
         actors = $c[0]; skelMeshes = $(if ($c.Count -gt 1) { $c[1] }); particles = $(if ($c.Count -gt 2) { $c[2] })
         present = (($w | Group-Object PresentMode | Sort-Object Count -Descending | Select-Object -First 1).Name); shown = $m.shown
-        fixMod = $fixState; time = (Get-Date).ToString('s')
+        note = $m.note; fixMod = $fixState; gameStarted = $game.StartTime.ToString('s'); time = (Get-Date).ToString('s')
     }
 }
 foreach ($o in $out) { Add-Content -LiteralPath (Join-Path $outDir 'results.jsonl') -Value ($o | ConvertTo-Json -Compress) -Encoding utf8 }
 Write-Output ''
-Write-Output '| level | FPS | PresentMon FPS | game thread ms | render thread ms | CPUBusy | CPUWait | GPUBusy | actors | skeletal meshes | particle systems | present mode |'
-Write-Output '|---|---|---|---|---|---|---|---|---|---|---|---|'
+Write-Output '| level | FPS | PresentMon FPS | game thread ms | render thread ms | CPUBusy | CPUWait | GPUBusy | actors | skeletal meshes | particle systems | present mode | note |'
+Write-Output '|---|---|---|---|---|---|---|---|---|---|---|---|---|'
 foreach ($o in ($out | Sort-Object fps)) {
-    Write-Output ('| {0} | {1} | {10} | {2} | {3} | {4} | {11} | {5} | {6} | {7} | {8} | {9} |' -f $o.level, $o.fps, $o.gtMs, $o.rtMs, $o.cpuBusy, $o.gpuBusy, $o.actors, $o.skelMeshes, $o.particles, $o.present, $o.pmFps, $o.cpuWait)
+    Write-Output ('| {0} | {1} | {10} | {2} | {3} | {4} | {11} | {5} | {6} | {7} | {8} | {9} | {12} |' -f $o.level, $o.fps, $o.gtMs, $o.rtMs, $o.cpuBusy, $o.gpuBusy, $o.actors, $o.skelMeshes, $o.particles, $o.present, $o.pmFps, $o.cpuWait, $o.note)
 }
 Write-Output "PresentMon CSV: $csv"
 exit $(if ($bad) { 1 } else { 0 })

@@ -190,6 +190,7 @@ function Invoke-Step([string] $name) {
 # One PresentMon capture for the whole test (a capture per window often wrote no CSV, frame-rate-ceiling.md),
 # timed by QPC so the windows can be cut out of it; stopped by its session name at the end.
 $csv = Join-Path $outDir 'presentmon.csv'
+. "$PSScriptRoot\PresentMonSessions.ps1"; Clear-StalePresentMonSessions $presentMon
 $session = "SpyroFpsLimits$PID"
 $pm = Start-Process -FilePath $presentMon -PassThru -WindowStyle Hidden -ArgumentList @('--process_id', $gamePid, '--timed', 600,
     '--terminate_after_timed', '--no_console_stats', '--qpc_time_ms', '--session_name', $session, '--stop_existing_session', '--output_file', "`"$csv`"")

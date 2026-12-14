@@ -469,6 +469,45 @@ The game thread's `SleepEx(0)` spin comes from exe RVA 0x17122e4–0x1712312, wh
 - **Smoothing makes no difference beyond the drift between windows.** An earlier run had also switched the player's `FrameRateLimit` (0 and 320, applied without saving), vsync and `bUseFixedFrameRate`: 278–309 FPS, the same noise.
 - **The game's frame really is ~3.2–3.6 ms here.** `GameUserSettings.ini` was checked byte for byte after each run: unchanged.
 
+### Vsync: what it costs, and tests now run with it off
+
+The player plays with vsync on (`bUseVSync=True`) on a 320 Hz monitor, and the test games use the player's settings, so every test used to run with `r.VSync 1`.
+
+**Standing in a light level, vsync is the cap.** LS102 standing, `cap 0`, alternated 4 times in one launch:
+
+| `r.VSync` | game FPS per window | median |
+|---|---|---|
+| 1 | 309.2, 304.3, 313.2, 319.0 | 311 |
+| 0 | 326.6, 381.3, 386.6, 400.8 | 384 |
+
+**In a cap-320 replay it costs little.** `tools/tests/game/vsync_replay.ps1` ran each take's replay at cap 320 in `mode replay actors=off`, 3 times each way, alternated in one launch. A trace decode from another session was using about one core beside these runs, so read the A/B difference, not the absolute numbers.
+
+| Take | `r.VSync 1`: median (range) | `r.VSync 0`: median (range) |
+|---|---|---|
+| LS305 (heavy) | 246.5 (243–260) | 256.7 (248–264) |
+| LS102 (light) | 301.2 (279–305) | 308.5 (296–314) |
+
+- **A replay is held by its own per-frame work**, so vsync costs it 2–4%.
+- **At cap 30 the pacing is the same** either way: median frame 33.3 ms, p5/p95 32.6/34.1 ms.
+- **PresentMon's `SyncInterval` column reads the cvar directly:** 1 with `r.VSync 1`, 0 (with `AllowsTearing`) with `r.VSync 0`.
+- **The driver's global vsync "On" does not override `r.VSync 0`.** This was measured before the profile below.
+
+**The coordinator runs every test with vsync off** (user's decision, 2026-12-13; `docs/gametest.md`). It works like this:
+- It sends `console r.VSync 0` after each settle and each thaw, and reads the value back with `KismetSystemLibrary.GetConsoleVariableIntValue(pc, 'r.VSync')`. In 4.19 that function takes a world context first; called with the name alone, it fails.
+- A request can ask for vsync on with `Request-GameTest.ps1 -VSync on`.
+- `result.json` records `vsync`, `vsyncSet` ("console, reads 0") and `gameStarted`.
+- The player's `GameUserSettings.ini` is never written. If a test writes it anyway, the coordinator restores it and fails the test.
+
+The coordinator was proved with `tools/tests/game/vsync_check.ps1` at LS102, through the merged coordinator. Each run measured these windows: standing as delivered (`cap 0`); `cap 320`; `cap 0`; after `ApplyNonResolutionSettings`; after travel to LS103; after travel back to LS102; and a cap-320 replay. For each window it took the game FPS, `r.VSync` read back, and PresentMon's `SyncInterval` and present mode:
+
+| Request | Game started | `r.VSync` read back | PresentMon | Game FPS by window |
+|---|---|---|---|---|
+| default (`20261213_230414_329`) | 23:14:53 | 0 in all 7 windows | 19,305 presents, every one at `SyncInterval` 0, Hardware: Independent Flip | 344, 316, 358, 314, 307, 300, 355 (replay `fps=280`) |
+| `-VSync on` (`20261213_230414_199`) | 23:12:23 | 1 in all 7 windows | no rows (a leaked session, below) | 307, 308, 280, 286, 294, 292, 315 (replay `fps=282`) |
+
+- **A PresentMon session left behind blocks the next capture.** A script stopped at the coordinator's timeout never stops its ETW session (`SpyroLevelFps<pid>`). While it was alive, new captures got no rows: twice, until it was terminated by hand. Every PresentMon script now first stops `Spyro*` sessions whose process is gone (`tools/tests/game/PresentMonSessions.ps1`).
+- **The NVIDIA profile changed at 22:35.** The user made a profile for `Spyro-Win64-Shipping.exe`: vertical sync "Use the 3D application setting", power management "Prefer maximum performance". The driver reads it at launch, so runs from launches before 22:35 are not paired with runs after it. Each run's game start time is now in its result: `gameStarted`, and level_fps's header and rows.
+
 ### Per level
 
 LEVEL_RANKING

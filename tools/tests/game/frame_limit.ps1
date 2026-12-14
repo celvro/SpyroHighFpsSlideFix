@@ -92,6 +92,7 @@ function Get-EngineState {
 function Format-Engine { $s = Get-EngineState; 'smooth {0} fixed {1} (rate {2}) range {3} running-average {4:N0} FPS (flags 0x{5:X8})' -f $s.Smooth, $s.Fixed, $s.Rate, $s.Range, $s.AvgFps, $s.Flags }
 
 $csv = Join-Path $outDir 'presentmon.csv'
+. "$PSScriptRoot\PresentMonSessions.ps1"; Clear-StalePresentMonSessions $presentMon
 $session = "SpyroFrameLimit$PID"
 $pm = Start-Process -FilePath $presentMon -PassThru -WindowStyle Hidden -ArgumentList @('--process_id', $game.Id, '--timed', 300,
     '--terminate_after_timed', '--no_console_stats', '--qpc_time_ms', '--session_name', $session, '--stop_existing_session', '--output_file', "`"$csv`"")

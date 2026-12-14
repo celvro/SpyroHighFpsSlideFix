@@ -217,8 +217,9 @@ function Set-TestVSync($request) {
         $text = (@(& $probe "eval UEHelpers.GetKismetSystemLibrary():ExecuteConsoleCommand(pc, 'r.VSync $want', pc) or 'r.VSync $want'" -Timeout 20 -Quiet 2>&1 | ForEach-Object { "$_" }) -join ' ').Trim()
     }
     if ($LASTEXITCODE -ne 0) { Log "  WARNING: could not set r.VSync $want ($how): $text"; return "failed: $text" }
-    # Read it back (KismetSystemLibrary's getter, through eval): the value the renderer will use.
-    $read = (@(& $probe "eval local ok, v = pcall(function() return UEHelpers.GetKismetSystemLibrary():GetConsoleVariableIntValue('r.VSync') end) return ok and v or '?'" -Timeout 20 -Quiet 2>&1 | ForEach-Object { "$_" }) -join ' ').Trim() -replace '^ok:\s*', ''
+    # Read it back (KismetSystemLibrary's getter through eval; in 4.19 it takes a world context first): the value the
+    # renderer will use.
+    $read = (@(& $probe "eval local ok, v = pcall(function() return UEHelpers.GetKismetSystemLibrary():GetConsoleVariableIntValue(pc, 'r.VSync') end) return ok and v or '?'" -Timeout 20 -Quiet 2>&1 | ForEach-Object { "$_" }) -join ' ').Trim() -replace '^ok:\s*', ''
     if ($read -match '^\d+$' -and [int]$read -ne $want) { Log "  WARNING: set r.VSync $want ($how) but it reads $read"; return "failed: set $want ($how), reads $read" }
     Log "  r.VSync $want ($how$(if ($read -match '^\d+$') { ", reads $read" }))"
     return "$how$(if ($read -match '^\d+$') { ", reads $read" })"
