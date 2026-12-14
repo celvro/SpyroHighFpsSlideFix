@@ -24,25 +24,21 @@ local VK = { W = 0x57, A = 0x41, S = 0x53, D = 0x44, SPACE = 0x20, F = 0x46, SHI
 local SETTLE = 1.2 -- seconds standing still before each move
 local SETTLE_AFTER_DEATH = 7 -- a respawn takes her input away for a few seconds
 
--- { name, length, { time, "d"|"u", key }... [, yaw offset] }. The ex* moves (walk 4 s at a yaw offset from the
--- start's facing) only run when asked for by name: they map how far she can go each way before a drop.
+-- { name, length, { time, "d"|"u", key }... [, { dx, dy } start offset from home] }.
 local MOVES = {
-    -- Sheila's Alp's start has a flat patch of about 800 x 700 (M.map); from (-300, +300) W has ~800 to go
-    -- (+X) and D ~600 (-Y), so no move reaches a ledge: a fall costs a respawn that blocks her input for
-    -- 20 s or more.
-    { "walk",      3.0, { { 0, "d", "W" }, { 1.4, "u", "W" } } },
-    { "turn",      3.0, { { 0, "d", "W" }, { 0.6, "u", "W" }, { 0.6, "d", "D" }, { 1.4, "u", "D" } } },
-    { "sidestart", 2.5, { { 0, "d", "D" }, { 1.0, "u", "D" } } },
+    -- Sheila's Alp's start: flat ground about X -300..+500, Y -200..+400 around the spawn (M.map), and a
+    -- trigger at about X -340..-150, Y +40..+110 that hands the player back to Spyro. Home is the spawn
+    -- + (0, -150) (char_sheila.ps1's -Dx/-Dy); the 4th field moves a move's start from there so its path
+    -- stays clear of both. A fall costs a respawn that blocks her input for 20 s or more.
+    { "walk",      3.0, { { 0, "d", "W" }, { 1.4, "u", "W" } }, { -250, 0 } },
+    { "turn",      3.0, { { 0, "d", "W" }, { 0.6, "u", "W" }, { 0.6, "d", "D" }, { 1.4, "u", "D" } }, { 100, 0 } },
+    { "sidestart", 2.5, { { 0, "d", "D" }, { 1.0, "u", "D" } }, { 100, 0 } },
     { "jumptap",   2.0, { { 0, "d", "SPACE" }, { 0.05, "u", "SPACE" } } },
     { "jumphold",  2.5, { { 0, "d", "SPACE" }, { 1.0, "u", "SPACE" } } },
     { "double",    3.0, { { 0, "d", "SPACE" }, { 0.15, "u", "SPACE" }, { 0.45, "d", "SPACE" }, { 1.2, "u", "SPACE" } } },
     { "stomp",     2.5, { { 0, "d", "SPACE" }, { 0.6, "u", "SPACE" }, { 0.8, "d", "F" }, { 0.9, "u", "F" } } },
     { "kick",      1.5, { { 0, "d", "SHIFT" }, { 0.1, "u", "SHIFT" } } },
-    { "runjump",   3.5, { { 0, "d", "W" }, { 0.6, "d", "SPACE" }, { 1.1, "u", "SPACE" }, { 2.0, "u", "W" } } },
-    { "ex0",   5.5, { { 0, "d", "W" }, { 4, "u", "W" } }, 0 },
-    { "ex90",  5.5, { { 0, "d", "W" }, { 4, "u", "W" } }, 90 },
-    { "ex180", 5.5, { { 0, "d", "W" }, { 4, "u", "W" } }, 180 },
-    { "ex270", 5.5, { { 0, "d", "W" }, { 4, "u", "W" } }, 270 },
+    { "runjump",   3.5, { { 0, "d", "W" }, { 0.6, "d", "SPACE" }, { 1.1, "u", "SPACE" }, { 2.0, "u", "W" } }, { -300, 0 } },
 }
 
 local run = nil -- the run in progress
@@ -70,8 +66,10 @@ end
 
 local function place(pawn, pc, cmc)
     local move = MOVES[run.order[run.index] ] or {}
-    local yaw = run.yaw + (move[4] or 0)
-    pawn:K2_TeleportTo(run.home, { Pitch = 0, Yaw = run.rot.Yaw + yaw, Roll = 0 })
+    local yaw = run.yaw
+    local off = move[4] or { 0, 0 }
+    local at = { X = run.home.X + off[1], Y = run.home.Y + off[2], Z = run.home.Z }
+    pawn:K2_TeleportTo(at, { Pitch = 0, Yaw = run.rot.Yaw + yaw, Roll = 0 })
     cmc.Velocity = { X = 0, Y = 0, Z = 0 }
     if run.control then
         pcall(function() pc:SetControlRotation({ Pitch = run.control.Pitch, Yaw = run.control.Yaw + yaw, Roll = 0 }) end)
@@ -127,6 +125,12 @@ local function tick()
     if not (pc and pc:IsValid()) then return end
     local pawn = pc.Pawn
     if not pawn:IsValid() then return end
+    -- The trigger beside the start hands the player back to Spyro; nothing after that is hers.
+    if run.pawnAddr ~= pawn:GetAddress() then
+        run.pawnAddr = pawn:GetAddress()
+        local cls = pawn:GetClass():GetFName():ToString()
+        if not cls:find("Sheila", 1, true) then finish("error: the player is " .. cls .. ", not Sheila") return end
+    end
     local cmc = pawn.CharacterMovement
     if not cmc:IsValid() then return end
     local t = now(pawn)
