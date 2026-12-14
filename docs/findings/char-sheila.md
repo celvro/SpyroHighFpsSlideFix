@@ -97,6 +97,8 @@ Measured A/B, the same moves as the kick length, vsync off, `mode replay actors=
 
 Framerates: 120 at 119.9–120.0, 320 at 317.9–319.6. The fixed speed after is 1.0–1.3 above 30 FPS because the kick's last frame ends faster at high caps (206.8 at 320 against 204.4 at 30), before this frame. Regression lines (`subchar-melee`, `kickEndDist`, limit ±2.5 units: the model is 1.4–1.75 short from walking acceleration over the longer ramp): fix on `REGRESSION 120 kickEndDist -0.37 PASS`, `320 -0.78 PASS`; fix off `+16.00 FAIL`, `+20.04 FAIL`. No `error:` lines in either `UE4SS.log`.
 
+With `FIX_BRAKING_30FPS` too (scratch branch `claude/sheila-kick-braking-combined`, this branch plus `claude/braking-30fps` 460f80d, never merged; run `20261214_083818_642`): the two fixes do not brake that frame twice. `walking.lua` runs first and writes its velocity, then `submelee.lua` overwrites it with the 1/30 s braking of the speed before the frame. Results match this branch alone: kick 0.700 s at every cap, speed after 105.57 / 106.58 / 106.87, `kickEndDist` â0.37 at 120 (119.9 FPS) and â0.25 at 320 (319.2â319.8 FPS), PASS. `Test-Regressions -Only braking-30fps` on the same branch (`20261214_083819_032`): Spyro's stop 8.93 vs 8.93 at 320 (the stop at 318.2 FPS), PASS.
+
 The mouse quirk: in the two runs that did cap 30 first (`20261214_075018_662`, `20261214_075658_434`), the mouse kick did nothing at 30, every pass, and then kicked at 320. With 320 first, it kicked at every cap in every run (`080038_699`, `081538_938`, `081539_360`). That points to the posted mouse message (Sparx's helper), not the framerate, so runs with the mouse do 320 first. The standing Shift kick that first did nothing used VK 0x10.
 
 
