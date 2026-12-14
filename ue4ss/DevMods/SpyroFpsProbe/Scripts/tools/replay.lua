@@ -486,12 +486,6 @@ local function startRecord(pawn, pc, r)
         log("replay: start on the ground, not falling; not recording")
         return
     end
-    -- Inside a portal or airship trigger the reset can set off the trip to another level (lib/levelreset.lua).
-    local trigger = levelreset.transportOverlap(pawn)
-    if trigger then
-        log("replay: Spyro is inside %s's trigger, which can take him to another level; step out of it first. Not recording", trigger)
-        return
-    end
     local id = string.format("%s_%s", level, os.date("%Y%m%d_%H%M%S"))
     local inputsPath = string.format("%s\\replay_%s_inputs.csv", paths.modDir, id)
     local refPath = string.format("%s\\replay_%s_ref.csv", paths.modDir, id)
@@ -861,8 +855,9 @@ local function startReplay(pawn, pc, r, setFpsCap, trim)
         if run then replaystate.applyAndLog(pawn, run.world, "after the reload") end
         -- The reloaded NPC dialogue selectors missed the level's player-ready event (lib/playerready.lua).
         if config.REPLAY_PLAYER_READY and not fresh then playerready.notifyAndLog(level) end
-        -- Enemies dead when the take started stay dead (lib/actorstart.lua).
-        if run and run.start then actorstart.removeAndLog(run.start, pawn, level) end
+        -- Enemies dead when the take started stay dead (lib/actorstart.lua). Not after a re-entry (fresh): the arena
+        -- is built anew, and in LS326 the removal took BP_CPS1999_Playable_C and Spyro with it (2026-12-14).
+        if run and run.start and not fresh then actorstart.removeAndLog(run.start, pawn, level) end
         -- Chests the take broke come back whole (lib/chestreset.lua).
         if config.REPLAY_CHEST_RESET and not fresh then
             local broken, hadFile = chestreset.read(id)
@@ -918,7 +913,7 @@ local function startReset(pawn, pc, r)
         if failed then if run then run.failed, run.phase = failed, "place" end return end
         if run then replaystate.applyAndLog(pawn, run.world, "after the reload") end
         if config.REPLAY_PLAYER_READY and not fresh then playerready.notifyAndLog(level) end
-        if run and run.start then actorstart.removeAndLog(run.start, pawn, level) end
+        if run and run.start and not fresh then actorstart.removeAndLog(run.start, pawn, level) end
         if config.REPLAY_CHEST_RESET and not fresh then
             local broken, hadFile = chestreset.read(id)
             chestreset.respawnAndLog(level, broken, hadFile, pawn)
@@ -946,6 +941,12 @@ local function startRecordAfterReset(pawn, pc, r)
     end
     if r.mode == 3 then
         log("replay: start on the ground, not falling; not recording")
+        return
+    end
+    -- Inside a portal or airship trigger the reset can set off the trip to another level (lib/levelreset.lua).
+    local trigger = levelreset.transportOverlap(pawn)
+    if trigger then
+        log("replay: Spyro is inside %s's trigger, which can take him to another level; step out of it first. Not recording", trigger)
         return
     end
     origin = origin or { X = 0, Y = 0 }

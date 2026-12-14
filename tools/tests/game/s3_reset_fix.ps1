@@ -46,7 +46,7 @@ if ($Level -eq 'LS326') {
     Start-Sleep 3
     P 'state'; P $airships; P $overlap
     "===== Home there"
-    P 'replay-record start' 60
+    P 'replay-record start' 15 # refused: no answer, times out
     Start-Sleep 5
     P 'state'
     P 'replay-record stop'

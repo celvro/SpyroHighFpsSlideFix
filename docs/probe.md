@@ -372,7 +372,7 @@ rules), and answers in a file, so a script or a Claude session gets a result ins
   `travel LS###` (same game only; `swap 1|2|3` changes game through the title, as the world tour
   does), `settle [level=LS###] [quiet=<s>] [skip=0] [timeout=<s>]` (done once the level is loaded, streamed in and free of
   cutscenes and text boxes for `quiet` s; presses through a cutscene with a real Space, a text box with Enter;
-  `docs/restart-loop.md`), `replay [take=<id>|newest] [cap=<fps>] [from=<s>] [to=<s>]` (from/to: only part of
+  `docs/restart-loop.md`; the check itself is `lib/settle.lua`), `replay [take=<id>|newest] [cap=<fps>] [from=<s>] [to=<s>]` (from/to: only part of
   the take, `docs/restart-loop.md` "Trimmed replays"), `replay-reset`, `replay-abort`, `egg-reset <egg> [state=] [target= targetstate=] [record=] [save]` (see "Resetting a Spyro 3 egg"),
   `replay-record start|stop` (stop answers with the take id), `takes [LS###]`,
   `trigger <tool> [options]` (writes `autotest`/`review`/`animtest`/`scansweep`/`spawntest`/
@@ -657,6 +657,13 @@ seconds of preset script on a stop.
     recording once he has settled, about 2 s later. Home during that reset cancels it. So a take's chest list is
     empty, and its replays start from the level the recording started from. Verified in LS301: 12 broken chests
     whole at the take's start, Spyro on the same spot, and a reset to the take gave the same 12 back.
+  - **Boss arenas, and Home inside a portal trigger (2026-12-14, `lib/levelreset.lua`).**
+    - In the boss levels (its `BOSS_ARENAS` list), the reset re-enters the level by travel and waits on
+      `lib/settle.lua` instead of reloading the sublevels. The settle skips the intro and the text boxes, as the
+      `settle` command does, and the fight starts again. Replays and PgUp of those takes start the same way.
+    - A sublevel reload that ends in another level aborts the run at once and says so.
+    - Home is refused while Spyro overlaps a portal or an airship trigger (`levelreset.transportOverlap`).
+    - Why: `docs/findings/replay-world-state.md`, "Spyro 3 hubs and boss arenas".
   - **What cannot be copied: random AI.** Wanderers (cowleks, fodder, birds) pick their next move at
     random with no seed the probe can set, so they leave the recording within 0.1-0.5 s even at 30 FPS.
     In `LS213_20261119_145931` a cowlek that wandered elsewhere in the replay stood in Spyro's path at
