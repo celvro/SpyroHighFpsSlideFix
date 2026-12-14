@@ -133,4 +133,6 @@ LS333 loaded in that run (`BP_LS333_TheProfessor_C`, animation speed not a numbe
 and reads its `REGRESSION <cap> <check> <value> <limit> PASS|FAIL <note>` lines, for what replays cannot drive):
 `char_agent9.ps1 -Only firehold -Regression` holds X for 3 s at each cap and judges the gap against the 30 FPS run,
 within 0.010 s. Unfixed (the run above): **FAIL** at 144 (-0.026 s) and 320 (-0.032 s). Fixed: the gap matched to
-within 0.001 s at 320 in `20261214_003804_761`; the suite's own run is queued.
+within 0.001 s at 320 in `20261214_003804_761`. Through the suite
+(`tools\Test-Regressions.ps1 -Only sp3-gun`, test `20261214_003956_424`, main game, vsync off): **PASS**, +0.000 s,
+9 shots vs 9, at 314.1 FPS mean (287.4 5th percentile; uncapped standing ceiling there 331 mean, 341 median).
