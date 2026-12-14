@@ -560,7 +560,7 @@ local function updateRecord(pawn, pc, r)
         num(rawAxes.InputAxisLeftStickX or axes.lx), num(rawAxes.InputAxisLeftStickY or axes.ly),
         num(r.camPitch), num(r.camYaw)))
     writeTraceRow(rec.ref, t, r, pawn, rec.origin)
-    actortrace.sample(rec.actors, t)
+    actortrace.sample(rec.actors, t, r)
     npcmoves.sampleRecord(rec.npc, t) -- wanderers' requested moves (lib/npcmoves.lua)
     rec.frames = rec.frames + 1
     rec.lastT = t
@@ -1266,7 +1266,7 @@ local function updateReplay(pawn, pc, cmc, r)
     local chargePress = nextRow and nextRow.charge and not (endedRow and endedRow.charge)
     if not gameTurns and not chargePress then driveCamera(pawn, pc, nextRow) end
     writeTraceRow(s.file, s.elapsed, r, pawn, s.origin)
-    actortrace.sample(s.actors, s.elapsed) -- every other character (config REPLAY_ACTORS)
+    actortrace.sample(s.actors, s.elapsed, r) -- every other character, and who died (config REPLAY_ACTORS)
     npcmoves.feed(s.npc, s.elapsed, r.dt) -- wanderers' next moves from the take (config REPLAY_NPC_MOVES)
     if s.elapsed >= s.progressAt then
         s.progressAt = s.progressAt + PROGRESS_EVERY
