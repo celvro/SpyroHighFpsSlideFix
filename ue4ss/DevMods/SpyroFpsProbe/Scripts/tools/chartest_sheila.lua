@@ -1,0 +1,233 @@
+-- Sheila's basic moves at the current FPS cap, with real keys (docs/findings/char-sheila.md).
+--
+-- Started from tools/tests/game/char_sheila.ps1 through `eval require("tools.chartest_sheila").start(...)`.
+-- Each move starts from the same spot: Sheila is put back where she stood when the run started, with the
+-- same yaw and control rotation and no velocity, left standing SETTLE seconds, and then the move's keys go
+-- out as posted key events (lib/realkeys.lua: W/A/S/D are her stick, Space jump, F stomp, Left Shift kick;
+-- DefaultInput.ini's SP3_Char_* axes). Every frame of a move is one CSV row: time since the move started,
+-- frame dt, position relative to the start, velocity, movement mode, yaw and which keys are down.
+-- tools/tests/game/char_sheila_measure.ps1 turns the CSV into heights, distances, speeds and times.
+--
+-- Its own LoopInGameThreadAfterFrames (registered once): that loop never stops in this UE4SS build
+-- (docs/probe.md), so it returns at once when no run is going.
+--
+--   "chartest" lines  the run starting, each move, the end and the CSV path
+local controller = require("lib.controller")
+local log = require("lib.log")
+local paths = require("lib.paths")
+local realkeys = require("lib.realkeys")
+local UEHelpers = require("UEHelpers")
+
+local M = {}
+
+local VK = { W = 0x57, A = 0x41, S = 0x53, D = 0x44, SPACE = 0x20, F = 0x46, SHIFT = 0x10 }
+local SETTLE = 1.2 -- seconds standing still before each move
+local SETTLE_AFTER_DEATH = 7 -- a respawn takes her input away for a few seconds
+
+-- { name, length, { time, "d"|"u", key }... [, yaw offset] }. The ex* moves (walk 4 s at a yaw offset from the
+-- start's facing) only run when asked for by name: they map how far she can go each way before a drop.
+local MOVES = {
+    { "walk",      4.5, { { 0, "d", "W" }, { 2.5, "u", "W" } } },
+    { "turn",      4.5, { { 0, "d", "W" }, { 1.5, "u", "W" }, { 1.5, "d", "D" }, { 3.0, "u", "D" } } },
+    { "sidestart", 3.0, { { 0, "d", "D" }, { 1.5, "u", "D" } } },
+    { "jumptap",   2.0, { { 0, "d", "SPACE" }, { 0.05, "u", "SPACE" } } },
+    { "jumphold",  2.5, { { 0, "d", "SPACE" }, { 1.0, "u", "SPACE" } } },
+    { "double",    3.0, { { 0, "d", "SPACE" }, { 0.15, "u", "SPACE" }, { 0.45, "d", "SPACE" }, { 1.2, "u", "SPACE" } } },
+    { "stomp",     2.5, { { 0, "d", "SPACE" }, { 0.6, "u", "SPACE" }, { 0.45, "d", "F" }, { 0.55, "u", "F" } } },
+    { "kick",      1.5, { { 0, "d", "SHIFT" }, { 0.1, "u", "SHIFT" } } },
+    { "runjump",   4.5, { { 0, "d", "W" }, { 1.5, "d", "SPACE" }, { 2.3, "u", "SPACE" }, { 3.0, "u", "W" } } },
+    { "ex0",   5.5, { { 0, "d", "W" }, { 4, "u", "W" } }, 0 },
+    { "ex90",  5.5, { { 0, "d", "W" }, { 4, "u", "W" } }, 90 },
+    { "ex180", 5.5, { { 0, "d", "W" }, { 4, "u", "W" } }, 180 },
+    { "ex270", 5.5, { { 0, "d", "W" }, { 4, "u", "W" } }, 270 },
+}
+
+local run = nil -- the run in progress
+local last = nil -- the last run's outcome text
+
+local function now(pawn)
+    return UEHelpers.GetGameplayStatics():GetTimeSeconds(pawn)
+end
+
+local function releaseAll()
+    if not run then return end
+    for key, down in pairs(run.down) do
+        if down then realkeys.up(VK[key]) end
+        run.down[key] = false
+    end
+end
+
+local function finish(text)
+    releaseAll()
+    if run and run.file then run.file:close() end
+    last = text
+    log("chartest: %s", text)
+    run = nil
+end
+
+local function place(pawn, pc, cmc)
+    local move = MOVES[run.order[run.index] ] or {}
+    local yaw = run.yaw + (move[4] or 0)
+    pawn:K2_TeleportTo(run.home, { Pitch = 0, Yaw = run.rot.Yaw + yaw, Roll = 0 })
+    cmc.Velocity = { X = 0, Y = 0, Z = 0 }
+    if run.control then
+        pcall(function() pc:SetControlRotation({ Pitch = run.control.Pitch, Yaw = run.control.Yaw + yaw, Roll = 0 }) end)
+    end
+    pcall(function() pawn.FollowCamera:ResetBehind(true) end)
+end
+
+local function keymask()
+    local s = {}
+    for _, k in ipairs({ "W", "A", "S", "D", "SPACE", "F", "SHIFT" }) do
+        if run.down[k] then s[#s + 1] = k end
+    end
+    return table.concat(s, "+")
+end
+
+local function tick()
+    if not run then return end
+    local pc = controller.get()
+    if not (pc and pc:IsValid()) then return end
+    local pawn = pc.Pawn
+    if not pawn:IsValid() then return end
+    local cmc = pawn.CharacterMovement
+    if not cmc:IsValid() then return end
+    local t = now(pawn)
+    if run.lastT == t then return end -- paused
+    local dt = run.lastT and (t - run.lastT) or 0
+    run.lastT = t
+
+    if run.phase == "keys" then
+        if not realkeys.ready() then
+            if t - run.t0 > 10 then finish("error: key helper not ready") end
+            return
+        end
+        run.phase, run.index = "settle", 1
+        place(pawn, pc, cmc)
+        run.t0 = t
+        return
+    end
+
+    local move = MOVES[run.order[run.index]]
+    if run.phase == "settle" then
+        if t - run.t0 < (run.died and SETTLE_AFTER_DEATH or SETTLE) then
+            if t - run.t0 < 0.1 then place(pawn, pc, cmc) end
+            return
+        end
+        run.phase, run.t0, run.next, run.died = "move", t, 1, false
+        log("chartest: %s (pass %d, cap %s)", move[1], run.pass, tostring(run.cap))
+    end
+
+    local mt = t - run.t0
+    local events = move[3]
+    while run.next <= #events and mt >= events[run.next][1] do
+        local e = events[run.next]
+        if e[2] == "d" then realkeys.down(VK[e[3]]) else realkeys.up(VK[e[3]]) end
+        run.down[e[3]] = e[2] == "d"
+        run.next = run.next + 1
+    end
+    local l = pawn:K2_GetActorLocation()
+    local v = cmc.Velocity
+    local rot = pawn:K2_GetActorRotation()
+    run.file:write(string.format("%s,%d,%.5f,%.5f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%d,%.2f,%s\n",
+        move[1], run.pass, mt, dt, l.X - run.home.X, l.Y - run.home.Y, l.Z - run.home.Z,
+        v.X, v.Y, v.Z, cmc.MovementMode, rot.Yaw, keymask()))
+    if cmc.MovementMode == 0 or l.Z - run.home.Z < -500 then run.died = true end
+    if mt >= move[2] then
+        releaseAll()
+        run.index = run.index + 1
+        if run.index > #run.order then
+            run.pass = run.pass + 1
+            run.index = 1
+            if run.pass > run.passes then
+                finish("done: " .. run.path)
+                return
+            end
+        end
+        run.phase, run.t0 = "settle", t
+        place(pawn, pc, cmc)
+    end
+end
+
+-- start{ cap = n, passes = n, only = "walk,jumptap", yaw = degrees added to every move's facing,
+--        dx/dy/dz = where to start, relative to where she stands } -> text
+function M.start(opts)
+    opts = opts or {}
+    if run then return "error: a run is going" end
+    local pc = controller.get()
+    local pawn = pc and pc:IsValid() and pc.Pawn
+    if not (pawn and pawn:IsValid()) then return "error: no pawn" end
+    local order = {}
+    for i, m in ipairs(MOVES) do
+        local picked = opts.only and (("," .. opts.only .. ","):find("," .. m[1] .. ",", 1, true))
+        if picked or (not opts.only and not m[1]:match("^ex")) then order[#order + 1] = i end
+    end
+    if #order == 0 then return "error: no moves picked" end
+    local l = pawn:K2_GetActorLocation()
+    l = { X = l.X + (tonumber(opts.dx) or 0), Y = l.Y + (tonumber(opts.dy) or 0), Z = l.Z + (tonumber(opts.dz) or 0) }
+    local r = pawn:K2_GetActorRotation()
+    local c = nil
+    pcall(function() local cr = pc:GetControlRotation(); c = { Pitch = cr.Pitch, Yaw = cr.Yaw, Roll = 0 } end)
+    local path = string.format("%s\\chartest_sheila_%s_cap%s.csv", paths.modDir, os.date("%Y%m%d_%H%M%S"),
+        tostring(opts.cap or "x"))
+    local file = io.open(path, "w")
+    if not file then return "error: cannot write " .. path end
+    file:write("move,pass,t,dt,x,y,z,vx,vy,vz,mode,yaw,keys\n")
+    run = { home = { X = l.X, Y = l.Y, Z = l.Z }, rot = { Pitch = 0, Yaw = r.Yaw, Roll = 0 }, control = c,
+            order = order, index = 1, yaw = tonumber(opts.yaw) or 0, pass = 1, passes = opts.passes or 1, cap = opts.cap, path = path,
+            file = file, down = {}, phase = "keys", t0 = now(pawn) }
+    realkeys.start()
+    if not rawget(_G, "CHARTEST_SHEILA_LOOP") then
+        rawset(_G, "CHARTEST_SHEILA_LOOP", true)
+        LoopInGameThreadAfterFrames(1, function()
+            local ok, err = pcall(tick)
+            if not ok then finish("error: " .. tostring(err)) end
+        end)
+    end
+    log("chartest: started at %.1f %.1f %.1f yaw %.1f, %d move(s) x %d", l.X, l.Y, l.Z, r.Yaw, #order, run.passes)
+    return string.format("started %s", path)
+end
+
+-- A floor map around Sheila: downward traces on a grid (`step` apart, `radius` each way), one character a
+-- point, rows from +Y down to -Y and columns from -X to +X (W walks her +X from the level start): '.' floor
+-- within 20 units of hers, '+'/'-' higher/lower by up to 100, '^'/'v' more than that, ' ' nothing within
+-- 1500 below, 'S' her spot.
+function M.map(step, radius)
+    step, radius = step or 100, radius or 1200
+    local ground = require("lib.ground")
+    local pc = controller.get()
+    local pawn = pc and pc:IsValid() and pc.Pawn
+    if not (pawn and pawn:IsValid()) then return "error: no pawn" end
+    local l = pawn:K2_GetActorLocation()
+    local base = ground.zAt(pawn, l.X, l.Y, l.Z, 50, 300)
+    if not base then return "error: no floor under her" end
+    local lines = { string.format("floor %.1f at %.1f %.1f, step %d", base, l.X, l.Y, step) }
+    for dy = radius, -radius, -step do
+        local row = {}
+        for dx = -radius, radius, step do
+            local c
+            if dx == 0 and dy == 0 then c = "S" else
+                local z = ground.zAt(pawn, l.X + dx, l.Y + dy, base, 400, 1500)
+                if not z then c = " " else
+                    local d = z - base
+                    c = (math.abs(d) <= 20 and ".") or (d > 100 and "^") or (d < -100 and "v") or (d > 0 and "+") or "-"
+                end
+            end
+            row[#row + 1] = c
+        end
+        lines[#lines + 1] = "|" .. table.concat(row) .. "|"
+    end
+    return table.concat(lines, "\n")
+end
+
+function M.status()
+    if run then return string.format("running %s pass %d move %d/%d", run.phase, run.pass, run.index, #run.order) end
+    return last or "idle"
+end
+
+function M.abort()
+    if run then finish("aborted") end
+    return "ok"
+end
+
+return M

@@ -1,0 +1,155 @@
+<#
+.SYNOPSIS
+    Offline: Sheila's moves from tools\tests\game\char_sheila.ps1's CSVs (cap<N>.csv, one per cap) as a table of
+    heights, distances, speeds and times, one column per cap and pass (docs/findings/char-sheila.md).
+#>
+param([Parameter(Mandatory)] [string] $Dir)
+$ErrorActionPreference = 'Stop'
+$inv = [Globalization.CultureInfo]::InvariantCulture
+
+function Get-Moves([string] $path) {
+    $rows = Import-Csv $path
+    foreach ($r in $rows) {
+        foreach ($k in 't','dt','x','y','z','vx','vy','vz','yaw') { $r.$k = [double]::Parse($r.$k, $inv) }
+        $r.mode = [int]$r.mode
+        $r.pass = [int]$r.pass
+    }
+    return $rows | Group-Object move, pass
+}
+
+function Hs($r) { [math]::Sqrt($r.vx * $r.vx + $r.vy * $r.vy) }
+function Hd($a, $b) { [math]::Sqrt(($a.x - $b.x) * ($a.x - $b.x) + ($a.y - $b.y) * ($a.y - $b.y)) }
+function AngDiff([double] $a, [double] $b) { $d = ($a - $b) % 360; if ($d -gt 180) { $d -= 360 }; if ($d -lt -180) { $d += 360 }; $d }
+
+# Walking (1) after a frame in the air: the landing. Air = any other mode (3 falling).
+function Get-Air($rows) {
+    $first = $null; $land = $null; $peak = $rows[0]
+    foreach ($r in $rows) {
+        if ($null -eq $first -and $r.mode -ne 1) { $first = $r }
+        if ($first -and $null -eq $land -and $r.mode -eq 1 -and $r.t -gt $first.t) { $land = $r }
+        if ($r.z -gt $peak.z) { $peak = $r }
+    }
+    [pscustomobject]@{ Takeoff = $first; Land = $land; Peak = $peak }
+}
+
+function Measure-Move([string] $name, $rows) {
+    $m = [ordered]@{}
+    switch -Regex ($name) {
+        '^(walk|sidestart)$' {
+            $release = if ($name -eq 'walk') { 2.5 } else { 1.5 }
+            $hold = @($rows | Where-Object { $_.t -lt $release })
+            $onset = $hold | Where-Object { (Hd $_ $rows[0]) -gt 0.5 } | Select-Object -First 1
+            $top = ($hold | ForEach-Object { Hs $_ } | Measure-Object -Maximum).Maximum
+            $m['start (s, moved 0.5)'] = if ($onset) { $onset.t } else { $null }
+            foreach ($f in 0.5, 0.9) {
+                $hit = $hold | Where-Object { (Hs $_) -ge $f * 315 } | Select-Object -First 1
+                $m["t to $([int]($f*100))% of 315 (s)"] = if ($hit) { $hit.t } else { $null }
+            }
+            $m['top speed'] = $top
+            if ($onset) {
+                $at = $rows | Where-Object { $_.t -ge $onset.t + 0.5 } | Select-Object -First 1
+                $m['dist first 0.5 s'] = Hd $at $onset
+            }
+            $rel = $rows | Where-Object { $_.t -ge $release } | Select-Object -First 1
+            $end = $rows[-1]
+            $m['dist at release'] = Hd $rel $rows[0]
+            $m['stop distance'] = Hd $end $rel
+            $stopped = $rows | Where-Object { $_.t -gt $release -and (Hs $_) -lt 1 } | Select-Object -First 1
+            $m['stop time (s)'] = if ($stopped) { $stopped.t - $release } else { $null }
+            $m['final speed'] = Hs $end
+            if ($name -eq 'sidestart') {
+                $y0 = $rows[0].yaw
+                $m['yaw turned at 0.3 s'] = [math]::Abs((AngDiff ($rows | Where-Object { $_.t -ge 0.3 } | Select-Object -First 1).yaw $y0))
+                $m['yaw turned at 1.5 s'] = [math]::Abs((AngDiff $rel.yaw $y0))
+            }
+        }
+        '^turn$' {
+            $at = $rows | Where-Object { $_.t -ge 1.5 } | Select-Object -First 1
+            $after = @($rows | Where-Object { $_.t -ge 1.5 -and $_.t -lt 3.0 })
+            $target = [math]::Abs((AngDiff $after[-1].yaw $at.yaw))
+            $m['speed at 1.5 s'] = Hs $at
+            $m['yaw turned by 3.0 s'] = $target
+            foreach ($f in 0.5, 0.9) {
+                $hit = $after | Where-Object { [math]::Abs((AngDiff $_.yaw $at.yaw)) -ge $f * $target } | Select-Object -First 1
+                $m["t to $([int]($f*100))% of turn (s)"] = if ($hit) { $hit.t - 1.5 } else { $null }
+            }
+            $m['min speed in turn'] = ($after | ForEach-Object { Hs $_ } | Measure-Object -Minimum).Minimum
+            $m['dist 1.5-3.0 s'] = Hd $after[-1] $at
+        }
+        '^ex\d+$' {
+            $fall = $rows | Where-Object { $_.mode -ne 1 } | Select-Object -First 1
+            $m['walked before a drop'] = if ($fall) { Hd $fall $rows[0] } else { $null }
+            $m['max horiz moved'] = ($rows | ForEach-Object { Hd $_ $rows[0] } | Measure-Object -Maximum).Maximum
+            $m['lowest z'] = ($rows | Measure-Object z -Minimum).Minimum
+        }
+        '^kick$' {
+            $m['max horiz moved'] = ($rows | ForEach-Object { Hd $_ $rows[0] } | Measure-Object -Maximum).Maximum
+            $m['max z'] = ($rows | Measure-Object z -Maximum).Maximum
+            $m['final moved'] = Hd $rows[-1] $rows[0]
+        }
+        default {
+            $air = Get-Air $rows
+            $base = if ($air.Takeoff) { $air.Takeoff } else { $rows[0] }
+            $m['takeoff (s)'] = if ($air.Takeoff) { $air.Takeoff.t } else { $null }
+            $m['peak height'] = $air.Peak.z
+            $m['peak at (s)'] = $air.Peak.t
+            $m['landed at (s)'] = if ($air.Land) { $air.Land.t } else { $null }
+            $m['air time (s)'] = if ($air.Land -and $air.Takeoff) { $air.Land.t - $air.Takeoff.t } else { $null }
+            $m['max fall speed'] = - ($rows | Measure-Object vz -Minimum).Minimum
+            if ($name -in 'runjump') {
+                $m['jump length'] = if ($air.Land -and $air.Takeoff) { Hd $air.Land $air.Takeoff } else { $null }
+                $m['speed at takeoff'] = if ($air.Takeoff) { Hs $air.Takeoff } else { $null }
+            }
+            if ($name -eq 'double') {
+                # The second press at 0.45 s: the highest point after it, and the rise it added.
+                $p2 = $rows | Where-Object { $_.t -ge 0.45 } | Select-Object -First 1
+                $peak2 = ($rows | Where-Object { $_.t -ge 0.45 } | Measure-Object z -Maximum).Maximum
+                $m['z at 2nd press'] = $p2.z
+                $m['peak after 2nd press'] = $peak2
+            }
+            if ($name -eq 'stomp') {
+                $f = $rows | Where-Object { $_.t -ge 0.45 } | Select-Object -First 1
+                $m['z at F'] = $f.z
+                $m['F to landing (s)'] = if ($air.Land) { $air.Land.t - $f.t } else { $null }
+            }
+            $m['final horiz moved'] = Hd $rows[-1] $rows[0]
+        }
+    }
+    return $m
+}
+
+$files = Get-ChildItem $Dir -Filter 'cap*.csv' | Sort-Object { [int]($_.BaseName -replace '\D', '') }
+$table = [ordered]@{} # move -> metric -> column -> value
+$columns = @()
+foreach ($file in $files) {
+    $cap = $file.BaseName -replace '^cap', ''
+    foreach ($g in Get-Moves $file.FullName) {
+        $rows = @($g.Group)
+        $name = $rows[0].move
+        $col = "$cap/$($rows[0].pass)"
+        if ($columns -notcontains $col) { $columns += $col }
+        $fps = 1 / (($rows | Where-Object { $_.dt -gt 0 } | Measure-Object dt -Average).Average)
+        $metrics = Measure-Move $name $rows
+        $metrics['fps'] = $fps
+        if (-not $table.Contains($name)) { $table[$name] = [ordered]@{} }
+        foreach ($k in $metrics.Keys) {
+            if (-not $table[$name].Contains($k)) { $table[$name][$k] = @{} }
+            $table[$name][$k][$col] = $metrics[$k]
+        }
+    }
+}
+
+$lines = @()
+$lines += '| move | metric | ' + ($columns -join ' | ') + ' |'
+$lines += '|---|---|' + (($columns | ForEach-Object { '---:' }) -join '|') + '|'
+foreach ($move in $table.Keys) {
+    foreach ($metric in $table[$move].Keys) {
+        $cells = foreach ($c in $columns) {
+            $v = $table[$move][$metric][$c]
+            if ($null -eq $v) { '' } else { ([double]$v).ToString('0.###', $inv) }
+        }
+        $lines += "| $move | $metric | " + ($cells -join ' | ') + ' |'
+    }
+}
+$lines | Set-Content -Encoding utf8 (Join-Path $Dir 'moves.md')
+$lines | ForEach-Object { Write-Host $_ }
