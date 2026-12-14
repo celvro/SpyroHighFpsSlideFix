@@ -243,8 +243,11 @@ function A9.profSpot(dist)
         A9.prof = p
     end
     local pl = p:K2_GetActorLocation()
-    local feet = ground.zAt(pawn, pl.X, pl.Y, pl.Z, 50, 400)
-    if not feet then return "no ground under the professor" end
+    local feet = ground.zAt(pawn, pl.X, pl.Y, pl.Z, 50, 400) or ground.zAt(pawn, pl.X, pl.Y, pl.Z, 300, 2000)
+    if not feet then
+        A9.prof = nil -- found again next time, in case this one was stale
+        return string.format("no ground under the professor at %.0f %.0f %.0f", pl.X, pl.Y, pl.Z)
+    end
     local function dry(a)
         local r = math.rad(a)
         local gz

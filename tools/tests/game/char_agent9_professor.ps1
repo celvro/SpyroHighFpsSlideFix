@@ -91,6 +91,8 @@ function Go-Spot {
     for ($try = 0; $try -lt 4; $try++) {
         $r = Invoke-Eval "return A9.profSpot($Distance)" -Timeout 30
         if ($r -match '^at spot') { return $r }
+        # the level's collision may still be streaming in (2026-12-14: no ground under him on a copy): wait and retry
+        if ($r -match '^no ground') { Write-Host "  $r"; Start-Sleep -Seconds 3; continue }
         if ($r -notmatch '^turn (-?[\d.]+)') { return $r }
         $deg = [double]$Matches[1]
         Write-Host "  $r"
