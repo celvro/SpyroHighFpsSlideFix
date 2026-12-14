@@ -46,6 +46,7 @@ local pawnFixes = {
     require("fixes.walking"),
     require("fixes.readjust"),
     require("fixes.jump"),
+    require("fixes.subjump"),
     require("fixes.glide"),
     require("fixes.dust"),
     require("fixes.charge"),

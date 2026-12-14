@@ -7,7 +7,7 @@
 # -Phase moves:   each move in $Moves at each cap in -Caps.
 # The CSVs are copied to build\charbentley\<stamp>\ in this checkout.
 param(
-    [ValidateSet('explore', 'moves', 'diag')] [string] $Phase = 'moves',
+    [ValidateSet('explore', 'moves', 'input')] [string] $Phase = 'moves',
     [string] $Caps = '30,320',
     [string] $Only = '',
     [string] $Setup = ''
@@ -89,28 +89,18 @@ if ($Phase -eq 'explore') {
     Write-Host "csv: $outDir"
     exit 0
 }
-# ---------------------------------------------------------------- diag: which reset leaves W working?
-if ($Phase -eq 'diag') {
-    $startLua0 = "local l = pawn:K2_GetActorLocation(); rawset(_G, 'CHARB_START', {X=l.X, Y=l.Y, Z=l.Z}); return 'start'"
-    Write-Host (Invoke-Eval $startLua0)
-    $reset0 = "local s = rawget(_G, 'CHARB_START'); pawn:K2_SetActorLocation({X=s.X, Y=s.Y, Z=s.Z+5}, false, {}, true); local m = pawn.CharacterMovement; m.Velocity.X = 0; m.Velocity.Y = 0; m.Velocity.Z = 0; return 'reset'"
-    $boxLua = "local d = require('lib.dialogue'); return 'box=' .. tostring(d.open())"
-    Add-Type -Namespace CharB -Name Win -MemberDefinition '[DllImport("user32.dll")] public static extern System.IntPtr GetForegroundWindow(); [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(System.IntPtr h, out uint pid);'
-    function Get-Foreground { $p = 0; [void][CharB.Win]::GetWindowThreadProcessId([CharB.Win]::GetForegroundWindow(), [ref] $p); $pr = Get-Process -Id $p -ErrorAction SilentlyContinue; if ($pr) { "$($pr.Name) $(try { $pr.Path } catch { '' })" } else { "pid $p" } }
+# ---------------------------------------------------------------- input: can a Lua fix read the jump button?
+# fixes/subjump.lua needs the button state at the 30 FPS kick times: the pawn's SP3_Char_FaceD axis, the controller's
+# key state, and the keys PlayerInput maps to that axis, sampled through a held and a tapped jump.
+if ($Phase -eq 'input') {
+    $mapLua = "local m = pc.PlayerInput.AxisMappings; local out = {}; for i = 1, #m do if m[i].AxisName:ToString() == 'SP3_Char_FaceD' then out[#out + 1] = m[i].Key.KeyName:ToString() .. '*' .. tostring(m[i].Scale) end end; return #m .. ' mappings; FaceD: ' .. table.concat(out, ' ')"
+    Write-Host "mappings: $(Invoke-Eval $mapLua)"
     Invoke-P 'cap 30' | Out-Null
-    foreach ($round in 1, 2) {
-        foreach ($how in 'plain', 'reset', 'yaw', 'reset+yaw', 'plain2', 'reset+wait') {
-            if ($how -match 'reset') { Invoke-Eval $reset0 | Out-Null }
-            if ($how -eq 'reset+wait') { Start-Sleep -Seconds 2 }
-            $extra = if ($how -match 'yaw') { 'yaw=-90 wait=1.2 sample=anim' } else { 'wait=1.2 sample=anim' }
-            Write-Host "$round $how $(Invoke-Eval $boxLua) foreground=$(Get-Foreground)"
-            Invoke-Seq "d${round}_$($how -replace '\W', '')" '0:dW,0.8:uW,2:end' $extra
-        }
-    }
+    Invoke-Seq 'in_hold' '0:dSPACE,0.5:uSPACE,1.5:end' 'wait=0.5 sample=input'
+    Invoke-Seq 'in_tap' '0:dSPACE,0.05:uSPACE,1.5:end' 'wait=0.5 sample=input'
     Write-Host "csv: $outDir"
     exit 0
 }
-
 # ---------------------------------------------------------------- moves
 # Every move starts from the same spot, standing, facing the same way: the spot Bentley stood on after the load,
 # put back before each move (a teleport plus zeroed velocity; the diag phase showed it leaves input working). He

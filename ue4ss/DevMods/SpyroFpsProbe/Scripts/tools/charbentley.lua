@@ -79,6 +79,14 @@ cmd.register("charseq", function(ctx, args)
             if not (anim and anim:IsValid()) then anim = pawn.Mesh:GetAnimInstance() end
             return anim.BaseState:ToString() .. "/" .. anim.BaseSubState:ToString()
         end
+    elseif args.sample == "input" then
+        -- what the jump button reads as through the engine: the pawn's SP3_Char_FaceD axis and Space's key state
+        local axis, key = FName("SP3_Char_FaceD"), { KeyName = FName("SpaceBar") }
+        extra = function(pawn)
+            local okA, a = pcall(function() return pawn:GetInputAxisValue(axis) end)
+            local okK, k = pcall(function() return pawn.Controller:IsInputKeyDown(key) end)
+            return string.format("axis=%s key=%s", okA and tostring(a) or "e", okK and tostring(k) or "e")
+        end
     elseif args.sample then
         local chunk, e = load("local pawn, cmc = ...; return " .. args.sample, "=sample", "t", _G)
         if not chunk then return "error", "sample: " .. tostring(e) end
