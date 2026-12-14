@@ -16,13 +16,14 @@
 --   * every frame in the window that rose by more than gravity allows is a native boost: it is taken back from the
 --     velocity, and the height it gained that frame (boost x dt) is taken back with a swept move;
 --   * at the 30 FPS kick times (frame starts (ceil(holdRange.X x 30) + 1 ...) / 30 after the launch frame's start) it
---     adds holdForce if the jump button (the pawn's SP3_Char_FaceD axis) is still down and was not let go since the
+--     adds holdForce if the jump button (any key mapped to SP3_Char_FaceD, through the controller's key state) is still down and was not let go since the
 --     launch, plus the height the kick would have gained since its time. If the axis cannot be read, the native boost
 --     tells instead: held while it runs, and held for kicks after a boost that ran its whole window.
 -- Anything else changing the vertical speed (a ceiling, a double jump, landing) ends the tracking. Nothing is touched
 -- at 30 FPS or lower, or for characters without an enabled Jump ability (Sgt. Byrd's flappy jump has its own fix).
 local config = require("config")
 local util = require("lib.util")
+local log = require("lib.log")
 
 local fix = { name = "sub-character held jump fix", enabled = config.FIX_SUBCHAR_HELD_JUMP }
 
@@ -40,8 +41,9 @@ local VELOCITY = { X = 0, Y = 0, Z = 0 }
 local SPOT = { X = 0, Y = 0, Z = 0 }
 local HIT = {}
 local JUMP_AXIS = "SP3_Char_FaceD" -- the sub-characters' jump button (DefaultInput.ini: SpaceBar, Gamepad_FaceButton_Bottom)
-local jumpAxisName = nil
-local buttonReadable = true -- false once reading the axis failed: then only the native boost tells a release
+local DEFAULT_JUMP_KEYS = { "SpaceBar", "Gamepad_FaceButton_Bottom" }
+local jumpKeys = nil -- FKey tables for the keys mapped to JUMP_AXIS, read once per pawn
+local buttonReadable = true -- false once reading the keys failed: then only the native boost tells a release
 
 -- The pawn's native jump parameters, or false when it has no enabled Jump ability with a hold boost.
 local function readParams(pawn)
@@ -68,7 +70,7 @@ local function checkPawn(pawn)
     if address ~= pawnAddress then
         pawnAddress = address
         params = readParams(pawn)
-        buttonReadable = true
+        buttonReadable, jumpKeys = true, nil
         lastMode, lastVz, j = nil, nil, nil
     end
     return params
@@ -93,14 +95,42 @@ local function finish(pawn)
     j = nil
 end
 
--- The jump button through the pawn's own input binding: true, false, or nil when it cannot be read.
-local function buttonDown(pawn)
-    if not buttonReadable then return nil end
-    local ok, v = pcall(function()
-        jumpAxisName = jumpAxisName or FName(JUMP_AXIS)
-        return pawn:GetInputAxisValue(jumpAxisName)
+-- The keys the player's input maps to the jump axis, as FKey tables for IsInputKeyDown: read from PlayerInput's axis
+-- mappings (so a rebound key counts), or the game's defaults when they cannot be read.
+local function readJumpKeys(pc)
+    local keys = {}
+    pcall(function()
+        pc.PlayerInput.AxisMappings:ForEach(function(_, element)
+            local m = element:get()
+            if m.AxisName:ToString() == JUMP_AXIS and m.Scale > 0 then
+                keys[#keys + 1] = { KeyName = FName(m.Key.KeyName:ToString()) }
+            end
+        end)
     end)
-    if ok and type(v) == "number" then return v > 0.5 end
+    local names = {}
+    for i = 1, #keys do names[i] = keys[i].KeyName:ToString() end
+    local from = "PlayerInput"
+    if #keys == 0 then
+        from = "defaults"
+        for _, name in ipairs(DEFAULT_JUMP_KEYS) do keys[#keys + 1] = { KeyName = FName(name) } names[#names + 1] = name end
+    end
+    log("%s: jump keys from %s: %s", fix.name, from, table.concat(names, ", "))
+    return keys
+end
+
+-- The jump button as the engine's input sees it (the native ability reads the same state): true, false, or nil when
+-- it cannot be read. The pawn's own GetInputAxisValue reads 0 for these characters (measured 2026-12-14), so it
+-- asks the controller for each mapped key.
+local function buttonDown(pc)
+    if not buttonReadable then return nil end
+    local ok, down = pcall(function()
+        jumpKeys = jumpKeys or readJumpKeys(pc)
+        for i = 1, #jumpKeys do
+            if pc:IsInputKeyDown(jumpKeys[i]) then return true end
+        end
+        return false
+    end)
+    if ok then return down end
     buttonReadable = false
     return nil
 end
@@ -149,7 +179,7 @@ function fix.update(ctx)
 
     j.e = j.e + dt
     j.lastDt = dt
-    local down = buttonDown(pawn)
+    local down = buttonDown(ctx.pc)
     if down ~= nil then
         j.button = true
         if not down then j.letGo = true end -- once let go, the boost is over (as the native one is)

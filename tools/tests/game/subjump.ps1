@@ -110,6 +110,9 @@ foreach ($cap in ($Caps -split ',')) {
 }
 Invoke-P 'cap 30' | Out-Null
 Write-Host (Invoke-P 'mode full')
+# the fix's own log lines (which keys it reads the button from, or an error), from UE4SS.log next to the mods folder
+$logLua = "local dir = require('lib.paths').modDir; local f = io.open(dir .. '\\..\\..\\UE4SS.log', 'r'); if not f then return 'no UE4SS.log' end; local out = {}; for l in f:lines() do if l:find('held jump', 1, true) then out[#out + 1] = l end end; f:close(); return table.concat(out, ' || ')"
+Write-Host "fix log: $(Invoke-Eval $logLua)"
 
 # ---------------------------------------------------------------- results
 $rows | Export-Csv -NoTypeInformation (Join-Path $outDir 'apex.csv')

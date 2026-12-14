@@ -11,6 +11,7 @@
 local root = (arg[0]:gsub("[^/\\]+$", "")) .. "../../ue4ss/Mods/HighFpsSlidingAndJumpFix/Scripts/"
 package.path = root .. "?.lua;" .. package.path
 package.preload["config"] = function() return { FIX_SUBCHAR_HELD_JUMP = true } end
+package.preload["lib.log"] = function() return function() end end
 
 FName = function(s) return s end -- UE4SS global
 local fix = require("fixes.subjump")
@@ -40,10 +41,12 @@ local function run(c, fps, hold, useFix, noButton)
         GetAddress = function() return 1 end,
         K2_GetActorLocation = function() return vec(0, 0, state.z) end,
         K2_SetActorLocation = function(_, at) state.z = at.Z end,
-        -- the jump button as the engine reads it at this tick: down until `hold` after the launch frame's start
-        GetInputAxisValue = function()
-            if noButton then error("no binding") end
-            return (state.e or 0) < hold - 1e-9 and 1 or 0
+    }
+    -- the jump key as the engine reads it at this tick: down until `hold` after the launch frame's start
+    local pc = {
+        IsInputKeyDown = function(_, key)
+            if noButton then error("no key state") end
+            return key.KeyName == "SpaceBar" and (state.e or 0) < hold - 1e-9
         end,
     }
     local cmc = setmetatable({}, {
@@ -75,7 +78,7 @@ local function run(c, fps, hold, useFix, noButton)
         end
         state.e = frame and (frame + 1) * dt or nil
         state.vel = vec(0, 0, vz)
-        if useFix then fix.update({ pawn = pawn, cmc = cmc, dt = dt, mode = state.mode, vel = state.vel }) end
+        if useFix then fix.update({ pc = pc, pawn = pawn, cmc = cmc, dt = dt, mode = state.mode, vel = state.vel }) end
         if state.z > peak then peak = state.z end
         if i > 10 and not frame then break end
     end
