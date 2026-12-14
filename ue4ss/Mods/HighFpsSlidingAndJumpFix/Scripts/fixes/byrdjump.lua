@@ -86,10 +86,12 @@ function fix.update(ctx)
         return
     end
 
-    -- the coast frame after a climb's last thrust: gravity on it, as at 30 FPS (the move took vz x dt; the mean
-    -- of vz and the slower speed is what a gravity frame moves at)
+    -- a frame with no thrust and no gravity during a climb: gravity on it, as at 30 FPS (the move took vz x dt; the
+    -- mean of vz and the slower speed is what a gravity frame moves at). It is the coast after the last thrust, or
+    -- (at ~300 FPS, measured) a frame the ability skipped mid-climb, so the climb is not ended here: the next frame
+    -- shows which (gravity ends it below; thrust resumes the profile).
     if (launchT or climbing) and prevVz and math.abs(vz - prevVz) < 1e-3 and vz < LAUNCH_VZ - STEP_TOLERANCE then
-        launchT, climbing = nil, false
+        if launchT then launchT = launchT + dt end
         local slower = vz - FALL_GRAVITY * dt
         VELOCITY.X, VELOCITY.Y, VELOCITY.Z = vel.X, vel.Y, slower
         cmc.Velocity = VELOCITY

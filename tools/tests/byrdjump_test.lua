@@ -40,7 +40,9 @@ local function run(fps, hold, useFix)
                 state.launchFrame = true
             end
         elseif held then
-            vz = math.min(vz + 5, 120)
+            state.thrustFrames = (state.thrustFrames or 0) + 1
+            -- at ~300 FPS the ability skips a thrust frame now and then (measured 2026-12-14): every 9th here
+            if not (fps >= 200 and state.thrustFrames % 9 == 0) then vz = math.min(vz + 5, 120) end
             state.z = state.z + vz * dt -- a thrust frame moves at its new speed (measured)
         elseif state.thrusted and dt < 1 / 30 - 1e-4 then
             -- above 30 FPS the first frame after the last thrust keeps its speed (measured at 120 and 293)
