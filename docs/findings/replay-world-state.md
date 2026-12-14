@@ -145,7 +145,7 @@ Both were measured with `tools/tests/game/ls224_world_facts.ps1`, using `tools/w
 sublevels (list in `onplayerready-handlers.md`). Calling them all blindly started a cinematic
 before (see `docs/probe.md`), so each has to be added to `STARTERS` deliberately, once a replay shows it matters.
 
-## Open: the reset before a recording in Spyro 3 hubs and boss arenas (logged 2026-12-13, not fixed)
+## The reset before a recording in Spyro 3 hubs and boss arenas (logged 2026-12-13, fixed 2026-12-14)
 
 Both were hit by hand at 30 FPS on 2026-12-13 with `REPLAY_RESET_BEFORE_RECORD` (Home →
 `startRecordAfterReset` in `tools/replay.lua`). The main game's `UE4SS.log` covers both, from 18:31:07 to 18:31:54.
@@ -188,3 +188,50 @@ main checkout.
   Either way, a replay of such a take has to start the same way.
 - The full list of boss levels comes from `levels.lua`. Gulp and Buzz takes exist already (`npc-stalls.md`,
   `buzz-charge-run.md`), so check how those were recorded.
+
+**Fixed 2026-12-14 (`lib/levelreset.lua`; tests `lua tools\tests\levelreset_test.lua` and, in game,
+`tools/tests/game/s3_reset_fix.ps1`).**
+
+What the 2026-12-14 fact-finding showed:
+- **LS319:** from the same spot, in a copy whose airship was not active, the reset worked: the sublevels
+  were back in 1.7 s and it recorded a 27.5 s take (`s3_reset_streams.ps1`). No art sublevel unloaded, and
+  no other level loaded.
+- **The hub's two airship controllers** (`BP_AirshipController_C`, trigger sphere radius 100) are in
+  `LS319_Transport`. `BP_AirshipController1` is at (-1813, 731, 242), 190 units from the spot Home was
+  pressed on. `BP_AirshipController2_178` (`Destination` LS326, with the Scorch intro movie) is at
+  (-1114, 805, 203).
+- **The cause in the hand run, most likely:** the clip shows Spyro beside the airship's sparkle, and the game
+  travelled to LS326 during the reload. So the reset set off the airship trip. This was not reproduced:
+  that copy's airship took nobody anywhere.
+- **LS326:** travelling into the arena Spyro already stands in re-enters it in full: the intro cutscene,
+  Bentley's five text boxes, then Zoe and the stand-in `BP_CPS1999_Playable_C` back
+  (`s3_boss_reentry.ps1`).
+
+What changed:
+- **Boss arenas** (`levelreset.BOSS_ARENAS`: the 13 boss levels above, without the LS338 throne room) are
+  reset by travel into the same level and `lib/settle.lua`. The settle is the check behind the `settle`
+  command, moved into a module. It skips the intro and the text boxes the way a player does.
+  - This applies to Home, PgUp and replays alike.
+  - After such a re-entry, the player-ready call, the chest respawn and actorstart's removal of characters
+    "absent at the take's start" are all skipped: the level ran its own start.
+  - The removal is skipped because the first proof run's replay matched characters by instance name.
+    `BP_CPS1999_Playable_C_3` did not match, so it was removed, and Spyro's pawn went with it.
+- **A sublevel reload that ends in another level** aborts the run at once with "the game left X for Y
+  during the reset", instead of "never settled on the start spot".
+- **Home is refused while Spyro overlaps a portal or airship trigger** (`levelreset.transportOverlap`: one
+  `FindAllOf` per transport class, on the key press only).
+
+Proof:
+- **LS326, `20261214_051140_561`:**
+  - Home 15 s into the fight re-entered the arena in 16.4 s (10 skip presses). Scorch, Bentley, Zoe and the
+    stand-in were back, and it recorded `LS326_20261214_060618` (8.5 s).
+  - Its 30 FPS replay re-entered the same way (17.5 s), put 3 of 4 characters where the recording started
+    them, and completed at 30.0 FPS.
+- **LS319, `20261214_051140_662`:**
+  - On `BP_AirshipController1`, `transportOverlap` named `LS319_BalloonPoint`, and Home logged "Spyro is
+    inside LS319_BalloonPoint's trigger ... Not recording" with no reset started.
+  - At the 2026-12-13 spot nothing overlaps, and the reset runs as usual.
+
+Still open: a boss take's fight starts about 16–18 s after the re-entry. The settle's skip presses are 1 s
+apart, so the fight's script may not stand at exactly the same point in every run. Compare the actor
+traces of a longer take before trusting a boss replay to the frame.
