@@ -39,12 +39,13 @@ exit $Code
 '$GameDir = $env:SPYRO_GAME_DIR' | Set-Content (Join-Path $tmp 'legacy\tools\Config.ps1') -Encoding ascii
 
 $n = 0
-function Add-Request([string] $name, [int] $sleep, [int] $code, [switch] $exclusive, [string] $checkout = $repo, [int] $timeout = 60, [switch] $highCap, [string] $vsync, [string] $touch) {
+function Add-Request([string] $name, [int] $sleep, [int] $code, [switch] $exclusive, [string] $checkout = $repo, [int] $timeout = 60, [switch] $highCap, [string] $vsync, [string] $touch, [switch] $main, [int] $priority = -1) {
     $script:n++
     $id = '{0:D3}_{1}' -f $script:n, $name
     [ordered]@{ id = $id; worker = $name; checkout = $checkout; script = $script
         arguments = @('-Name', $name, '-Sleep', "$sleep", '-Code', "$code", '-LogDir', $log) + @(if ($touch) { '-Touch', $touch })
         level = $null; timeout = $timeout; exclusive = [bool] $exclusive; highCap = [bool] $highCap; vsync = $(if ($vsync) { $vsync } else { $null }); created = (Get-Date -Format o)
+        main = [bool] $main; priority = $(if ($priority -ge 0) { $priority } else { $null })
     } | ConvertTo-Json | Set-Content (Join-Path "$gt\queue" "$id.json") -Encoding ascii
 }
 Add-Request 'p1' 5 0
@@ -172,6 +173,25 @@ Check ((Test-Path "$gt\queue\*_exD.json") -and -not (Get-Result 'exD') -and -not
 Check (([regex]::Matches($sl, 'froze the game in slot')).Count -eq ([regex]::Matches($sl, 'thawed the game in slot')).Count) 'stop: nothing left frozen'
 Check (-not (Test-Path "$gt\coordinator.json") -and @(Get-ChildItem "$gt\running" -ErrorAction SilentlyContinue).Count -eq 0) 'stop: heartbeat gone, running\ empty'
 Remove-Item "$gt\queue\*_exD.json", "$gt\stop" -ErrorAction SilentlyContinue
+
+# Head-of-line blocking (2026-12-13): mA and mB must run in main (-Main, priority 300); cX and cY, exclusive at
+# priority 0, may use any slot; oZ is ordinary. While mA holds main, mB waits for it without stopping the scan,
+# so cX and cY load in the copies (never main, which mB needs); mB is still let go before them, and oZ waits for all.
+Add-Request 'mA' 5 0 -exclusive -main -priority 300
+Add-Request 'mB' 2 0 -exclusive -main -priority 300
+Add-Request 'cX' 2 0 -exclusive
+Add-Request 'cY' 2 0 -exclusive
+Add-Request 'oZ' 1 0
+$null = Invoke-Coordinator @('-Once')
+$m = @{}; $mr = @{}; foreach ($k in 'mA', 'mB', 'cX', 'cY', 'oZ') { $m[$k] = Get-Run $k; $mr[$k] = Get-Result $k }
+Check (@($mr.Values | Where-Object { $_.status -eq 'passed' }).Count -eq 5) 'head-of-line: every request passed'
+Check ($m.mA.Slot -eq 'main' -and $m.mB.Slot -eq 'main') 'head-of-line: tests that need main run in main'
+Check ($m.cX.Slot -and $m.cX.Slot -ne 'main' -and $m.cY.Slot -and $m.cY.Slot -ne 'main') 'head-of-line: the others load in copies, leaving main to the ones that need it'
+Check ($mr.cX.started -and $mr.cY.started -and [datetime] $mr.cX.started -lt $m.mA.End -and [datetime] $mr.cY.started -lt $m.mA.End) 'head-of-line: they load while main is busy (the waiting main test does not stop the scan)'
+Check ($m.mB.Start -lt $m.cX.Start -and $m.mB.Start -lt $m.cY.Start) 'head-of-line: the higher-priority main test still goes before them'
+$ex = @($m.mA, $m.mB, $m.cX, $m.cY, $m.oZ)
+Check (-not ($ex | Where-Object { $x = $_; $ex | Where-Object { $_ -ne $x -and (Test-Overlap $_ $x) } })) 'head-of-line: no two scripts overlap'
+Check ($m.oZ.Start -ge (@($m.mA, $m.mB, $m.cX, $m.cY | ForEach-Object End | Sort-Object -Descending)[0])) 'head-of-line: the ordinary request waits for them all'
 
 # Vsync and the player's settings (fifth run): a request without a vsync field (an older checkout's) and one asking
 # for 'off' get vsync off, one asking for 'on' gets it on, all recorded; a test that writes the settings file fails

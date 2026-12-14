@@ -37,7 +37,10 @@
     in the main slot alone: the queue waits for every slot to finish, the copies' games are closed, and no
     other test starts until it is done. A request from a checkout whose tools predate game copies (its
     Config.ps1 has no Get-GameProcesses, so its Restart-Game.ps1 would close every copy's game too) is run
-    the same way. The queue is served in order: a waiting exclusive request holds back the ones behind it.
+    the same way. The queue is served in order: a waiting exclusive request holds back the ordinary ones
+    behind it. In frozen batch mode (the default with copies, -PreloadMax) exclusive requests instead load ahead
+    in free slots, wait frozen and run one at a time, highest priority first; one that can't load yet (it needs
+    main and main is busy) keeps its place while exclusive requests behind it load in the copies.
 
     High-cap requests (Request-GameTest.ps1 -HighCap: a high framerate, but not frame-time precision) run
     in the main slot while the copies keep running ordinary tests; at most -HighCapSlots at once (default 1).
@@ -473,7 +476,8 @@ if ($existing -and $existing.pid -ne $PID) { throw "Another coordinator is runni
 # processes are suspended (a loaded exclusive test waiting, or an idle game while an exclusive test runs).
 function New-Slot([string] $name, [string] $dir) {
     [pscustomobject]@{ name = $name; gameDir = $dir; proc = $null; request = $null; runningFile = $null; started = $null
-        deployed = $null; gameOpen = $true; phase = 'idle'; preload = $false; frozen = $false; frozenPids = @(); goAt = $null; readyAt = $null; order = 0 }
+        deployed = $null; gameOpen = $true; phase = 'idle'; preload = $false; frozen = $false; frozenPids = @(); goAt = $null; readyAt = $null; order = 0
+        priority = 0 }
 }
 
 # Slots: the game this was started for (the install, or SPYRO_GAME_DIR), then each copy.
@@ -575,7 +579,7 @@ function Close-SlotGame($slot) {
     $slot.gameOpen = $false
 }
 
-function Start-SlotRequest($slot, $file, $request, [switch] $Preload) {
+function Start-SlotRequest($slot, $file, $request, [switch] $Preload, [int] $Priority = 0) {
     $runningFile = Join-Path (Get-GameTestPath 'running') $file.Name
     try { Move-Item -LiteralPath $file.FullName $runningFile -ErrorAction Stop } catch { return $false }
     # The child reads the request from here, with any exclusive mark the coordinator added.
@@ -584,6 +588,7 @@ function Start-SlotRequest($slot, $file, $request, [switch] $Preload) {
     $script:startOrder++
     $slot.request = $request; $slot.runningFile = $runningFile; $slot.started = Get-Date; $slot.gameOpen = $true
     $slot.preload = [bool] $Preload; $slot.phase = if ($Preload) { 'preparing' } else { 'running' }; $slot.goAt = $null; $slot.order = $script:startOrder
+    $slot.priority = $Priority
     Update-Heartbeat
     $saved = $env:SPYRO_GAME_DIR
     $env:SPYRO_GAME_DIR = $slot.gameDir
@@ -597,6 +602,20 @@ function Start-SlotRequest($slot, $file, $request, [switch] $Preload) {
     } finally { $env:SPYRO_GAME_DIR = $saved }
     Log "test $($request.id) -> slot $($slot.name)$(if ($request.exclusive) { ' (exclusive)' } elseif ($request.highCap) { ' (high cap)' })$(if ($Preload) { ', loading ahead' })"
     return $true
+}
+
+# A test loaded ahead but never let go goes back to the queue unrun, its game thawed (stopping, or waiting frozen
+# past -MaxPreloadWait, e.g. behind a long run of higher-priority tests).
+function Undo-SlotPreload($slot, [string] $why) {
+    Log "${why}: test $($slot.request.id) in slot $($slot.name) goes back to the queue"
+    & taskkill.exe /T /F /PID $slot.proc.Id | Out-Null
+    $null = $slot.proc.WaitForExit(10000)
+    Resume-SlotGame $slot
+    foreach ($x in "$($slot.runningFile).ready", "$($slot.runningFile).go") { Remove-Item -LiteralPath $x -ErrorAction SilentlyContinue }
+    Move-Item -LiteralPath $slot.runningFile (Join-Path (Get-GameTestPath 'queue') (Split-Path $slot.runningFile -Leaf)) -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath (Join-Path (Get-GameTestPath 'done') $slot.request.id) -Recurse -Force -ErrorAction SilentlyContinue
+    $slot.proc = $null; $slot.request = $null; $slot.runningFile = $null; $slot.started = $null
+    $slot.phase = 'idle'; $slot.preload = $false; $slot.goAt = $null; $slot.priority = 0
 }
 
 # A finished child: its result, the bad-in-a-row count, the slot freed.
@@ -619,7 +638,7 @@ function Complete-Slot($slot) {
     Resume-SlotGame $slot   # a child that died while its game was frozen
     foreach ($x in $slot.runningFile, "$($slot.runningFile).ready", "$($slot.runningFile).go") { Remove-Item -LiteralPath $x -ErrorAction SilentlyContinue }
     $slot.proc = $null; $slot.request = $null; $slot.runningFile = $null; $slot.started = $null
-    $slot.phase = 'idle'; $slot.preload = $false; $slot.goAt = $null
+    $slot.phase = 'idle'; $slot.preload = $false; $slot.goAt = $null; $slot.priority = 0
     # Idle games frozen for an exclusive test are thawed when it ends (Invoke-Probe may talk to an idle slot);
     # the next exclusive test freezes them again.
     if ($wasExclusive) { foreach ($s in $slots) { if (-not $s.proc -and $s.frozen) { Resume-SlotGame $s } } }
@@ -668,6 +687,7 @@ try {
             $from = if ($slot.goAt) { $slot.goAt } elseif ($slot.phase -eq 'ready') { $slot.readyAt } else { $slot.started }
             $limit = switch ($slot.phase) { 'preparing' { $ChildGrace } 'ready' { $MaxPreloadWait } default { (Get-TestTimeout $slot.request) + $ChildGrace } }
             if (((Get-Date) - $from).TotalSeconds -gt $limit) {
+                if ($slot.phase -eq 'ready') { Undo-SlotPreload $slot "slot $($slot.name) waited frozen over $limit s"; Update-Heartbeat; continue }
                 Log "slot $($slot.name): test $($slot.request.id) still $($slot.phase) after $limit s; stopping it"
                 & taskkill.exe /T /F /PID $slot.proc.Id | Out-Null
                 $null = $slot.proc.WaitForExit(10000)
@@ -679,53 +699,42 @@ try {
         $paused = Test-Path (Get-GameTestPath 'pause')
         if ($stopping) {
             # Tests loaded ahead but not started go back to the queue (a later coordinator runs them).
-            foreach ($slot in @($slots | Where-Object { $_.proc -and $_.phase -in 'preparing', 'ready' })) {
-                Log "stopping: test $($slot.request.id) in slot $($slot.name) goes back to the queue"
-                & taskkill.exe /T /F /PID $slot.proc.Id | Out-Null
-                $null = $slot.proc.WaitForExit(10000)
-                Resume-SlotGame $slot
-                foreach ($x in "$($slot.runningFile).ready", "$($slot.runningFile).go") { Remove-Item -LiteralPath $x -ErrorAction SilentlyContinue }
-                Move-Item -LiteralPath $slot.runningFile (Join-Path (Get-GameTestPath 'queue') (Split-Path $slot.runningFile -Leaf)) -Force -ErrorAction SilentlyContinue
-                Remove-Item -LiteralPath (Join-Path (Get-GameTestPath 'done') $slot.request.id) -Recurse -Force -ErrorAction SilentlyContinue
-                $slot.proc = $null; $slot.request = $null; $slot.runningFile = $null; $slot.started = $null
-                $slot.phase = 'idle'; $slot.preload = $false; $slot.goAt = $null
-            }
+            foreach ($slot in @($slots | Where-Object { $_.proc -and $_.phase -in 'preparing', 'ready' })) { Undo-SlotPreload $slot 'stopping' }
             Update-Heartbeat
             $busy = @($slots | Where-Object { $_.proc })
             if (-not $busy.Count) { break }
             Start-Sleep -Seconds $Poll; continue
         }
 
-        # The queue in serving order. An exclusive request at the head waits for every slot and holds back
-        # everything behind it. A high-cap request runs only in a high-cap slot (main, or the first
+        # The queue in serving order. An exclusive request from a checkout that predates copies waits for every
+        # slot and holds back everything behind it. A high-cap request runs only in a high-cap slot (main, or the first
         # -HighCapSlots), one per such slot; while it waits for one, ordinary requests behind it still start
         # in free copies, but none takes a high-cap slot from it. Ordinary requests take a copy before main,
         # so main is usually free when a high-cap request comes.
         # Frozen batch mode (docs/multicopy.md): an exclusive request loads ahead in a slot of its own while
         # other tests run, is frozen once loaded, and is let go only when nothing else is loading or running:
-        # the oldest loaded one is thawed and runs alone, every other game frozen or closed. So loads overlap,
-        # scripts never do.
+        # the loaded one highest in the queue (priority, then the order it started loading) is thawed and runs
+        # alone, every other game frozen or closed. So loads overlap, scripts never do.
+        # No head-of-line blocking: an exclusive request that can't load yet (it needs main and main is busy, or
+        # the free slots are ones it can't use) keeps its place but doesn't stop the scan, so exclusive requests
+        # behind it load ahead in slots it can't use. Main is left to tests that need it while one is queued.
+        # The scan comes before the let-go: when a test ends, a higher-priority exclusive request starts loading
+        # first and is let go before a lower one that was already waiting loaded (letting that one go at once
+        # would make the higher one wait a whole test).
         $exclusiveRunning = @($busy | Where-Object { $_.request.exclusive -and $_.phase -eq 'running' }).Count -gt 0
-        if (-not $exclusiveRunning) {
-            $waiting = @($busy | Where-Object { $_.phase -eq 'ready' } | Sort-Object order)
-            $others = @($busy | Where-Object { $_.phase -eq 'preparing' -or ($_.phase -eq 'running' -and -not $_.request.exclusive) })
-            if ($waiting.Count -and -not $others.Count) {
-                $go = $waiting[0]
-                foreach ($s in $slots) { if ($s -ne $go -and -not $s.proc -and $s.gameOpen) { Suspend-SlotGame $s } }
-                Resume-SlotGame $go
-                $go.phase = 'running'; $go.goAt = Get-Date
-                [IO.File]::WriteAllText("$($go.runningFile).go", (Get-Date -Format o))
-                Log ("test {0} in slot {1}: thawed after waiting {2:N0} s, runs alone" -f $go.request.id, $go.name, ($go.goAt - $go.readyAt).TotalSeconds)
-                Update-Heartbeat
-                $exclusiveRunning = $true
-            }
-        }
         if (-not $paused -and -not $exclusiveRunning) {
             # While a loaded-ahead exclusive request waits, nothing ordinary starts (it would hold it back).
             $holdOrdinary = @($slots | Where-Object { $_.proc -and $_.preload }).Count -gt 0
             $hcSlots = @($slots | Select-Object -First ([Math]::Max(1, $HighCapSlots)))
             $reserved = $false   # a high-cap request ahead is waiting for a high-cap slot
-            foreach ($q in Get-GameTestQueue) {
+            $queue = @(Get-GameTestQueue)
+            # An exclusive request that must run in main is queued: other exclusive requests load in copies.
+            $mainWanted = @($queue | Where-Object { $_.Request -and $_.Request.exclusive -and (Test-NeedsMain $_.Request) }).Count -gt 0
+            # A loaded test waits for every load in progress, so only a higher-priority load may start beside it,
+            # unless an ordinary or high-cap test is running: the loaded one waits for that anyway.
+            $readyTop = @($slots | Where-Object { $_.proc -and $_.phase -eq 'ready' } | ForEach-Object { $_.priority } | Sort-Object -Descending) | Select-Object -First 1
+            if (@($slots | Where-Object { $_.proc -and $_.phase -eq 'running' -and -not $_.request.exclusive }).Count) { $readyTop = $null }
+            foreach ($q in $queue) {
                 $next = $q.File
                 $request = $null
                 try { $request = Get-Content -LiteralPath $next.FullName -Raw | ConvertFrom-Json } catch { }
@@ -737,14 +746,18 @@ try {
                 }
                 $busyNow = @($slots | Where-Object { $_.proc })
                 if ($request.exclusive -and $slots.Count -gt 1 -and $copyAware -and $PreloadMax -gt 0) {
-                    # Load it ahead in a free slot (main for tests that need it, else main first, then copies);
-                    # requests behind it may only load ahead too.
+                    # Load it ahead in a free slot (main for tests that need it; else main first, then copies, or
+                    # copies only while a test that needs main is queued); requests behind it may only load ahead too.
                     $holdOrdinary = $true
                     if (@($busyNow | Where-Object { $_.preload }).Count -ge $PreloadMax) { break }
-                    $free = @(if (Test-NeedsMain $request) { $slots[0] | Where-Object { -not $_.proc } } else { $slots | Where-Object { -not $_.proc } })
-                    if (-not $free.Count) { break }
+                    if ($null -ne $readyTop -and $q.Priority -le $readyTop) { break }   # the queue is sorted: the rest are no higher
+                    $free = @(if (Test-NeedsMain $request) { $slots[0] | Where-Object { -not $_.proc } }
+                        else { $slots | Where-Object { -not $_.proc -and -not ($mainWanted -and $_ -eq $slots[0]) } })
+                    # None it can use: it keeps its place (the scan starts at the head, so it gets the next such slot),
+                    # and requests behind it may take slots it can't use.
+                    if (-not $free.Count) { continue }
                     $restored = $false
-                    $null = Start-SlotRequest $free[0] $next $request -Preload
+                    $null = Start-SlotRequest $free[0] $next $request -Preload -Priority $q.Priority
                     continue
                 }
                 if ($holdOrdinary) { break }
@@ -769,6 +782,20 @@ try {
                 if (-not $free -and -not $slots[0].proc -and -not $reserved) { $free = $slots[0] }
                 if ($free) { $restored = $false; $null = Start-SlotRequest $free $next $request }
                 break
+            }
+        }
+        if (-not $exclusiveRunning) {
+            $busy = @($slots | Where-Object { $_.proc })
+            $waiting = @($busy | Where-Object { $_.phase -eq 'ready' } | Sort-Object @{ Expression = 'priority'; Descending = $true }, @{ Expression = 'order'; Descending = $false })
+            $others = @($busy | Where-Object { $_.phase -eq 'preparing' -or ($_.phase -eq 'running' -and -not $_.request.exclusive) })
+            if ($waiting.Count -and -not $others.Count) {
+                $go = $waiting[0]
+                foreach ($s in $slots) { if ($s -ne $go -and -not $s.proc -and $s.gameOpen) { Suspend-SlotGame $s } }
+                Resume-SlotGame $go
+                $go.phase = 'running'; $go.goAt = Get-Date
+                [IO.File]::WriteAllText("$($go.runningFile).go", (Get-Date -Format o))
+                Log ("test {0} in slot {1}: thawed after waiting {2:N0} s, runs alone" -f $go.request.id, $go.name, ($go.goAt - $go.readyAt).TotalSeconds)
+                Update-Heartbeat
             }
         }
 
