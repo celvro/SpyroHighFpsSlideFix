@@ -1,6 +1,6 @@
 -- Offline check of fixes/byrdjump.lua against a model of Byrd's native flappy jump (docs/findings/char-byrd.md):
 -- the launch frame sets vz to 120 less a frame of gravity at 743.4/s, each later frame with Space held adds 5
--- (no gravity) up to 120, and a released frame loses 238.9/s. Moves as measured: the launch frame at the mean of
+-- (no gravity) up to 120, above 30 FPS the first frame after the last thrust keeps its speed, and later frames lose 238.9/s. Moves as measured: the launch frame at the mean of
 -- 120 and its end speed, a thrust frame at its new speed, a gravity frame at the mean of old and new. Prints the tap
 -- and hold peaks at 30, 120 and 320 FPS with the fix off and on; exits non-zero when a fixed peak is more than
 -- 2% from 30 FPS's. Run: lua tools\tests\byrdjump_test.lua
@@ -42,6 +42,9 @@ local function run(fps, hold, useFix)
         elseif held then
             vz = math.min(vz + 5, 120)
             state.z = state.z + vz * dt -- a thrust frame moves at its new speed (measured)
+        elseif state.thrusted and dt < 1 / 30 - 1e-4 then
+            -- above 30 FPS the first frame after the last thrust keeps its speed (measured at 120 and 293)
+            state.z = state.z + vz * dt
         else
             local old = vz
             vz = vz - 238.9 * dt
@@ -50,6 +53,7 @@ local function run(fps, hold, useFix)
         if state.mode == 3 then
             if state.z <= 0 and vz < 0 then state.z, state.mode, vz = 0, 1, 0 end
         end
+        state.thrusted = state.mode == 3 and held
         state.launchFrame = nil
         state.vel = vec(0, 0, vz)
         if useFix then

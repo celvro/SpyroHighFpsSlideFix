@@ -21,6 +21,10 @@
 -- Where the speed is lowered, the height that frame gained beyond it is taken back with a swept move, so the
 -- path matches 30 FPS and not only the speed. Nothing is touched at 30 FPS, once the climb is at the cap, or
 -- when Byrd is falling.
+--
+-- Letting go also differs: above 30 FPS the frame after the last thrust frame keeps its speed (no thrust, no
+-- gravity yet; 105.22 twice at 120, 105.84 twice at 293), while at 30 FPS gravity starts on that frame. On a
+-- 0.1 s tap that coast frame alone is ~vz x dt higher (+2% at 120). The fix applies the climb's gravity on it.
 local config = require("config")
 local util = require("lib.util")
 
@@ -33,6 +37,7 @@ local LAUNCH_GRAVITY = 743.4   -- the launch frame's loss, per second (120 - 95.
 local LAUNCH_FLOOR = 95.218     -- where the launch frame ends at 30 FPS, and the ramp starts from
 local RAMP_STEP = 5            -- vz gained per frame while Space is held (measured; m_thrustParams[3])
 local RAMP_RATE = RAMP_STEP * util.REFERENCE_FPS -- the same at 30 FPS, per second
+local FALL_GRAVITY = 238.9     -- the climb's gravity once Space is let go (7.963 per 1/30 s frame, measured)
 local STEP_TOLERANCE = 0.05
 local REF_DT = util.REFERENCE_DT
 
@@ -78,6 +83,20 @@ function fix.update(ctx)
     lastMode, lastVz = mode, vz
     if not util.aboveReferenceFps(dt) or mode ~= util.MOVE_FALLING then
         launchT, climbing = nil, false
+        return
+    end
+
+    -- the coast frame after a climb's last thrust: gravity on it, as at 30 FPS (the move took vz x dt; the mean
+    -- of vz and the slower speed is what a gravity frame moves at)
+    if (launchT or climbing) and prevVz and math.abs(vz - prevVz) < 1e-3 and vz < LAUNCH_VZ - STEP_TOLERANCE then
+        launchT, climbing = nil, false
+        local slower = vz - FALL_GRAVITY * dt
+        VELOCITY.X, VELOCITY.Y, VELOCITY.Z = vel.X, vel.Y, slower
+        cmc.Velocity = VELOCITY
+        local at = pawn:K2_GetActorLocation()
+        SPOT.X, SPOT.Y, SPOT.Z = at.X, at.Y, at.Z - (vz - slower) * dt * 0.5
+        pawn:K2_SetActorLocation(SPOT, true, util.clearHit(HIT), false)
+        lastVz = slower
         return
     end
 
