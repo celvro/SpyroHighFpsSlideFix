@@ -143,6 +143,10 @@
     { "name": "subchar-melee", "fix": "submelee.lua (FIX_SUBCHAR_MELEE)", "doc": "docs/findings/char-sheila.md", "switch": "FIX_SUBCHAR_MELEE",
       "script": "tools/tests/game/char_sheila.ps1", "level": "LS306", "scriptArgs": { "Only": "walkkick3", "Passes": 3, "Regression": true },
       "what": "Sheila walks off from rest and kicks (Left Shift) at 0.4 s, three times per cap; the kick holds her at 0.65 x 315 = 204.75 while it lasts.",
-      "why": "kick 0.700 s at 30 (four phases rounded up to whole frames), 0.650 at 120 and 320 unfixed; kickLength fails beyond a frame of that cap plus 0.001 s from the 30 FPS run. The braking frame at its end: 1/30 s of braking at 30 (204.4 -> 105.6), 1/320 s at 320 (-> 196.0); kickEndDist, the distance in the 0.2 s from that frame, 31.97 at 30, unfixed +16.0 at 120 and +20.0 at 320, fixed -0.37 and -0.78; fails beyond 2.5 units" }
+      "why": "kick 0.700 s at 30 (four phases rounded up to whole frames), 0.650 at 120 and 320 unfixed; kickLength fails beyond a frame of that cap plus 0.001 s from the 30 FPS run. The braking frame at its end: 1/30 s of braking at 30 (204.4 -> 105.6), 1/320 s at 320 (-> 196.0); kickEndDist, the distance in the 0.2 s from that frame, 31.97 at 30, unfixed +16.0 at 120 and +20.0 at 320, fixed -0.37 and -0.78; fails beyond 2.5 units" },
+    { "name": "byrd-jump", "fix": "byrdjump.lua (FIX_BYRD_JUMP_RAMP)", "doc": "docs/findings/char-byrd.md", "switch": "FIX_BYRD_JUMP_RAMP",
+      "script": "tools/tests/game/char_byrd_jump.ps1", "level": "LS315", "caps": [30, 120, 320], "scriptArgs": { "Regression": true },
+      "what": "a script, not a take (replays do not drive Spyro 3 sub-characters): Sgt. Byrd taps Space twice for 0.1 s and holds it 1 s with real keys, at 30, 120 and 320; passes when each rise at 120 and 320 is within 2% of 30 FPS",
+      "why": "tap rise 33.60 at 30, 42.12 unfixed at 293 FPS (+25%); see char-byrd.md for the fixed numbers" }
   ]
 }

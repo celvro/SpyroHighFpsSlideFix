@@ -478,6 +478,7 @@ The game thread's `SleepEx(0)` spin comes from exe RVA 0x17122e4–0x1712312, wh
 
 - **Smoothing makes no difference beyond the drift between windows.** An earlier run had also switched the player's `FrameRateLimit` (0 and 320, applied without saving), vsync and `bUseFixedFrameRate`: 278–309 FPS, the same noise.
 - **The game's frame really is ~3.2–3.6 ms here.** `GameUserSettings.ini` was checked byte for byte after each run: unchanged.
+- **Near the cap, `t.MaxFPS 320` paces under its value** (2026-12-14: LS315 as Sgt. Byrd at his home spot, main alone, `mode replay actors=off`, vsync off). Measured 323.7 FPS uncapped and 316.1 at cap 320 (PresentMon 308). A test run logging a CSV row per frame reached 311, and 305–314 while jumping. So a cap-320 run in a level whose own ceiling is about 320 lands at about 305–316 for reasons that are not a bug (`docs/findings/char-byrd.md`).
 
 ### Vsync: what it costs, and tests now run with it off
 

@@ -53,6 +53,7 @@ local pawnFixes = {
     require("fixes.sp3gun"),
     require("fixes.sparxshot"),
     require("fixes.submelee"),
+    require("fixes.byrdjump"),
     camera.centering,
     camera.switch,
 }

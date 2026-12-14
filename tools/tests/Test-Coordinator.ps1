@@ -26,7 +26,7 @@ function Check([bool] $ok, [string] $what) {
 # The test script every request runs: records start/end and the environment the coordinator gave it.
 $script = Join-Path $tmp 'job.ps1'
 @'
-param([string] $Name, [int] $Sleep, [int] $Code, [string] $LogDir, [string] $Touch)
+param([string] $Name, [int] $Sleep, [int] $Code, [string] $LogDir, [string] $Touch, [switch] $Clip)
 $start = Get-Date
 # -Touch: write the player's settings file, as a test must never do.
 if ($Touch) { [IO.File]::WriteAllText($Touch, ([IO.File]::ReadAllText($Touch) -replace 'bUseVSync=True', 'bUseVSync=False')) }
@@ -39,12 +39,12 @@ exit $Code
 '$GameDir = $env:SPYRO_GAME_DIR' | Set-Content (Join-Path $tmp 'legacy\tools\Config.ps1') -Encoding ascii
 
 $n = 0
-function Add-Request([string] $name, [int] $sleep, [int] $code, [switch] $exclusive, [string] $checkout = $repo, [int] $timeout = 60, [switch] $highCap, [string] $vsync, [string] $touch, [switch] $main, [int] $priority = -1, [int] $ageMinutes = -1) {
+function Add-Request([string] $name, [int] $sleep, [int] $code, [switch] $exclusive, [string] $checkout = $repo, [int] $timeout = 60, [switch] $highCap, [string] $vsync, [string] $touch, [switch] $main, [int] $priority = -1, [int] $ageMinutes = -1, [switch] $clip) {
     $script:n++
     # -ageMinutes: a real-style id (queue time first) that many minutes old, so the request ages; plain ids don't.
     $id = if ($ageMinutes -ge 0) { '{0:yyyyMMdd_HHmmss}_{1:D3}_{2}' -f (Get-Date).AddMinutes(-$ageMinutes), $script:n, $name } else { '{0:D3}_{1}' -f $script:n, $name }
     [ordered]@{ id = $id; worker = $name; checkout = $checkout; script = $script
-        arguments = @('-Name', $name, '-Sleep', "$sleep", '-Code', "$code", '-LogDir', $log) + @(if ($touch) { '-Touch', $touch })
+        arguments = @('-Name', $name, '-Sleep', "$sleep", '-Code', "$code", '-LogDir', $log) + @(if ($touch) { '-Touch', $touch }) + @(if ($clip) { '-Clip' })
         level = $null; timeout = $timeout; exclusive = [bool] $exclusive; highCap = [bool] $highCap; vsync = $(if ($vsync) { $vsync } else { $null }); created = (Get-Date -Format o)
         main = [bool] $main; priority = $(if ($priority -ge 0) { $priority } else { $null })
     } | ConvertTo-Json | Set-Content (Join-Path "$gt\queue" "$id.json") -Encoding ascii
@@ -262,6 +262,20 @@ $closeAt = [array]::FindIndex([string[]]$vout, [Predicate[string]]{ param($l) $l
 $startAt = [array]::FindIndex([string[]]$vout, [Predicate[string]]{ param($l) $l -match 'videoV.*->' })
 Check ($closeAt -ge 0 -and $startAt -gt $closeAt) "video: the copies' games are closed before it starts (close line $closeAt, start line $startAt)"
 Check ($v.vxB.Start -ge $v.videoV.End) 'video: the exclusive request behind it waits for it'
+
+# A script's own -Clip switch (char_byrd_jump.ps1 -Clip, 2026-12-14) records video too: an ordinary request with it
+# runs alone in main like a video_clip.ps1 one. Its name avoids 'video', so only the switch can match.
+Add-Request 'kipA' 2 0 -clip
+Add-Request 'koB' 2 0
+Add-Request 'koC' 2 0
+$env:SPYRO_GAMETEST_DIR = $gt
+try {
+    $null = @(& powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'tools\Coordinate-GameTests.ps1') `
+        -DryRun -Once -Poll 1 -Copies 'a,b' -CopiesRoot $copies -GameProcess 'NoSuchProcessForTest' | ForEach-Object { "$_" })
+} finally { Remove-Item Env:\SPYRO_GAMETEST_DIR }
+$k = @{}; foreach ($kn in 'kipA', 'koB', 'koC') { $k[$kn] = Get-Run $kn }
+Check ((Get-Result 'kipA').slot -eq 'main') "clip switch: a -Clip request runs in main (slot: $((Get-Result 'kipA').slot))"
+Check (-not ($k.Keys | Where-Object { $_ -ne 'kipA' -and $k[$_] } | Where-Object { Test-Overlap $k[$_] $k.kipA })) 'clip switch: nothing runs beside it'
 
 # Vsync, shadows and the player's settings (fifth run): a request without a vsync field (an older checkout's) and one
 # asking for 'off' get vsync off, one asking for 'on' gets it on, all recorded; every one gets shadows off; a test

@@ -123,6 +123,9 @@ Fixes (numbers were recorded in game at 30 FPS and at 144 FPS, before and after 
     Time between shots, fire held:  30 FPS 0.167 s  |  ~300 FPS before 0.125 s  |  after 0.166 s
     Sweeper shots in 1.5 s:  30 FPS 44  |  ~150 FPS before 176  |  after 45
 
+- Sgt. Byrd (Spyro 3): at high FPS a short tap of jump flaps him about 25% higher than at 30 FPS.
+    Height of a quick tap:  30 FPS 33.6  |  290-306 FPS before 42.1-42.3  |  after 33.3-33.6
+
 - Idle animation while running (Artisans gem thief, and any other NPC or enemy): at high FPS a character
   can start running away in its idle animation and keep it for the rest of the level, because the speed
   its animation reads stops being a number. The fix puts the character's real speed back, which the game
