@@ -183,3 +183,12 @@ ankle gap swing 19.4 running against 0.0 talking. Still pose.
 
 **Cap 320, hold** (`20261214_045001_518`, main game alone, vsync off, no OBS: **268.0 FPS mean**): box at 1.64 s, W
 held 3 s into the talk, speed 0, ankle gap swing 22.1 running against 0.0 talking. Still pose.
+
+Why that run reached 268, not 320: LS333's own ceiling, standing at its start with the probe in `mode off` and no
+cap, is **301 FPS**, game-thread bound (level ranking, `docs/findings/frame-rate-ceiling.md`). This run had the probe in
+`mode replay actors=off` plus this test's per-frame recorder, and by phase it reached 239 walking in (7 frames over
+8 ms), 269 talking and 278 after the talk. The walk-in hitches were the test's own text-box check (a `FindAllOf
+("UI_Dialogue_C")` once a second while no box was up, a whole object-array walk). The check now takes the box from
+`NotifyOnNewObject`, and the probe runs in `mode off` (the recorder is its own game-thread loop, so it still
+records); the vsync-on run is the first with both. The still pose does not depend on the framerate reached: the same
+0.0 swing at 30, 220 and 268.

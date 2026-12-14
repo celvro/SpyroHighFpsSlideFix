@@ -131,7 +131,9 @@ foreach ($cap in ($Caps -split ',')) {
         # anything left open from the last run
         for ($i = 0; $i -lt 6 -and (Invoke-Eval 'return A9.talking()') -eq 'true'; $i++) { Tap $ENTER; Start-Sleep -Milliseconds 800 }
         & $probe "cap $cap" -Timeout 20 | Out-Null
-        Write-Host (& $probe "mode replay actors=off" -Timeout 20 2>&1 | Out-String).Trim()
+        # mode off: the lightest (the level ranking in frame-rate-ceiling.md used it); the recorder in char_agent9.lua runs on
+        # its own game-thread loop, so it still records (2026-12-14: in mode replay actors=off the 320 run reached 268)
+        Write-Host (& $probe "mode off" -Timeout 20 2>&1 | Out-String).Trim()
         Write-Host "  $(Go-Spot)"
         Start-Sleep -Seconds 2
         $placed = Go-Spot

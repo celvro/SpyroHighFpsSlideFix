@@ -120,29 +120,31 @@ end
 -- Is a conversation's text box up? Only when A9.watchTalk is set (the professor test): the box is looked up
 -- with FindAllOf, a whole object-array walk, at most once a second until found, then the widget is reused
 -- while it stays valid (CLAUDE.md: never poll a lookup that can miss).
+-- Each new text box is reported by NotifyOnNewObject (registered once per load of this file); talking() only
+-- reads the newest one. 2026-12-14: a FindAllOf("UI_Dialogue_C") once a second while no box was up walked the whole
+-- object array (~10 ms) and cost the cap-320 walk-in 7 frames over 8 ms.
+if not A9.boxWatched then
+    A9.boxWatched = true
+    pcall(NotifyOnNewObject, "/UserInterface/MenuScreens/UI_Dialogue.UI_Dialogue_C", function(box)
+        A9.box = box
+    end)
+end
+
 function A9.talking()
     if not A9.watchTalk then return false end
-    local box = A9.box
-    if box and box:IsValid() then
-        local ok, yes = pcall(function() return box.closed ~= true and box:IsVisible() == true end)
-        if ok and yes then return true end
-    end
-    -- the cached box is gone or hidden: a new conversation can open a new box, so look again (at most once a
-    -- second; 2026-12-14: caching a closed box hid every later conversation)
-    A9.box = nil
-    local clock = os.clock()
-    if A9.boxSearched and clock - A9.boxSearched < 1 then return false end
-    A9.boxSearched = clock
-    for _, b in ipairs(FindAllOf("UI_Dialogue_C") or {}) do
-        local ok, yes = pcall(function()
-            return b:IsValid() and not b:GetFName():ToString():match("^Default__") and b.closed ~= true and b:IsVisible() == true
-        end)
-        if ok and yes then
-            A9.box = b
-            return true
+    if not A9.boxLooked then
+        -- once: a box made before this file was loaded
+        A9.boxLooked = true
+        for _, b in ipairs(FindAllOf("UI_Dialogue_C") or {}) do
+            pcall(function()
+                if b:IsValid() and not b:GetFName():ToString():match("^Default__") then A9.box = b end
+            end)
         end
     end
-    return false
+    local box = A9.box
+    if not (box and box:IsValid()) then return false end
+    local ok, yes = pcall(function() return box.closed ~= true and box:IsVisible() == true end)
+    return ok and yes
 end
 
 -- Every visible user widget's class, once (called by the professor test when no text box was seen).
