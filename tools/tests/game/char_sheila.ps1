@@ -11,7 +11,12 @@
     standstill, real keys, one CSV row per frame. The CSVs are copied to build\chartest\<stamp>\ and
     tools\tests\game\char_sheila_measure.ps1 prints the comparison.
 #>
-param([string] $Caps = '30,320', [int] $Passes = 2, [string] $Only = '', [double] $Yaw = 0, [double] $Dx = 0, [double] $Dy = -150, [double] $Dz = 15, [switch] $Map, [string] $Out = '')
+param([string] $Caps = '30,320', [int] $Passes = 2, [string] $Only = '', [double] $Yaw = 0, [double] $Dx = 0, [double] $Dy = -150, [double] $Dz = 15, [switch] $Map, [string] $Out = '', [switch] $Regression,
+      [Alias('Video')] [switch] $Clip, [string] $ClipLabel = '')
+# -Regression: the measure's REGRESSION lines (kick length, walkkick3) go to the output for tools\Test-Regressions.ps1
+# (entry subchar-melee: -Only walkkick3 -Passes 3 -Regression); everything else goes to the host.
+# -Video (-Clip): an OBS clip of each cap's moves (tools\Record-Clip.ps1 -Start/-Stop); queue -Exclusive -Main, since
+# OBS cannot tell game copies apart (the coordinator closes them for a test with "video" in its arguments).
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path
 $probe = Join-Path $root 'tools\Invoke-Probe.ps1'
@@ -96,6 +101,7 @@ foreach ($cap in ($Caps -split ',')) {
     Write-Host "== cap $cap"
     Write-Host (Invoke-P "cap $cap")
     Start-Sleep -Seconds 1
+    if ($Clip) { & (Join-Path $root 'tools\Record-Clip.ps1') -Start -Out "sheila_cap$cap.mp4" -Label "Sheila cap $cap $ClipLabel" | Out-Host }
     Write-Host (Set-GameFocus)
     $start = Invoke-Eval "return require('tools.chartest_sheila').start({ cap = $cap, passes = $Passes, yaw = $Yaw, dx = $Dx, dy = $Dy, dz = $Dz, mouse = '$mouse'$onlyLua })"
     Write-Host $start
@@ -112,6 +118,7 @@ foreach ($cap in ($Caps -split ',')) {
         if ($st -match 'fps=(\d+)') { $fps += [int]$Matches[1] }
         if ($status -notmatch 'running') { break }
     }
+    if ($Clip) { & (Join-Path $root 'tools\Record-Clip.ps1') -Stop | Out-Host }
     Write-Host "status: $status"
     if ($fps.Count) { Write-Host ("fps samples: " + ($fps -join ' ')) }
     if ($status -match 'running') { Invoke-Eval "return require('tools.chartest_sheila').abort()" | Out-Null }
@@ -124,5 +131,6 @@ foreach ($cap in ($Caps -split ',')) {
 Invoke-P 'cap 30' | Out-Null
 Write-Host (Invoke-P 'mode full')
 Write-Host "CSVs in $Out"
-& (Join-Path $root 'tools\tests\game\char_sheila_measure.ps1') -Dir $Out
+& (Join-Path $root 'tools\tests\game\char_sheila_measure.ps1') -Dir $Out -Regression:$Regression |
+    ForEach-Object { if ("$_" -like 'REGRESSION *') { Write-Output "$_" } else { Write-Host "$_" } }
 exit 0

@@ -3,7 +3,9 @@
     Offline: Sheila's moves from tools\tests\game\char_sheila.ps1's CSVs (cap<N>.csv, one per cap) as a table of
     heights, distances, speeds and times, one column per cap and pass (docs/findings/char-sheila.md).
 #>
-param([Parameter(Mandatory)] [string] $Dir)
+param([Parameter(Mandatory)] [string] $Dir, [switch] $Regression)
+# -Regression: also one "REGRESSION <cap> kickLength <diff> <limit> PASS|FAIL|ERROR <note>" line per cap for the kick
+# (walkkick3) against the 30 FPS run, for tools\Test-Regressions.ps1's script entry subchar-melee.
 $ErrorActionPreference = 'Stop'
 $inv = [Globalization.CultureInfo]::InvariantCulture
 
@@ -22,6 +24,20 @@ function Get-Moves([string] $path) {
 function Hs($r) { [math]::Sqrt($r.vx * $r.vx + $r.vy * $r.vy) }
 function Hd($a, $b) { [math]::Sqrt(($a.x - $b.x) * ($a.x - $b.x) + ($a.y - $b.y) * ($a.y - $b.y)) }
 function AngDiff([double] $a, [double] $b) { $d = ($a - $b) % 360; if ($d -gt 180) { $d -= 360 }; if ($d -lt -180) { $d += 360 }; $d }
+
+# The kick of a walkkick*3 move (kicked at 0.4 s while walking): from the first frame her speed drops to the first
+# frame, at least 0.2 s later, that it rises past 205 off the kick's 0.65 x 315 = 204.75. $null when either is missing.
+function Get-Kick($rows) {
+    $start = $null; $prev = $null
+    foreach ($r in $rows) {
+        if ($r.t -lt 0.4) { continue }
+        $s = Hs $r
+        if (-not $start) { if ($null -ne $prev -and $s -lt $prev - 1) { $start = $r } }
+        elseif ($r.t -gt $start.t + 0.2 -and $s -gt 205) { return @{ start = $start.t; end = $r.t; length = $r.t - $start.t } }
+        $prev = $s
+    }
+    return $null
+}
 
 # Walking (1) after a frame in the air: the landing. Air = any other mode (3 falling).
 function Get-Air($rows) {
@@ -85,18 +101,11 @@ function Measure-Move([string] $name, $rows) {
             $m['lowest z'] = ($rows | Measure-Object z -Minimum).Minimum
         }
         '^walkkick.*3$' {
-            # Kicked at 0.45 s: the kick runs from the frame her speed drops to the frame it rises off 0.65 x 315 = 204.75.
-            $after = @($rows | Where-Object { $_.t -ge 0.45 })
-            $start = $null; $end = $null
-            for ($i = 1; $i -lt $after.Count; $i++) {
-                $s = Hs $after[$i]
-                if (-not $start) { if ($s -lt (Hs $after[$i - 1]) - 0.5) { $start = $after[$i] } }
-                elseif ($s -gt 205.5) { $end = $after[$i]; break }
-            }
-            $m['kick from (s)'] = if ($start) { $start.t } else { $null }
-            $m['kick to (s)'] = if ($end) { $end.t } else { $null }
-            $m['kick length (s)'] = if ($start -and $end) { $end.t - $start.t } else { $null }
-            $m['min speed in kick'] = if ($start -and $end) { ($after | Where-Object { $_.t -ge $start.t -and $_.t -lt $end.t } | ForEach-Object { Hs $_ } | Measure-Object -Minimum).Minimum } else { $null }
+            # Kicked at 0.4 s: Get-Kick
+            $k = Get-Kick $rows
+            $m['kick from (s)'] = if ($k) { $k.start } else { $null }
+            $m['kick to (s)'] = if ($k) { $k.end } else { $null }
+            $m['kick length (s)'] = if ($k) { $k.length } else { $null }
         }
         '^walkkick.*2$' {
             # Kicked at 0.5 s: the kick holds her at 0.65 x 315 = 204.75 while it lasts.
@@ -217,3 +226,29 @@ foreach ($move in $table.Keys) {
 }
 $lines | Set-Content -Encoding utf8 (Join-Path $Dir 'moves.md')
 $lines | ForEach-Object { Write-Host $_ }
+
+if ($Regression) {
+    # Every pass of walkkick3 at each cap, the mean against the 30 FPS run's: within a frame at that cap plus 0.001 s (0.0041 at 320, 0.0093 at 120;
+    # unfixed, 0.050 s short at 120 and 320).
+    $caps = @{}
+    foreach ($f in Get-ChildItem $Dir -Filter 'cap*.csv') {
+        $cap = [int]($f.BaseName -replace '^cap', '')
+        $rows = @(Import-Csv $f.FullName | Where-Object { $_.move -eq 'walkkick3' })
+        foreach ($r in $rows) { foreach ($k in 't', 'dt', 'vx', 'vy') { $r.$k = [double]::Parse($r.$k, $inv) } }
+        $lengths = @($rows | Group-Object pass | ForEach-Object { Get-Kick $_.Group } | Where-Object { $_ } | ForEach-Object { $_.length })
+        $dts = @($rows | Where-Object { $_.dt -gt 0 } | ForEach-Object { $_.dt })
+        $caps[$cap] = @{ lengths = $lengths; fps = $(if ($dts.Count) { $dts.Count / ($dts | Measure-Object -Sum).Sum } else { 0 }) }
+    }
+    if (-not $caps.ContainsKey(30) -or -not $caps[30].lengths.Count) { Write-Output 'REGRESSION - kickLength - - ERROR no kick in a 30 FPS run'; return }
+    $ref = ($caps[30].lengths | Measure-Object -Average).Average
+    foreach ($cap in ($caps.Keys | Where-Object { $_ -ne 30 } | Sort-Object)) {
+        $c = $caps[$cap]
+        if (-not $c.lengths.Count) { Write-Output "REGRESSION $cap kickLength - - ERROR no kick found"; continue }
+        $mean = ($c.lengths | Measure-Object -Average).Average
+        $d = $mean - $ref
+        $limit = 1 / $cap + 0.001
+        $ok = if ([math]::Abs($d) -le $limit) { 'PASS' } else { 'FAIL' }
+        Write-Output ('REGRESSION {0} kickLength {1} {2} {3} kick {4} s vs {5} at 30 ({6} kicks); run at {7:F0} FPS' -f $cap,
+            $d.ToString('+0.0000;-0.0000', $inv), ('+-' + $limit.ToString('0.0000', $inv)), $ok, $mean.ToString('0.000', $inv), $ref.ToString('0.000', $inv), $c.lengths.Count, $c.fps)
+    }
+}
