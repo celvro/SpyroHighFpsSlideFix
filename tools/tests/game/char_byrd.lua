@@ -180,10 +180,9 @@ end
 cmd.register("byrd-run", function(ctx, args)
     if not B.home then return "error", "byrd-home first" end
     local tag, len = "run", LENGTH
-    for _, a in ipairs(args) do
-        tag = a:match("^tag=(.+)$") or tag
-        len = tonumber(a:match("^len=([%d.]+)$") or "") or len
-    end
+    -- lib/cmd.lua hands key=value tokens over as named fields (args.tag), not as list entries
+    tag = args.tag or tag
+    len = tonumber(args.len or "") or len
     local statics = UEHelpers.GetGameplayStatics()
     local stamp = os.date("%Y%m%d_%H%M%S")
     local mainPath = string.format("%s\\byrd_%s_%s.csv", paths.modDir, tag, stamp)
@@ -195,11 +194,19 @@ cmd.register("byrd-run", function(ctx, args)
     rk:write("t,id,born,x,y,z\n")
     local s = { phase = "place", t = 0, still = 0, frames = 0 }
     local h = B.home
+    -- the follow camera feeds the control rotation back each frame, so it is turned too (as tools/replay.lua
+    -- does); SetControlRotation alone left a cap-320 run facing where the previous run ended
+    local cameraFailed = false
+    local function face(pawn, pc)
+        pc:SetControlRotation({ Pitch = h.cpitch, Yaw = h.cyaw, Roll = 0 })
+        if cameraFailed then return end
+        if not pcall(function() pawn.FollowCamera:SetCameraPitchYaw(h.cpitch, h.cyaw) end) then cameraFailed = true end
+    end
     local function place(pawn, pc)
         setKeys({})
         pawn:K2_TeleportTo({ X = h.x, Y = h.y, Z = h.z }, { Pitch = 0, Yaw = h.yaw, Roll = 0 })
         pawn.CharacterMovement.Velocity = { X = 0, Y = 0, Z = 0 }
-        pc:SetControlRotation({ Pitch = h.cpitch, Yaw = h.cyaw, Roll = 0 })
+        face(pawn, pc)
     end
     if not keysStart() then return "error", "no key helper" end
     place(ctx.pawn, ctx.pc)
@@ -215,12 +222,19 @@ cmd.register("byrd-run", function(ctx, args)
             -- out facing the other way (2026-12-14: cap 320 started at yaw 86.6 instead of -105)
             local yawOff = math.abs(((pawn:K2_GetActorRotation().Yaw - h.yaw + 180) % 360) - 180)
             if yawOff > 0.5 then pawn:K2_SetActorRotation({ Pitch = 0, Yaw = h.yaw, Roll = 0 }, false) end
-            pc:SetControlRotation({ Pitch = h.cpitch, Yaw = h.cyaw, Roll = 0 })
+            face(pawn, pc)
             if yawOff <= 0.5 and speed < 1 and cmc.MovementMode == 1 then s.still = s.still + dt else s.still = 0 end
             s.t = s.t + dt
             -- Byrd may rest in a mode other than walking: after 4 s, still is enough
             if s.t > 4 and yawOff <= 0.5 and speed < 1 and cmc.MovementMode ~= 1 then s.still = s.still + dt end
             setKeys({})
+            if s.t > 20 then
+                main:close()
+                rk:close()
+                return "error", string.format("Byrd never settled: yaw %.1f (home %.1f) ctrl %.1f mode %d/%d speed %.1f camera %s",
+                    pawn:K2_GetActorRotation().Yaw, h.yaw, pc:GetControlRotation().Yaw, cmc.MovementMode,
+                    cmc.CustomMovementMode, speed, cameraFailed and "failed" or "ok")
+            end
             if s.t > 12 and not keysReady() then
                 main:close()
                 rk:close()
@@ -229,7 +243,7 @@ cmd.register("byrd-run", function(ctx, args)
             if s.still >= PLACE_SETTLE and keysReady() then
                 s.placeMode = string.format("%d/%d yaw=%.1f", cmc.MovementMode, cmc.CustomMovementMode,
                     pawn:K2_GetActorRotation().Yaw)
-                pc:SetControlRotation({ Pitch = h.cpitch, Yaw = h.cyaw, Roll = 0 })
+                face(pawn, pc)
                 s.phase, s.t = "play", 0
                 s.flights = 0
                 -- the actors already in the pool (one walk of the object array, before timing starts)
