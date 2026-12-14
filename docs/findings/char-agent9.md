@@ -192,3 +192,23 @@ cap, is **301 FPS**, game-thread bound (level ranking, `docs/findings/frame-rate
 `NotifyOnNewObject`, and the probe runs in `mode off` (the recorder is its own game-thread loop, so it still
 records); the vsync-on run is the first with both. The still pose does not depend on the framerate reached: the same
 0.0 swing at 30, 220 and 268.
+
+**Cap 320, release, vsync on** (`20261214_045001_694`, main game alone, probe `mode off`, the text box from
+`NotifyOnNewObject`: **290.2 FPS mean**, against LS333's 301 standing ceiling): box 1.31 s after W, speed 0, ankle gap
+swing **22.5 running** (9.3..31.8, 239 frames over 200 speed) against **0.1 talking** (17.6..17.7). Still pose.
+
+### Professor report: not reproduced
+
+| run | cap (reached) | vsync | W | running swing | talking swing |
+|---|---|---|---|---|---|
+| `035240_189` | 30 | on | release | 19.4 | 0.0 |
+| `045001_608` | 30 | off | hold 3 s | 19.4 | 0.0 |
+| `045001_368` (clip) | 320 (220, OBS) | off | release | 22.1 | 0.0 |
+| `045001_518` | 320 (268) | off | hold 3 s | 22.1 | 0.0 |
+| `045001_694` | 320 (290) | on | release | 22.5 | 0.1 |
+
+In every case the conversation starts on approach about 100 units from the Professor, Agent 9 stops within a frame,
+turns to him and stands in a still pose for the whole talk, at 30 and at 220-290 FPS, vsync on and off, W let go or
+held. The report's conditions must differ: the first meeting as the level opens, coming in from a jump or a charge,
+another of the Professor's spots (he teleports between several), or a later conversation in the quest. Those need a
+hand take or the player's own description of what they were doing.

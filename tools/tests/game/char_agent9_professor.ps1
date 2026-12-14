@@ -204,10 +204,11 @@ foreach ($f in Get-ChildItem $outDir -Filter 'a9_prof_*.csv' | Sort-Object Name)
         # the pose: how far the foot-bone gap swings (max - min) while talking against the 0.5 s of running before
         # it; a run cycle playing on while he stands would keep the running swing
         $tt = $talkRows[0].t
-        $runRows = @($rows | Where-Object { $_.t -ge $tt - 1.5 -and $_.t -lt $tt - 1.0 -and $_.feet -ge 0 })
+        # every frame before the box where he moves faster than 200 (the box can open within 1.3 s of W, 2026-12-14)
+        $runRows = @($rows | Where-Object { $_.t -lt $tt -and $_.hs -gt 200 -and $_.feet -ge 0 })
         $talkFeet = @($talkRows | Where-Object { $_.t -ge $tt + 0.5 -and $_.feet -ge 0 })
         $swing = { param($r) if ($r.Count) { $m = $r | Measure-Object feet -Minimum -Maximum; '{0:F1} ({1:F1}..{2:F1})' -f ($m.Maximum - $m.Minimum), $m.Minimum, $m.Maximum } else { 'n/a' } }
-        Write-Host ("  foot gap swing: running 1.5-1.0 s before the box {0}; talking from 0.5 s in {1}" -f (& $swing $runRows), (& $swing $talkFeet))
+        Write-Host ("  foot gap swing: running (speed over 200, before the box) {0}; talking from 0.5 s in {1}" -f (& $swing $runRows), (& $swing $talkFeet))
         $last = $talkRows[-1]
         Write-Host ("  last talking row: speed {0:F1} BaseInput {1:F3},{2:F3} state {3}/{4}" -f $last.hs, $last.bx, $last.by, $last.bstate, $last.bsub)
     } else { Write-Host '  never saw the text box' }
