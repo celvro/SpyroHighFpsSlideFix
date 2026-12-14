@@ -285,7 +285,7 @@ measures.nan = function(_, args)
         if finite(speed) then
             return "done", string.format("value=%.3f s until Speed was a number again (%.1f), %s", st.t, speed, name(thief))
         end
-        if st.t > limit then return "error", string.format("Speed still not a number after %.1f s (no heal)", limit) end
+        if st.t > limit then return "done", string.format("value=%.3f s: Speed still not a number (no heal), %s", st.t, name(thief)) end
         return nil
     end
 end

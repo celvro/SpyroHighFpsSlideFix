@@ -129,6 +129,11 @@ starts and stops each take, and the script copies it into `tools\takes\` and lis
 | `buzz` | LS308 | Home just before the fight, ~40 s of it, dodging | `FIX_BUZZ_CHARGE_RUN`, `FIX_SHEILA_BUZZ_WALK` |
 | `fire-dragon` | LS322 | Home just before the fight, start it, watch a dragon ~15 s | `FIX_DRAGON_SEGMENTS` |
 
+Parked (`needsTake` holds the reason; the probe spec stays in the entry, so removing the line turns it back on):
+`sand-blocks` (travel into LS305 never gave Spyro control, 3 tries), `readjust-walk` (the scripted head bash
+missed the rock at 320 FPS walking up, and slid 77 units off it dropped from above at 30) and `camera` (with
+`FIX_STUCK_CAMERA` off it read 33.5 at 320 FPS, the same as with it on, so it cannot fail).
+
 Not coverable yet: `balloon-camera` (the ride starts from a FreeLook conversation, which replays never send,
 and ends in a level transition) and the mouse half of `charge-turn` (a replay writes the stored right stick the
 mouse fix computes, so it bypasses the fix).
@@ -163,3 +168,43 @@ mouse fix computes, so it bypasses the fix).
 | `20261212_231052_364_regressions-final2` | all on | **all 5 PASS**, exit 0, 317 s: tub 4.2, step-up 459 / 14.8, braking 14.1, jump-height 0.04, rams −0.013 s |
 
 Known flakiness: the replay reset's dialogue restart (`lib/playerready.lua`) failed once in four LS213 runs. Re-run an ERROR before believing it.
+
+## Proven (2026-12-13: 16 entries, split over the game copies)
+
+Fix-on, 30 FPS as ordinary requests and 320 FPS as `-Exclusive` ones (the `-Caps` split above). Every runnable
+entry passes:
+
+| entry | 30 FPS (harness or value) | 320 FPS | limit |
+|---|---|---|---|
+| braking | 0.0 | 9.6 | <= 20 |
+| jump-height | 1.1 | 0.04 | |
+| rams | 0.3 | t90 -0.016 s | |
+| tub | 0.1 | 4.1 | <= 30 |
+| step-up | 0.2 | min 459, 14.5 at 3.0 s | >= 200, <= 25 |
+| walking-acceleration | 0.5 | 2.8 | <= 15 (to 3.9 s) |
+| glide | 4.1 | 12.2 | <= 16 |
+| charge-turn | 2.5 (to 4.0 s) | 12.2 | <= 20 |
+| charge-dust | 30 per s | ratio 1.0 | 0.7-1.4 |
+| flame-lines | 23.2 | ratio 9.8 | >= 3 |
+| druid | 0.24986 | 0.2499 | <= 0.25 |
+| barrel-spin | 299.9 deg/s | 299.9 | 240-360 |
+| roof-laser | 0.300 s | ratio 1.0 | 0.6-1.6 |
+| nan-anim-speed | 0.067 s | 0.088 | <= 1.0 |
+| gulp | 433.8 | 346.5 | >= 170 |
+
+**Fix-off** (a second worktree with the switches off, 320 FPS against the stored 30 FPS runs): every entry
+with a switch FAILs. walking-acceleration 196.9 over the take, 24-39 units before 4 s (`FIX_WALKING_ACCELERATION`);
+glide 20.7 (`FIX_GLIDE_START`, `FIX_GLIDE_DISTANCE`); charge-turn 42.2 (`FIX_CHARGE_TURN_SLIP`); charge-dust ratio
+8.2 (`FIX_CHARGE_DUST`); flame-lines ratio 1 (`FIX_FLAME_MUZZLE_LINES`); druid 0.2509 (`FIX_DRUID_ENERGIZE`);
+barrel-spin 2736 deg/s (`FIX_BARREL_SPIN`); roof-laser ratio 0.11 (`FIX_ROOF_LASER`); nan-anim-speed 2.0 s, never
+healed (`FIX_NAN_ANIM_SPEED`); gulp 40 (`FIX_NPC_WALK`). tub, rams and step-up were shown on 2026-12-12; braking and
+jump-height have no switch. camera PASSED with its fix off and is parked.
+
+**Time.** 30 FPS half: 20 requests over 5 games in 1104 s of wall clock (1854 s of game time, requeues and the
+crashed ones included). 320 FPS half: 1057 s of exclusive game time (~45-170 s per entry, each with its game
+restart), spread over 48 min between other sessions' requests. A clean run of the whole suite is therefore
+~18 min of exclusive time plus ~6-10 min on the copies.
+
+Incidents: two travel crashes at `Spyro-Win64-Shipping.exe+0x115F48B` (step-up and walking-acceleration, both
+passed when requeued); a sideways walk-off take drifted 89.6 units at 320 FPS from the unfixed 8-way turn snap
+(replaced by a straight-ahead take); the straight take meets an obstacle at ~4 s, so it is judged to 3.9 s.

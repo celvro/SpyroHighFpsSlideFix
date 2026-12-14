@@ -66,11 +66,11 @@
       "fix": "walking.lua (FIX_WALKING_ACCELERATION)",
       "doc": "docs/findings/sliding-walking.md",
       "switch": "FIX_WALKING_ACCELERATION",
-      "harness": { "until": 7.5, "max": 5 },
+      "harness": { "until": 3.9, "max": 5, "why": "at ~4.0 s the 50% walk meets something on the path that throws Spyro back (mode Falling) at every cap; the runs part after it" },
       "take": "LS102_20261213_000102",
       "what": "hand-written (tools/New-ReplayTake.ps1): walk-offs from a standstill straight ahead at 30%, 50% and 25% stick, then a charge from rest; no turns, since a turn from rest at low stick hits the unfixed 8-way snap (a sideways take drifted 89.6 units at 320 FPS from it, 2026-12-13)",
       "checks": [
-        { "kind": "spyroMaxGap", "to": 7.5, "max": 20, "why": "PROVISIONAL; walk-offs only (the closing charge from 7.0 s leaves the 30 FPS recording at 7.9 s). At 320 FPS a 30% walk-off from rest rounds to zero far from the origin (stuck from ~140 FPS at 30% stick); charge t400 0.40 s at 30 and fixed (sliding-walking.md)" }
+        { "kind": "spyroMaxGap", "to": 3.9, "max": 15, "why": "the 30% walk-off and the 50% start, before the obstacle at 4.0 s. 2026-12-13 at 320 FPS: fixed within ~5 units, unfixed 24-39 (196.9 over the whole take). At 320 FPS a 30% walk-off from rest rounds to zero far from the origin (stuck from ~140 FPS at 30% stick); charge t400 0.40 s at 30 and fixed (sliding-walking.md)" }
       ]
     },
     {
@@ -81,7 +81,7 @@
       "take": "LS102_20261213_000201",
       "what": "hand-written: jump held 0.2 s walking forward, released one frame-pair, jump pressed again during the glide wait and held to the ground",
       "checks": [
-        { "kind": "spyroMaxGap", "max": 10, "why": "PROVISIONAL. Glide starts +0.333 s / +67.99 at 30, +0.303 s / +62.89 at 320 unfixed, +0.334 / +66.23 fixed; distance off by up to 1% unfixed (jump-glide.md)" }
+        { "kind": "spyroMaxGap", "max": 16, "why": "2026-12-13 at 320 FPS: 12.2 fixed, 20.7 with FIX_GLIDE_START and FIX_GLIDE_DISTANCE off (a narrow margin: re-measure if it flips). Glide starts +0.333 s / +67.99 at 30, +0.303 s / +62.89 at 320 unfixed, +0.334 / +66.23 fixed; distance off by up to 1% unfixed (jump-glide.md)" }
       ]
     },
     {
@@ -180,6 +180,7 @@
       "fix": "camera.lua (FIX_STUCK_CAMERA; centering and its switch are not judged separately)",
       "doc": "docs/findings/charge-turn-camera.md",
       "switch": "FIX_STUCK_CAMERA",
+      "needsTake": "Not a test yet: with FIX_STUCK_CAMERA off this measure read 33.5 at 320 FPS, the same as with it on (33.6; 37.4 at 30), so the charge-only take with a held 33 deg gap does not get the camera stuck the way camrepro does (~82 deg unfixed). Needs camrepro's own start (its preset camera state) in the measure before it can fail.",
       "probe": { "measure": "camera", "args": "take=LS102_20261213_000401 gap=33 rate=130.8 secs=3", "timeout": 300 },
       "what": "camrepro's cold 33 deg preset inside a replay of a charge-only take with the camera free: Spyro held 33 deg right of the camera until the charge starts, then turned right at full-lock rate for 3 s",
       "checks": [
