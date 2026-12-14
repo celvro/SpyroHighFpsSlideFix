@@ -13,7 +13,7 @@ function Probe([string] $line, [int] $timeout = 30, [switch] $Async) {
     Write-Host ("> {0}  [{1}]`n  {2}" -f $line, $code, $text.Trim())
     return @{ Code = $code; Text = $text.Trim() }
 }
-function Measure([string] $label) {
+function Get-ByrdFps([string] $label) {
     $lines = @(& $measure -Seconds $Seconds -Label "byrdfps_$label" | ForEach-Object { "$_" })
     $lines | ForEach-Object { Write-Host "  $_" }
     $game = $lines | Where-Object { $_ -match 'game frames \(probe\): ([\d.,]+) FPS' } | Select-Object -First 1
@@ -34,17 +34,17 @@ try {
     Probe 'mode replay actors=off' | Out-Null
     Probe 'cap 0' | Out-Null
     Start-Sleep 2
-    $rows += Measure 'still_uncapped'
+    $rows += Get-ByrdFps 'still_uncapped'
     Probe 'cap 320' | Out-Null
     Start-Sleep 2
-    $rows += Measure 'still_cap320'
+    $rows += Get-ByrdFps 'still_cap320'
     Probe "byrd-run sched=idle tag=fpsidle len=$($Seconds + 4)" 10 -Async | Out-Null
     Start-Sleep 2
-    $rows += Measure 'run_idle_cap320'
+    $rows += Get-ByrdFps 'run_idle_cap320'
     Start-Sleep 4
     Probe 'byrd-home' | Out-Null
     Probe 'byrd-run sched=jump tag=fpsjump' 10 -Async | Out-Null
-    $rows += Measure 'run_jump_cap320'
+    $rows += Get-ByrdFps 'run_jump_cap320'
     Start-Sleep 2
 } finally {
     Probe 'cap 30' | Out-Null
