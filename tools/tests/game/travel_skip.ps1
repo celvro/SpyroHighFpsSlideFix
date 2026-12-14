@@ -2,10 +2,11 @@
 # travel now skips with Space while there is no pawn (tools/quicksave.lua updateTravelIntro). Before the skip the way
 # into Zephyr was a fixed 32.5 s and into Summer Forest 8.8 s (docs/ini-tweaks.md). Prints each travel's time and the
 # probe's travel lines (arrival, skip presses, whether a pawn existed during the cutscene).
-param([string[]] $Levels = @('LS213', 'LS202', 'LS201'))
+param([string[]] $Levels = @('LS213', 'LS202', 'LS201'), [string] $Mode = '')
 $probe = "$PSScriptRoot\..\..\Invoke-Probe.ps1"
 . "$PSScriptRoot\..\..\Config.ps1"
 $bad = 0
+if ($Mode) { & $probe $Mode -Quiet | Out-Null; Write-Output "probe: $Mode" }
 foreach ($l in $Levels) {
     $sw = [Diagnostics.Stopwatch]::StartNew()
     $r = (@(& $probe "travel $l" -Timeout 120 2>&1 | ForEach-Object { "$_" }) -join ' ')
