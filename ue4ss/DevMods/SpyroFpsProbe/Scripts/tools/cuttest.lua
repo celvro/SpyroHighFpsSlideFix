@@ -1,7 +1,8 @@
 -- command channel: `eval return require('tools.cuttest').apply('<cut>')` and `.revert('<cut>')`, for
 -- tools/tests/game/cut_test.ps1. Each cut is an upper bound on what a cosmetic-only change could save, measured
 -- by switching it on and off in the running game; none of them is meant to ship as is:
---   skel       every skeletal mesh but the player's ticks its pose only while rendered (MeshComponentUpdateFlag 2)
+--   skel       off-screen skeletal meshes but the player's tick only their montages (MeshComponentUpdateFlag 2,
+--              OnlyTickMontagesWhenNotRendered; 0 is AlwaysTickPoseAndRefreshBones, 1 AlwaysTickPose, 3 OnlyTickPoseWhenRendered)
 --   particles  particle systems whose owner was not rendered in the last 0.2 s stop ticking
 --   ak         Wwise components stop ticking (they move sounds with their owner)
 -- apply() remembers each object's old value and revert() puts it back (objects freed in between are skipped).
@@ -101,7 +102,18 @@ function cuttest.apply(name)
     local list = {}
     cut.apply(list)
     saved[name] = list
-    return string.format("%s: %d changed", name, #list)
+    -- Which owner classes it changed, most first (the run's log keeps the whole list).
+    local byClass, order = {}, {}
+    for _, e in ipairs(list) do
+        local owner = try(function() return e[1]:GetOwner() end)
+        local cls = valid(owner) and try(function() return owner:GetClass():GetFName():ToString() end) or "?"
+        if not byClass[cls] then byClass[cls] = 0; order[#order + 1] = cls end
+        byClass[cls] = byClass[cls] + 1
+    end
+    table.sort(order, function(a, b) return byClass[a] > byClass[b] end)
+    local parts = {}
+    for _, cls in ipairs(order) do parts[#parts + 1] = string.format("%s x%d", cls, byClass[cls]) end
+    return string.format("%s: %d changed (%s)", name, #list, table.concat(parts, ", "))
 end
 
 function cuttest.revert(name)

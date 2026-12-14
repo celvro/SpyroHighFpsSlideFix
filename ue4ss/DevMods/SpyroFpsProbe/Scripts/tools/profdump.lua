@@ -9,7 +9,7 @@
 --   census(path)  what ticks in the level: one line per actor and per actor component, tab-separated:
 --                 kind, class, owner's class, tick enabled, tick interval, then for skeletal meshes the
 --                 update flag (MeshComponentUpdateFlag: 0 always tick pose and refresh bones, 1 always tick
---                 pose, 2 only when rendered), update rate optimizations (URO) and whether the owner was
+--                 pose, 2 only montages when not rendered, 3 only when rendered), update rate optimizations (URO) and whether the owner was
 --                 rendered in the last 0.2 s; for particle systems, active, rendered and the template.
 --                 Returns counts as text.
 local profdump = {}
