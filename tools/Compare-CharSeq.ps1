@@ -58,6 +58,27 @@ function Get-Metrics($rows) {
         $m.stopDist = [math]::Sqrt(($end.x - $rel.x) * ($end.x - $rel.x) + ($end.y - $rel.y) * ($end.y - $rel.y))
         $m.speedAtRelease = & $speed $rel
     }
+    # The same without the input latency: a key reaches the movement 3 frames after it is sent at 30 FPS (0.100 s)
+    # and ~5 at 320 (~0.017 s), so the times above all shift by ~0.08 s and the distances with them. These count
+    # from his first move, and from the first slower frame after the keys are let go.
+    if ($first -and $m.t90) {
+        $m.accel90 = $m.t90 - $first.t
+        $d0 = & $dist $first
+        $r = $run | Where-Object { $_.t -ge $first.t + 0.4 } | Select-Object -First 1
+        $m['dMove@0.4'] = if ($r) { (& $dist $r) - $d0 } else { $null }
+    }
+    if ($null -ne $lastHeld -and $lastHeld -lt $run.Count - 1) {
+        $v0 = & $speed $run[$lastHeld]
+        $slow = $run[($lastHeld + 1)..($run.Count - 1)] | Where-Object { (& $speed $_) -lt $v0 - 1 } | Select-Object -First 1
+        if ($slow -and $v0 -gt 1) {
+            $i = [array]::IndexOf($run, $slow) - 1
+            $b0 = $run[$i]
+            $stopRow = $run[$i..($run.Count - 1)] | Where-Object { (& $speed $_) -lt 1 } | Select-Object -First 1
+            $m.brakeFrom = $v0
+            $m.brakeTime = if ($stopRow) { $stopRow.t - $b0.t } else { $null }
+            $m.brakeDist = if ($stopRow) { [math]::Sqrt(($stopRow.x - $b0.x) * ($stopRow.x - $b0.x) + ($stopRow.y - $b0.y) * ($stopRow.y - $b0.y)) } else { $null }
+        }
+    }
     $m.endDist = & $dist $run[-1]
     $zs = $run | ForEach-Object { $_.z }
     $m.apex = (($zs | Measure-Object -Maximum).Maximum) - $p0.z
@@ -92,7 +113,7 @@ function Test-Diff([string] $name, $ref, $val, [double] $refFps) {
     if ($ref -is [string]) { if ($ref -ne $val) { return 'differs' } else { return $null } }
     $d = $val - $ref
     $tol = switch -Regex ($name) {
-        '^(firstMove|t50|t90|stopTime|airTime)$' { 1.0 / $refFps + 0.01 }
+        '^(firstMove|t50|t90|stopTime|airTime|accel90|brakeTime)$' { 1.0 / $refFps + 0.01 }
         '^(apex|endZ)$' { 1.5 }
         '^yawTurned$' { 3.0 }
         '^state:' { 1.0 / $refFps + 0.01 }
