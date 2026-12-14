@@ -105,6 +105,10 @@ Fixes (numbers were recorded in game at 30 FPS and at 144 FPS, before and after 
   sliding slowly instead of stopping, for example while you talk to him after the race.
     Slide after a small push:  30 FPS stops within 0.5 s  |  320 FPS before never stops (10 units/s)  |  after stops within 0.5 s
 
+- Sparx's levels (Spyro 3, Crawdad Farm and the other top-down shooter levels): Sparx's shot fires a third
+  faster at high FPS.
+    Time between shots, fire held:  30 FPS 0.167 s  |  ~300 FPS before 0.125 s  |  after 0.166 s
+
 - Idle animation while running (Artisans gem thief, and any other NPC or enemy): at high FPS a character
   can start running away in its idle animation and keep it for the rest of the level, because the speed
   its animation reads stops being a number. The fix puts the character's real speed back, which the game

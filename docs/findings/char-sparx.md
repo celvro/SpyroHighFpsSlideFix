@@ -58,28 +58,36 @@ half-stick moves are not covered.
 
 Projectiles are pooled. A spent one is parked at the world origin and reused, never destroyed.
 
-## Measured: LS309, 2 passes per cap (2026-12-13 22:19, main game, `-HighCap`)
+## Measured: LS309, vsync off (2026-12-14 00:40, main game, `-HighCap`, test 20261213_222250_211, fix off)
 
-**Provisional:** these runs had vsync on (the test games waited for a 320 Hz monitor), so the 320 cap fell short. They are to be rerun once the coordinator switches vsync off in every test game. The 30 FPS passes repeated each other exactly. The 320 runs reached **226 and 234 FPS** (main game, copies running
-beside it). The comparison does not depend on reaching 320: the shot gap shows from 60 FPS up (see the fix below).
+Vsync off in every run (`result.json`: `vsync off`, `vsyncSet console, reads 0`). The probe ran in `mode replay
+actors=off`. Two passes per cap; the 30 FPS passes repeated each other exactly. The 320-cap passes reached **298
+and 286 FPS** (frames / game time). An earlier set with vsync on (2026-12-13 22:19, 226–234 FPS) gave the same
+verdicts.
 
-| ability | 30 FPS | 320 cap (226–234 FPS) | verdict |
+| ability | 30 FPS | 320 cap (286–298 FPS) | verdict |
 |---|---|---|---|
-| top speed, every direction and the diagonals | 285 | 285 (288–291 from positions with uneven frame times) | match |
-| distance for a 0.8 s key hold, hold plus coast | 205.1 + 19.0 = 224.1 | 216.8 + 5.6 = 222.4 (±1) | match (<1%); the split differs by input latency |
-| reaching speed / stopping | 2 frames (0 → 167 → 285) / about 0.1 s | about 0.06 s / 0.04 s | match: both are 5000 u/s², one frame at 30 |
-| reversing (D then A) | 148.1 + 121.8 | 162 + 143 | follows the input-latency split above |
-| dash (Left Shift) | 428 for 0.100 s, 42.9 units above 300 u/s | 428–432 for 0.105 s, 42.9–43.7 units | match |
+| top speed, every direction and the diagonals | 285 | 290–292 (from positions over uneven frame times; the CMC's own is 285) | match |
+| distance for a 0.8 s key hold, hold plus coast | 205.1 + 19.0 = 224.1 | 219 + 5 = 224 (±1) | match; the split differs by input latency |
+| reaching speed / stopping | t90 0.133 s / stopped 0.100 s after release | 0.062 s / 0.037 s | match: both are 5000 u/s², one frame at 30, plus 2 frames of input latency |
+| reversing (D then A) | 148.1 + 121.8 | 162 + 144 | follows the input-latency split above |
+| dash (Left Shift) | 428 for 0.100 s, 42.9 units above 300 u/s | 429–433 for 0.105–0.109 s, 42.2–44.6 units | match |
 | Space while moving | nothing | nothing | match |
-| projectile speed | 499.7 | 500.0 | match |
-| projectile flight before it is parked | 1.40 s | 1.42 s | match |
-| **held fire, shot spacing** | **0.1667 s (5 frames, 6.0/s)** | **0.127 s (7.9/s)** | **31% more shots** |
+| projectile speed | 499.7 | 499.9–500.0 | match |
+| projectile flight before it is parked | 1.40 s | 1.43 s | match (one frame later) |
+| **held fire, shot spacing** | **0.1667 s (5 frames, 6.0/s)** | **0.1250 / 0.1246 s (8.0/s)** | **33% more shots** (`CHECK` −25%, FAIL) |
 | slow taps (every 0.5 s) | 1 shot each | 1 shot each | match |
 | **fast taps (every 0.1 s)** | **5 of 10 fire** | **7 of 10 fire** | follows from the shot spacing |
-| facing (mesh yaw) | did not follow movement in these runs | same | not covered: aiming probably needs the mouse or right stick |
+| facing (mesh yaw) | did not follow movement | same | not covered: aiming probably needs the mouse or right stick |
 
 Input latency: a posted key takes effect about 2 frames later, 67 ms at 30 FPS against a few ms at 320. That
 shifts where the distance falls between a hold and the coast after it. It does not change the total.
+
+Framerate: the 320 cap was not reached (286–298 FPS full script, 241–266 FPS with held fire and 40–56
+projectiles alive), with the probe's lightest mode on. The game copies were frozen (`-HighCap` runs in the main
+game alone). The shot gap does not depend on reaching 320 (it shows from 60 FPS up, see the cause below); the
+power-up run (`char_sparx.ps1` now samples the CPU every other process used during each run) records what else
+ran.
 
 ## The shot: why it fires faster
 
@@ -88,6 +96,7 @@ comes one frame after it runs out:
 
 - 30 FPS: ceil(0.12 / 0.0333) = 4, plus 1, gives 5 frames = 0.1667 s (measured 0.1667).
 - 226 FPS: ceil(0.12 / 0.00442) = 28, plus 1, gives 29 frames = 0.128 s (measured 0.127).
+- 298 FPS: ceil(0.12 / 0.00336) = 36, plus 1, gives 37 frames = 0.124 s (measured 0.1250, vsync off).
 
 So the rate grows with the framerate towards 1 / 0.12 = 8.3 shots a second. The same rule predicts:
 
@@ -105,8 +114,19 @@ than 0.5 ms. At 30 FPS and below, and on an error, the original delays are put b
 first time a component is seen. A component whose delays no longer hold the last written values is a new one, and
 its delays are read again.
 
-Status: written, not yet measured in game. Regression check: `char_sparx.ps1`'s `CHECK` lines (exit code), listed
-in `tools/regressions.json` as `sparx-shot`.
+Status: **verified** 2026-12-14 00:43 (test 20261214_004100_211, main game, `-HighCap`, vsync off, fix on, 2 passes
+per cap):
+
+| | 30 FPS | 320 cap, pass 1 (287 FPS) | 320 cap, pass 2 (301 FPS) |
+|---|---|---|---|
+| held fire, shot spacing | 0.1667 s, 12+1 shots in 2 s | 0.1666 s, 12+1 | 0.1661 s, 13+0 |
+| fast taps (every 0.1 s) | 5 of 10 fire, [1 0 1 0 …] | 5 of 10, same pattern | 5 of 10, same pattern |
+| slow taps | 1 each | 1 each | 1 each |
+| `CHECK` | | −0.1% PASS | −0.4% PASS |
+
+Unfixed in the same conditions (the measured table above): 0.1250 / 0.1246 s, fast taps 7 of 10. Regression
+check: `char_sparx.ps1`'s `CHECK` lines (exit code), listed in `tools/regressions.json` as `sparx-shot`; it fails
+with the fix off (−25%) and passes with it on.
 
 ## Not covered
 
