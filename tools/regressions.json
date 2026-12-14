@@ -58,7 +58,7 @@
       "retries": 1,
       "harness": { "until": 2, "max": 5, "why": "Spyro only stands; the replay's start spot is all the harness can differ by" },
       "checks": [
-        { "kind": "actorStarts", "class": "DivingDuck_C", "maxT90": 1.0, "min": 1, "why": "unfixed at ~206-220 FPS a walking duck never gets going (the stall sampled at 320: 66 of 66 requests at speed 0); with the fed choices every 30 FPS and ~200 FPS run walks Duck_02 off three times (8 of 8 runs, 2026-12-13), t90 0.6-1.2 at 200 FPS (turning in the walk), 0.6-0.9 at 30" }
+        { "kind": "actorStarts", "class": "DivingDuck_C", "maxT90": 1.0, "min": 2, "why": "the replay feeds the recording's random choices, so every run walks Duck_02 off at 8.5, 13.6 and 22.0 s; fixed at ~200 FPS t90 0.63-0.97 for all three (request 20261213_202428_642; a turn in the walk can take one to 1.2 s, hence 2 of 3), 30 FPS 0.60-0.87; unfixed none gets going (202428_789: FAIL, 0; the stall sampled at 320: 66 of 66 requests at speed 0)" }
       ]
     },
     {

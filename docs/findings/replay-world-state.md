@@ -134,6 +134,18 @@ The wander moves are fed as before, with two changes:
   2,001 at 30 FPS, 13,700-20,100 at ~250), so it changes every frame at a high cap and npcwalk's
   live-request test still sees the move.
 - The direction is interpolated between recorded frames.
+- **Not above npcwalk's cap.** Both mods run once a frame from `LoopInGameThreadAfterFrames`, and the fix
+  mod loads first (alphabetically; neither is in `mods.txt`). Above the framerate where `fixes/npcwalk.lua`
+  corrects a class (`sqrt(16 * MaxAcceleration)` on the 1/32 grid: 40 FPS for the duck, 181 for a cowlek),
+  npcwalk would correct the walk for the AI's own request, and the feed would then swap in another
+  direction.
+  - With the wander fed at ~200 FPS, the duck was at 20-51 units/s after 0.5 s and topped out at 49-67.
+  - With it not fed, it was at 43-51 units/s and reached 67 every time; 30 FPS gives 43-54.
+  - So above the cap the wander is not fed: `replay: npc moves: Duck_02's wander not fed above 40 FPS`.
+    The choices are still fed, so moves still start at the recorded times; only the walk's direction is
+    the AI's own.
+  - Making the probe load before the fix mod would remove the conflict, but it would change what every
+    probe tracker reads (Spyro's velocity before the fix mod's writes), so it was not done.
 
 Log: `replay: npc moves: Duck_02 chose Idle_Alt at 5.18 s, fed the take's Idle` (the first 20 per run),
 and the end-of-run summary gives the number of choices per character.
@@ -156,7 +168,7 @@ fed choices (requests `20261213_193830_784`, `195010_291`):
 
 The 30 FPS runs' AI timers run ~0.25 s behind the recording's from the start, and the pairing absorbs
 that. In the same runs, about 20 other characters had choices fed: sailor, swimming and seashell rhynocs,
-and the octopus (2-7 a run each). Before the in-order pairing and the request clearing, two 30 FPS runs
+and the octopus (2-7 a run each). Five more runs since (smoothed steering, then the cap) also put Duck_02 off at 8.5 / 13.6 / 22.0 s, 16 of 16 in all. Regression `diving-duck` on this take: fixed PASS (Duck_02 at 8.54 / 13.62 / 21.98 s, t90 0.64 / 0.63 / 0.97; request `20261213_202428_642`), fix off FAIL (no walk; `202428_789`). Before the in-order pairing and the request clearing, two 30 FPS runs
 still went their own way (Duck_02 at 1.92 / 5.32 / 8.72 / 13.88 / 19.02 and at 5.32 / 21.55).
 ## Open
 

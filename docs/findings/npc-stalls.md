@@ -317,7 +317,7 @@ Swimming); at 320, 564 (509 covered, 52 Flying, 1 Swimming, 2 owned by another f
 |---|---|---|---|---|
 | `rams` | `BP_CES1015_Ram_C` (512) | t90 0.333 s | 0.325 (PASS, after the idle change) | 0.44-0.46 (2026-11-19) |
 | `tub` | `CNS2140_SergeantTub_C` (2048) | at the cannon's foot | 3.7 and 16.2 units off (PASS, limit 30) | never leaves the cannon |
-| `diving-duck` | `BP_CFS3339_DivingDuck_C` (100) | Duck_02 off at 1.9 s, t90 0.52-0.67 | off at 1.9 or 5.2 s, t90 0.64-0.65 (4 runs, 184-240 FPS) | no walking duck moves in 13 s (3 runs of 3) |
+| `diving-duck` | `BP_CFS3339_DivingDuck_C` (100) | take `LS305_20261213_194518` (random choices fed): Duck_02 off at 8.7 / 13.9 / 22.4 s, t90 0.60-0.87 | off at 8.54 / 13.62 / 21.98 s, t90 0.64 / 0.63 / 0.97 (PASS) | never gets going (FAIL) |
 | (`hunter_brake.ps1`) | `BP_CNS3707_HunterSkater_C` (650), braking | at rest in 4.7 units | at rest in 6.3 | 20.0 units at 0.5 s, still moving |
 
 The diving ducks are a new class for this fix (Seashell Shore). Their AI (a wander) picks at random which

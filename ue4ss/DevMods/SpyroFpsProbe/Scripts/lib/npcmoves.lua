@@ -56,6 +56,7 @@ local WALK_LIMIT = 80      -- a derived row faster than this is a launch or a kn
 local REACH = 30           -- derived requests: velocity * this (the AI asks for several frames' reach)
 local CHOICE_WINDOW = 1.5  -- seconds: the farthest apart a replayed and a recorded state change are paired
 local CHOICE_LOG = 20      -- fed choices logged per run
+local GRID_STEP = 1 / 32    -- position step on the 300,000 grid every level streams onto (docs/probe.md)
 
 local function valid(o)
     if o == nil then return false end
@@ -430,8 +431,28 @@ local function feed(st, t, dt)
                 local rows = e.rows
                 while e.i < #rows and rows[e.i + 1].t <= limit do e.i = e.i + 1 end
                 local row = rows[e.i]
+                -- Above the framerate where the fix mod's npcwalk corrects this character's walk, its wander is not
+                -- fed: both mods run once a frame from LoopInGameThreadAfterFrames and the fix mod loads first, so
+                -- npcwalk would correct the walk for the AI's own request and this would then swap in another
+                -- direction (the diving duck at ~200 FPS: 20-51 units/s after 0.5 s and top speeds of 49-67, against
+                -- 43-51 and 67 every time without the wander fed, 2026-12-13). The choices are still fed.
+                local feedWander = true
+                if e.cmc and dt > 0 then
+                    if e.walkCap == nil then
+                        local ok, a = pcall(function() return e.cmc.MaxAcceleration end)
+                        e.walkCap = (ok and type(a) == "number" and a > 0) and math.sqrt(2 * GRID_STEP * a) or false
+                    end
+                    -- npcwalk's rule: a frame's move from rest, a dt^2, under two position steps
+                    if e.walkCap and 1 / dt > e.walkCap / (2 * GRID_STEP) then
+                        feedWander = false
+                        if not e.capLogged then
+                            e.capLogged = true
+                            log("replay: npc moves: %s's wander not fed above %.0f FPS (npcwalk corrects it there)", e.name, e.walkCap / (2 * GRID_STEP))
+                        end
+                    end
+                end
                 if e.cmc and row and row.t <= limit + dt then
-                    if wander and not row.skip and (row.state == nil or row.state == name) then
+                    if feedWander and wander and not row.skip and (row.state == nil or row.state == name) then
                         -- the AI's request is the walk speed over the frame time: rescale the recorded one
                         local nextRow = rows[e.i + 1]
                         local rowDt = nextRow and (nextRow.t - row.t) or dt

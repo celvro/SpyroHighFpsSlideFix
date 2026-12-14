@@ -130,12 +130,13 @@ local function record(seed, seconds, alertAt)
 end
 
 -- Replays a take at `fps`: returns the entries the replayed AI made (after the feed), the requests it was fed.
-local function replay(lines, seed, fps, seconds, alertAt, offset)
+local function replay(lines, seed, fps, seconds, alertAt, offset, accel)
     local i = 0
     local data = npcmoves.parseRecorded(function() i = i + 1 return lines[i] end)
     local d = data["Duck_02"]
     local duck = newDuck(seed)
-    duck.fe.time = offset or 0 -- the replay's AI timers can start apart from the recording's
+    duck.fe.time = offset or 0
+    duck.cmc.MaxAcceleration = accel -- the replay's AI timers can start apart from the recording's
     local e = { actor = duck.actor, fe = duck.fe, cmc = duck.cmc, name = "Duck_02", info = info,
                 rows = d.rows, i = 1, fed = 0, mismatch = 0, chosen = 0, changes = d.changes, initial = d.initial,
                 states = duck.states }
@@ -207,6 +208,16 @@ for _, recSeed in ipairs({ 11, 12, 13 }) do
             check(avg > SPEED * 250 and avg < SPEED * 400, "seed %d->%d: fed request %.0f, want ~%.0f", recSeed, repSeed, avg, SPEED * 320)
         end
     end
+end
+
+-- above npcwalk's cap (acceleration 100: 40 FPS) the wander is not fed at 320, the choices still are
+do
+    local lines, rec = record(31, 30)
+    local rep, _, e = replay(lines, 77, 320, 30, nil, nil, 100)
+    check(e.fed == 0, "cap: %d wander frames fed above npcwalk's cap", e.fed)
+    compare("cap: choices at 320", rec, rep, 0.01, 1 / 30)
+    local _, _, e30 = replay(lines, 77, 30, 30, nil, nil, 100)
+    check(e30.fed > 0, "cap: no wander fed at 30 FPS")
 end
 
 -- an Alert (the player coming close: not a random choice) is the game's own: never undone, never forced
