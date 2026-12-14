@@ -31,7 +31,7 @@ at a 320 FPS cap (3.125 ms) outside the game, so "320+" is not reachable on this
 ## Results (averages over 3–4 windows; "CPU" = PresentMon CPUBusy)
 
 | Session | Level | Probe | Fix mod | FPS | Frame ms | CPU ms |
-|---|---|---|---|---|---|---|
+|---|---|---|---|---|---|---|---|
 | S1 old probe, fresh | Zephyr LS213 | on | on | 248 | 4.04 | 3.91 |
 | | | sample off | on | 283 | 3.53 | 3.07 |
 | S1 old probe, after swap | Stone Hill LS102 | on | on | 282 | 3.54 | 3.17 |
@@ -92,7 +92,7 @@ probe allocates (~4.6 MB/s at 270 FPS), and UE4SS's per-frame callback.
 ## Inside the fix mod (`PROFILE` + `GC_PROFILE`, standing still)
 
 | Level | fixes avg | share of frame | allocation | of which NPC walk fix | worst frame in a 10 s window |
-|---|---|---|---|---|---|
+|---|---|---|---|---|---|---|
 | Zephyr LS213 (Sergeant Tub) | 0.22–0.23 ms | 6.3–6.8% | 4.39 KB/frame | 2.24 | 22.6 ms (a collection freeing 16.2 MB) |
 | Stone Hill LS102 (8 rams) | 0.40–0.45 ms | 12.1–13.6% | 14.8 KB/frame | 12.6 | 81.9 ms (a collection landed inside) |
 
@@ -370,7 +370,7 @@ Steps are cumulative, in this order. NVIDIA Instant Replay was still recording d
 nvidia-smi showed an NVENC session the whole time. It belonged to nvcontainer: the NVIDIA App overlay's Instant Replay, recording at 640x480, 60 fps, H.264. The test switched it with its hotkey (Alt+Shift+F10) within one launch:
 
 | Instant Replay | off | on | off | on | off |
-|---|---|---|---|---|---|
+|---|---|---|---|---|---|---|
 | game FPS | 322 | 310 | 326 | 314 | 290 |
 | render thread ms a frame | 1.65 | 1.91 | 1.49 | 1.99 | 2.33 |
 
@@ -511,7 +511,7 @@ The player plays with vsync on (`bUseVSync=True`) on a 320 Hz monitor, and the t
 The coordinator was proved with `tools/tests/game/vsync_check.ps1` at LS102, through the merged coordinator. Each run measured these windows: standing as delivered (`cap 0`); `cap 320`; `cap 0`; after `ApplyNonResolutionSettings`; after travel to LS103; after travel back to LS102; and a cap-320 replay. For each window it took the game FPS, `r.VSync` read back, and PresentMon's `SyncInterval` and present mode:
 
 | Request | Game started | `r.VSync` read back | PresentMon | Game FPS by window |
-|---|---|---|---|---|
+|---|---|---|---|---|---|
 | default (`20261213_230414_329`) | 23:14:53 | 0 in all 7 windows | 19,305 presents, every one at `SyncInterval` 0, Hardware: Independent Flip | 344, 316, 358, 314, 307, 300, 355 (replay `fps=280`) |
 | `-VSync on` (`20261213_230414_199`) | 23:12:23 | 1 in all 7 windows | no rows (a leaked session, below) | 307, 308, 280, 286, 294, 292, 315 (replay `fps=282`) |
 
@@ -537,7 +537,7 @@ The coordinator was proved with `tools/tests/game/vsync_check.ps1` at LS102, thr
 **The five slowest in Spyro 2 and 3, by CPUBusy:**
 
 | Level | CPUBusy ms | FPS | bound by | actors / skeletal meshes / particle systems |
-|---|---|---|---|---|
+|---|---|---|---|---|---|
 | LS212 Skelos Badlands | 4.28 | 228 | game thread (4.32 ms) | 3552 / 107 / 430 |
 | LS322 Fireworks Factory | 4.20 | 230 | game thread (4.35 ms) | 2981 / 446 / 526 |
 | LS224 Cloud Temples | 4.13 | 233 | render thread (4.21 ms) | 3171 / 59 / 176 |
@@ -560,7 +560,7 @@ The coordinator was proved with `tools/tests/game/vsync_check.ps1` at LS102, thr
 **Spyro 1**
 
 | Level | FPS | CPUBusy ms | game thread ms | render thread ms | GPUBusy ms | actors | skeletal meshes | particle systems | bound by | launch |
-|---|---|---|---|---|---|---|---|---|---|---|
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | LS127 Lofty Castle | 248 | 3.86 | 3.35 | 3.92 | 1.35 | 1227 | 84 | 269 | render | 22:43 |
 | LS120 Terrace Village | 254 | 3.77 | 3.40 | 3.78 | 1.08 | 2682 | 67 | 418 | render | 22:34 |
 | LS135 Gnasty Loot | 270 | 3.50 | 2.91 | 3.56 | 1.01 | 1742 | 19 | 139 | render | 22:43 |
@@ -595,7 +595,7 @@ The coordinator was proved with `tools/tests/game/vsync_check.ps1` at LS102, thr
 **Spyro 2**
 
 | Level | FPS | CPUBusy ms | game thread ms | render thread ms | GPUBusy ms | actors | skeletal meshes | particle systems | bound by | launch |
-|---|---|---|---|---|---|---|---|---|---|---|
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | LS212 Skelos Badlands | 228 | 4.28 | 4.32 | 3.49 | 1.05 | 3552 | 107 | 430 | game | 23:38 |
 | LS224 Cloud Temples | 233 | 4.13 | 2.91 | 4.21 | 1.31 | 3171 | 59 | 176 | render | 23:43 |
 | LS204 Colossus | 252 | 3.86 | 3.12 | 3.92 | 1.09 | 4199 | 73 | 392 | render | 23:25 |
@@ -624,7 +624,7 @@ The coordinator was proved with `tools/tests/game/vsync_check.ps1` at LS102, thr
 **Spyro 3**
 
 | Level | FPS | CPUBusy ms | game thread ms | render thread ms | GPUBusy ms | actors | skeletal meshes | particle systems | bound by | launch |
-|---|---|---|---|---|---|---|---|---|---|---|
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | LS322 Fireworks Factory | 230 | 4.20 | 4.35 | 3.58 | 1.18 | 2981 | 446 | 526 | game | 23:55 |
 | LS323 Charmed Ridge | 241 | 4.01 | 4.07 | 4.00 | 1.20 | 2967 | 162 | 362 | both | 23:55 |
 | LS312 Enchanted Towers | 253 | 3.80 | 3.90 | 3.27 | 1.06 | 1921 | 137 | 310 | game | 23:51 |
@@ -679,7 +679,7 @@ Reaching a level by travel is not what lowers it. In one launch, Lofty Castle re
 FPS change against the baselines either side, median and range over 3 rounds, plus the change in CPU ms per frame where it is clear:
 
 | Level (bound by) | baseline FPS | shadows 0 | view distance 0 | effects 0 | foliage 0 | post-process 0 |
-|---|---|---|---|---|---|---|
+|---|---|---|---|---|---|---|---|
 | LS127 Lofty Castle (render) | 287 (275–293) | **+99** (+86 to +118); render −1.06, driver −0.55, game −0.27 ms | +7 (+6 to +10) | +2 (−1 to +5) | +6 (+5 to +8) | +6 (−8 to +7) |
 | LS212 Skelos Badlands (game) | 249 (236–263) | −3 (−25 to +3); render −0.67 ms | −2 (−10 to +2) | −2 (−3 to −1) | +7 (−23 to +8) | −2 (−4 to +4) |
 | LS322 Fireworks Factory (game) | 261 (246–278) | +17 (+3 to +23); render −0.59, game −0.23 ms | +13 (+4 to +16) | +2 (−3 to +12) | +9 (−6 to +18) | −19 (−22 to −7); game +0.26 ms |
@@ -729,7 +729,7 @@ The game keeps the engine's own shadow levels (`Engine/Config/BaseScalability.in
 FPS change against the baselines either side, median and range over 3 rounds. The last column is the render thread's ms per frame at 3 and at 0:
 
 | Level | bound by | FPS at 3 (10 windows) | 2 | 1 | 0 | render thread ms, 3 → 0 |
-|---|---|---|---|---|---|---|
+|---|---|---|---|---|---|---|---|
 | LS127 Lofty Castle | render | 284 (276–287) | +23 (+22 to +36) | **+75** (+75 to +76) | +92 (+89 to +106) | 3.46 → 2.44 |
 | LS120 Terrace Village | render | 302 (297–311) | +10 (−2 to +12) | +29 (+27 to +29) | +53 (+50 to +55) | 3.24 → 2.69 |
 | LS135 Gnasty's Loot | render | 336 (326–350) | +7 (−2 to +15) | +23 (+16 to +31) | +75 (+55 to +84) | 2.89 → 2.35 |
@@ -766,7 +766,7 @@ These two came from the all-groups run above:
 The split is the stack sampler's, in ms per frame:
 
 | | LS212 Skelos Badlands, fix mod | LS212, without | LS322 Fireworks Factory, fix mod | LS322, without |
-|---|---|---|---|---|
+|---|---|---|---|---|---|
 | FPS (unsampled) | 222 | 241 | 236 | 240 |
 | game thread busy | 4.39 | 4.04 | 4.09 | 4.10 |
 | game code | 2.80 | 2.57 | 2.90 | 2.80 |
@@ -780,3 +780,78 @@ The split is the stack sampler's, in ms per frame:
 - **Without any mod, at most ~0.5 ms would come back** (all Lua plus UE4SS outside it), about 10% of the frame.
 - **The game's own code is 2.6–2.9 ms of a 4.0–4.4 ms game thread** in both levels, and that is what holds them near 250 FPS.
 - **The FPS gap between the LS212 runs (222 against 241) is bigger than its Lua and UE4SS difference (0.19 ms).** Their game code differs by 0.23 ms too, between two launches, so the rest is launch-to-launch noise. LS322's two runs differ by 0.07 ms.
+
+### The game's own code, function by function, and what can be cut (func_profile, cut_test, 2026-12-14)
+
+**Tools.**
+- `tools/tests/game/func_profile.ps1 -Levels <LS###>`, queued `-Exclusive -Main`:
+  - samples the game and render threads' stacks for 20 s;
+  - takes a census of what ticks (`tools/profdump.lua census`);
+  - collects names for the exe's code from the running game: every UFunction's native thunk, every native class default object's vtable, GNatives (the Blueprint VM's opcodes) and the functions UE4SS's log names.
+- `tools/Analyze-FuncProfile.ps1 -Dir build\funcprofile\<stamp>` turns that into self and inclusive time per exe function. Function bounds come from the exe's `.pdata` (`tools/FuncProfile.cs`), reports are written as `report_<level>.txt`, and names kept by hand go in `tools/funcprofile-names.tsv`.
+  - The exe's base was the same on every launch (0x7FF78EEE0000), so one run's names serve the others (`-NamesDir`).
+  - A vtable name such as `TextRenderActor::vslot118` is the shallowest class with that function in that slot. That is often not the class actually ticking, so read it as "some virtual", not as the class.
+- `tools/tests/game/cut_test.ps1 -Level <LS###> -Cuts a,b,...` switches each cut on and off in the running game in 8 interleaved pairs of 2.5 s windows and prints the paired difference with its standard error. The cuts are in the probe's `tools/cuttest.lua`; a cvar works too, as `name=value`.
+
+All runs below are in the main game with the probe in `mode off`, `cap 0` and vsync off, standing at the level's start. Shadows were at the player's 3: the coordinator still ran main's code from before the shadows change. That costs the render thread, not the game thread.
+
+**Where the game thread's frame goes** (ms per frame, from about 3,850 samples per thread per level, read off the call tree; sampling slows the game to ~200–218 FPS, so the shares are what to read):
+
+| | LS212 Skelos Badlands | LS322 Fireworks Factory | LS305 |
+|---|---|---|---|
+| FPS unsampled; game / render thread CPU ms | 263; 3.92 / 3.48 | 280; 3.61 / 3.33 | 307; 3.31 / 2.61 |
+| engine loop's frame | 3.81 | 3.57 | 3.26 |
+| `UGameEngine::Tick` | 2.80 | 2.55 | 2.28 |
+| ↳ `UWorld::Tick` | 2.57 | 2.35 | 2.05 |
+| ↳↳ tick tasks run on the game thread: component ticks | 1.17 | 0.80 | 0.75 |
+| ↳↳ tick tasks: actor ticks (Blueprint ReceiveTick, UI widgets) | 0.47 | 0.50 | 0.43 |
+| ↳↳ rest of the world tick (queueing tasks, waiting on workers, timers, physics sync) | ~0.9 | ~1.0 | ~0.9 |
+| ↳ viewport and HUD | 0.17 | 0.13 | 0.17 |
+| end of frame: waiting on the render thread (`sub_1712040`, mostly in ntdll) | 0.52 | 0.58 | 0.53 |
+| Slate (menus, HUD widgets) | 0.21 | 0.21 | 0.18 |
+| Blueprint VM (`ProcessEvent`, counted inside the ticks above) | 0.62 | 0.50 | 0.47 |
+
+- **No function stands out.** The largest self time in LS212 is 0.30 ms, the end-of-frame wait. After that come waits on worker tasks (0.21–0.22 ms each), then a long tail: 35 functions over 0.02 ms each and none of the game's own code over 0.12.
+- **Component ticks are the biggest piece.** In LS212 these were the largest, in ms:
+
+  | Component tick | ms |
+  |---|---|
+  | Spyro's movement (Phasmid character movement into the SP3 character code) | 0.26 |
+  | Skeletal mesh anim update | 0.20 |
+  | A component tick that waits on worker tasks (particles, by its callees) | 0.16 |
+  | Wwise components | 0.11 |
+  | Enemy components | 0.08 |
+
+- **The Blueprint VM is 0.47–0.62 ms**, nested up to six deep through `ProcessInternal`. Most of it is actor ReceiveTick events: enemy and fodder AI controllers, and HUD widgets.
+- **What ticks** (census):
+
+  | | LS212 | LS322 | LS305 |
+  |---|---|---|---|
+  | Actors, ticking of all | 368 of 3,509 | 442 of 2,981 | 392 of 1,933 |
+  | Components, ticking of all | 1,214 of 12,247 | 1,506 of 18,157 | 1,210 of 10,540 |
+  | Wwise components ticking | 326 | 299 | 243 |
+  | Skeletal meshes | 105 | 446 | 222 |
+  | Skeletal meshes on screen | 16 | 16 | 15 |
+  | Particle systems active of all | 124 of 441 | 52 of 496 | 208 of 593 |
+
+  - Almost nothing has a tick interval.
+  - The mesh update flag is mostly 1, AlwaysTickPose. 4.19 has four values: 0 AlwaysTickPoseAndRefreshBones, 1 AlwaysTickPose, 2 OnlyTickMontagesWhenNotRendered, 3 OnlyTickPoseWhenRendered.
+  - Update rate optimisation (URO) is on for 2 meshes in LS322 and none in the others.
+- **Stat commands in this build:** `stat unit` draws (LS212: frame 4.05, game 3.92, draw 3.29, GPU 4.10 ms). `stat game`, `stat anim` and `stat particles` draw nothing.
+
+**What cuts save** (game thread ms a frame and FPS, paired on/off windows, ± one standard error). Each cut is an upper bound, not a fix: none touches the fix mod, and none ships.
+
+| Cut | What it changes | LS212 | LS322 | LS305 | Touches gameplay? |
+|---|---|---|---|---|---|
+| `skel` | off-screen skeletal meshes (all but Spyro's) set to OnlyTickMontagesWhenNotRendered: the anim graph and state machine pause off screen, montages still play | −0.41 ± 0.07 (+26), −0.28 ± 0.06 (+20), −0.34 ± 0.08 (+24) | −0.24 ± 0.07 (+21), −0.23 ± 0.06 (+19) | −0.36 ± 0.06 (+24); its 202 meshes include 35 sand blocks and 22 Sheila turrets | yes, as is: enemies' state-machine notifies and anything a Blueprint reads from their anim state stop off screen |
+| `skelprops` | the same, only meshes whose owner is not a pawn | −0.10 ± 0.03 (+6); 20 meshes: cacti, bridge, chest, skeletal mesh actors | −0.25 ± 0.09 (+20); 65 meshes: 23 ninja boxes, 18 skeletal mesh actors, 10 skeletal projectiles, 3 launch cannons, 3 eggs | not run | maybe: the projectiles, cannons, eggs and bridge are gameplay objects |
+| `ak` | Wwise components stop ticking | −0.33 ± 0.05 (+23), −0.21 ± 0.06 (+13), −0.23 ± 0.05 (+17) | −0.23 ± 0.09 (+17), −0.21 ± 0.06 (+18) | −0.25 ± 0.06 (+15) | no (audio only), but audio may change |
+| `akocclusion` | Wwise occlusion traces off | 0 components had them on | 0 | not run | — |
+| `akidle` | Wwise components with no event playing stop ticking | changed 0 | changed 0 | changed 0 | — (`HasActiveEvents` never answered false: probably not callable in this Wwise build, so nothing was measured) |
+| `particles` | off-screen particle systems stop ticking | −0.08 ± 0.05 (noise) | not run | not run | no |
+
+- **The two worthwhile cuts are both ~0.2–0.4 ms**, 5–10% of the game thread. Neither is a sure win:
+  - `skel` would need checking class by class (a regression replay with `tools/Compare-ReplayActors.ps1`, since enemies off screen must still move and attack the same).
+  - `ak` needs a narrower version that keeps audio right. Most of the ticking Wwise components belong to gems, chests and ambient sounds, so a version that skips only components with nothing playing would be the next try. It needs another test of "playing" than `HasActiveEvents`, which changed nothing.
+- **AlwaysTickPose for off-screen meshes is already the game's setting** for 99 of LS212's 105 meshes. It is the baseline these cuts were measured against, so it has nothing left to give.
+- **Both cuts can be set from Lua** (a property write or `SetComponentTickEnabled` when an object spawns): no native patch is needed. Whether to build either is the user's call.
