@@ -12,7 +12,7 @@
 #   while running) / jump tap / jump held 0.8 s / running jump / fire tap x3 / fire held 3 s / fire while walking /
 #   Q, E, 2, X held 1 s each (shoulders and triggers) / F held 3 s with D inside it (first-person look) and a shot.
 # Between caps Agent 9 is put back on his start spot and heading.
-param([string] $Caps = '30,320', [string] $Level = 'LS333')
+param([string] $Caps = '30,320', [string] $Level = 'LS333', [switch] $Map)
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path
 . (Join-Path $repo 'tools\Config.ps1')
@@ -83,14 +83,14 @@ Phase 'runturn' @(@(0, 'd', 'W'), @(1.2, 'd', 'D'), @(2.7, 'u', 'D'), @(2.7, 'u'
 Phase 'jumptap' @(@(0, 'd', 'Space'), @(0.08, 'u', 'Space')) 0.08 1.8
 Phase 'jumphold' @(@(0, 'd', 'Space'), @(0.8, 'u', 'Space')) 0.8 1.5
 Phase 'runjump' @(@(0, 'd', 'S'), @(1.0, 'd', 'Space'), @(1.5, 'u', 'Space'), @(2.4, 'u', 'S')) 2.4 2.0
-Phase 'firetap' @(@(0, 'd', 'LMB'), @(0.08, 'u', 'LMB'), @(1.0, 'd', 'LMB'), @(1.08, 'u', 'LMB'), @(2.0, 'd', 'LMB'), @(2.08, 'u', 'LMB')) 2.08 1.5
-Phase 'firehold' @(@(0, 'd', 'LMB'), @(3.0, 'u', 'LMB')) 3.0 1.5
-Phase 'firewalk' @(@(0, 'd', 'W'), @(0.3, 'd', 'LMB'), @(2.3, 'u', 'LMB'), @(2.5, 'u', 'W')) 2.5 2.0
+Phase 'firetap' @(@(0, 'd', 'X'), @(0.08, 'u', 'X'), @(1.0, 'd', 'X'), @(1.08, 'u', 'X'), @(2.0, 'd', 'X'), @(2.08, 'u', 'X')) 2.08 1.5
+Phase 'firehold' @(@(0, 'd', 'X'), @(3.0, 'u', 'X')) 3.0 1.5
+Phase 'firewalk' @(@(0, 'd', 'W'), @(0.3, 'd', 'X'), @(2.3, 'u', 'X'), @(2.5, 'u', 'W')) 2.5 2.0
 Phase 'Q' @(@(0, 'd', 'Q'), @(1.0, 'u', 'Q')) 1.0 1.2
 Phase 'E' @(@(0, 'd', 'E'), @(1.0, 'u', 'E')) 1.0 1.2
 Phase 'Two' @(@(0, 'd', 'Two'), @(1.0, 'u', 'Two')) 1.0 1.2
 Phase 'X' @(@(0, 'd', 'X'), @(1.0, 'u', 'X')) 1.0 1.2
-Phase 'freelook' @(@(0, 'd', 'F'), @(0.8, 'd', 'D'), @(1.8, 'u', 'D'), @(2.2, 'd', 'LMB'), @(2.28, 'u', 'LMB'), @(3.0, 'u', 'F')) 3.0 1.5
+Phase 'freelook' @(@(0, 'd', 'F'), @(0.8, 'd', 'D'), @(1.8, 'u', 'D'), @(2.2, 'd', 'X'), @(2.28, 'u', 'X'), @(3.0, 'u', 'F'), @(3.4, 'd', 'F'), @(3.48, 'u', 'F')) 3.48 1.5
 $total = $script:at
 $sorted = $schedule | Sort-Object t
 
@@ -114,16 +114,45 @@ while ($true) {
 }
 Write-Host "start: $info"
 Write-Host (Invoke-Eval 'return A9.hook()')
+# The ground at his start is a narrow walkway over water (a walk forward off it ended the level, 2026-12-13;
+# -Map prints it), so the moves are measured on the probe's test room instead: an 8000 x 8000 floor in clear
+# sky above the level (tools/testroom.lua), over the same X/Y so the float32 position grid is the level's.
+# He goes to its middle, leaving ~4000 units each way for the whole sequence.
+if (-not $Map) {
+    Write-Host (Invoke-Eval ('local tr = require("tools.testroom"); A9.room = tr.build(pawn, pc); local c = A9.room.centre; ' +
+        'pawn:K2_SetActorLocation({X=c.X, Y=c.Y, Z=A9.room.spyro.Z}, false, {}, true); pawn.CharacterMovement.Velocity = {X=0, Y=0, Z=0}; ' +
+        'return string.format("test room top %.0f, Agent 9 to %.0f %.0f %.0f", A9.room.top, c.X, c.Y, A9.room.spyro.Z)') -Timeout 60)
+    Start-Sleep -Seconds 2
+    $on = Invoke-Eval 'local l = pawn:K2_GetActorLocation(); return string.format("z %.1f (floor top %.1f) mode %d", l.Z, A9.room.top, pawn.CharacterMovement.MovementMode)'
+    Write-Host "on the floor? $on"
+    if ($on -notmatch 'mode 1') { Write-Host 'Agent 9 is not walking on the test room floor; stopping'; exit 1 }
+}
 # Remember the start spot (position, heading, control rotation) to come back to for every cap.
 Write-Host (Invoke-Eval ('local l = pawn:K2_GetActorLocation(); local r = pawn:K2_GetActorRotation(); local c = pc:GetControlRotation(); ' +
     'A9.home = { x = l.X, y = l.Y, z = l.Z, yaw = r.Yaw, cyaw = c.Yaw, cpitch = c.Pitch }; return string.format("home %.1f %.1f %.1f yaw %.1f ctrl %.1f/%.1f", l.X, l.Y, l.Z, r.Yaw, c.Yaw, c.Pitch)'))
-$goHome = 'local h = A9.home; pawn:K2_SetActorLocation({X=h.x, Y=h.y, Z=h.z}, false, {}, true); pawn:K2_SetActorRotation({Pitch=0, Yaw=h.yaw, Roll=0}, true); ' +
+if ($Map) {
+    # Where to test: the ground around the start, near (31 x 31 at 100 units) and wide (31 x 31 at 250).
+    foreach ($spec in @(@(1500, 100), @(3750, 250))) {
+        $res = Invoke-Eval ("local h = A9.home; return A9.groundMap(h.x, h.y, h.z, $($spec[0]), $($spec[1]))") -Timeout 60
+        Write-Host "== ground map radius $($spec[0]) step $($spec[1]) (row 1 = +Y, columns +X to the right; @ = Agent 9)"
+        (($res -replace '^ok:\s*', '') -split '\|') | ForEach-Object { Write-Host "  |$_|" }
+    }
+    Write-Host (Invoke-Eval 'local out = {}; for _, b in ipairs(A9.water or {}) do out[#out+1] = string.format("x %.0f..%.0f y %.0f..%.0f z %.0f..%.0f", b[1], b[2], b[3], b[4], b[5], b[6]) end; return "water: " .. table.concat(out, " ; ")')
+    Write-Host (Invoke-Eval ('local h = A9.home; local out = {}; for _, c in ipairs(FindAllOf("Character") or {}) do if c:IsValid() and c:GetAddress() ~= pawn:GetAddress() then ' +
+        'local l = c:K2_GetActorLocation(); local d = math.sqrt((l.X-h.x)^2 + (l.Y-h.y)^2); if d < 4000 then out[#out+1] = string.format("%s d=%.0f at %+.0f %+.0f %+.0f", c:GetClass():GetFName():ToString(), d, l.X-h.x, l.Y-h.y, l.Z-h.z) end end end; ' +
+        'return "characters within 4000: " .. table.concat(out, " ; ")') -Timeout 60)
+    exit 0
+}
+$goHome ='local h = A9.home; pawn:K2_SetActorLocation({X=h.x, Y=h.y, Z=h.z}, false, {}, true); pawn:K2_SetActorRotation({Pitch=0, Yaw=h.yaw, Roll=0}, true); ' +
     'pc:SetControlRotation({Pitch=h.cpitch, Yaw=h.cyaw, Roll=0}); pawn.CharacterMovement.Velocity = {X=0, Y=0, Z=0}; return "home"'
 
 $exit = 0
 $run = 0
 foreach ($cap in ($Caps -split ',')) {
     $run++
+    # A run that leaves the level (water, a death) hands the controller back to Spyro in the hub: stop there.
+    $who = Invoke-Eval 'return A9.info()'
+    if ($who -notmatch 'Agent9') { Write-Host "Agent 9 is no longer playing before cap $cap ($who); stopping"; $exit = 1; break }
     & $probe "cap $cap" -Timeout 20 | Out-Null
     Write-Host (Invoke-Eval $goHome)
     Start-Sleep -Seconds 2
@@ -151,6 +180,7 @@ foreach ($cap in ($Caps -split ',')) {
     if (Test-Path -LiteralPath $csv) { Copy-Item -LiteralPath $csv (Join-Path $outDir "a9_$label.csv") } else { Write-Host "missing $csv"; $exit = 1 }
     Write-Host (Invoke-Eval 'return A9.info()')
 }
+if (-not $Map) { Write-Host (Invoke-Eval 'require("tools.testroom").leave(pawn, A9.room); return "left the test room"') }
 & $probe 'cap 30' -Timeout 20 | Out-Null
 Write-Host "out: $outDir"
 $compare = Join-Path $PSScriptRoot 'char_agent9_compare.ps1'

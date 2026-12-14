@@ -63,7 +63,9 @@ local function row()
     local pawn = pc.Pawn
     if not (pawn and pawn:IsValid()) then return end
     local t = now(pawn)
-    if A9.lastTime == t then return end -- paused
+    -- Paused (a conversation may pause the world): skipped, except in the professor test, which wants to see
+    -- what the anim instance holds while it is (those rows have dt 0).
+    if A9.lastTime == t and not A9.watchTalk then return end
     local dt = A9.lastTime and (t - A9.lastTime) or 0
     A9.lastTime = t
     local cmc = pawn.CharacterMovement
@@ -87,9 +89,47 @@ local function row()
             pid, px, py, pz = p.id, pl.X, pl.Y, pl.Z
         end
     end
-    A9.file:write(string.format("%.5f,%.5f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%d,%.3f,%.3f,%.3f,%.3f,%.3f,%d,%d,%.3f,%.3f,%.3f\n",
+    -- The anim instance's own inputs (native SP3_AnimInstance: BaseState/BaseSubState names and the
+    -- BaseInput blend-space vector the locomotion reads), for the "runs while talking" report.
+    local bstate, bsub, bx, by = "", "", 0, 0
+    local okAnim = pcall(function()
+        local anim = pawn.Mesh:GetAnimInstance()
+        if anim and anim:IsValid() then
+            bstate = anim.BaseState:ToString()
+            bsub = anim.BaseSubState:ToString()
+            local b = anim.BaseInput
+            bx, by = b.X, b.Y
+        end
+    end)
+    if not okAnim then bstate = "?" end
+    A9.file:write(string.format("%.5f,%.5f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%d,%.3f,%.3f,%.3f,%.3f,%.3f,%d,%d,%.3f,%.3f,%.3f,%s,%s,%.3f,%.3f,%d\n",
         t, dt, l.X, l.Y, l.Z, v.X, v.Y, v.Z, cmc.MovementMode, rot.Yaw, cr.Yaw, cr.Pitch, camYaw, camPitch,
-        A9.shots, pid, px, py, pz))
+        A9.shots, pid, px, py, pz, bstate, bsub, bx, by, A9.talking() and 1 or 0))
+end
+
+-- Is a conversation's text box up? Only when A9.watchTalk is set (the professor test): the box is looked up
+-- with FindAllOf, a whole object-array walk, at most once a second until found, then the widget is reused
+-- while it stays valid (CLAUDE.md: never poll a lookup that can miss).
+function A9.talking()
+    if not A9.watchTalk then return false end
+    local box = A9.box
+    if box and box:IsValid() then
+        local ok, yes = pcall(function() return box.closed ~= true and box:IsVisible() == true end)
+        return ok and yes
+    end
+    A9.box = nil
+    local clock = os.clock()
+    if A9.boxSearched and clock - A9.boxSearched < 1 then return false end
+    A9.boxSearched = clock
+    for _, b in ipairs(FindAllOf("UI_Dialogue_C") or {}) do
+        local ok, name = pcall(function() return b:IsValid() and b:GetFName():ToString() end)
+        if ok and name and not name:match("^Default__") then
+            A9.box = b
+            local okVis, yes = pcall(function() return b.closed ~= true and b:IsVisible() == true end)
+            return okVis and yes
+        end
+    end
+    return false
 end
 
 function A9.start(name)
@@ -97,7 +137,7 @@ function A9.start(name)
     local path = paths.modDir .. "\\a9_" .. name .. ".csv"
     A9.file = assert(io.open(path, "w"))
     A9.path = path
-    A9.file:write("t,dt,x,y,z,vx,vy,vz,mode,yaw,cyaw,cpitch,camyaw,campitch,shots,pid,px,py,pz\n")
+    A9.file:write("t,dt,x,y,z,vx,vy,vz,mode,yaw,cyaw,cpitch,camyaw,campitch,shots,pid,px,py,pz,bstate,bsub,bx,by,talk\n")
     A9.shots, A9.projs, A9.lastTime, A9.lastShotAddr = 0, {}, nil, nil
     A9.recording = true
     if not A9.loopStarted then
@@ -147,6 +187,47 @@ function A9.info()
         out[#out + 1] = prop .. "=" .. tostring(ok and val or "?")
     end
     return table.concat(out, " ")
+end
+
+-- A height map around (cx, cy, cz): one character per `step` units, rows north (+Y) first, columns +X to the
+-- right. '.' within 10 of cz, '+'/'-' within 60 above/below, '^'/'v' further, ' ' no ground within 1500 below,
+-- '~' inside a BP_SwimTriggerVolume's bounds (water: Agent 9 cannot swim). Returns the rows joined by '|'.
+function A9.groundMap(cx, cy, cz, radius, step)
+    local pc = controller.get()
+    local pawn = pc.Pawn
+    local lib = UEHelpers.GetKismetSystemLibrary()
+    local water = {}
+    for _, v in ipairs(FindAllOf("BP_SwimTriggerVolume_C") or {}) do
+        if v:IsValid() then
+            local o, e = {}, {}
+            v:GetActorBounds(false, o, e)
+            water[#water + 1] = { o.X - e.X, o.X + e.X, o.Y - e.Y, o.Y + e.Y, o.Z - e.Z, o.Z + e.Z }
+        end
+    end
+    A9.water = water
+    local rows = {}
+    for y = cy + radius, cy - radius, -step do
+        local line = {}
+        for x = cx - radius, cx + radius, step do
+            local hit = {}
+            local blocked = lib:LineTraceSingle(pawn, { X = x, Y = y, Z = cz + 400 }, { X = x, Y = y, Z = cz - 1500 },
+                0, false, {}, 0, hit, true, { R = 1, G = 0, B = 0, A = 1 }, { R = 0, G = 1, B = 0, A = 1 }, 0)
+            local ch = " "
+            if blocked == true then
+                local h = hit.OutHit or hit
+                local z = (h.Location or h.ImpactPoint).Z
+                local d = z - cz
+                if math.abs(d) <= 10 then ch = "." elseif d > 0 and d <= 60 then ch = "+" elseif d < 0 and d >= -60 then ch = "-"
+                elseif d > 0 then ch = "^" else ch = "v" end
+                for _, b in ipairs(water) do
+                    if x >= b[1] and x <= b[2] and y >= b[3] and y <= b[4] and z <= b[6] + 5 and z >= b[5] - 50 then ch = "~" end
+                end
+            end
+            line[#line + 1] = (math.abs(x - cx) < step / 2 and math.abs(y - cy) < step / 2) and "@" or ch
+        end
+        rows[#rows + 1] = table.concat(line)
+    end
+    return table.concat(rows, "|")
 end
 
 return "A9 loaded"
