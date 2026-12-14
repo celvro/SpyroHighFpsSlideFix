@@ -43,6 +43,19 @@ shows that class, or `list` when none was identified; a pattern the maps do not 
 `list (class not found)` and is listed under the summary. First run: 81 of 122 have their class, 41 are
 from the list alone, none missing.
 
+### Random AI column
+
+`tools/random-ai.txt` lists the characters whose AI draws at random from the CRT `rand()`, which nothing
+can seed. From `tools/Scan-RandomStates.ps1` over the 1438 Blueprints with AI states (2026-12-13, branch
+`claude/epic-cartwright-9a767e`; the NPC-stalls session sent it). `wander` is a state with MovementMode
+Wander, and every fodder class wanders through `BP_Base_Fodder_C`. `moves` is a weighted draw between
+moving and standing, or between routes. `idle` means random idle variants only: no movement, but when the
+next move or attack starts shifts. Such a character parts from its recording even at 30 FPS. A
+30-vs-high comparison of it is noise unless the replay fed the draws (`lib/npcmoves.lua`, config
+`REPLAY_RANDOM_AI`, on that branch; the take must be recorded with it). A defeat still counts, but read the
+column before blaming the framerate for a difference. First run: all 84 fodder rows wander, 11 enemy rows
+wander and 17 draw their moves, 51 enemy rows only draw idles, and 7 of the 28 boss rows draw something.
+
 ## What counts as a defeat
 
 Decided from the data on 2026-12-13:

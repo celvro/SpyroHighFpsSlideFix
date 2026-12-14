@@ -46,6 +46,7 @@ param(
     [string] $Placements,            # placements TSV (default: build\coverage\placements.tsv, made when missing)
     [string] $RoutesFile,            # route seed (default: ue4ss\DevMods\SpyroFpsProbe\routes.txt)
     [string] $ManualFile,            # hand-checked defeats (default: tools\defeats-manual.json)
+    [string] $RandomAiFile,          # classes whose AI draws at random (default: tools\random-ai.txt)
     [string] $Out,                   # report (default: build\coverage\defeats.md; the .json beside it)
     [int] $Next = 15,
     [switch] $RefreshPlacements,     # re-read the level maps even when the cached TSV exists
@@ -228,6 +229,7 @@ if (-not $PSBoundParameters.ContainsKey('ProbeDir')) { $ProbeDir = $defaultProbe
 if (-not $ContentDir) { $ContentDir = Join-Path $GameDir 'Falcon\Content\Paks' }
 if (-not $RoutesFile) { $RoutesFile = Join-Path $RepoRoot 'ue4ss\DevMods\SpyroFpsProbe\routes.txt' }
 if (-not $ManualFile) { $ManualFile = Join-Path $RepoRoot 'tools\defeats-manual.json' }
+if (-not $RandomAiFile) { $RandomAiFile = Join-Path $RepoRoot 'tools\random-ai.txt' }
 if (-not $Out) { $Out = Join-Path $RepoRoot 'build\coverage\defeats.md' }
 $jsonOut = [IO.Path]::ChangeExtension($Out, '.json')
 if (-not $Placements) { $Placements = Join-Path (Split-Path -Parent $Out) 'placements.tsv' }
@@ -343,7 +345,7 @@ function Get-Row([string] $level, [string] $kind, [string] $key, [string] $label
     if (-not $r) {
         $who = 'Spyro'; if ($LevelCharacter.ContainsKey($level)) { $who = $LevelCharacter[$level] }
         $r = [pscustomobject]@{ Level = $level; Kind = $kind; Key = $key; Label = $label; Who = $who
-            Placed = 0; Spawned = $false; RouteStop = $false; Evidence = ''
+            Placed = 0; Spawned = $false; RouteStop = $false; Evidence = ''; RandomAi = ''
             At30 = (New-Object 'System.Collections.Generic.List[string]')
             AtHigh = (New-Object 'System.Collections.Generic.List[string]')
             Status = 'none'; How = '' }
@@ -533,6 +535,31 @@ if (Test-File $ManualFile) {
 }
 $inputs['manual entries'] = $manualCount
 
+# ---------------------------------------------------------------- random AI ----------------------------
+# A class whose AI draws at random parts from its recording even at 30 FPS, so a 30-vs-high comparison of it
+# is noise unless the replay fed the draws (tools\random-ai.txt). Strongest kind per class id: wander, then
+# moves, then idle; every fodder class wanders through BP_Base_Fodder_C.
+$randomRank = @{ wander = 3; moves = 2; idle = 1 }
+$randomById = @{}
+$randomClasses = 0
+if (Test-File $RandomAiFile) {
+    foreach ($line in [DefeatIO]::Lines($RandomAiFile)) {
+        if (-not $line -or $line.StartsWith('#')) { continue }
+        $f = $line.Split('|')
+        if ($f.Count -lt 2 -or -not $randomRank.ContainsKey($f[1])) { continue }
+        $c = Resolve-Class $f[0]
+        if (-not $c) { continue }
+        $randomClasses++
+        if (-not $randomById.ContainsKey($c.Id) -or $randomRank[$f[1]] -gt $randomRank[$randomById[$c.Id]]) { $randomById[$c.Id] = $f[1] }
+    }
+}
+foreach ($r in $rows.Values) {
+    if ($r.Kind -eq 'minigame') { continue }
+    if ($r.Kind -eq 'fodder' -and $randomClasses -gt 0) { $r.RandomAi = 'wander'; continue }   # through BP_Base_Fodder_C
+    if ($randomById.ContainsKey($r.Key)) { $r.RandomAi = $randomById[$r.Key] }
+}
+$inputs['random AI classes'] = $randomClasses
+
 # ---------------------------------------------------------------- status and record next ---------------
 foreach ($r in $rows.Values) {
     $r.Status = if ($r.At30.Count -and $r.AtHigh.Count) { 'both' } elseif ($r.At30.Count) { '30 only' } elseif ($r.AtHigh.Count) { 'high only' } else { 'none' }
@@ -618,12 +645,12 @@ foreach ($kind in 'boss', 'enemy', 'minigame', 'fodder') {
     W ''
     W "### $($plural[$kind])"
     W ''
-    W '| Level | Name | Class / minigame | Fought by | In level | Defeated at 30 | Defeated high | Status | Record next |'
-    W '|---|---|---|---|---|---|---|---|---|'
+    W '| Level | Name | Class / minigame | Fought by | In level | Random AI | Defeated at 30 | Defeated high | Status | Record next |'
+    W '|---|---|---|---|---|---|---|---|---|---|'
     foreach ($r in ($sorted | Where-Object Kind -eq $kind)) {
         $where = if ($r.Kind -eq 'minigame') { $r.Evidence } elseif ($r.Placed) { "placed $($r.Placed)" } elseif ($r.Spawned) { 'spawned' } else { 'seen' }
         if ($r.RouteStop) { $where += ', route' }
-        W "| $($r.Level) | $($levelNames[$r.Level]) | $($r.Label) | $($r.Who) | $where | $(Show-Cap $r.At30) | $(Show-Cap $r.AtHigh) | $($r.Status) | $($r.How) |"
+        W "| $($r.Level) | $($levelNames[$r.Level]) | $($r.Label) | $($r.Who) | $where | $($r.RandomAi) | $(Show-Cap $r.At30) | $(Show-Cap $r.AtHigh) | $($r.Status) | $($r.How) |"
     }
 }
 $outDir = Split-Path -Parent $Out
@@ -635,7 +662,7 @@ $json = [ordered]@{
     inputs = $inputs; tourLevels = $tourLevels
     next = @($nextRows | Select-Object -First $Next | ForEach-Object { [ordered]@{ how = $_.How; level = $_.Level; name = $levelNames[$_.Level]; gaps = $_.Gaps; bosses = $_.Bosses } })
     rows = @($sorted | ForEach-Object { [ordered]@{ level = $_.Level; kind = $_.Kind; key = $_.Key; label = $_.Label; who = $_.Who
-        placed = $_.Placed; spawned = $_.Spawned; evidence = $_.Evidence; routeStop = $_.RouteStop; at30 = @($_.At30); atHigh = @($_.AtHigh); status = $_.Status; how = $_.How } })
+        placed = $_.Placed; spawned = $_.Spawned; evidence = $_.Evidence; randomAi = $_.RandomAi; routeStop = $_.RouteStop; at30 = @($_.At30); atHigh = @($_.AtHigh); status = $_.Status; how = $_.How } })
 }
 [IO.File]::WriteAllText($jsonOut, ($json | ConvertTo-Json -Depth 5), [Text.UTF8Encoding]::new($false))
 
