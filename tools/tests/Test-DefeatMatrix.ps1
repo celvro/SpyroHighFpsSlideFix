@@ -84,10 +84,13 @@ Put 'probe\replay_LS102_20260101_000000_run30_20260101_020000_actors.csv' ("# ac
 Put 'defeats-manual.json' '{ "entries": [ { "level": "LS206", "minigame": "Turtle soup I", "cap": 30, "take": "LS206_x" },
                                            { "level": "LS206", "minigame": "Turtle soup I", "cap": 0, "take": "LS206_x run0" } ] }'
 
+# ---- random AI: the ram wanders, the shepherd has idle variants and a route draw (the stronger wins)
+Put 'random-ai.txt' "# class|kind`nBP_CES1015_Ram_C|wander`nBP_CES1016_Shepherd_C|idle`nBP_CES1016_Shepherd_C|moves`nBP_Base_Fodder_C|wander`n"
+
 $out = Join-Path $root 'out\defeats.md'
 $m = & $script -BuildDir (Join-Path $root 'build') -ProbeDir $probe -ContentDir (Join-Path $root 'content') `
     -Placements (Join-Path $root 'placements.tsv') -RoutesFile (Join-Path $root 'routes.txt') `
-    -ManualFile (Join-Path $root 'defeats-manual.json') -Out $out -PassThru -Quiet
+    -ManualFile (Join-Path $root 'defeats-manual.json') -RandomAiFile (Join-Path $root 'random-ai.txt') -Out $out -PassThru -Quiet
 
 $fail = 0
 function Check([bool] $ok, [string] $what) { if ($ok) { Write-Host "ok   $what" } else { Write-Host "FAIL $what"; $script:fail++ } }
@@ -112,9 +115,11 @@ Check ($soup.Status -eq 'both' -and $soup.Evidence -eq 'BP_Orb_Turtle_Controller
 Check ((Row 'LS206|minigame|Turtle boxes').Evidence -eq 'list (class not found)') 'a minigame whose class is missing stays, marked'
 Check ((Row 'LS206|minigame|Turtle soup II').How -eq 'minigame take') 'an unfinished minigame needs a minigame take'
 Check ($m.Summary -match '^enemies defeated at both caps: 2/4; bosses defeated at both caps: 0/1;') "summary line ($($m.Summary))"
+Check ($ram.RandomAi -eq 'wander' -and $shep.RandomAi -eq 'moves' -and (Row 'LS102|enemy|CES1017').RandomAi -eq '') 'random AI per class, the strongest kind wins'
+Check ((Row 'LS102|fodder|CFS1166').RandomAi -eq 'wander') 'every fodder class wanders'
 $json = Get-Content ([IO.Path]::ChangeExtension($out, '.json')) -Raw | ConvertFrom-Json
 Check ($json.counts.enemy.both -eq 2 -and $json.summary -eq $m.Summary) 'the json has the counts and the summary'
-Check ((Get-Content $out -Raw) -match '\| LS102 \| Stone Hill \| CES1015_Ram \| Spyro \| placed 2, route \|') 'the report has the matrix row'
+Check ((Get-Content $out -Raw) -match '\| LS102 \| Stone Hill \| CES1015_Ram \| Spyro \| placed 2, route \| wander \|') 'the report has the matrix row'
 
 Remove-Item -Recurse -Force $root
 if ($fail) { Write-Host "$fail failure(s)"; exit 1 }
