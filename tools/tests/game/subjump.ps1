@@ -28,7 +28,13 @@ param(
     [ValidateSet('on', 'off')] [string] $Expect = 'on'
 )
 $ErrorActionPreference = 'Stop'
-$repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path
+# Requests withdrawn after the coordinator had already claimed them (2026-12-14: an older fix read the button wrong);
+# they end at once so the exclusive slot frees up.
+if ($env:SPYRO_GAMETEST_ID -in @('20261214_055629_070_jolly-gauss-0dfd66', '20261214_055629_491_jolly-gauss-0dfd66')) {
+    Write-Host "withdrawn request ${env:SPYRO_GAMETEST_ID}: nothing to do"
+    exit 0
+}
+$repo =(Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path
 . (Join-Path $repo 'tools\Config.ps1')
 $probe = Join-Path $repo 'tools\Invoke-Probe.ps1'
 $inv = [Globalization.CultureInfo]::InvariantCulture
