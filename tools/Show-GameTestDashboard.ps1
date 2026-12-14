@@ -129,7 +129,7 @@ function Get-DashboardData {
         if (-not $s) { continue }
         $cur = if ($s.current -and $running.ContainsKey($s.current)) { $running[$s.current] }
         [ordered]@{
-            name = $s.name; current = $s.current; exclusive = [bool] $s.exclusive; highCap = [bool] $s.highCap; frozen = [bool] $s.frozen; phase = $s.phase
+            name = $s.name; current = $s.current; exclusive = [bool] $s.exclusive; highCap = [bool] $s.highCap; frozen = [bool] $s.frozen; phase = $s.phase; placement = $s.placement
             worker = $(if ($cur) { $cur.r.worker }); script = $(if ($cur) { Get-ScriptName $cur.r })
             level = $(if ($cur) { $cur.r.level }); timeout = $(if ($cur) { $cur.r.timeout })
             seconds = $(if ($cur) { [int] ($now - $cur.since).TotalSeconds })
@@ -211,7 +211,7 @@ th { font-weight: 600; color: #555; font-size: 12px; } td.num { text-align: righ
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const dur = s => s == null ? '' : s < 60 ? s + ' s' : s < 3600 ? Math.floor(s/60) + ' min' : (s/3600).toFixed(1) + ' h';
 const kind = x => [x.exclusive ? 'exclusive' : '', x.highCap ? 'high cap' : '', x.phase === 'preparing' ? 'loading ahead' : '', x.phase === 'ready' ? 'loaded, waiting' : ''].filter(Boolean).join(', ');
-const frz = s => s.frozen ? ' <span class="pill warn">frozen</span>' : '';
+const frz = s => (s.frozen ? ' <span class="pill warn">frozen</span>' : '') + (s.placement === 'copy' ? ' <span class="pill" title="on the copy cores and priority while a high-cap test runs (-CopyAffinity)">pinned aside</span>' : s.placement === 'highcap' ? ' <span class="pill" title="high-cap placement (-HighCapAffinity)">pinned</span>' : '');
 const cls = { passed: 'ok', failed: 'bad', crashed: 'bad', hung: 'bad', error: 'bad', timeout: 'warn' };
 async function tick() {
   let d;
