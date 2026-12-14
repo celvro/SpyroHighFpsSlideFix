@@ -95,11 +95,15 @@ Notes from the measurement:
    game-only) to nobody. Only the next conversation, which reuses the frame and replaces the box, or a restart
    removes it. It is not stale or off screen, not a question list and not a balloonist, and no key closes it; a
    player can't travel in the middle of a conversation. `lib/dialogue.lua` now logs a box still up after 4 presses
-   with its speaker (`dialogue: text box still up after 4 presses: speaker gone, reply returned true, text "..."`).
-   `tools/dialoguediag.lua` dumps every dialogue widget's state, text, speaker and parent chain up to the viewport;
-   `tools/tests/game/settle_dialogue.ps1` (queued `-Level LS229`) reproduces the case (LS229, LS227 until its box is
-   up, LS229 again). Open: how to handle it (the travel pressing a conversation through first, or settle failing
-   at once on a box whose speaker is gone, instead of after its timeout).
+   with its speaker (`dialogue: text box still up after 4 presses: speaker gone, reply returned false, text "Spyro,
+   we want..."`; the reply went out a press or two later). `tools/dialoguediag.lua` dumps every dialogue widget's
+   state, text, speaker and parent chain up to the viewport; `tools/tests/game/settle_dialogue.ps1` (queued
+   `-Level LS229`, `-Arguments '-Levels','LS204,LS202,LS213'` for the cutscene levels first) reproduces the case:
+   LS229, LS227 until its box is up, LS229 again. Test `20261214_035559_775` (copy a): fresh LS229 settle 1.6 s, no
+   dialogue widget; LS204 travel 15.0 s (2 skips), LS202 15.7 s (4), LS213 13.8 s (2), each settle 1.6 s, no jump;
+   LS227's box up 2.5 s after its settle; back in LS229 settle failed on it after 15 s, no jump. Open: how to handle
+   it (the travel pressing a conversation through first, or settle failing at once on a box whose speaker is gone,
+   instead of after its timeout).
    **Straight into a test's level.** A request with `-Level` has the coordinator write that level into the probe's
    resume note while the game is closed, so the restart picks the right game and lands in the level: no game swap
    and travel after the restart (that path crashed at exe+0x115F48B, 2026-12-13). The travel stays as a fallback
