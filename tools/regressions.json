@@ -66,10 +66,11 @@
       "fix": "walking.lua (FIX_WALKING_ACCELERATION)",
       "doc": "docs/findings/sliding-walking.md",
       "switch": "FIX_WALKING_ACCELERATION",
-      "take": "LS102_20261213_000101",
-      "what": "hand-written (tools/New-ReplayTake.ps1): walk-offs from a standstill at 30%, 50% and 25% stick, on-axis (off-axis starts hit the unfixed 8-way snap), then a charge from rest",
+      "harness": { "until": 7.5, "max": 5 },
+      "take": "LS102_20261213_000102",
+      "what": "hand-written (tools/New-ReplayTake.ps1): walk-offs from a standstill straight ahead at 30%, 50% and 25% stick, then a charge from rest; no turns, since a turn from rest at low stick hits the unfixed 8-way snap (a sideways take drifted 89.6 units at 320 FPS from it, 2026-12-13)",
       "checks": [
-        { "kind": "spyroMaxGap", "max": 20, "why": "PROVISIONAL. At 320 FPS a 30% walk-off from rest rounds to zero far from the origin (stuck from ~140 FPS at 30% stick); charge t400 0.40 s at 30 and fixed (sliding-walking.md)" }
+        { "kind": "spyroMaxGap", "to": 7.5, "max": 20, "why": "PROVISIONAL; walk-offs only (the closing charge from 7.0 s leaves the 30 FPS recording at 7.9 s). At 320 FPS a 30% walk-off from rest rounds to zero far from the origin (stuck from ~140 FPS at 30% stick); charge t400 0.40 s at 30 and fixed (sliding-walking.md)" }
       ]
     },
     {
@@ -156,6 +157,7 @@
       "doc": "docs/findings/sheila-sand-blocks.md",
       "switch": "FIX_SAND_BLOCK_FALL",
       "probe": { "measure": "sand", "level": "LS305" },
+      "needsTake": "Not run yet: the measure is written (regress sand), but travel into LS305 never gave Spyro control on 2026-12-13 (3 tries: the level loads, then no walking frame for 90 s; a cutscene or text box on that save is likely). Remove this line once Spyro can be put in LS305 (coordinator -Level LS305), then run -Caps 30 and -Caps 320.",
       "what": "Seashell Shore: block B11 switched off with its own ChangeState (what a stomp calls), B12 drops 117 units onto it, Spyro beside them; the castle is reset after",
       "checks": [
         { "kind": "probeValue", "maxDiff": 0.1, "why": "0.866 s at 30, 0.875 at 320 fixed, 0.273 at 320 unfixed (sheila-sand-blocks.md)" }
@@ -200,7 +202,8 @@
       "fix": "readjust.lua (FIX_READJUST_WALK)",
       "doc": "docs/findings/s3-reports-2026-11.md",
       "switch": "FIX_READJUST_WALK",
-      "probe": { "measure": "readjust", "level": "LS301", "fresh": "LS305", "before": "egg-reset Liam state=Hidden target=boulder targetstate=Idle record=Boulder save", "timeout": 120 },
+      "needsTake": "Not run yet: the scripted head bash does not land reliably. Walking 0.15 s from 120 units and jumping missed the rock at 320 FPS (it passed at 30: 1.43 s), and dropping Spyro from 200 above the rock left him 77 units off it at 30 (2026-12-13). Needs the bash tuned in the game (watch where he lands), or a take recorded by hand after the egg-reset.",
+      "probe": { "measure": "readjust", "level": "LS301", "fresh": "LS302", "before": "egg-reset Liam state=Hidden target=boulder targetstate=Idle record=Boulder save", "timeout": 120 },
       "what": "Sunrise Spring: the head-bash egg reset and saved, the level loaded fresh, a scripted head bash on the rock; time until the quest walk reaches its spot",
       "checks": [
         { "kind": "probeValue", "max": 3.0, "all": true, "why": "PROVISIONAL. ~1.0 s walk after the break at 30, arrives ~1.25-1.5 s fixed at 240-320; stands beside the egg ~4.5 s then slides over unfixed (~5.5 s) (s3-reports-2026-11.md)" }

@@ -476,7 +476,9 @@ end
 -- ------------------------------------------------------------------ readjust
 -- Sunrise Spring head-bash rock (`Boulder`) and its egg: the suite resets them first (egg-reset ... save, then
 -- a level load). Spyro is put 120 units behind the rock along the camera, walks 0.15 s, jumps and head-bashes
--- (FaceTop) at the apex; the quest then walks him to (115.6, -1.8) from the rock. Value: seconds from the head
+-- (FaceTop) at the apex; the quest then walks him to (115.6, -1.8) from the rock. The walk-and-jump approach
+-- missed the rock at 320 FPS (2026-12-13), so after the settle he is dropped from `dz` (200) above the rock,
+-- `back` (20) units behind its centre, and bashes once falling. Value: seconds from the head
 -- bash until he is within 30 units of that spot. ~1.0 s after the break at 30 (+ the drop), ~1.25-1.5 fixed,
 -- ~5.5 unfixed (s3-reports-2026-11.md).
 measures.readjust = function(ctx, args)
@@ -501,14 +503,14 @@ measures.readjust = function(ctx, args)
         st.t = st.t + r.dt
         if st.phase == "settle" then
             if st.t < 1.0 then return nil end
-            input.hold({ leftY = 1 }); st.phase, st.t = "walk", 0
-        elseif st.phase == "walk" then
-            if st.t >= 0.15 then input.hold({}); input.press("jump"); st.phase, st.t = "jump", 0 end
-        elseif st.phase == "jump" then
-            if st.t > 0.1 and r.vz and r.vz <= 0 then
-                input.release("jump")
+            local back, dz = tonumber(args.back) or 20, tonumber(args.dz) or 200
+            pawn:K2_TeleportTo({ X = at.X - back * math.cos(rad), Y = at.Y - back * math.sin(rad), Z = at.Z + dz }, { Pitch = 0, Yaw = yaw, Roll = 0 })
+            if c.cmc then c.cmc.Velocity = { X = 0, Y = 0, Z = 0 } end
+            st.phase, st.t = "drop", 0
+        elseif st.phase == "drop" then
+            if st.t > 0.1 and r.vz and r.vz < 0 and r.mode ~= 1 then
                 faceTop(pawn, pc, true); st.phase, st.t, st.bashT = "bash", 0, 0
-            elseif st.t > 2 then input.clear(pawn, pc); return "error", "no apex within 2 s of the jump" end
+            elseif st.t > 2 then input.clear(pawn, pc); return "error", "not falling within 2 s of the drop" end
         elseif st.phase == "bash" then
             faceTop(pawn, pc, false); st.phase = "walkoff"
         end

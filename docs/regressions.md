@@ -17,10 +17,21 @@ While the game test coordinator runs (the usual case, `docs/gametest.md`), queue
 The entries for the game that is loaded run first, then the rest by take; after a swap or travel the suite waits until Spyro has stood in the level for ~12 s (a replay reset started while a swapped-in level was still streaming crashed the game, 2026-12-12). Pass entry names **positionally** (`-Arguments 'rams,step-up'`): the coordinator starts the script with `powershell -File`, which takes `'-Only','a,b'` sent from bash as one token `-Only,a,b`; that is now refused as an unknown parameter rather than running everything. Without a coordinator,
 with the game running and the probe deployed, run it directly: `.\tools\Test-Regressions.ps1 [-Only ...]`.
 
+**Split it into short requests** (the coordinator stops a script after 600 s, 420 s exclusive, and the whole
+suite takes longer than that). Queue 30 FPS as ordinary requests, which spread over the game copies, and
+320 FPS as `-Exclusive` ones once the 30 FPS runs are done: a run without 30 in `-Caps` judges against the
+30 FPS run stored in `build\regressions\ref\` (`<take>_30.csv`, or `<name>_30.json` for a probe entry), so
+the two halves can run on different games. Pass `-Level` so the coordinator starts in the entry's level:
+
+```powershell
+.\tools\Request-GameTest.ps1 -Script tools\Test-Regressions.ps1 -Arguments 'glide','-Caps','30' -Level LS102 -Timeout 600 -Async
+.\tools\Request-GameTest.ps1 -Script tools\Test-Regressions.ps1 -Arguments 'glide','-Caps','320' -Level LS102 -Exclusive -Timeout 420 -Async
+```
+
 | Option | Does |
 |---|---|
 | `-Only a,b` | only these entries |
-| `-Caps 60,320` | other caps for every entry (30 is always run first, as the reference) |
+| `-Caps 60,320` | other caps for every entry; with 30 in the list it runs first as the reference, without it the stored 30 FPS run (`build\regressions\ref\`) is the reference |
 | `-NoReplay` | replays nothing: judges the newest existing run of each take at each cap (re-analyse a run, or try new checks without the game) |
 | `-List` | the runnable entries and the fixes that still need a take |
 
@@ -82,12 +93,12 @@ put back). A measure given `take=<id>` plays that take itself and measures durin
 | `druid` | LS114 | Energize notify time of the green druid's up-cast montage | 0.24986 vs 0.25089 |
 | `flame` | any | the flame muzzle emitter's StartVelocity (the fix scales it by (1/30)/dt) | ratio ~cap/30 vs 1 |
 | `dust` | take | dust effects that emit per grounded charge second during a charge take | ~30 vs the framerate |
-| `sand` | LS305 | B11 switched off with its own `ChangeState`, B12's drop time | 0.87 s vs 0.27 |
+| `sand` | LS305 | B11 switched off with its own `ChangeState`, B12's drop time (not run yet: travel into LS305 never gave Spyro control, 3 tries on 2026-12-13) | 0.87 s vs 0.27 |
 | `nan` | LS101 | the gem thief's anim `Speed` set to NaN; time until it is a number | < 0.25 s vs never |
 | `camera` | take | camrepro's cold 33 deg preset inside a charge-only take with the camera free; gap after 3 s | caught up vs ~82 deg |
 | `dragon` | take | mean horizontal link between fire-dragon segments at head speed 650+ | ~60 vs ~13 |
 | `gulp` | LS219 fresh | W and Space as real keys start the fight; Gulp's top speed over 30 s | 196-442 vs <= 141 |
-| `readjust` | LS301 fresh | egg-reset (saved), scripted head bash; time to the quest walk's spot | ~1.0-1.5 s vs ~5.5 |
+| `readjust` | LS301 fresh | egg-reset (saved), Spyro dropped onto the rock and head-bashes; time to the quest walk's spot (walking up and jumping missed the rock at 320 FPS) | ~1.0-1.5 s vs ~5.5 |
 
 `regress` acts on level actors and assets through Lua (switching a laser on, rolling a rock, dropping a block):
 never on HUD or dialogue widgets. Spyro's own inputs are a replay's, real keys, or his input component's events.
