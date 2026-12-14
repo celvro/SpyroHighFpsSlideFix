@@ -101,9 +101,19 @@ Notes from the measurement:
    `-Level LS229`, `-Arguments '-Levels','LS204,LS202,LS213'` for the cutscene levels first) reproduces the case:
    LS229, LS227 until its box is up, LS229 again. Test `20261214_035559_775` (copy a): fresh LS229 settle 1.6 s, no
    dialogue widget; LS204 travel 15.0 s (2 skips), LS202 15.7 s (4), LS213 13.8 s (2), each settle 1.6 s, no jump;
-   LS227's box up 2.5 s after its settle; back in LS229 settle failed on it after 15 s, no jump. Open: how to handle
-   it (the travel pressing a conversation through first, or settle failing at once on a box whose speaker is gone,
-   instead of after its timeout).
+   LS227's box up 2.5 s after its settle; back in LS229 settle failed on it after 15 s, no jump.
+   **Handled (2026-12-14):** the probe's travel (`quicksave.travel`, so the command channel, the world tour, the
+   sweeps and B all get it) finishes a conversation before it loads, as a player would: Enter (never Space: the
+   game state can read 3) every 1 s through a box or question whose speaker is alive, until nothing has been up for
+   1 s or 10 s pass, then the load; with the speaker already gone it loads at once and logs that the box stays.
+   Settle fails at once on a box whose speaker is gone (`dialogue.speakerGone`), naming it and its text, instead
+   of pressing until its timeout (nothing closes such a box: `UI_Dialogue_C`'s autoclose timer is never armed).
+   Test `20261214_050951_781` (copy a, `-OrphanMustSettle -Levels LS204,LS202,LS213`, 169 s): LS227's box up 2.4 s
+   after its settle; the travel to LS229 pressed it shut in 4 presses ("conversation over after 3.4 s", the travel
+   8.5 s in all), no box on arrival, LS229 settled in 1.6 s, no jump; LS204 14.4 s (2 skips), LS202 15.4 s (4),
+   LS213 14.0 s (2), each settle 1.6 s, no jump. Once answered, Zoe's speech does not come back on a second visit,
+   so the immediate error is a separate run from a fresh game (`-BareLoad`: a bare `BP_LoadIntoLevel` leaves the
+   box behind); offline it is `cmd_test.lua`'s q6, and `tools/tests/travel_test.lua` drives the travel's side.
    **Straight into a test's level.** A request with `-Level` has the coordinator write that level into the probe's
    resume note while the game is closed, so the restart picks the right game and lands in the level: no game swap
    and travel after the restart (that path crashed at exe+0x115F48B, 2026-12-13). The travel stays as a fallback

@@ -10,16 +10,16 @@
 #      box is made);
 #   2. travel to -Box, wait there for its text box (-BoxWait s);
 #   3. travel back to -Target with the box up: the travel's lines, whether a box is still up on arrival, and
-#      settle. With -OrphanMustSettle the box must be gone and settle pass within -MaxSettle s;
-#   4. with -OrphanError: the old way, back to -Box, its box up, and a bare BP_LoadIntoLevel to -Target (no
-#      pressing through): settle must fail at once (within -OrphanFail s) naming the box. Not judged when
-#      -Box shows no box on a second visit.
+#      settle. With -OrphanMustSettle the box must be gone and settle pass within -MaxSettle s. With -BareLoad
+#      the old way instead, a bare BP_LoadIntoLevel with nothing pressed: the box must be left behind and
+#      settle fail at once (within -OrphanFail s) naming it. One mode per run: once answered, LS227's speech
+#      does not come back on a second visit (2026-12-14).
 # A jump fails any step: settle never presses Space in play. Every step logs tools/dialoguediag.lua's dump of
 # the dialogue widgets ("dialoguediag" lines).
 #   .\tools\Request-GameTest.ps1 -Script tools\tests\game\settle_dialogue.ps1 -Level LS229
-#   ... -Arguments '-OrphanMustSettle','-OrphanError','-Levels','LS204,LS202,LS213'
+#   ... -Arguments '-OrphanMustSettle','-Levels','LS204,LS202,LS213'    (or '-BareLoad')
 param([string] $Target = 'LS229', [string] $Box = 'LS227', [int] $BoxWait = 25, [int] $MaxSettle = 10,
-      [int] $OrphanTimeout = 15, [int] $OrphanFail = 3, [switch] $OrphanMustSettle, [switch] $OrphanError,
+      [int] $OrphanTimeout = 15, [int] $OrphanFail = 3, [switch] $OrphanMustSettle, [switch] $BareLoad,
       [string] $Levels = '')
 $ErrorActionPreference = 'Continue'
 $root = Join-Path $PSScriptRoot '..\..'
@@ -99,58 +99,51 @@ $up = WaitBox
 "text box in $Box`: $(if ($null -ne $up) { 'up after {0:N1} s' -f $up } else { "none within $BoxWait s" })"
 "dump: $(Dump 'box')"
 
-"===== 3. back to $Target with the box up"
-Travel $Target
-$moved = $script:travelled
+if ($BareLoad) {
+    # The old travel: BP_LoadIntoLevel with nothing pressed first, which leaves the box behind with its speaker gone.
+    "===== 3. back to $Target with the box up, a bare load (the old travel)"
+    $n0 = (Read-Log).Count
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    $raw = Send-Probe "eval UEHelpers.GetGameplayStatics():GetGameState(pawn):BP_LoadIntoLevel(FName('$Target'), FName('None'), 0)"
+    "bare load: $(if ($raw.ok) { 'ok' } else { 'FAILED' }) $($raw.text)"
+    while ($sw.Elapsed.TotalSeconds -lt 90) {
+        Start-Sleep -Seconds 1
+        if ((Send-Probe "eval require('lib.levels').current(pawn)").text -match $Target) { break }
+    }
+    Start-Sleep -Seconds 3 # the load's own cutscene skip (none for LS229) and the pawn put down
+    $moved = @{ sec = $sw.Elapsed.TotalSeconds; jumps = @(NewLines $n0 'rise \d').Count }
+} else {
+    "===== 3. back to $Target with the box up"
+    Travel $Target
+    $moved = $script:travelled
+}
 $leftOver = BoxUp
-"text box on arrival: $(if ($leftOver) { 'UP' } else { 'none' })"
+"in $Target after {0:N1} s, text box on arrival: {1}" -f $moved.sec, $(if ($leftOver) { 'UP' } else { 'none' })
 "dump: $(Dump 'arrived')"
 Settle $Target $OrphanTimeout
 $after = $script:settled
 "dump: $(Dump 'after')"
 if ($fresh.jumps -or $after.jumps -or $moved.jumps) { $verdict += "jump(s): $($fresh.jumps) fresh, $($moved.jumps) travel, $($after.jumps) settle" }
-if ($OrphanMustSettle) {
+if ($OrphanMustSettle -or $BareLoad) {
     if ($null -eq $up) { $verdict += "no text box came up in $Box, nothing tested" }
+}
+if ($OrphanMustSettle -and -not $BareLoad) {
     if ($leftOver) { $verdict += 'the box was still up on arrival' }
     if (-not ($after.ok -and $after.sec -le $MaxSettle)) { $verdict += 'settle after the conversation FAILED or slow' }
 }
-
-$orphan = 'not run'
-if ($OrphanError) {
-    "===== 4. the old way: $Box, its box up, a bare load to $Target"
-    Travel $Box
-    Settle $Box 30
-    $up2 = WaitBox
-    if ($null -eq $up2) {
-        $orphan = "not judged (no box in $Box on a second visit)"
-        "text box in $Box`: none within $BoxWait s"
-    } else {
-        "text box in $Box`: up after {0:N1} s" -f $up2
-        $raw = Send-Probe ("eval UEHelpers.GetGameplayStatics():GetGameState(pawn):BP_LoadIntoLevel(FName('$Target'), " +
-                           "FName('None'), 0)")
-        "bare load: $($raw.text)"
-        $sw = [Diagnostics.Stopwatch]::StartNew()
-        while ($sw.Elapsed.TotalSeconds -lt 90) {
-            Start-Sleep -Seconds 1
-            if ((Send-Probe "eval require('lib.levels').current(pawn)").text -match $Target) { break }
-        }
-        "in $Target after {0:N1} s; text box $(if (BoxUp) { 'UP' } else { 'none' })" -f $sw.Elapsed.TotalSeconds
-        Settle $Target $OrphanTimeout
-        $o = $script:settled
-        $orphan = '{0:N1} s, {1}' -f $o.sec, $(if ($o.ok) { 'settled' } else { 'error' })
-        if ($o.ok -or $o.sec -gt $OrphanFail -or $o.text -notmatch 'speaker is gone') {
-            $verdict += "settle on the orphaned box did not fail at once ($orphan)"
-        }
-        if ($o.jumps) { $verdict += "settle on the orphaned box made $($o.jumps) jump(s)" }
+if ($BareLoad) {
+    if (-not $leftOver) { $verdict += 'the bare load left no box behind, nothing tested' }
+    elseif ($after.ok -or $after.sec -gt $OrphanFail -or $after.text -notmatch 'speaker is gone') {
+        $verdict += 'settle on the box left behind did not fail at once'
     }
 }
 
 if ($verdict.Count) { $bad++; "verdict: $($verdict -join '; ')" }
-else { "verdict: ok$(if (-not $OrphanMustSettle) { ' (step 3 is reported, not judged)' })" }
-("summary: settle in $Target fresh {0:N1} s ({1}); travel from $Box with its box up {2:N1} s, box on arrival {3}, " +
- "settle {4:N1} s ({5}), {6} jump(s); orphan error: {7}") -f $fresh.sec, $(if ($fresh.ok) { 'ok' } else { 'FAILED' }),
-    $moved.sec, $(if ($leftOver) { 'UP' } else { 'none' }), $after.sec, $(if ($after.ok) { 'ok' } else { 'FAILED' }),
-    ($fresh.jumps + $moved.jumps + $after.jumps), $orphan
+else { "verdict: ok$(if (-not ($OrphanMustSettle -or $BareLoad)) { ' (step 3 is reported, not judged)' })" }
+("summary: settle in $Target fresh {0:N1} s ({1}); {2} from $Box with its box up {3:N1} s, box on arrival {4}, " +
+ "settle {5:N1} s ({6}: {7}), {8} jump(s)") -f $fresh.sec, $(if ($fresh.ok) { 'ok' } else { 'FAILED' }),
+    $(if ($BareLoad) { 'bare load' } else { 'travel' }), $moved.sec, $(if ($leftOver) { 'UP' } else { 'none' }),
+    $after.sec, $(if ($after.ok) { 'ok' } else { 'error' }), $after.text, ($fresh.jumps + $moved.jumps + $after.jumps)
 
 "===== dialoguediag lines (every step's summary, the last dump in full)"
 NewLines $start 'dialoguediag (after: |\w+: UI_Dialogue_C \d+ \(drawn)' | Select-Object -Last 60

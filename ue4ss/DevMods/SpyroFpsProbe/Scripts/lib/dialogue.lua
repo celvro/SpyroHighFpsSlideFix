@@ -25,8 +25,9 @@
 -- which a travel inside one game keeps, so it stays drawn in the next level until another conversation
 -- replaces it (LS227's pre-fight speech in LS229, 2026-12-14, docs/restart-loop.md). So a travel presses a
 -- conversation through before it loads (tools/quicksave.lua), and settle gives up at once on a box whose
--- speaker is gone (dialogue.speakerGone; lib/cmd.lua). STUCK_PRESSES presses into one box, the log says what
--- it is and whether its speaker is still there.
+-- speaker is gone (dialogue.speakerGone; lib/cmd.lua). STUCK_PRESSES presses into one box at PRESS_EVERY
+-- (scaled to the pace asked for: 8 at the travel's 1 s, where LS227's speech closes on its 4th), the log
+-- says what it is and whether its speaker is still there.
 --
 --   "dialogue" lines  each text box or question pressed through, and how many presses it took; a box
 --                     still up after STUCK_PRESSES presses, with its speaker and text
@@ -36,7 +37,7 @@ local realkeys = require("lib.realkeys")
 local dialogue = {}
 
 local PRESS_EVERY = 2 -- seconds (os.time, whole seconds) between presses
-local STUCK_PRESSES = 4 -- presses into one box before the log says why it may not be closing
+local STUCK_PRESSES = 4 -- presses into one box, at PRESS_EVERY, before the log says why it may not be closing
 local QUESTIONS = "UI_DialogueQuestions_C"
 
 local lastPress = nil -- os.time() of the last press
@@ -131,7 +132,7 @@ function dialogue.advance(every)
     if dialogue.press() then
         lastPress = now
         current.presses = current.presses + 1
-        if current.presses == STUCK_PRESSES then
+        if current.presses == math.ceil(STUCK_PRESSES * PRESS_EVERY / (every or PRESS_EVERY)) then
             log("dialogue: %s still up after %d presses: %s", current.kind, current.presses, dialogue.describe(box))
         end
     end

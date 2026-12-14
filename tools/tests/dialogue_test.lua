@@ -118,6 +118,12 @@ presses = 0
 boxes = { box({ speaker = actor("y", true) }) }
 for _ = 1, 10 do dialogue.advance(1) now = now + 1 end
 check(slow == 5 and presses == 10, string.format("advance() every 2 s by default (%d in 10 s), every 1 s when asked (%d)", slow, presses))
+local stuckAt = nil
+for _, l in ipairs(logLines) do
+    if l:find('still up after %d+ presses: speaker y') then stuckAt = l:match("after (%d+) presses") end
+end
+check(stuckAt == "8", "at 1 s a box is called stuck after 8 presses, not 4 (LS227's speech closes on its 4th): "
+    .. tostring(stuckAt))
 boxes = {}
 run(1)
 
