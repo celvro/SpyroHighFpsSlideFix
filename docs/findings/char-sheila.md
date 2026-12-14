@@ -1,0 +1,61 @@
+# Sheila's moves at 30 vs 320 FPS (Spyro 3)
+
+Sheila the kangaroo as the player (`BP_CPS3339_Sheila_C`, driven by the native `SP3_CharacterComponent`), from a standstill on flat ground at the start of Sheila's Alp (LS306): walking off, top speed, stopping, turning, a side start, the tap, held and double jumps, the stomp, the kick and a running jump. Measured 2026-12-14.
+
+## Tool
+
+- `ue4ss/DevMods/SpyroFpsProbe/Scripts/tools/chartest_sheila.lua`: the in-game driver. It presses real keys (`lib/realkeys.lua`, posted to the game window; `lib/input.lua` cannot drive her native axes), teleports her to a start before each move and stands her still for 1.2 s. It writes one CSV row per frame: position relative to home, velocity, movement mode, yaw, keys held and the anim montage playing. `map(step, radius)` prints an ASCII floor map from `lib/ground.lua` traces, which was used to pick the starts.
+- `tools/tests/game/char_sheila.ps1` (coordinator test, `-Level LS306 -Exclusive`): it gets into the level, presses Continue until she has the controller, switches the probe to `mode replay actors=off` and runs every move twice at each cap. The CSVs go to `build\chartest\sheila_<stamp>\`.
+- `tools/tests/game/char_sheila_measure.ps1 -Dir <dir>`: the table below.
+
+Her inputs: W/A/S/D is `SP3_Char_JoyL`, Space jumps (FaceD), F stomps in the air (FaceU), and LeftShift or RMB is FaceL. Her CDO: m_walkSpeed 315, MaxAcceleration 650, BrakingDecelerationWalking 150 (GroundFriction 8 and BrakingFrictionFactor 2, the defaults, so braking friction is 16). `m_jump` has m_heightMin 53.5 and m_holdForce 62.25. Gravity in her jumps is 735 /s², and a stomp falls at 2572.5 /s².
+
+### Pitfalls the runs hit
+
+- **Falling off the start** kills her. She respawns, and her input is dead for 20 s or more, so every move after it measures nothing. The ledge is about 560 units forward (+X) of the spawn. The flat ground runs about X −300..+500 and Y −200..+400 around the spawn.
+- **A trigger beside the start** (about X −340..−150, Y +40..+110 from the spawn) hands the player back to Spyro: one frame she stops dead, a little later Spyro stands somewhere else. Each move has its own start, chosen so its path keeps clear of it, and the driver stops as soon as the player is not Sheila.
+- **The second start (the next cap)** must use the first start's home: it was taken from wherever the last move left her and put the 320 run over the void. Home is kept for the whole game run.
+- **A frozen game copy hung `AttachThreadInput`/`ShowWindow`**, and the script lost its whole 410 s. Exclusive tests freeze the other copies. Focusing now uses only asynchronous calls, with a 5 s limit.
+- **Yaw offsets at the start do nothing**: a teleport with a different yaw leaves her facing +X and W still walks +X.
+- **Input latency is three frames at every cap**: 0.1 s at 30 FPS and 0.009 s at 320. Every timing below is measured from the frame the game responded (takeoff, first move, release taking effect), not from the key, or it would mostly measure that latency. For the same reason the double jump's second press and the stomp's F land at different points of the first jump at the two caps. Those two are compared by what the press did, not by the peak.
+
+## Results
+
+Run `20261214_032039_167` (vsync off): copy a, cap 30 at 30.0 FPS, cap 320 at 314–319 FPS (one state sample of 179 in 21). Two passes per cap; they agree to within 0.03 units except where noted.
+
+| Move | 30 FPS | 320 FPS | Verdict |
+|---|---|---|---|
+| Walk off: time from the first move to 50% / 90% of 315 | 0.233 / 0.433 s | 0.241 / 0.435 s | matches |
+| Top speed (walk, side start) | 315 | 315 | matches |
+| Turn (W then D): yaw by 1.4 s, slowest speed in the turn | 130.1 deg, 238 | 135.3 deg, 228 | matches within the D press's latency |
+| Side start (D from rest): turned at release | 4.5 deg | 4.4 deg | matches |
+| **Braking from 315: distance, time** | **10.28, 0.167 s** | **16.47, 0.172 s** | **slides 60% further** |
+| Tap jump: peak, air time | 53.42, 0.767 s | 53.50, 0.770 s | matches (m_heightMin 53.5) |
+| **Held jump: peak** | **117.35** | **122.35–122.50** | **+5 (4%)** |
+| Double jump: vz the second jump sets, height it adds | 286.9, 56.0 | 286.9, 55.1 | matches |
+| Stomp: hover, fall acceleration | 0.333 s, 2572.5 | 0.32 s, 2572 | matches (the landing speed only follows the hover height) |
+| Running jump: length | 212.3 | 200.3 / 202.4 | follows the held jump (taken off with the jump held) |
+| Kick (LeftShift) | nothing | nothing | not tested: see Open |
+
+### Braking
+
+Braking is the engine's own `ApplyVelocityBraking` (friction 16, deceleration 150). It brakes in sub-steps of at most 1/33 s, so at 30 FPS each frame is two 1/60 s steps of ×0.733 and −2.5: 315 → 228.5 → 165.1 → 84.4 → 41.1 → 17.8 → 0, exactly the trace. At 320 it is nearly the continuous decay. The model (the walking fix's `lib/movement.lua`, run offline) gives the measured numbers exactly:
+
+| from | decel | 30 | 60 | 144 | 320 FPS |
+|---|---|---|---|---|---|
+| 315 (Sheila) | 150 | 10.28 | 12.55 | 15.32 | 16.47 |
+| 268.5 (Spyro) | 100 | 8.93 | 10.88 | 13.32 | 14.27 |
+
+So the stop distance grows with framerate for **every** walking character, Spyro included (5.3 units for Spyro at 320). `fixes/walking.lua` predicts braking with the same formula at the frame's own dt, so it keeps the high-framerate value (it only removes the float32 rounding). `sliding-walking.md`'s "braking agrees to about a unit" was measured on slower stops. Matching 30 FPS would mean braking in 1/30 s steps, holding each step's velocity for 1/30 s, in `walking.lua`'s braking branch.
+
+### Held jump
+
+The held jump adds 3 × m_holdForce = 186.75 to vz at both caps. At 30 it is 62.25 on each of three frames. At 320 it is 7.78 a frame (62.25 × 40 /s) for 24 frames (0.075 s). Only the timing differs. Measured from the start of the frame she left the ground in, the boost covers frames starting 0.133, 0.167 and 0.2 s at 30 FPS (centre 0.167), and 0.103 to 0.176 s at 320 (centre 0.14). With gravity g, an impulse I at time t after a launch at v0 peaks at v0²/2g + I(v0 − g·t)/g + I²/2g. With v0 = 280.44, g = 735 and I = 186.75 that gives 117.3 at t = 0.167 and 122.3 at t = 0.14, the two measured peaks. At 30 FPS the boost seems to start one frame late: it begins once the jump has run 0.1 s, and three frames of 1/30 add up to just under 0.1 in float.
+
+That is not verified in the native code. The difference is 5 units on a 117 jump, and higher rather than lower, so nothing becomes impossible. Not fixed.
+
+## Open
+
+- **The kick is untested.** LeftShift (FaceL) did nothing: no movement and no montage at either cap, and Melee has `m_allowAir`. Her kick may be on the mouse (FaceR is the left button), which `lib/realkeys.lua` cannot press. A hand take or a mouse helper would settle it.
+- Braking (above): a change to `fixes/walking.lua` for every character, not just Sheila.
+- The CSVs: `build\chartest\sheila_20261214_041504\` (gitignored).
