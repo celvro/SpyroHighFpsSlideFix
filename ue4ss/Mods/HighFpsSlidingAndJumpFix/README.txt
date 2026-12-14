@@ -108,6 +108,11 @@ Fixes (numbers were recorded in game at 30 FPS and at 144 FPS, before and after 
 - Agent 9 (Spyro 3): his blaster fires about 10% faster when the fire button is held.
     Time between shots:  30 FPS 0.367 s  |  320 FPS before 0.335 s  |  after 0.367 s
 
+- Sparx's levels (Spyro 3, Crawdad Farm and the other top-down shooter levels): Sparx's shot fires a third
+  faster at high FPS, and the Sweeper power-up four times as fast.
+    Time between shots, fire held:  30 FPS 0.167 s  |  ~300 FPS before 0.125 s  |  after 0.166 s
+    Sweeper shots in 1.5 s:  30 FPS 44  |  ~150 FPS before 176  |  after 45
+
 - Idle animation while running (Artisans gem thief, and any other NPC or enemy): at high FPS a character
   can start running away in its idle animation and keep it for the rest of the level, because the speed
   its animation reads stops being a number. The fix puts the character's real speed back, which the game

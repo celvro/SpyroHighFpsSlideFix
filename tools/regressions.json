@@ -62,6 +62,9 @@
       ]
     },
 
+    { "name": "sparx-shot", "fix": "sparxshot.lua (FIX_SPARX_SHOT_RATE)", "doc": "docs/findings/char-sparx.md",
+      "needsTake": "No take: the level replay cannot drive Sparx (native input axes). The check is a game-test script instead: tools\\Request-GameTest.ps1 -Script tools\\tests\\game\\char_sparx.ps1 -Level LS309 -HighCap; it exits non-zero when a high cap's held-fire spacing is more than 4% off 30 FPS.",
+      "measure": "held-fire shot spacing at 320 vs 30 (unfixed 0.127 vs 0.1667 s)" },
     { "name": "wall-slide", "fix": "walking.lua (FIX_WALL_SLIDE)", "doc": "docs/findings/charge-wall-stall.md",
       "needsTake": "Stone Hill or any level: charge along a wall at a shallow angle for 2-3 s, then charge head-on into a wall. 30 FPS.",
       "measure": "spyroMinSpeed while charging over the slide window (30 FPS keeps 250+; unfixed frames freeze), spyroGap at the end" },
