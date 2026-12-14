@@ -30,15 +30,29 @@ function AngDiff([double] $a, [double] $b) { $d = ($a - $b) % 360; if ($d -gt 18
 # cap: the first frame, at least 0.2 s after the start, whose speed drops by more than 0.5 from the frame before
 # (30 FPS: 204.4 -> 105.6, two 1/60 s braking steps; 320: 206.8 -> 196.0). $null when either is missing.
 function Get-Kick($rows) {
-    $start = $null; $prev = $null
+    $start = $null; $prev = $null; $prevRow = $null
     foreach ($r in $rows) {
         if ($r.t -lt 0.4) { continue }
         $s = Hs $r
         if (-not $start) { if ($null -ne $prev -and $s -lt $prev - 1) { $start = $r } }
         elseif ($r.t -gt $start.t + 0.2 -and $s -lt $prev - 0.5) {
-            return @{ start = $start.t; end = $r.t; length = $r.t - $start.t; dip = $prev - $s }
+            # after the kick: the braking frame's speed, the speed 1/30 s after it began, and the distance covered in the
+            # 0.2 s from its start (the row before it; 0.5 s reaches a bump near home x = 0 that deflects her)
+            $later = $rows | Where-Object { $_.t -ge $prevRow.t + 1 / 30 - 1e-4 } | Select-Object -First 1
+            # the position 0.2 s (six 30 FPS frames) after the braking frame began, interpolated between rows
+            $at = $prevRow.t + 0.2
+            $i2 = [array]::IndexOf($rows, ($rows | Where-Object { $_.t -ge $at - 1e-4 } | Select-Object -First 1))
+            $dist = $null
+            if ($i2 -ge 1) {
+                $b = $rows[$i2]; $a = $rows[$i2 - 1]
+                $f = if ($b.t -gt $a.t) { [math]::Min(1, [math]::Max(0, ($at - $a.t) / ($b.t - $a.t))) } else { 1 }
+                $p = @{ x = $a.x + ($b.x - $a.x) * $f; y = $a.y + ($b.y - $a.y) * $f }
+                $dist = Hd $p $prevRow
+            }
+            $after30 = if ($later) { Hs $later } else { $null }
+            return @{ start = $start.t; end = $r.t; length = $r.t - $start.t; dip = $prev - $s; after = $s; after30 = $after30; dist = $dist }
         }
-        $prev = $s
+        $prev = $s; $prevRow = $r
     }
     return $null
 }
@@ -111,6 +125,9 @@ function Measure-Move([string] $name, $rows) {
             $m['kick to (s)'] = if ($k) { $k.end } else { $null }
             $m['kick length (s)'] = if ($k) { $k.length } else { $null }
             $m['speed lost at its end'] = if ($k) { $k.dip } else { $null }
+            $m['speed after its braking frame'] = if ($k) { $k.after } else { $null }
+            $m['speed 1/30 s after it'] = if ($k) { $k.after30 } else { $null }
+            $m['dist 0.2 s from it'] = if ($k) { $k.dist } else { $null }
         }
         '^walkkick.*2$' {
             # Kicked at 0.5 s: the kick holds her at 0.65 x 315 = 204.75 while it lasts.
@@ -239,10 +256,12 @@ if ($Regression) {
     foreach ($f in Get-ChildItem $Dir -Filter 'cap*.csv') {
         $cap = [int]($f.BaseName -replace '^cap', '')
         $rows = @(Import-Csv $f.FullName | Where-Object { $_.move -eq 'walkkick3' })
-        foreach ($r in $rows) { foreach ($k in 't', 'dt', 'vx', 'vy') { $r.$k = [double]::Parse($r.$k, $inv) } }
-        $lengths = @($rows | Group-Object pass | ForEach-Object { Get-Kick $_.Group } | Where-Object { $_ } | ForEach-Object { $_.length })
+        foreach ($r in $rows) { foreach ($k in 't', 'dt', 'vx', 'vy', 'x', 'y') { $r.$k = [double]::Parse($r.$k, $inv) } }
+        $kicks = @($rows | Group-Object pass | ForEach-Object { Get-Kick $_.Group } | Where-Object { $_ })
+        $lengths = @($kicks | ForEach-Object { $_.length })
+        $dists = @($kicks | Where-Object { $null -ne $_.dist } | ForEach-Object { $_.dist })
         $dts = @($rows | Where-Object { $_.dt -gt 0 } | ForEach-Object { $_.dt })
-        $caps[$cap] = @{ lengths = $lengths; fps = $(if ($dts.Count) { $dts.Count / ($dts | Measure-Object -Sum).Sum } else { 0 }) }
+        $caps[$cap] = @{ lengths = $lengths; dists = $dists; fps = $(if ($dts.Count) { $dts.Count / ($dts | Measure-Object -Sum).Sum } else { 0 }) }
     }
     if (-not $caps.ContainsKey(30) -or -not $caps[30].lengths.Count) { Write-Output 'REGRESSION - kickLength - - ERROR no kick in a 30 FPS run'; return }
     $ref = ($caps[30].lengths | Measure-Object -Average).Average
@@ -255,5 +274,15 @@ if ($Regression) {
         $ok = if ([math]::Abs($d) -le $limit) { 'PASS' } else { 'FAIL' }
         Write-Output ('REGRESSION {0} kickLength {1} {2} {3} kick {4} s vs {5} at 30 ({6} kicks); run at {7:F0} FPS' -f $cap,
             $d.ToString('+0.0000;-0.0000', $inv), ('+-' + $limit.ToString('0.0000', $inv)), $ok, $mean.ToString('0.000', $inv), $ref.ToString('0.000', $inv), $c.lengths.Count, $c.fps)
+        # The braking frame at the kick's end: the distance covered in the 0.2 s from its start, within 2.5 units of 30 FPS
+        # (fixed, 1.4-1.75 short in tools\tests\submelee_test.lua's model, walking acceleration over a longer ramp;
+        # unfixed, 16 over at 120 and 20 at 320).
+        if (-not $caps[30].dists.Count -or -not $c.dists.Count) { Write-Output "REGRESSION $cap kickEndDist - - ERROR no distance after the kick"; continue }
+        $refD = ($caps[30].dists | Measure-Object -Average).Average
+        $meanD = ($c.dists | Measure-Object -Average).Average
+        $dd = $meanD - $refD
+        $okD = if ([math]::Abs($dd) -le 2.5) { 'PASS' } else { 'FAIL' }
+        Write-Output ("REGRESSION {0} kickEndDist {1} +-2.5 {2} 0.2 s after the kick's braking frame {3} vs {4} at 30 ({5} kicks); run at {6:F0} FPS" -f $cap,
+            $dd.ToString('+0.00;-0.00', $inv), $okD, $meanD.ToString('0.00', $inv), $refD.ToString('0.00', $inv), $c.dists.Count, $c.fps)
     }
 }

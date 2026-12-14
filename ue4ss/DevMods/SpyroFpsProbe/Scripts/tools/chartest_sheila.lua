@@ -16,6 +16,7 @@ local controller = require("lib.controller")
 local log = require("lib.log")
 local paths = require("lib.paths")
 local realkeys = require("lib.realkeys")
+local dump = require("lib.dump")
 local UEHelpers = require("UEHelpers")
 
 local M = {}
@@ -50,6 +51,7 @@ local MOVES = {
     -- Kicked at 0.4 s: even the 30 FPS kick (0.700 s) ends before the stop near x = 0 (FIX_SUBCHAR_MELEE checks).
     { "walkkick3", 3.0, { { 0, "d", "W" }, { 0.4, "d", "SHIFT" }, { 0.5, "u", "SHIFT" }, { 2.0, "u", "W" } }, { -300, 0 } },
     { "walkkicklmb3", 3.0, { { 0, "d", "W" }, { 0.4, "d", "LMB" }, { 0.5, "u", "LMB" }, { 2.0, "u", "W" } }, { -300, 0 } },
+    { "kickdump", 3.0, { { 0, "d", "W" }, { 0.4, "d", "SHIFT" }, { 0.5, "u", "SHIFT" }, { 2.0, "u", "W" } }, { -300, 0 } },
     { "runjump",   3.5, { { 0, "d", "W" }, { 0.6, "d", "SPACE" }, { 1.1, "u", "SPACE" }, { 2.0, "u", "W" } }, { -300, 0 } },
 }
 
@@ -212,9 +214,22 @@ local function tick()
     local l = pawn:K2_GetActorLocation()
     local v = cmc.Velocity
     local rot = pawn:K2_GetActorRotation()
-    run.file:write(string.format("%s,%d,%.5f,%.5f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%d,%.2f,%s,%s,%s\n",
+    local a = cmc:GetCurrentAcceleration()
+    -- kickdump: the SP3 component's reflected properties before the kick and in it, diffed into UE4SS.log
+    if move[1] == "kickdump" and run.pass == 1 and run.sp3 and run.sp3:IsValid() then
+        if mt >= 0.3 and not run.dumpBefore then run.dumpBefore = dump.object(run.sp3) end
+        if mt >= 0.7 and run.dumpBefore and not run.dumpDone then
+            run.dumpDone = true
+            local during = dump.object(run.sp3)
+            dump.write("sheila_sp3_before", run.dumpBefore)
+            dump.write("sheila_sp3_kick", during)
+            dump.logDiff(run.dumpBefore, during, "sheila kick")
+        end
+    end
+    run.file:write(string.format("%s,%d,%.5f,%.5f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%d,%.2f,%s,%s,%s,%.2f,%.2f\n",
         move[1], run.pass, mt, dt, l.X - run.home.X, l.Y - run.home.Y, l.Z - run.home.Z,
-        v.X, v.Y, v.Z, cmc.MovementMode, rot.Yaw, keymask(), abilities(pawn), montage(pawn)))
+        v.X, v.Y, v.Z, cmc.MovementMode, rot.Yaw, keymask(), abilities(pawn), montage(pawn),
+        math.sqrt(a.X * a.X + a.Y * a.Y), cmc.MaxWalkSpeed))
     if cmc.MovementMode == 0 or l.Z - run.home.Z < -500 then run.died = true end
     if mt >= move[2] then
         releaseAll()
@@ -265,7 +280,7 @@ function M.start(opts)
         tostring(opts.cap or "x"))
     local file = io.open(path, "w")
     if not file then return "error: cannot write " .. path end
-    file:write("move,pass,t,dt,x,y,z,vx,vy,vz,mode,yaw,keys,abil,anim\n")
+    file:write("move,pass,t,dt,x,y,z,vx,vy,vz,mode,yaw,keys,abil,anim,acc,maxws\n")
     run = { home = { X = l.X, Y = l.Y, Z = l.Z }, rot = { Pitch = 0, Yaw = r.Yaw, Roll = 0 }, control = c,
             order = order, index = 1, yaw = tonumber(opts.yaw) or 0, pass = 1, passes = opts.passes or 1, cap = opts.cap, path = path,
             file = file, down = {}, phase = "keys", t0 = now(pawn) }

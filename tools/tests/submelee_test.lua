@@ -10,7 +10,9 @@ package.loaded["config"] = { FIX_SUBCHAR_MELEE = true }
 package.loaded["lib.log"] = setmetatable({}, { __call = function() end })
 package.loaded["lib.util"] = {
     REFERENCE_FPS = 30,
-    aboveReferenceFps = function(dt) return dt < 1 / 30 - 1e-4 end,
+    REFERENCE_DT = 1 / 30,
+    MIN_TICK_TIME = 1e-6,
+    aboveReferenceFps = function(dt) return dt >= 1e-6 and dt < 1 / 30 - 1e-4 end,
 }
 local fix = require("fixes.submelee")
 
@@ -127,5 +129,83 @@ fix.reset()
 local spyro = {}
 fix.update({ pawn = spyro, dt = 1 / 320 })
 
+-- The braking frame at a walking kick's end. Engine model (Sheila, walking with the stick held): during the kick
+-- MaxWalkSpeed is 0.65 x 315; the frame it ends puts 315 back (and accelerates), the next frame has no acceleration
+-- (engine braking at friction 16, deceleration 150, in steps of at most 1/33 s), then she accelerates at 650 to 315.
+-- Position moves by the frame's final velocity, as PhysWalking does. Measured 2026-12-14: 204.4 -> 105.6 at 30,
+-- 206.8 -> 196.0 at 320. The fix must leave her within a unit of the 30 FPS distance over the next 0.5 s.
+local movement = require("lib.movement")
+local function kickEnd(dt, withFix, noDip, window)
+    window = window or 0.5
+    fix.reset()
+    local cmc = { MaxWalkSpeed = 204.75, Velocity = { X = 204.75, Y = 0, Z = 0 }, GroundFriction = 8, BrakingFrictionFactor = 2,
+                  BrakingDecelerationWalking = 150, bUseSeparateBrakingFriction = false, BrakingFriction = 0 }
+    local accel = { X = 650, Y = 0, Z = 0 }
+    function cmc:IsValid() return true end
+    function cmc:GetCurrentAcceleration() return accel end
+    local pawn = newPawn({ { 0.05, 0.2, 0.25, 0.15 } })
+    -- the fix reads m_moveScalar through the attack entry; the fake's __index only serves m_timeMax, so add it there
+    local base = getmetatable(pawn.SP3_Character.m_melee.m_attacks[1]).__index
+    getmetatable(pawn.SP3_Character.m_melee.m_attacks[1]).__index = function(t, k) if k == "m_moveScalar" then return 0.65 end return base(t, k) end
+    local ctx = { pawn = pawn, cmc = cmc, mode = 1 }
+    local function frame(kind)
+        local v = cmc.Velocity
+        local x, y = v.X, v.Y
+        if kind == "brake" then
+            accel.X = 0
+            x, y = movement.brake(cmc, x, y, dt)
+        else
+            accel.X = 650
+            x = math.min(x + 650 * dt, cmc.MaxWalkSpeed)
+        end
+        cmc.Velocity = { X = x, Y = y, Z = 0 }
+        ctx.dt, ctx.vel = dt, cmc.Velocity
+        if withFix then fix.update(ctx) end
+        return cmc.Velocity.X
+    end
+    for _ = 1, math.floor(0.2 / dt) do frame("walk") end -- in the kick
+    frame("walk")                                    -- the kick's last frame: it moves at the kick's cap (204.75 at 30,
+    cmc.MaxWalkSpeed = 315                           -- measured 204.37), then MaxWalkSpeed is back
+    if withFix then fix.update(ctx) end
+    local t, dist, after = 0, 0, nil
+    local first = true
+    while t < window - 1e-9 do
+        local speed = frame((first and not noDip) and "brake" or "walk")
+        if first then after = speed; first = false end
+        dist = dist + cmc.Velocity.X * dt
+        t = t + dt
+    end
+    return after, dist
+end
+-- What the braking frame costs over the next 0.5 s: the distance without it minus with it, at the same framerate. Comparing
+-- plain distances across framerates would also count how walking acceleration covers ground (106.6 units in the first
+-- 0.5 s from rest at 30, 94.2 at 320; docs/findings/char-sheila.md), which is not this fix's. Within 2 units: the rest
+-- (up to 1.7 above 60 FPS) is that same effect over the longer ramp from ~106 instead of ~205 (0.15 s more of
+-- acceleration, which a 30 FPS frame covers at its end-of-frame speed).
+local after30, dist30 = kickEnd(1 / 30, false)
+local _, free30 = kickEnd(1 / 30, false, true)
+local loss30 = free30 - dist30
+check(math.abs(after30 - 105.57) < 0.3, "30 FPS model: braking frame ends at %.2f (measured 105.57 from 204.37)", after30)
+local endLine = { string.format("kick end: 30 FPS after %.1f, costs %.2f, 0.5 s %.2f |", after30, loss30, dist30) }
+for _, fps in ipairs({ 40, 60, 120, 144, 240, 320, 500 }) do
+    local dt = 1 / fps
+    local rawAfter, rawDist = kickEnd(dt, false)
+    local fixedAfter, fixedDist = kickEnd(dt, true)
+    local _, free = kickEnd(dt, false, true)
+    check(math.abs((free - fixedDist) - loss30) <= 2, "kick end at %d FPS: the braking frame costs %.2f fixed, %.2f at 30 (unfixed %.2f)",
+        fps, free - fixedDist, loss30, free - rawDist)
+    check(math.abs(fixedAfter - after30) < 0.05, "kick end at %d FPS: braking frame ends at %.2f, 30 FPS %.2f", fps, fixedAfter, after30)
+    endLine[#endLine + 1] = string.format(" %d: %.1f costs %.2f, 0.5 s %.2f (unfixed %.1f, %.2f, %.2f)", fps, fixedAfter, free - fixedDist, fixedDist, rawAfter, free - rawDist, rawDist)
+end
+print(table.concat(endLine))
+
 if failures > 0 then print(failures .. " failure(s)"); os.exit(1) end
 print("submelee: all passed")
+-- For the game check (char_sheila_measure.ps1 measures 0.2 s, six 30 FPS frames,, before a bump on Sheila's Alp): the model's distances.
+local q = {}
+for _, fps in ipairs({ 30, 120, 320 }) do
+    local _, fixed = kickEnd(1 / fps, fps ~= 30, false, 0.2)
+    local _, raw = kickEnd(1 / fps, false, false, 0.2)
+    q[#q + 1] = string.format("%d: %.2f (unfixed %.2f)", fps, fixed, raw)
+end
+print("kick end, 0.2 s from the braking frame: " .. table.concat(q, ", "))
