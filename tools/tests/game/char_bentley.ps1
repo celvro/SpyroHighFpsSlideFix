@@ -142,8 +142,9 @@ $Moves = [ordered]@{
     'club_run'  = '0:dW,0.5:dSHIFT,0.56:uSHIFT,1.2:uW,2.2:end'
     'spin_run'  = '0:dW,0.5:dSHIFT,1.7:uSHIFT,1.9:uW,2.9:end'
     'club_air'  = '0:dSPACE,0.25:dSHIFT,0.31:uSHIFT,0.4:uSPACE,2:end'
-    # F (FaceU)
-    'f_tap'     = '0:dF,0.06:uF,1.8:end'
+    # F (FaceU) toggles free look, where he cannot move: tap it again to leave, or every later move stands still
+    # (2026-12-14: an f_tap at 30 left all of cap 320 in FreeLook)
+    'f_tap'     = '0:dF,0.06:uF,1:dF,1.06:uF,1.8:end'
 }
 $capList = $Caps -split ','
 # Both caps in the probe's light mode (~40 FPS cheaper than full, CLAUDE.md 2026-12-13), so they differ only in the
@@ -157,6 +158,9 @@ foreach ($cap in $capList) {
         if ($Only -and ($Only -split ',') -notcontains $name) { continue }
         Invoke-Eval $resetLua | Out-Null
         Invoke-Seq $name $Moves[$name] 'wait=1 sample=anim'
+        # still Bentley, and free to move? (free look, or a hand-over back to Spyro, spoils every later move)
+        $st = Invoke-Eval "return pawn:GetClass():GetFName():ToString() .. ' ' .. pawn.Mesh:GetAnimInstance().BaseState:ToString()"
+        if ($st -notmatch 'Bentley\S* (Locomotion|TimeoutIdle|Idle)') { Write-Host "  stopping cap ${cap}: after $name the pawn is '$st'"; break }
     }
 }
 Invoke-P 'cap 30' | Out-Null
