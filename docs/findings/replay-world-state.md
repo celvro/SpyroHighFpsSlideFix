@@ -143,9 +143,5 @@ main checkout.
   - for boss levels, start the take from the level entry (travel to the level, record from the end of the intro);
   - or record without the reset there (a `REPLAY_RESET_BEFORE_RECORD` exception list, or a key that records without it).
   Either way, a replay of such a take has to start the same way.
-- Boss levels to cover:
-  - Spyro 1: LS106 Toasty, LS112 Doctor Shemp, LS118 Blowhard, LS124 Metalhead, LS130 Jacques, LS136 Gnasty Gnorc;
-  - Spyro 2: LS206 Crush, LS214 Gulp, LS226 Ripto;
-  - Spyro 3: LS306 Buzz, LS313 Spike, LS320 Scorch, LS326 Sorceress.
-  The numbers are to be checked against `levels.lua`. Gulp and Buzz takes exist already (`npc-stalls.md`,
+- The full list of boss levels comes from `levels.lua`. Gulp and Buzz takes exist already (`npc-stalls.md`,
   `buzz-charge-run.md`), so check how those were recorded.
