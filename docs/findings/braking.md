@@ -36,3 +36,15 @@ The engine model (`lib/movement.lua`, run offline) gives the measured stops exac
 ## Regression
 
 `braking-30fps` in `tools/regressions.json`: the walking take `LS102_20261116_223337`'s first stop from full speed (2.6 s), check `spyroStops` (new: each stop's braking distance against the suite's 30 FPS run, paired in order). Re-analysed from the 2026-12-14 runs: fix on 8.98 against 8.93 (0.05), fix off 14.14 (5.21, FAIL; limit 1).
+
+Live through the coordinator (2026-12-14, exclusive, main game): `20261214_061644_474` fix on, `braking-30fps` PASS (8.90 against 8.93, 0.03) and `braking` PASS (11.3); `20261214_061644_884` fix off (`braking-fixoff`, the branch with the switch false), `braking-30fps` FAIL (14.25 against 8.93, 5.32).
+
+## Clips
+
+The walking take `LS102_20261116_223337` (854x480, contact sheet beside each), in `build\gametest\done\`:
+
+- 30 FPS: `20261214_061656_853_happy-dijkstra-9e08a4\LS102_20261116_223337_cap30.mp4`
+- 320, fix on: `20261214_061657_593_happy-dijkstra-9e08a4\LS102_20261116_223337_cap320.mp4`
+- 320, fix off: `20261214_061658_415_braking-fixoff\LS102_20261116_223337_cap320.mp4`
+
+The difference is about 5 units at the stop at 2.6 s, a few pixels at this size: the regression check is the proof, the clips show nothing else changed.
