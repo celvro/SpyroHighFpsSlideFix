@@ -84,6 +84,20 @@ function Measure-Move([string] $name, $rows) {
             $m['max horiz moved'] = ($rows | ForEach-Object { Hd $_ $rows[0] } | Measure-Object -Maximum).Maximum
             $m['lowest z'] = ($rows | Measure-Object z -Minimum).Minimum
         }
+        '^walkkick.*3$' {
+            # Kicked at 0.45 s: the kick runs from the frame her speed drops to the frame it rises off 0.65 x 315 = 204.75.
+            $after = @($rows | Where-Object { $_.t -ge 0.45 })
+            $start = $null; $end = $null
+            for ($i = 1; $i -lt $after.Count; $i++) {
+                $s = Hs $after[$i]
+                if (-not $start) { if ($s -lt (Hs $after[$i - 1]) - 0.5) { $start = $after[$i] } }
+                elseif ($s -gt 205.5) { $end = $after[$i]; break }
+            }
+            $m['kick from (s)'] = if ($start) { $start.t } else { $null }
+            $m['kick to (s)'] = if ($end) { $end.t } else { $null }
+            $m['kick length (s)'] = if ($start -and $end) { $end.t - $start.t } else { $null }
+            $m['min speed in kick'] = if ($start -and $end) { ($after | Where-Object { $_.t -ge $start.t -and $_.t -lt $end.t } | ForEach-Object { Hs $_ } | Measure-Object -Minimum).Minimum } else { $null }
+        }
         '^walkkick.*2$' {
             # Kicked at 0.5 s: the kick holds her at 0.65 x 315 = 204.75 while it lasts.
             $k = @($rows | Where-Object { $_.t -ge 0.5 -and [math]::Abs((Hs $_) - 204.75) -lt 0.5 })
@@ -94,7 +108,7 @@ function Measure-Move([string] $name, $rows) {
             $e = $rows | Where-Object { $_.t -ge 1.25 } | Select-Object -First 1
             $m['dist 0.5 to 1.25 s'] = Hd $e ($rows | Where-Object { $_.t -ge 0.5 } | Select-Object -First 1)
         }
-        '^walkkick' {
+        '^walkkick$|^walkkicklmb$' {
             # The kick at 0.8 s while walking at 315: m_moveScalar 0.65 slows her while it lasts.
             $press = $rows | Where-Object { $_.t -ge 0.8 } | Select-Object -First 1
             $after = @($rows | Where-Object { $_.t -ge 0.8 -and $_.t -lt 2.0 })

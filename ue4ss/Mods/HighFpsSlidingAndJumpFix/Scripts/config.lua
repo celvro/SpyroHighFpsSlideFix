@@ -26,6 +26,7 @@ return {
     FIX_BARREL_SPIN = true,               -- false: Bamboo Terrace's rolling boulders and barrels spinning per frame
     FIX_READJUST_WALK = true,             -- false: Spyro 3 quest walks (the walk off the hatched head-bash egg) stop short at high FPS
     FIX_SAND_BLOCK_FALL = true,           -- false: Seashell Shore sand blocks dropping into a stomped gap three times faster at high FPS
+    FIX_SUBCHAR_MELEE = true,             -- false: Sheila's kick and Bentley's club ending up to a frame early per phase at high FPS (submelee.lua)
 
     PROFILE = false,                     -- log the fixes' per-frame cost to UE4SS.log
     PROFILE_INTERVAL = 10,                -- seconds between profile log lines

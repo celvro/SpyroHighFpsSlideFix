@@ -47,6 +47,9 @@ local MOVES = {
     -- Kicked at 0.5 s so the kick ends before whatever stops her near home x = 0 (about 1.35 s in).
     { "walkkick2", 3.0, { { 0, "d", "W" }, { 0.5, "d", "SHIFT" }, { 0.6, "u", "SHIFT" }, { 2.0, "u", "W" } }, { -300, 0 } },
     { "walkkicklmb2", 3.0, { { 0, "d", "W" }, { 0.5, "d", "LMB" }, { 0.6, "u", "LMB" }, { 2.0, "u", "W" } }, { -300, 0 } },
+    -- Kicked at 0.45 s: even the 30 FPS kick (0.700 s) ends before the stop near x = 0 (FIX_SUBCHAR_MELEE checks).
+    { "walkkick3", 3.0, { { 0, "d", "W" }, { 0.45, "d", "SHIFT" }, { 0.55, "u", "SHIFT" }, { 2.0, "u", "W" } }, { -300, 0 } },
+    { "walkkicklmb3", 3.0, { { 0, "d", "W" }, { 0.45, "d", "LMB" }, { 0.55, "u", "LMB" }, { 2.0, "u", "W" } }, { -300, 0 } },
     { "runjump",   3.5, { { 0, "d", "W" }, { 0.6, "d", "SPACE" }, { 1.1, "u", "SPACE" }, { 2.0, "u", "W" } }, { -300, 0 } },
 }
 
