@@ -11,7 +11,7 @@
     standstill, real keys, one CSV row per frame. The CSVs are copied to build\chartest\<stamp>\ and
     tools\tests\game\char_sheila_measure.ps1 prints the comparison.
 #>
-param([string] $Caps = '30,320', [int] $Passes = 2, [string] $Only = '', [double] $Yaw = 0, [double] $Dx = 0, [double] $Dy = 0, [switch] $Map, [string] $Out = '')
+param([string] $Caps = '30,320', [int] $Passes = 2, [string] $Only = '', [double] $Yaw = 0, [double] $Dx = -300, [double] $Dy = 300, [double] $Dz = 15, [switch] $Map, [string] $Out = '')
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path
 $probe = Join-Path $root 'tools\Invoke-Probe.ps1'
@@ -97,7 +97,7 @@ foreach ($cap in ($Caps -split ',')) {
     Write-Host (Invoke-P "cap $cap")
     Start-Sleep -Seconds 1
     Write-Host (Set-GameFocus)
-    $start = Invoke-Eval "return require('tools.chartest_sheila').start({ cap = $cap, passes = $Passes, yaw = $Yaw, dx = $Dx, dy = $Dy$onlyLua })"
+    $start = Invoke-Eval "return require('tools.chartest_sheila').start({ cap = $cap, passes = $Passes, yaw = $Yaw, dx = $Dx, dy = $Dy, dz = $Dz$onlyLua })"
     Write-Host $start
     if ($start -notmatch 'started (.+\.csv)\s*$') { Write-Host 'FAIL: run did not start'; Invoke-P 'mode full' | Out-Null; exit 1 }
     $csv = $Matches[1]

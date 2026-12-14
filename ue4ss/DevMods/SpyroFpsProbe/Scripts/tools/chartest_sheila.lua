@@ -27,15 +27,18 @@ local SETTLE_AFTER_DEATH = 7 -- a respawn takes her input away for a few seconds
 -- { name, length, { time, "d"|"u", key }... [, yaw offset] }. The ex* moves (walk 4 s at a yaw offset from the
 -- start's facing) only run when asked for by name: they map how far she can go each way before a drop.
 local MOVES = {
-    { "walk",      4.5, { { 0, "d", "W" }, { 2.5, "u", "W" } } },
-    { "turn",      4.5, { { 0, "d", "W" }, { 1.5, "u", "W" }, { 1.5, "d", "D" }, { 3.0, "u", "D" } } },
-    { "sidestart", 3.0, { { 0, "d", "D" }, { 1.5, "u", "D" } } },
+    -- Sheila's Alp's start has a flat patch of about 800 x 700 (M.map); from (-300, +300) W has ~800 to go
+    -- (+X) and D ~600 (-Y), so no move reaches a ledge: a fall costs a respawn that blocks her input for
+    -- 20 s or more.
+    { "walk",      3.0, { { 0, "d", "W" }, { 1.4, "u", "W" } } },
+    { "turn",      3.5, { { 0, "d", "W" }, { 0.8, "u", "W" }, { 0.8, "d", "D" }, { 1.8, "u", "D" } } },
+    { "sidestart", 2.5, { { 0, "d", "D" }, { 1.2, "u", "D" } } },
     { "jumptap",   2.0, { { 0, "d", "SPACE" }, { 0.05, "u", "SPACE" } } },
     { "jumphold",  2.5, { { 0, "d", "SPACE" }, { 1.0, "u", "SPACE" } } },
     { "double",    3.0, { { 0, "d", "SPACE" }, { 0.15, "u", "SPACE" }, { 0.45, "d", "SPACE" }, { 1.2, "u", "SPACE" } } },
-    { "stomp",     2.5, { { 0, "d", "SPACE" }, { 0.6, "u", "SPACE" }, { 0.45, "d", "F" }, { 0.55, "u", "F" } } },
+    { "stomp",     2.5, { { 0, "d", "SPACE" }, { 0.6, "u", "SPACE" }, { 0.8, "d", "F" }, { 0.9, "u", "F" } } },
     { "kick",      1.5, { { 0, "d", "SHIFT" }, { 0.1, "u", "SHIFT" } } },
-    { "runjump",   4.5, { { 0, "d", "W" }, { 1.5, "d", "SPACE" }, { 2.3, "u", "SPACE" }, { 3.0, "u", "W" } } },
+    { "runjump",   3.5, { { 0, "d", "W" }, { 0.6, "d", "SPACE" }, { 1.1, "u", "SPACE" }, { 2.0, "u", "W" } } },
     { "ex0",   5.5, { { 0, "d", "W" }, { 4, "u", "W" } }, 0 },
     { "ex90",  5.5, { { 0, "d", "W" }, { 4, "u", "W" } }, 90 },
     { "ex180", 5.5, { { 0, "d", "W" }, { 4, "u", "W" } }, 180 },
@@ -84,6 +87,25 @@ local function keymask()
     return table.concat(s, "+")
 end
 
+-- The names of her active abilities (SP3_CharacterComponent's m_abilSet), joined with '+'.
+local function abilities(pawn)
+    if not (run.sp3 and run.sp3:IsValid()) then
+        run.sp3 = nil
+        pcall(function() run.sp3 = pawn.SP3_Character end)
+        if not (run.sp3 and run.sp3:IsValid()) then run.sp3 = nil return "?" end
+    end
+    local out = {}
+    local ok = pcall(function()
+        local list = run.sp3.m_abilSet.m_abils
+        for i = 1, #list do
+            local a = list[i]
+            if a.Active then out[#out + 1] = a.Name:ToString() end
+        end
+    end)
+    if not ok then return "?" end
+    return table.concat(out, "+")
+end
+
 local function tick()
     if not run then return end
     local pc = controller.get()
@@ -129,9 +151,9 @@ local function tick()
     local l = pawn:K2_GetActorLocation()
     local v = cmc.Velocity
     local rot = pawn:K2_GetActorRotation()
-    run.file:write(string.format("%s,%d,%.5f,%.5f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%d,%.2f,%s\n",
+    run.file:write(string.format("%s,%d,%.5f,%.5f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%d,%.2f,%s,%s\n",
         move[1], run.pass, mt, dt, l.X - run.home.X, l.Y - run.home.Y, l.Z - run.home.Z,
-        v.X, v.Y, v.Z, cmc.MovementMode, rot.Yaw, keymask()))
+        v.X, v.Y, v.Z, cmc.MovementMode, rot.Yaw, keymask(), abilities(pawn)))
     if cmc.MovementMode == 0 or l.Z - run.home.Z < -500 then run.died = true end
     if mt >= move[2] then
         releaseAll()
@@ -172,7 +194,7 @@ function M.start(opts)
         tostring(opts.cap or "x"))
     local file = io.open(path, "w")
     if not file then return "error: cannot write " .. path end
-    file:write("move,pass,t,dt,x,y,z,vx,vy,vz,mode,yaw,keys\n")
+    file:write("move,pass,t,dt,x,y,z,vx,vy,vz,mode,yaw,keys,abil\n")
     run = { home = { X = l.X, Y = l.Y, Z = l.Z }, rot = { Pitch = 0, Yaw = r.Yaw, Roll = 0 }, control = c,
             order = order, index = 1, yaw = tonumber(opts.yaw) or 0, pass = 1, passes = opts.passes or 1, cap = opts.cap, path = path,
             file = file, down = {}, phase = "keys", t0 = now(pawn) }

@@ -14,6 +14,8 @@ function Get-Moves([string] $path) {
         $r.mode = [int]$r.mode
         $r.pass = [int]$r.pass
     }
+    # Heights from where she stood when the move started (a start off the level's spawn is a few units off its floor).
+    foreach ($g in ($rows | Group-Object move, pass)) { $z0 = $g.Group[0].z; foreach ($r in $g.Group) { $r.z -= $z0 } }
     return $rows | Group-Object move, pass
 }
 
@@ -36,7 +38,7 @@ function Measure-Move([string] $name, $rows) {
     $m = [ordered]@{}
     switch -Regex ($name) {
         '^(walk|sidestart)$' {
-            $release = if ($name -eq 'walk') { 2.5 } else { 1.5 }
+            $release = if ($name -eq 'walk') { 1.4 } else { 1.2 }
             $hold = @($rows | Where-Object { $_.t -lt $release })
             $onset = $hold | Where-Object { (Hd $_ $rows[0]) -gt 0.5 } | Select-Object -First 1
             $top = ($hold | ForEach-Object { Hs $_ } | Measure-Object -Maximum).Maximum
@@ -60,21 +62,21 @@ function Measure-Move([string] $name, $rows) {
             if ($name -eq 'sidestart') {
                 $y0 = $rows[0].yaw
                 $m['yaw turned at 0.3 s'] = [math]::Abs((AngDiff ($rows | Where-Object { $_.t -ge 0.3 } | Select-Object -First 1).yaw $y0))
-                $m['yaw turned at 1.5 s'] = [math]::Abs((AngDiff $rel.yaw $y0))
+                $m['yaw turned at release'] = [math]::Abs((AngDiff $rel.yaw $y0))
             }
         }
         '^turn$' {
-            $at = $rows | Where-Object { $_.t -ge 1.5 } | Select-Object -First 1
-            $after = @($rows | Where-Object { $_.t -ge 1.5 -and $_.t -lt 3.0 })
+            $at = $rows | Where-Object { $_.t -ge 0.8 } | Select-Object -First 1
+            $after = @($rows | Where-Object { $_.t -ge 0.8 -and $_.t -lt 1.8 })
             $target = [math]::Abs((AngDiff $after[-1].yaw $at.yaw))
-            $m['speed at 1.5 s'] = Hs $at
-            $m['yaw turned by 3.0 s'] = $target
+            $m['speed at 0.8 s (W to D)'] = Hs $at
+            $m['yaw turned by 1.8 s'] = $target
             foreach ($f in 0.5, 0.9) {
                 $hit = $after | Where-Object { [math]::Abs((AngDiff $_.yaw $at.yaw)) -ge $f * $target } | Select-Object -First 1
-                $m["t to $([int]($f*100))% of turn (s)"] = if ($hit) { $hit.t - 1.5 } else { $null }
+                $m["t to $([int]($f*100))% of turn (s)"] = if ($hit) { $hit.t - 0.8 } else { $null }
             }
             $m['min speed in turn'] = ($after | ForEach-Object { Hs $_ } | Measure-Object -Minimum).Minimum
-            $m['dist 1.5-3.0 s'] = Hd $after[-1] $at
+            $m['dist 0.8-1.8 s'] = Hd $after[-1] $at
         }
         '^ex\d+$' {
             $fall = $rows | Where-Object { $_.mode -ne 1 } | Select-Object -First 1
@@ -108,7 +110,7 @@ function Measure-Move([string] $name, $rows) {
                 $m['peak after 2nd press'] = $peak2
             }
             if ($name -eq 'stomp') {
-                $f = $rows | Where-Object { $_.t -ge 0.45 } | Select-Object -First 1
+                $f = $rows | Where-Object { $_.t -ge 0.8 } | Select-Object -First 1
                 $m['z at F'] = $f.z
                 $m['F to landing (s)'] = if ($air.Land) { $air.Land.t - $f.t } else { $null }
             }
@@ -131,6 +133,15 @@ foreach ($file in $files) {
         $fps = 1 / (($rows | Where-Object { $_.dt -gt 0 } | Measure-Object dt -Average).Average)
         $metrics = Measure-Move $name $rows
         $metrics['fps'] = $fps
+        # Abilities (SP3_CharacterComponent's active flags): when each first came on and how long it stayed on.
+        if ($rows[0].PSObject.Properties['abil']) {
+            $names = $rows | ForEach-Object { if ($_.abil -and $_.abil -ne '?') { $_.abil -split '\+' } } | Sort-Object -Unique
+            foreach ($n in $names) {
+                $on = @($rows | Where-Object { ($_.abil -split '\+') -contains $n })
+                $metrics["$n on at (s)"] = $on[0].t
+                $metrics["$n on for (s)"] = ($on | Measure-Object dt -Sum).Sum
+            }
+        }
         if (-not $table.Contains($name)) { $table[$name] = [ordered]@{} }
         foreach ($k in $metrics.Keys) {
             if (-not $table[$name].Contains($k)) { $table[$name][$k] = @{} }
