@@ -12,7 +12,8 @@
 #   while running) / jump tap / jump held 0.8 s / running jump / fire tap x3 / fire held 3 s / fire while walking /
 #   Q, E, 2, X held 1 s each (shoulders and triggers) / F held 3 s with D inside it (first-person look) and a shot.
 # Between caps Agent 9 is put back on his start spot and heading.
-param([string] $Caps = '30,320', [string] $Level = 'LS333', [switch] $Map, [string] $Only = '', [switch] $Regression)
+param([string] $Caps = '30,320', [string] $Level = 'LS333', [switch] $Map, [string] $Only = '', [switch] $Regression, [switch] $Clip, [string] $ClipLabel = '')
+# -Clip: an OBS clip of each cap's schedule (tools\Record-Clip.ps1 -Start/-Stop; queue -Exclusive -Main: OBS cannot tell copies apart).
 # -Only firehold,jumphold: just those phases (the regression suite runs -Only firehold -Regression).
 $onlyList = @($Only -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 $ErrorActionPreference = 'Stop'
@@ -165,6 +166,8 @@ foreach ($cap in ($Caps -split ',')) {
     # the A9 recorder is its own loop and does not depend on the mode.
     Write-Host (& $probe "mode replay actors=off" -Timeout 20 2>&1 | Out-String).Trim()
     $label = "run${run}_cap$cap"
+    # OBS first: starting it takes seconds, and the phase windows count from the recorder's start
+    if ($Clip) { & (Join-Path $RepoRoot 'tools\Record-Clip.ps1') -Start -Out "a9_$label.mp4" -Label "Agent 9 cap $cap $ClipLabel" | Out-Host }
     Write-Host "== cap $cap -> $(Invoke-Eval "return A9.start('$label')")"
     $t0 = [Diagnostics.Stopwatch]::StartNew()
     $log = [System.Collections.Generic.List[string]]::new()
@@ -175,6 +178,7 @@ foreach ($cap in ($Caps -split ',')) {
     }
     foreach ($k in 'W', 'A', 'S', 'D', 'Space', 'F', 'Q', 'E', 'Two', 'X', 'LMB') { Up $k }
     while ($t0.Elapsed.TotalSeconds -lt $total + 0.5) { Start-Sleep -Milliseconds 20 }
+    if ($Clip) { & (Join-Path $RepoRoot 'tools\Record-Clip.ps1') -Stop | Out-Host }
     $csv = Invoke-Eval 'return A9.stop()'
     $csv = ($csv -replace '^(ok|done):\s*', '').Trim()
     Write-Host "recorded $csv"
