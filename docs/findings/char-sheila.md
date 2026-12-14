@@ -57,5 +57,6 @@ That is not verified in the native code. The difference is 5 units on a 117 jump
 ## Open
 
 - **The kick is untested.** LeftShift (FaceL) did nothing: no movement and no montage at either cap, and Melee has `m_allowAir`. Her kick may be on the mouse (FaceR is the left button), which `lib/realkeys.lua` cannot press. A hand take or a mouse helper would settle it.
-- Braking (above): a change to `fixes/walking.lua` for every character, not just Sheila.
+- **Braking** (above): stops from 315 in 16.5 units at 320 against 10.3 at 30. If it holds for Spyro in game, the fix is a change to `fixes/walking.lua` for every character, on its own branch, with Spyro measured first.
+- **The held jump** (above): peaks 5 units higher at 320 (122.4 against 117.35). The boost window is inferred to start a frame late at 30, not checked in the native code.
 - The CSVs: `build\chartest\sheila_20261214_041504\` (gitignored).
