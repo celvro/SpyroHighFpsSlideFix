@@ -180,3 +180,6 @@ alone 330-386 uncapped); the runs queued without video measure it without OBS. N
 
 **30 FPS, hold** (`20261214_045001_608`, copy a, vsync off; W kept down 3 s into the talk): box at 1.81 s, speed 0,
 ankle gap swing 19.4 running against 0.0 talking. Still pose.
+
+**Cap 320, hold** (`20261214_045001_518`, main game alone, vsync off, no OBS: **268.0 FPS mean**): box at 1.64 s, W
+held 3 s into the talk, speed 0, ankle gap swing 22.1 running against 0.0 talking. Still pose.
