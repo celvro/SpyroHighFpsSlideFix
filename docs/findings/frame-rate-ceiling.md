@@ -269,3 +269,19 @@ driver cap of 2026-11-19 was not in force this time (frames went past 3.125 ms i
   would need `tools/Compare-ReplayActors.ps1` to fill the gaps.
 - **Cloud Temples (LS224) was not re-measured.** Its takes are 7â€“11 s. Its ~186 FPS on 2026-12-12 was the
   full probe with the old actor trace.
+
+## Why cap-320 tests fall short (2026-12-13)
+
+Tests through the coordinator at cap 320 reached a median of 285 FPS over 90 runs (lowest 153). `tools/tests/game/fps_ceiling.ps1` replayed one Seashell Shore take (`LS305_20261213_194518`, exclusive, main slot) twice per probe mode and sampled every other process's CPU around each run:
+
+| Probe mode | fps reached | Other processes |
+|---|---|---|
+| `mode full` (the default, what most tests run in) | 222.5, 214.1 | 1.5–1.8% of the machine |
+| `mode replay actors=off` | 256.1, 259.5 | 1.7–1.9% |
+
+- **Background load is not it** when the run is exclusive: everything else together used under 2% of the 20 cores.
+- **The probe's full mode costs ~40 FPS here** (~0.7 ms a frame). Most sessions' tests never switch it, which is the largest fixable cause.
+- **The rest is the game itself plus the fix mod**: Zephyr reaches 267 with both mods off, and LS305 is in the same range, so 320 is out of reach on this CPU in the heavier levels. The game and render threads each take ~3 ms a frame (`docs/native-port.md`).
+- **Copies working beside a run** cost far more (153–157 against 243–247, `docs/multicopy.md`); frozen copies remove that.
+
+So a high-cap test should run in `mode replay` (and `actors=off` unless it needs the actor trace), and judge against the level's own ceiling rather than a flat 320.
