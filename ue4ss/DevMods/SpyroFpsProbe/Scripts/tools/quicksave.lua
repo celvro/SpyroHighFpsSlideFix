@@ -10,9 +10,11 @@
 -- (a multiple of LEVEL_OFFSET) from one load to the next.
 local UEHelpers = require("UEHelpers")
 local dump = require("lib.dump")
+local frontend = require("lib.frontend")
 local levels = require("lib.levels")
 local log = require("lib.log")
 local paths = require("lib.paths")
+local realkeys = require("lib.realkeys")
 local util = require("lib.util")
 
 local asString, tryCall, describeOut = util.asString, util.tryCall, util.describeOut
@@ -320,9 +322,40 @@ local function updateTravel(pawn, pc, cmc, r)
         log("travel: arrived in %s after %.1f s (not walking: mode %s, still for %.0f s)", s.level,
             os.clock() - s.started, tostring(r.mode), s.inLevel)
     else
-        log("travel: arrived in %s after %.1f s", s.level, os.clock() - s.started)
+        log("travel: arrived in %s after %.1f s (%d skip press(es))", s.level, os.clock() - s.started, s.skips or 0)
     end
     if s.teleport then teleportToSpot(pawn, pc, cmc, "quickload") end
+end
+
+-- A travel into a level that plays an entry cutscene (Spyro 2's: Zephyr's way in was a fixed 32.5 s,
+-- docs/ini-tweaks.md) waits it out with no pawn, like a resume's load (lib/resume.lua). Skip it the way a
+-- player does: a real Space (SkipCutscene) every TRAVEL_SKIP_EVERY s once TRAVEL_SKIP_AFTER s have passed
+-- with no pawn and no menu. Space is also Jump, so it is never pressed while Spyro exists. Runs from
+-- main.lua's sample() before the pawn checks. Every TRAVEL_NOTE_EVERY s it logs whether there is a pawn,
+-- so a cutscene that plays with one shows in the log.
+local TRAVEL_SKIP_INTRO = true
+local TRAVEL_SKIP_AFTER = 2
+local TRAVEL_SKIP_EVERY = 1
+local TRAVEL_NOTE_EVERY = 5
+function quicksave.updateTravelIntro(pc)
+    local s = travel
+    if not s then return end
+    local now = os.clock()
+    local pawn = pc:IsValid() and pc.Pawn or nil
+    local hasPawn = pawn ~= nil and pawn:IsValid()
+    if now >= (s.nextNote or s.started + TRAVEL_NOTE_EVERY) then
+        s.nextNote = now + TRAVEL_NOTE_EVERY
+        log("travel: %.0f s into %s: pawn=%s skips=%d", now - s.started, s.level, tostring(hasPawn), s.skips or 0)
+    end
+    if not TRAVEL_SKIP_INTRO or hasPawn then return end
+    if now - s.started < TRAVEL_SKIP_AFTER or now < (s.nextSkip or 0) then return end
+    s.nextSkip = now + TRAVEL_SKIP_EVERY
+    realkeys.start()
+    if realkeys.ready() and not frontend.open() then
+        realkeys.tap(realkeys.SPACE)
+        s.skips = (s.skips or 0) + 1
+        if s.skips == 1 then log("travel: no Spyro %.0f s into %s; pressing Space (skip) each %.0f s", now - s.started, s.level, TRAVEL_SKIP_EVERY) end
+    end
 end
 
 -- V / B / L / N: the request is handled on the next sampled frame, in the game thread.
