@@ -690,8 +690,9 @@ function Test-NeedsMain($request) {
 # so tools\Record-Clip.ps1 refuses while more than one game runs, and in frozen batch mode the copies' games stay
 # open (frozen) between tests. Every clip failed that way until 2026-12-14 (smart-replay's LS224 clip: "4 games are
 # running"). Such a test is run like an old checkout's: after every slot is done, with the copies' games closed.
+# Tests that record video need the only game window: video_clip.ps1, Record-Clip.ps1, or a script's own -Clip switch
 function Test-NeedsOnlyGame($request) {
-    return ("$($request.script) $($request.arguments -join ' ')" -match 'video|Record-Clip')
+    return ("$($request.script) $($request.arguments -join ' ')" -match 'video|Record-Clip|(^|\s)-Clip\b')
 }
 
 function Close-SlotGame($slot) {

@@ -6,7 +6,7 @@
 # (tools/Record-Clip.ps1 -Start/-Stop, after the measured runs: recording costs frame time).
 # Exit 1 with -Expect on|off when the high caps do not match (on) or do not miss (off) 30 FPS by -Tolerance %;
 # exit 2 when the harness failed (Byrd not playing, a run that did not finish): an ERROR, not a FAIL.
-param([string] $Caps = '30,120,320', [switch] $Clip, [ValidateSet('', 'on', 'off')] [string] $Expect = '',
+param([string] $Caps = '30,120,320', [Alias('Video')] [switch] $Clip, [ValidateSet('', 'on', 'off')] [string] $Expect = '',
     [double] $Tolerance = 2.0, [switch] $Regression)
 $ErrorActionPreference = 'Stop'
 # -Regression (tools/Test-Regressions.ps1, entry byrd-jump): judge as -Expect on and write one
