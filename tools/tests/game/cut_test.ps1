@@ -42,6 +42,7 @@ function Measure-Window {
 }
 function Stat([double[]] $d) { $m = ($d | Measure-Object -Average).Average; $sd = [math]::Sqrt((($d | ForEach-Object { ($_ - $m) * ($_ - $m) }) | Measure-Object -Sum).Sum / [math]::Max(1, $d.Count - 1)); @($m, ($sd / [math]::Sqrt($d.Count))) }
 
+$Cuts = @($Cuts | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
 $failed = $null; $bad = 0; $state = @{ last = $null }
 try {
     if ($Level -and $Level -ne (Get-Level)) {
