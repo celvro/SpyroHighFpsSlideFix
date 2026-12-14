@@ -82,14 +82,23 @@ Write-Host (Invoke-Eval ('local w = pawn.Weapon; if not (w and w:IsValid()) then
     'out[#out+1] = cn .. "." .. n .. "=" .. tostring(ok and v or "?") end); if cn == "ActorComponent" then break end; c = c:GetSuperStruct() end; return table.concat(out, " ; ")') -Timeout 30)
 
 # The spot: $Distance from the Professor on the line back towards Agent 9's start, on the ground there, facing him.
+# The straight line can cross water (the first run's spot was at ground z 11 and Agent 9 drowned), so scan every
+# 10 deg for a ray whose ground stays within 25 units of the Professor's feet all the way out, and take the one
+# closest to the direction of Agent 9's start.
 $spotLua = ('local p = FindFirstOf("BP_LS333_TheProfessor_C"); if not (p and p:IsValid()) then return "no professor" end; ' +
-    'local pl = p:K2_GetActorLocation(); local h = pawn:K2_GetActorLocation(); local dx, dy = h.X - pl.X, h.Y - pl.Y; local n = math.sqrt(dx*dx + dy*dy); ' +
-    "local sx, sy = pl.X + dx / n * $Distance, pl.Y + dy / n * $Distance; " +
-    'local half = pawn.CapsuleComponent:GetScaledCapsuleHalfHeight(); local gz = require("lib.ground").zAt(pawn, sx, sy, pl.Z, 300, 600); ' +
-    'if not gz then return "no ground at the spot" end; local yaw = math.deg(math.atan(pl.Y - sy, pl.X - sx)); ' +
-    'A9.spot = { x = sx, y = sy, z = gz + half + 2, yaw = yaw }; ' +
-    'return string.format("professor at %.0f %.0f %.0f; spot %.0f %.0f ground %.0f, facing %.1f", pl.X, pl.Y, pl.Z, sx, sy, gz, yaw)')
-Write-Host (Invoke-Eval $spotLua)
+    'local g = require("lib.ground"); local pl = p:K2_GetActorLocation(); local feet = g.zAt(pawn, pl.X, pl.Y, pl.Z, 50, 400); ' +
+    'if not feet then return "no ground under the professor" end; local h = pawn:K2_GetActorLocation(); local home = math.atan(h.Y - pl.Y, h.X - pl.X); ' +
+    "local best, bestd, gzb; for a = 0, 350, 10 do local r = math.rad(a); local ok, gz = true, nil; for d = 100, $Distance, 50 do " +
+    'local z = g.zAt(pawn, pl.X + math.cos(r) * d, pl.Y + math.sin(r) * d, feet, 150, 300); if not z or math.abs(z - feet) > 25 then ok = false; break end; gz = z end; ' +
+    'if ok then local dd = math.abs(math.atan(math.sin(r - home), math.cos(r - home))); if not bestd or dd < bestd then best, bestd, gzb = r, dd, gz end end end; ' +
+    'if not best then return string.format("no dry ray around the professor (feet %.0f)", feet) end; ' +
+    "local sx, sy = pl.X + math.cos(best) * $Distance, pl.Y + math.sin(best) * $Distance; " +
+    'local half = pawn.CapsuleComponent:GetScaledCapsuleHalfHeight(); local yaw = math.deg(math.atan(pl.Y - sy, pl.X - sx)); ' +
+    'A9.spot = { x = sx, y = sy, z = gzb + half + 2, yaw = yaw }; ' +
+    'return string.format("professor at %.0f %.0f %.0f feet %.0f; spot %.0f %.0f ground %.0f (ray %.0f deg, %.0f deg off home), facing %.1f", pl.X, pl.Y, pl.Z, feet, sx, sy, gzb, math.deg(best), math.deg(bestd), yaw)')
+$spotMsg = Invoke-Eval $spotLua -Timeout 30
+Write-Host $spotMsg
+if ($spotMsg -notmatch '; spot ') { Write-Host 'no usable spot; stopping'; exit 1 }
 $goSpot = 'local s = A9.spot; pawn:K2_SetActorLocation({X=s.x, Y=s.y, Z=s.z}, false, {}, true); pawn:K2_SetActorRotation({Pitch=0, Yaw=s.yaw, Roll=0}, true); ' +
     'pc:SetControlRotation({Pitch=-10, Yaw=s.yaw, Roll=0}); pawn.CharacterMovement.Velocity = {X=0, Y=0, Z=0}; return "at spot"'
 Write-Host (Invoke-Eval 'A9.watchTalk = true; return "watching the text box"')
