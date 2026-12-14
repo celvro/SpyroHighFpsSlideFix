@@ -12,7 +12,9 @@
 #   while running) / jump tap / jump held 0.8 s / running jump / fire tap x3 / fire held 3 s / fire while walking /
 #   Q, E, 2, X held 1 s each (shoulders and triggers) / F held 3 s with D inside it (first-person look) and a shot.
 # Between caps Agent 9 is put back on his start spot and heading.
-param([string] $Caps = '30,320', [string] $Level = 'LS333', [switch] $Map, [string] $Only = '', [switch] $Regression, [switch] $Clip, [string] $ClipLabel = '')
+# -Video is -Clip under the name the coordinator looks for (Test-NeedsOnlyGame matches "video" in the arguments and
+# closes the copies' games first: OBS cannot tell their windows apart, and in frozen batch mode they stay open).
+param([string] $Caps = '30,320', [string] $Level = 'LS333', [switch] $Map, [string] $Only = '', [switch] $Regression, [Alias('Video')] [switch] $Clip, [string] $ClipLabel = '')
 # -Clip: an OBS clip of each cap's schedule (tools\Record-Clip.ps1 -Start/-Stop; queue -Exclusive -Main: OBS cannot tell copies apart).
 # -Only firehold,jumphold: just those phases (the regression suite runs -Only firehold -Regression).
 $onlyList = @($Only -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
