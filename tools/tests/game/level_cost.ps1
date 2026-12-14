@@ -20,9 +20,16 @@
     The default steps lower one scalability group at a time to 0 (the game's own ini sections for each level):
     view distance, shadows, effects (particles), foliage, post-processing. Nothing is saved: the coordinator's
     GameUserSettings.ini check covers that, and the next test restarts the game anyway.
+
+    -Levels LS###,LS### measures several levels of the game the coordinator loaded, in one launch: each is reached
+    by travel and the probe's `settle`, and measured only if the game state reads 3 (in play; lib/gamestate.lua) before
+    its first window and after its last. A level that would not finish inside -Budget s is not started.
+    Example (ShadowQuality at each level, player's 3 against 2, 1, 0):
+        -Levels LS224,LS204 -Steps 'sq2=sg.ShadowQuality 2,sq1=sg.ShadowQuality 1,sq0=sg.ShadowQuality 0'
 #>
 param([string] $Steps = 'view=sg.ViewDistanceQuality 0,shadow=sg.ShadowQuality 0,effects=sg.EffectsQuality 0,foliage=sg.FoliageQuality 0,post=sg.PostProcessQuality 0',
-      [int] $Rounds = 3, [double] $Seconds = 4, [double] $Settle = 1.5, [switch] $NoTopmost, [int] $Budget = 330)
+      [string[]] $Levels, [int] $Rounds = 3, [double] $Seconds = 4, [double] $Settle = 1.5, [switch] $NoTopmost, [int] $Budget = 380,
+      [int] $TravelTimeout = 90, [int] $SettleTimeout = 60)
 $ErrorActionPreference = 'Stop'
 $scriptStart = Get-Date
 . "$PSScriptRoot\..\..\Config.ps1"
@@ -100,8 +107,15 @@ foreach ($s in @($Steps -split ',' | ForEach-Object { $_.Trim() } | Where-Object
     $n, $acts = $s -split '=', 2
     $stepList[$n] = @($acts -split '\+' | ForEach-Object { $c, $v = $_.Trim() -split '\s+', 2; [pscustomobject]@{ Name = $c; Value = $v } })
 }
-$level = ((Probe 'state').Text | Select-String -Pattern 'level=(LS\d+)' | ForEach-Object { $_.Matches[0].Groups[1].Value }) | Select-Object -First 1
-Out-Line ("level {0}; game {1}, started {2:HH:mm:ss}; {3} round(s) of {4} step(s), {5} s windows" -f $level, $game.Id, $game.StartTime, $Rounds, $stepList.Count, $Seconds)
+function Get-Level { ((Probe 'state').Text | Select-String -Pattern 'level=(LS\d+)' | ForEach-Object { $_.Matches[0].Groups[1].Value }) | Select-Object -First 1 }
+function Get-GameState {
+    # lib/gamestate.lua: 3 in play, 5 a cutscene or intro movie, nil when it can't be read (a lookup is retried at most once a second).
+    for ($i = 0; $i -lt 3; $i++) { $v = ((Probe "eval require('lib.gamestate').current(pawn)").Text -replace '^ok:\s*', '').Trim(); if ($v -match '^\d+$') { return $v }; Start-Sleep -Milliseconds 1100 }
+    "unreadable ($v)"
+}
+$startLevel = Get-Level
+$levelList = @(if ($Levels) { $Levels | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim().ToUpper() } | Where-Object { $_ } } else { $startLevel })
+Out-Line ("levels {0} (loaded: {1}); game {2}, started {3:HH:mm:ss}; {4} round(s) of {5} step(s), {6} s windows" -f ($levelList -join ','), $startLevel, $game.Id, $game.StartTime, $Rounds, $stepList.Count, $Seconds)
 $orig = @{}
 foreach ($c in ($stepList.Values | ForEach-Object { $_ } | ForEach-Object Name | Sort-Object -Unique)) {
     $orig[$c] = Get-CvarValue $c
@@ -144,18 +158,37 @@ function Measure-Window([string] $name, [int] $round) {
     Out-Line ("[{0:HH:mm:ss}] r{1} {2,-8} {3,6:N1} FPS  game {4:N2}  render {5:N2}  driver {6:N2}  all threads {7:N2} ms a frame" -f (Get-Date), $round, $name, $w.fps, $w.gt, $w.rt, $w.drv, $w.all)
 }
 
-$stopped = $null; $failed = $null
+$stopped = $null; $failed = $null; $bad = 0
+$results = [Collections.Generic.List[object]]::new()
+$perLevel = (1 + 2 * $Rounds * $stepList.Count) * ($Settle + $Seconds + 1.2) + 20   # windows, probe calls, travel and settle
 try {
-    $null = Probe 'mode off'; $null = Probe 'cap 0'; $null = Probe 'console r.VSync 0'
-    Measure-Window 'base' 0
-    :rounds for ($r = 1; $r -le $Rounds; $r++) {
-        foreach ($name in $stepList.Keys) {
-            if (((Get-Date) - $scriptStart).TotalSeconds + 2 * ($Settle + $Seconds + 2) -gt $Budget) { $stopped = "budget $Budget s reached in round $r before $name"; break rounds }
-            foreach ($c in $stepList[$name]) { Set-Cvar $c.Name $c.Value }
-            Measure-Window $name $r
-            foreach ($c in $stepList[$name]) { Set-Cvar $c.Name $orig[$c.Name] }
-            Measure-Window 'base' $r
+    foreach ($lv in $levelList) {
+        if (((Get-Date) - $scriptStart).TotalSeconds + $perLevel -gt $Budget) { $stopped = "budget $Budget s: not started $lv (~$([int]$perLevel) s a level)"; break }
+        if ($lv -ne (Get-Level)) {
+            $null = Probe 'mode full'
+            $tr = Probe "travel $lv" $TravelTimeout
+            if (-not $tr.Ok) { Out-Line "$lv INVALID, travel failed: $($tr.Text)"; $bad++; continue }
+            $st = Probe "settle level=$lv quiet=1.5 timeout=$SettleTimeout" ($SettleTimeout + 10)
+            if (-not $st.Ok) { Out-Line "$lv INVALID, not measured: $($st.Text)"; $bad++; continue }
         }
+        $gs = Get-GameState
+        if ($gs -ne '3') { Out-Line "$lv INVALID, not measured: game state $gs (3 is in play)"; $bad++; continue }
+        Out-Line "== $lv (game state $gs)"
+        $null = Probe 'mode off'; $null = Probe 'cap 0'; $null = Probe 'console r.VSync 0'
+        $script:windows = [Collections.Generic.List[object]]::new()
+        Measure-Window 'base' 0
+        for ($r = 1; $r -le $Rounds; $r++) {
+            foreach ($name in $stepList.Keys) {
+                foreach ($c in $stepList[$name]) { Set-Cvar $c.Name $c.Value }
+                Measure-Window $name $r
+                foreach ($c in $stepList[$name]) { Set-Cvar $c.Name $orig[$c.Name] }
+                Measure-Window 'base' $r
+            }
+        }
+        $null = Probe 'mode full'
+        $gs = Get-GameState
+        $note = if ($gs -ne '3') { "INVALID: game state $gs after the last window"; $bad++ } else { '' }
+        $results.Add([pscustomobject]@{ level = $lv; windows = $script:windows; note = $note })
     }
 } catch { $failed = "$_" } finally {
     foreach ($c in $orig.Keys) { $null = Probe "console $c $($orig[$c])" }
@@ -170,32 +203,36 @@ if ($failed) { Out-Line "FAILED: $failed" }
 
 # Each step against the mean of the baselines either side of it (the windows just before and after).
 function Median([double[]] $v) { $s = @($v | Sort-Object); if (-not $s.Count) { return $null }; if ($s.Count % 2) { $s[($s.Count - 1) / 2] } else { ($s[$s.Count / 2 - 1] + $s[$s.Count / 2]) / 2 } }
-$rows = foreach ($name in $stepList.Keys) {
-    $deltas = for ($i = 1; $i -lt $windows.Count - 1; $i++) {
-        $w = $windows[$i]
-        if ($w.step -ne $name -or $windows[$i - 1].step -ne 'base' -or $windows[$i + 1].step -ne 'base') { continue }
-        $pre = $windows[$i - 1]; $post = $windows[$i + 1]
-        [pscustomobject]@{ fps = $w.fps; dFps = $w.fps - ($pre.fps + $post.fps) / 2; dGt = $w.gt - ($pre.gt + $post.gt) / 2; dRt = $w.rt - ($pre.rt + $post.rt) / 2; dDrv = $w.drv - ($pre.drv + $post.drv) / 2 }
+foreach ($res in $results) {
+    $windows = $res.windows
+    $rows = foreach ($name in $stepList.Keys) {
+        $deltas = for ($i = 1; $i -lt $windows.Count - 1; $i++) {
+            $w = $windows[$i]
+            if ($w.step -ne $name -or $windows[$i - 1].step -ne 'base' -or $windows[$i + 1].step -ne 'base') { continue }
+            $pre = $windows[$i - 1]; $post = $windows[$i + 1]
+            [pscustomobject]@{ fps = $w.fps; dFps = $w.fps - ($pre.fps + $post.fps) / 2; dGt = $w.gt - ($pre.gt + $post.gt) / 2; dRt = $w.rt - ($pre.rt + $post.rt) / 2; dDrv = $w.drv - ($pre.drv + $post.drv) / 2 }
+        }
+        $deltas = @($deltas)
+        if (-not $deltas.Count) { continue }
+        $dF = @($deltas | ForEach-Object dFps | Sort-Object)
+        $fs = @($deltas | ForEach-Object fps | Sort-Object)
+        [pscustomobject]@{ step = $name; n = $deltas.Count; fps = (Median $fs); fLo = $fs[0]; fHi = $fs[-1]; dFps = (Median $dF); lo = $dF[0]; hi = $dF[-1]
+            gt = (Median ($windows | Where-Object step -eq $name | ForEach-Object gt)); rt = (Median ($windows | Where-Object step -eq $name | ForEach-Object rt))
+            dGt = (Median ($deltas | ForEach-Object dGt)); dRt = (Median ($deltas | ForEach-Object dRt)); dDrv = (Median ($deltas | ForEach-Object dDrv)) }
     }
-    $deltas = @($deltas)
-    if (-not $deltas.Count) { continue }
-    $dF = @($deltas | ForEach-Object dFps | Sort-Object)
-    [pscustomobject]@{ step = $name; n = $deltas.Count; fps = (Median ($deltas | ForEach-Object fps)); dFps = (Median $dF); lo = $dF[0]; hi = $dF[-1]
-        dGt = (Median ($deltas | ForEach-Object dGt)); dRt = (Median ($deltas | ForEach-Object dRt)); dDrv = (Median ($deltas | ForEach-Object dDrv)) }
-}
-$base = @($windows | Where-Object step -eq 'base')
-Out-Line ''
-Out-Line ("baseline (player's settings), {0} windows: {1:N1} FPS median ({2:N1}-{3:N1}); game {4:N2}, render {5:N2}, driver {6:N2} ms a frame" -f $base.Count,
-    (Median ($base | ForEach-Object fps)), ($base | Measure-Object fps -Minimum).Minimum, ($base | Measure-Object fps -Maximum).Maximum,
-    (Median ($base | ForEach-Object gt)), (Median ($base | ForEach-Object rt)), (Median ($base | ForEach-Object drv)))
-Out-Line ''
-Out-Line '| step | cvars | windows | FPS | FPS vs baselines either side, median (range) | game thread ms | render thread ms | driver ms |'
-Out-Line '|---|---|---|---|---|---|---|---|'
-foreach ($r in $rows) {
-    $cv = ($stepList[$r.step] | ForEach-Object { "$($_.Name) $($_.Value)" }) -join ' + '
-    Out-Line ('| {0} | `{1}` | {2} | {3:N1} | {4:+0.0;-0.0} ({5:+0.0;-0.0} to {6:+0.0;-0.0}) | {7:+0.00;-0.00} | {8:+0.00;-0.00} | {9:+0.00;-0.00} |' -f $r.step, $cv, $r.n, $r.fps, $r.dFps, $r.lo, $r.hi, $r.dGt, $r.dRt, $r.dDrv)
-}
-$windows | ConvertTo-Json -Depth 3 | Set-Content -LiteralPath (Join-Path $outDir 'windows.json') -Encoding ascii
+    $base = @($windows | Where-Object step -eq 'base')
+    Out-Line ''
+    Out-Line ("{0}{1}: baseline (player's settings), {2} windows: {3:N1} FPS median ({4:N1}-{5:N1}); game {6:N2}, render {7:N2}, driver {8:N2} ms a frame" -f $res.level, $(if ($res.note) { " ($($res.note))" }), $base.Count,
+        (Median ($base | ForEach-Object fps)), ($base | Measure-Object fps -Minimum).Minimum, ($base | Measure-Object fps -Maximum).Maximum,
+        (Median ($base | ForEach-Object gt)), (Median ($base | ForEach-Object rt)), (Median ($base | ForEach-Object drv)))
+    Out-Line ''
+    Out-Line '| level | step | cvars | windows | FPS median (range) | FPS vs baselines either side, median (range) | game thread ms | render thread ms | driver ms |'
+    Out-Line '|---|---|---|---|---|---|---|---|---|'
+    foreach ($r in $rows) {
+        $cv = ($stepList[$r.step] | ForEach-Object { "$($_.Name) $($_.Value)" }) -join ' + '
+        Out-Line ('| {0} | {1} | `{2}` | {3} | {4:N1} ({5:N0}-{6:N0}) | {7:+0.0;-0.0} ({8:+0.0;-0.0} to {9:+0.0;-0.0}) | {10:N2} ({11:+0.00;-0.00}) | {12:N2} ({13:+0.00;-0.00}) | {14:+0.00;-0.00} |' -f $res.level, $r.step, $cv, $r.n, $r.fps, $r.fLo, $r.fHi, $r.dFps, $r.lo, $r.hi, $r.gt, $r.dGt, $r.rt, $r.dRt, $r.dDrv)
+    }
+}$results | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $outDir 'windows.json') -Encoding ascii
 [IO.File]::WriteAllLines((Join-Path $outDir 'summary.txt'), $summary)
 Write-Output "summary: $outDir\summary.txt"
-if ($failed) { exit 1 }
+if ($failed -or $bad -or $stopped) { exit 1 }
