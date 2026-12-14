@@ -27,7 +27,7 @@ local PLANS = {
     charge = { "killCharge", "killCharge", "killCharge" },
     none = { "killFlame", "killCharge", "killFlame" },
 }
-kill.MANUAL = { headbash = true, powerup = true, character = true, other = true }
+kill.MANUAL = { headbash = true, powerup = true, character = true, other = true, chase = true }
 kill.SKIPPED = paths.modDir .. "\\autotest_killskip.txt"
 
 -- A death state, as the defeat matrix reads one (docs/defeat-matrix.md).
@@ -50,6 +50,9 @@ end
 
 -- The method for a class name (the route stop's note).
 function kill.method(class)
+    -- Thieves run from him the moment he comes near (the blue thief of LS102 was never hit in three tries,
+    -- 2026-12-14): a chase, which only a hand take does.
+    if tostring(class):find("Thief", 1, true) then return "chase" end
     local m = weakness[class]
     if m then return m end
     if not byNumber then

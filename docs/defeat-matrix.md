@@ -155,7 +155,7 @@ it, its script replaced by the class's kill plan:
 | flameBack | killFlameBack x3 (put behind the target, then flame) |
 | charge | killCharge x3 |
 | none | killFlame, killCharge, killFlame |
-| headbash, powerup, character, other | not tried: logged to `autotest_killskip.txt`, a hand take |
+| headbash, powerup, character, other, and any thief (chase) | not tried: logged to `autotest_killskip.txt`, a hand take |
 
 `killFlame` is four flames a second apart; `killCharge` a 1.6 s charge from 350 units. A stop ends 1.5 s after
 the target reaches a death state (so the samples show it) or after its last try, and logs
@@ -172,7 +172,7 @@ From a session, one request per level, 30 FPS in the game copies:
 .\tools\Queue-KillRuns.ps1
 ```
 
-Each run writes `build\kills\<level>_30[_p<K>of<N>]_kill\` (`autotest_anims.csv`, `autotest.log`), which the
+Each run writes `build\kills\<level>_30[_p<K>of<N>]\` (`autotest_anims.csv`, `autotest.log`), which the
 matrix reads, as it reads `build\tour\` and `build\s3tour\` in every checkout (this one, main and each
 worktree). `lua tools\tests\killplan_test.lua` checks the plan offline.
 

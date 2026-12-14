@@ -8,7 +8,7 @@
     Each request runs tools\tests\game\tour_part.ps1 -Kill: the world tour's kill mode
     (ue4ss\DevMods\SpyroFpsProbe\Scripts\tools\worldtour\kill.lua) attacks every enemy and fodder class of the
     level with its weakness until it dies, then hunts the classes the route has no stop for. Output goes to
-    build\kills\<level>_30[_p<K>of<N>]_kill, which tools\Get-DefeatMatrix.ps1 reads.
+    build\kills\<level>_30[_p<K>of<N>], which tools\Get-DefeatMatrix.ps1 reads.
 
     A level with more stops than -StopsPerPart is split into parts (tour_part.ps1 -Part K/N), each its own
     request; the hunt runs in the last part. Requests are queued -Async (not exclusive: 30 FPS runs in the
