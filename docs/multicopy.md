@@ -141,10 +141,33 @@ Not checked yet:
 - The replays' outcomes against 30 FPS (each only reported "completed").
 - Longer freezes, and Steam over a long freeze.
 - How many copies fit. At ~2.5 GB each, 32 GB holds about 8 beside the main game.
-- The coordinator does not do this yet. It would need:
-  - a batch mode: start N copies, freeze, thaw one per test;
-  - to skip its hang watch for frozen copies (a frozen window reads as Not Responding);
-  - to thaw every copy before closing it.
+
+## Frozen batch mode in the coordinator (2026-12-13)
+
+The coordinator now loads exclusive tests ahead (`tools/Coordinate-GameTests.ps1`, `-PreloadMax 4` by default; `-PreloadMax 0` switches it off). The rule is that loads overlap, but scripts never do.
+
+How it runs:
+- **Loading ahead.** An exclusive request (from a checkout whose tools know about copies) takes a free slot at once: main if free, else a copy, or main only for tests that need it (`Test-NeedsMain`: video, `Record-Clip`, `Measure-FrameTime`, tours and sweeps). It restarts and loads there, alongside whatever else runs, up to `-PreloadMax` at a time. Exclusive requests behind it may load ahead too, while ordinary requests behind it wait.
+- **Frozen.** Once its level has settled, the child writes `running\<id>.json.ready`, and the coordinator freezes that slot's game. That means every process started from its folder, suspended whole.
+- **Let go.** When no slot is loading and no ordinary or high-cap test is running, the oldest loaded request is let go. Every other open game is frozen, its own game is thawed, and `<id>.json.go` is written. The child then settles the level again (`settle`, about 2 s) and runs the script. The script's timeout counts from the thaw.
+- **Afterwards.** When it ends, the idle games are thawed and the next loaded one goes.
+- **Timeouts.** A load is limited to `-ChildGrace`, a frozen wait to `-MaxPreloadWait` (3600 s).
+- **Hang watch.** Only a test's own game is watched, and only while its script runs. A frozen game reads as Not Responding, so it is never watched.
+- **Thawing.** Closing a slot's game thaws it first. A finished or dead child's game is thawed. Stopping the coordinator puts loaded-ahead tests that have not started back in the queue. Its `finally` thaws every slot.
+- **Visible state.** `coordinator.json` carries `phase` (idle, preparing, ready, running) and `frozen` per slot. The dashboard shows them as "loading ahead", "loaded, waiting" and a "frozen" pill, and so does `Request-GameTest.ps1 -Status`. A result says `preloaded` and `waitedFrozen` (seconds).
+- **Old checkouts.** A checkout whose tools predate copies still runs the old way: it waits for every slot and runs in main, because its `Restart-Game.ps1` closes every game.
+
+Offline checks: `tools\tests\Test-Coordinator.ps1` covers loading ahead in separate slots, both requests waiting frozen, scripts never overlapping, thawing in queue order, ordinary requests waiting, every freeze getting a thaw, and stopping while one waits.
+
+Real run: `tools/tests/game/batch_proof.ps1` (queued `-Exclusive`; private coordinator, main = copy h, copies e and f). It runs two exclusive replays at 320, once with `-Baseline` (loaded in turn) and once frozen.
+
+| | Loaded in turn (`-PreloadMax 0`) | Frozen batch mode |
+|---|---|---|
+| Wall time, coordinator start to drained | 140 s | **86 s** (−54 s, −39%) |
+| Test 1 (LS102 in h) | loaded 26 s, replay 262.5 FPS | loaded in 30 s, frozen 8.7 s, replay 257.0 FPS |
+| Test 2 (LS224) | in h after test 1: close, restart and load 74 s; replay 230.1 FPS | in e, loaded in 38 s **during test 1's load**, frozen 24.6 s, thawed and settled in 1.6 s, replay 238.0 FPS |
+
+Both runs passed (`build\multicopy\batch_*_20261213_*`). Every freeze had its thaw. Each replay ran with the other game frozen, and its FPS matches running alone. The saving per exclusive test after the first is its whole close, restart and load (40–75 s). It only shrinks when the queue holds a single exclusive test.
 ## Coordinator slots
 
 ```powershell
