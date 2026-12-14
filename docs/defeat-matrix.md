@@ -111,10 +111,70 @@ until they are replayed again; the matrix counts a replay defeat only from runs 
 
 ## Record next
 
-Per gap: **tour** when the route has a flame or charge stop for that class in that level and the level is
-Spyro's (the report prints one `Tour-Unattended.ps1 -Caps 30,320 -Levels ...` line for them); **hand take**
-for bosses, fodder, sub-character levels and classes with no attack stop; **minigame take** for a minigame.
-The table ranks level x method by bosses, then gaps.
+Per gap, in this order: **minigame take** for a minigame; **hand take (boss)**; **hand take (flight)** in a
+flight or speedway level; **hand take (<character>)** in Sheila's, Sgt Byrd's, Bentley's, Agent 9's or a Sparx
+level; **hand take (<weakness>)** for an enemy only a power-up, a headbash or another character can kill
+(Weakness column, below); **kill run** when the route has a flame or charge stop for the class in that level;
+**kill run (hunt)** otherwise (the kill run's hunt finds it alive in the level). The table ranks level x
+method by bosses, then gaps. Every hand take is also listed, per level, in `build\coverage\hand-takes.md`: the
+list for the user to record by hand (a level replay take that kills it at 30; its replay at a high cap is the
+other half).
+
+## Weakness (`tools/Get-EnemyWeakness.ps1`)
+
+How each enemy can be hurt is in its own Blueprint: the `FalconEnemyComponent` (global triggers) and each
+`FalconEnemyStateComponent` (one per state) hold triggers that name the damage they react to
+(`ReceiveDamageTypes`, gameplay tags), optionally the component that must be hit (`ReceiveDamageComponents`),
+and the state they go to (`NextStateName`); a state can list `Immunities`. The Stone Hill ram, for one, goes to
+`LaunchToDeath` on `Damage.Charge, Damage.Fire, Damage.SuperFire, Damage.SuperCharge`. The tags seen across
+the 485 enemy, boss and fodder Blueprints include `Damage.Fire`, `Damage.Charge`, `Damage.Fire.Back` (flame
+from behind only: front armour), `Damage.Charge.Front`, `Damage.HeadBash`, `Damage.SuperFire`/`SuperCharge`
+(a power-up), `Damage.IceBreath`, and sub-character damage (`Damage.SgtByrd`, `Damage.Agent9.*`,
+`Damage.Bentley.Club.Smash`, `Damage.Turret`, `Damage.Friendly`).
+
+`Get-EnemyWeakness.ps1` (about 45 s the first time, dumps cached in `build\weak\`) merges each Blueprint with
+its parents (a child's component overrides the parent's of the same name), takes the damage that leads to a
+death state (else any damage) and the first state's immunities, and gives each class a method: **flame**
+(fire or plain damage), **charge** (charge and no fire: metal, big), **flameBack**, **headbash**, **powerup**
+(only super fire/charge or ice breath), **character**, **other** (barrels, lava, zaps), or **none** (nothing in
+the state machine: damage handled in Blueprint code, as the Glimmer indigo lizard's `OnDamage`, or not an
+enemy). First run: flame 239, none 171, charge 40, powerup 28, headbash 2, flameBack 2, other 2, character 1.
+It writes `build\coverage\weakness.md` and the probe's `tools\worldtour\weakness.lua` (committed: the game
+copies have no AssetDump). The matrix's Weakness column is the most hopeful method among a class id's
+Blueprints.
+
+## Kill runs (the world tour's kill mode)
+
+`autotest` option `kill` (`ue4ss\DevMods\SpyroFpsProbe\Scripts\tools\worldtour\kill.lua`, plan.lua's
+`killStops`): one stop per enemy and fodder class per level, taken from the route's flame or charge stop at
+it, its script replaced by the class's kill plan:
+
+| Weakness | Tries, in order (a fresh walk-in each) |
+|---|---|
+| flame | killFlame, killFlame, killCharge |
+| flameBack | killFlameBack x3 (put behind the target, then flame) |
+| charge | killCharge x3 |
+| none | killFlame, killCharge, killFlame |
+| headbash, powerup, character, other | not tried: logged to `autotest_killskip.txt`, a hand take |
+
+`killFlame` is four flames a second apart; `killCharge` a 1.6 s charge from 350 units. A stop ends 1.5 s after
+the target reaches a death state (so the samples show it) or after its last try, and logs
+`autotest: kill <level> stop <n> <class> <method> at <cap> FPS: KILLED by <script> on try <n>` or `not
+killed after <n> tries`, also into `autotest_kills.txt`. After a level's route kill stops a **hunt** marker
+adds a stop beside the nearest living actor of every wanted class the route has none for (up to 12; mostly
+fodder, which the scan never made stops for). There are no lead stops. Bosses, NPCs, flight levels and other
+characters' levels are never attacked.
+
+From a session, one request per level, 30 FPS in the game copies:
+
+```powershell
+.\tools\Queue-KillRuns.ps1 -WhatIf      # the levels with kill-run gaps, split into parts above 16 stops
+.\tools\Queue-KillRuns.ps1
+```
+
+Each run writes `build\kills\<level>_30[_p<K>of<N>]_kill\` (`autotest_anims.csv`, `autotest.log`), which the
+matrix reads, as it reads `build\tour\` and `build\s3tour\` in every checkout (this one, main and each
+worktree). `lua tools\tests\killplan_test.lua` checks the plan offline.
 
 ## First run (2026-12-13)
 

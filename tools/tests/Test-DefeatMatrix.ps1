@@ -24,6 +24,7 @@ Put 'content\chunk1\Plugins\Characters\Enemy\CES1015_Ram\Blueprints\BP_CES1015_R
 Put 'content\chunk1\Plugins\Characters\Enemy\CES1016_Shepherd\Blueprints\BP_CES1016_Shepherd.uasset'
 Put 'content\chunk1\Plugins\Characters\Enemy\CES1017_Bomber\Blueprints\BP_CES1017_Bomber.uasset'
 Put 'content\chunk1\Plugins\Characters\Enemy\CES3010_Hopper\Blueprints\BP_CES3010_Hopper.uasset'
+Put 'content\chunk1\Plugins\Characters\Enemy\CES1018_Knight\Blueprints\BP_CES1018_Knight.uasset'
 Put 'content\chunk1\Plugins\Characters\Fodder\CFS1166_Sheep\BP_CFS1166_Sheep.uasset'
 Put 'content\chunk1\Plugins\Characters\Boss\CBS1003_Metalhead\BP_CBS1003_Metalhead.uasset'
 Put 'content\chunk1\Plugins\Characters\Boss\CBS1003_Metalhead\BP_CBS1003_TeslaCoil.uasset'
@@ -35,6 +36,7 @@ Put 'placements.tsv' (@(
     "$lv\LS102_StoneHill\Content\Maps\LS102_Enemy.umap`tplaced`tBP_CES1015_Ram_C`tBP_CES1015_Ram2"
     "$lv\LS102_StoneHill\Content\Maps\LS102_Enemy.umap`tplaced`tBP_CES1016_Shepherd_C`tShep"
     "$lv\LS102_StoneHill\Content\Maps\LS102_Enemy.umap`tplaced`tBP_CES1017_Bomber_C`tBomb"
+    "$lv\LS102_StoneHill\Content\Maps\LS102_Enemy.umap`tplaced`tBP_CES1018_Knight_C`tKnight"
     "$lv\LS102_StoneHill\Content\Maps\LS102_Enemy.umap`timported`tBP_CFS1166_Sheep_C`t/CFS1166_Sheep/BP_CFS1166_Sheep"
     "$lv\LS124_MetalHead\Content\Maps\LS124_Enemy.umap`tplaced`tBP_CBS1003_Metalhead_C`tMH"
     "$lv\LS124_MetalHead\Content\Maps\LS124_Enemy.umap`tplaced`tBP_CBS1003_TeslaCoil_C`tCoil"
@@ -85,12 +87,13 @@ Put 'defeats-manual.json' '{ "entries": [ { "level": "LS206", "minigame": "Turtl
                                            { "level": "LS206", "minigame": "Turtle soup I", "cap": 0, "take": "LS206_x run0" } ] }'
 
 # ---- random AI: the ram wanders, the shepherd has idle variants and a route draw (the stronger wins)
+Put 'weakness.lua' "return {`n    [`"BP_CES1015_Ram_C`"] = `"flame`",`n    [`"BP_CES1017_Bomber_C`"] = `"charge`",`n    [`"BP_CES1018_Knight_C`"] = `"powerup`",`n    [`"BP_CFS1166_Sheep_C`"] = `"flame`",`n}`n"
 Put 'random-ai.txt' "# class|kind`nBP_CES1015_Ram_C|wander`nBP_CES1016_Shepherd_C|idle`nBP_CES1016_Shepherd_C|moves`nBP_Base_Fodder_C|wander`n"
 
 $out = Join-Path $root 'out\defeats.md'
 $m = & $script -BuildDir (Join-Path $root 'build') -ProbeDir $probe -ContentDir (Join-Path $root 'content') `
     -Placements (Join-Path $root 'placements.tsv') -RoutesFile (Join-Path $root 'routes.txt') `
-    -ManualFile (Join-Path $root 'defeats-manual.json') -RandomAiFile (Join-Path $root 'random-ai.txt') -Out $out -PassThru -Quiet
+    -ManualFile (Join-Path $root 'defeats-manual.json') -RandomAiFile (Join-Path $root 'random-ai.txt') -WeaknessFile (Join-Path $root 'weakness.lua') -Out $out -PassThru -Quiet
 
 $fail = 0
 function Check([bool] $ok, [string] $what) { if ($ok) { Write-Host "ok   $what" } else { Write-Host "FAIL $what"; $script:fail++ } }
@@ -103,10 +106,14 @@ $shep = Row 'LS102|enemy|CES1016'
 Check ($shep.AtHigh.Count -eq 1 -and $shep.AtHigh[0] -like '*stop 2*') 'Death_* after a living state at 160 counts as high'
 Check ($shep.At30.Count -eq 1 -and $shep.At30[0] -like 'take LS102_*recording') 'a corpse from the stop start is not a defeat; the recording death at dt 1/30 is'
 Check ((Row 'LS102|enemy|CES1017').Status -eq 'none') 'Explode is not a defeat, nor a death line in a trace without the death log'
-Check ((Row 'LS102|fodder|CFS1166').Spawned -and (Row 'LS102|fodder|CFS1166').How -eq 'hand take') 'an imported class is a spawned row; fodder without an attack stop needs a hand take'
-Check ((Row "LS102|enemy|CES1017").How -eq "tour" -and $shep.How -eq "") "a gap with an attack stop on the route is for the tour; no gap, no method"
+Check ((Row 'LS102|fodder|CFS1166').Spawned -and (Row 'LS102|fodder|CFS1166').How -eq 'kill run (hunt)') 'an imported class is a spawned row; fodder without an attack stop is for the kill run''s hunt'
+Check ((Row "LS102|enemy|CES1017").How -eq "kill run" -and $shep.How -eq "") "a gap with an attack stop on the route is for a kill run; no gap, no method"
+Check ((Row 'LS102|enemy|CES1018').How -eq 'hand take (powerup)' -and (Row 'LS102|enemy|CES1018').Weakness -eq 'powerup') 'an enemy only a power-up kills is a hand take'
+Check ((Row 'LS102|enemy|CES1017').Weakness -eq 'charge') 'the weakness column comes from weakness.lua'
 $mh = Row 'LS124|boss|CBS1003'
-Check ($mh.Status -eq 'none' -and $mh.How -eq 'hand take') "a boss helper's death is not the boss's"
+Check ($mh.Status -eq 'none' -and $mh.How -eq 'hand take (boss)') "a boss helper's death is not the boss's"
+$handMd = Get-Content (Join-Path (Split-Path $out) 'hand-takes.md') -Raw
+Check ($handMd -match '\| LS102 \| Stone Hill \| enemy \| CES1018_Knight \| powerup \| powerup \| 30 and high \|' -and $handMd -match 'CBS1003_Metalhead \|  \| boss' -and $handMd -notmatch 'CES1017') 'hand-takes.md lists the bosses and power-up enemies, not the kill runs'
 $hop = Row 'LS306|enemy|CES3010'
 Check ($hop.Who -eq 'Sheila') "a sub-character level's enemies are fought by its character"
 Check ($hop.Status -eq '30 only') 'a replay death beyond DefeatRadius does not count'
@@ -114,12 +121,12 @@ $soup = Row 'LS206|minigame|Turtle soup I'
 Check ($soup.Status -eq 'both' -and $soup.Evidence -eq 'BP_Orb_Turtle_Controller_C') 'manual entries finish a minigame; its game class is the evidence'
 Check ((Row 'LS206|minigame|Turtle boxes').Evidence -eq 'list (class not found)') 'a minigame whose class is missing stays, marked'
 Check ((Row 'LS206|minigame|Turtle soup II').How -eq 'minigame take') 'an unfinished minigame needs a minigame take'
-Check ($m.Summary -match '^enemies defeated at both caps: 2/4; bosses defeated at both caps: 0/1;') "summary line ($($m.Summary))"
+Check ($m.Summary -match '^enemies defeated at both caps: 2/5; bosses defeated at both caps: 0/1;') "summary line ($($m.Summary))"
 Check ($ram.RandomAi -eq 'wander' -and $shep.RandomAi -eq 'moves' -and (Row 'LS102|enemy|CES1017').RandomAi -eq '') 'random AI per class, the strongest kind wins'
 Check ((Row 'LS102|fodder|CFS1166').RandomAi -eq 'wander') 'every fodder class wanders'
 $json = Get-Content ([IO.Path]::ChangeExtension($out, '.json')) -Raw | ConvertFrom-Json
 Check ($json.counts.enemy.both -eq 2 -and $json.summary -eq $m.Summary) 'the json has the counts and the summary'
-Check ((Get-Content $out -Raw) -match '\| LS102 \| Stone Hill \| CES1015_Ram \| Spyro \| placed 2, route \| wander \|') 'the report has the matrix row'
+Check ((Get-Content $out -Raw) -match '\| LS102 \| Stone Hill \| CES1015_Ram \| Spyro \| placed 2, route \| wander \| flame \|') 'the report has the matrix row'
 
 Remove-Item -Recurse -Force $root
 if ($fail) { Write-Host "$fail failure(s)"; exit 1 }

@@ -16,7 +16,9 @@ param(
     [string] $OutRoot = '',
     [string] $Stops = '',     # route ids (comma list): only these stops
     [switch] $NoLead,         # leave out Spyro's own lead stops
-    [string] $Suffix = ''     # folder name suffix
+    [string] $Suffix = '',    # folder name suffix
+    [switch] $Kill            # kill mode: one stop per enemy class, attacked by its weakness until it
+                              # dies (tools/worldtour/kill.lua); output under build\kills
 )
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path "$PSScriptRoot\..\..\..").Path
@@ -24,7 +26,7 @@ $root = (Resolve-Path "$PSScriptRoot\..\..\..").Path
 
 # The coordinator stops a script at 420 s (exclusive) or 600 s; keep a margin for the copy-out.
 if ($Budget -le 0) { $Budget = 320 }   # the coordinator's 420 s (600 shared) includes the ~60 s restart; pass -Budget 480 when not -Exclusive
-if (-not $OutRoot) { $OutRoot = Join-Path $root 'build\s3tour' }
+if (-not $OutRoot) { $OutRoot = Join-Path $root $(if ($Kill) { 'build\kills' } else { 'build\s3tour' }) }
 $tag = "{0}_{1}" -f ($Level -replace ",", "+"), ($Caps -replace ',', '-')
 if ($Part) { $tag += '_p' + ($Part -replace '/', 'of') }
 if ($Suffix) { $tag += '_' + $Suffix }
@@ -44,6 +46,7 @@ if ($Part) {
     if ($Part -notmatch '^1/') { $options += ' nolead' }
 }
 if ($Stops) { $options += " stops=$Stops" }
+if ($Kill) { $options += ' kill' }
 if ($NoLead -and $options -notmatch 'nolead') { $options += ' nolead' }
 Write-Host "tour: $options (budget $Budget s, game $GameDir)"
 & "$root\tools\Invoke-Probe.ps1" "trigger autotest $options" -Timeout 30
@@ -105,7 +108,7 @@ if (Test-Path $csv) {
         Write-Host ("cap {0}: {1} stops, {2} rows" -f $g.Name, $stops, $g.Count)
     }
 }
-$lines | Where-Object { $_ -match 'autotest: (done|stopped|part|\d+ stops|LS\d+ at)|skipped|gave up|error' } |
+$lines | Where-Object { $_ -match 'autotest: (done|stopped|part|\d+ stops|LS\d+ at|kill)|skipped|gave up|error' } |
     ForEach-Object { Write-Host $_ }
 Write-Host "state: $state, $([int]((Get-Date) - $started).TotalSeconds) s, output $out"
 if ($state -eq 'done') { exit 0 } else { exit 1 }

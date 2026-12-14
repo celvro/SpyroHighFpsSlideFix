@@ -75,14 +75,23 @@ scripts.list = {
 
     -- Nothing at all: stand and let the level's own characters move.
     idle = { { dur = 8.0 } },
+
+    -- Kill mode (kill.lua): attacks meant to finish the target, not to measure one press. Four flames a
+    -- second apart (most enemies die to one, a few take more), and time left over for the death to show in
+    -- the samples. The play ends early once the target is dead (play.lua).
+    killFlame = { STILL, { dur = 0.2, hold = { "flame" } }, { dur = 0.8 }, { dur = 0.2, hold = { "flame" } },
+                  { dur = 0.8 }, { dur = 0.2, hold = { "flame" } }, { dur = 0.8 },
+                  { dur = 0.2, hold = { "flame" } }, { dur = 1.5 }, STILL },
+    killCharge = { STILL, { dur = 1.6, axes = { leftY = 1 }, hold = { "charge" } }, { dur = 1.5 }, STILL },
 }
+scripts.list.killFlameBack = scripts.list.killFlame
 
 -- Scripts aimed at the stop's character, and how close he walks to it before the script starts
 -- (play.lua's "approach"). A flame from the recorded spot, 400 units away, never touched anything, and a
 -- charge from there met whatever stood between them first. The flame distance is inside the breath's
 -- reach (a Cowlek was hit from 130); the charge distance leaves him a run-up, since a charge that
 -- starts touching the target has not got up to speed. Stops with no character (the lead stops) skip it.
-local APPROACH = { flame = 140, charge = 350 }
+local APPROACH = { flame = 140, charge = 350, killFlame = 140, killFlameBack = 140, killCharge = 350 }
 function scripts.approach(name)
     return APPROACH[name]
 end
