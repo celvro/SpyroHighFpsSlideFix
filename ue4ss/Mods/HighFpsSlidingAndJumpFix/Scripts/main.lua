@@ -49,6 +49,7 @@ local pawnFixes = {
     require("fixes.glide"),
     require("fixes.dust"),
     require("fixes.charge"),
+    require("fixes.sparxshot"),
     camera.centering,
     camera.switch,
 }
