@@ -54,13 +54,19 @@ function Get-ThreadTimes {
     $h
 }
 function Get-Frame { $p = Probe 'ping' 5; if ($p.Text -match 'frame=(\d+)') { [int64]$Matches[1] } else { $null } }
+# CPU ms used by every other process so far (game copies loading ahead, other sessions): the noise next to us.
+function Get-OtherCpu {
+    $sum = 0.0
+    foreach ($p in Get-Process) { if ($p.Id -ne $game.Id -and $p.Id -ne 0) { try { $sum += $p.TotalProcessorTime.TotalMilliseconds } catch { } } }
+    $sum
+}
 
 $results = [Collections.Generic.List[object]]::new()
 function Measure-Step([string] $label) {
     Start-Sleep -Milliseconds ([int]($Settle * 1000))
-    $f0 = Get-Frame; $sw = [Diagnostics.Stopwatch]::StartNew(); $t0 = Get-ThreadTimes; $p0 = $game.TotalProcessorTime.TotalMilliseconds
+    $f0 = Get-Frame; $sw = [Diagnostics.Stopwatch]::StartNew(); $t0 = Get-ThreadTimes; $p0 = $game.TotalProcessorTime.TotalMilliseconds; $o0 = Get-OtherCpu
     Start-Sleep -Seconds $Seconds
-    $t1 = Get-ThreadTimes; $game.Refresh(); $p1 = $game.TotalProcessorTime.TotalMilliseconds; $f1 = Get-Frame
+    $t1 = Get-ThreadTimes; $game.Refresh(); $p1 = $game.TotalProcessorTime.TotalMilliseconds; $f1 = Get-Frame; $o1 = Get-OtherCpu
     $ms = $sw.Elapsed.TotalMilliseconds
     if ($f0 -eq $null -or $f1 -eq $null -or $f1 -le $f0) { Say "$label`: no frame count"; return }
     $frames = $f1 - $f0
@@ -69,18 +75,20 @@ function Measure-Step([string] $label) {
     $rt = ($deltas | Where-Object Id -ne $mainThread | Sort-Object Ms -Descending | Select-Object -First 1).Ms
     $row = [pscustomobject]@{
         Step = $label; Fps = 1000 * $frames / $ms; FrameMs = $ms / $frames
-        GtMs = $gt / $frames; RtMs = $rt / $frames; ProcMs = ($p1 - $p0) / $frames; GtBusy = 100 * $gt / $ms
+        GtMs = $gt / $frames; RtMs = $rt / $frames; ProcMs = ($p1 - $p0) / $frames; GtBusy = 100 * $gt / $ms; Others = 100 * ($o1 - $o0) / $ms / [Environment]::ProcessorCount
     }
     $results.Add($row)
-    Say ("{0,-14} {1,6:N1} FPS  frame {2:N3} ms  game thread {3:N3} ms ({4:N0}% busy)  render thread {5:N3} ms  process {6:N2} ms" -f
-        $row.Step, $row.Fps, $row.FrameMs, $row.GtMs, $row.GtBusy, $row.RtMs, $row.ProcMs)
+    Say ("{0,-14} {1,6:N1} FPS  frame {2:N3} ms  game thread {3:N3} ms ({4:N0}% busy)  render thread {5:N3} ms  process {6:N2} ms  others {7:N1}% of the machine" -f
+        $row.Step, $row.Fps, $row.FrameMs, $row.GtMs, $row.GtBusy, $row.RtMs, $row.ProcMs, $row.Others)
 }
 
 # --- set up
 $path = $luaFile -replace '\\', '/'
-$r = Probe "eval local f = io.open([[$path]], 'r') local s = f:read('a') f:close() MPSPIKE = load(s, '=mpspike')() return MPSPIKE.version"
+$r = Probe "eval local f = io.open([[$path]], 'r') local s = f:read('a') f:close() _G.MPSPIKE = load(s, '=mpspike')() return _G.MPSPIKE.version"
 Say "load: $($r.Text)"
-if (-not $r.Ok -or $r.Text -notmatch 'mpspike') { exit 1 }
+# The eval's own environment is thrown away after the call, so the module lives in _G; check it stayed.
+$check = Lua 'MPSPIKE.version'
+if (-not $r.Ok -or $check -notmatch 'mpspike') { Say "module not kept: $check"; exit 1 }
 Say "state: $((Probe 'state').Text)"
 Say "info: $(Lua 'MPSPIKE.info()')"
 Say (Lua 'MPSPIKE.remember()')
@@ -92,7 +100,7 @@ Measure-Step 'base'
 Say "pause: $(Lua 'MPSPIKE.pause(true)')"
 Measure-Step 'paused'
 Say "unpause: $(Lua 'MPSPIKE.pause(false)')"
-Measure-Step 'base-unpaused'
+Measure-Step 'base-b'
 $created = 0
 foreach ($id in 1, 2, 3) {
     $t = Lua "MPSPIKE.create($id)" 60
@@ -107,6 +115,7 @@ Say (Lua 'MPSPIKE.move(true)')
 Start-Sleep -Seconds 2
 Say "moving 2 s:    $(Lua 'MPSPIKE.where()')"
 Measure-Step 'extra3-moving'
+Measure-Step 'extra3-moving-b'
 Say "after window:  $(Lua 'MPSPIKE.where()')"
 Say (Lua 'MPSPIKE.move(false)')
 Say "player 0 now:  $((Probe 'state').Text)"
@@ -117,7 +126,9 @@ Measure-Step 'base2'
 # --- step 3: extra copies of the level
 if (-not $NoInstances) {
     foreach ($k in 1, 2) {
-        Say (Lua "MPSPIKE.loadInstances($($InstanceDx * $k), '$Skip')" 60)
+        $loaded = Lua "MPSPIKE.loadInstances($($InstanceDx * $k), '$Skip')" 60
+        Say $loaded
+        if ($loaded -notmatch '^instance') { break }
         $deadline = (Get-Date).AddSeconds(60)
         do {
             Start-Sleep -Seconds 2
@@ -125,6 +136,7 @@ if (-not $NoInstances) {
         } while ((Get-Date) -lt $deadline -and -not ($ready -match 'loaded=(\d+) visible=(\d+) total=(\d+)' -and $Matches[1] -eq $Matches[3] -and $Matches[2] -eq $Matches[3]))
         Say "instance $k`: $ready"
         Measure-Step "inst$k"
+        if ($k -eq 2) { Measure-Step 'inst2-b' }
     }
     Say (Lua 'MPSPIKE.ticks(0)')
     Say (Lua 'MPSPIKE.ticks(1)')
@@ -158,9 +170,9 @@ if (-not $NoInstances) {
 Say "probe: $((Probe 'cap 30').Text); $((Probe 'mode full').Text)"
 Say "info: $(Lua 'MPSPIKE.info()')"
 Write-Output ''
-Write-Output '| step | FPS | frame ms | game thread ms | GT busy | render thread ms | process ms |'
-Write-Output '|---|---|---|---|---|---|---|'
+Write-Output '| step | FPS | frame ms | game thread ms | GT busy | render thread ms | process ms | other processes, % of the machine |'
+Write-Output '|---|---|---|---|---|---|---|---|'
 foreach ($row in $results) {
-    Write-Output ('| {0} | {1:N1} | {2:N3} | {3:N3} | {4:N0}% | {5:N3} | {6:N2} |' -f $row.Step, $row.Fps, $row.FrameMs, $row.GtMs, $row.GtBusy, $row.RtMs, $row.ProcMs)
+    Write-Output ('| {0} | {1:N1} | {2:N3} | {3:N3} | {4:N0}% | {5:N3} | {6:N2} | {7:N1} |' -f $row.Step, $row.Fps, $row.FrameMs, $row.GtMs, $row.GtBusy, $row.RtMs, $row.ProcMs, $row.Others)
 }
 exit 0
