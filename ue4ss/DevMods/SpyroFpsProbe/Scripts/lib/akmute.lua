@@ -12,6 +12,8 @@ local on = false
 local muted = {}     -- components whose tick we switched off
 local pending = {}   -- { object, frame } from NotifyOnNewObject
 local frame = 0
+local RECHECK_PER_FRAME = 8   -- muted components checked again each frame, round robin
+local cursor = 1              -- round robin position in muted
 
 akmute.CLASS = CLASS
 
@@ -32,9 +34,25 @@ function akmute.onNew(object)
     if on then pending[#pending + 1] = { object, frame } end
 end
 
--- Once a frame, from main.lua's loop: nothing to do unless components were created.
+-- Once a frame, from main.lua's loop. A level reset (a replay starting) switches back on the ticks of the
+-- components it keeps, so while muted a few of them are checked again each frame (~250 within ~30 frames);
+-- freed ones are dropped. New components come through pending.
 function akmute.update()
     frame = frame + 1
+    if on and #muted > 0 then
+        for _ = 1, math.min(RECHECK_PER_FRAME, #muted) do
+            if cursor > #muted then cursor = 1 end
+            local c = muted[cursor]
+            if not c:IsValid() then
+                table.remove(muted, cursor)
+            else
+                if try(function() return c:IsComponentTickEnabled() end) then
+                    pcall(function() c:SetComponentTickEnabled(false) end)
+                end
+                cursor = cursor + 1
+            end
+        end
+    end
     if #pending == 0 then return end
     local keep = {}
     for _, p in ipairs(pending) do
@@ -44,25 +62,6 @@ function akmute.update()
 end
 
 function akmute.on() return on end
-
--- A level reset (a replay's sublevel reload) switches the ticks of the components it keeps back on (measured
--- 2026-12-14: 153 of 235 ticking again after one LS213 replay). tools/replay.lua calls this once when the
--- reload is done, before the take starts; freed components are dropped. Returns how many it switched off again.
-function akmute.reapply()
-    if not on then return 0 end
-    local keep, n = {}, 0
-    for _, c in ipairs(muted) do
-        if c:IsValid() then
-            keep[#keep + 1] = c
-            if try(function() return c:IsComponentTickEnabled() end) then
-                pcall(function() c:SetComponentTickEnabled(false) end)
-                n = n + 1
-            end
-        end
-    end
-    muted = keep
-    return n
-end
 
 -- Returns how many components it changed.
 function akmute.set(wantOff)
@@ -82,6 +81,7 @@ function akmute.set(wantOff)
             if c:IsValid() and pcall(function() c:SetComponentTickEnabled(true) end) then n = n + 1 end
         end
         muted = {}
+        cursor = 1
     end
     return n
 end

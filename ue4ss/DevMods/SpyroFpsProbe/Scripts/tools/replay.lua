@@ -1080,9 +1080,6 @@ local function updateReplay(pawn, pc, cmc, r)
     if s.phase == "place" then
         place(pawn, pc, cmc)
         s.phase, s.settled = "settle", 0
-        -- The reload switched the kept Wwise components' ticks back on: one pass, before the take starts
-        -- (test-only `mode ... ak=off`, lib/akmute.lua; a no-op when it is off).
-        require("lib.akmute").reapply()
         return
     end
     if s.phase == "settle" then
