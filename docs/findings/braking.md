@@ -31,7 +31,7 @@ The engine model (`lib/movement.lua`, run offline) gives the measured stops exac
 
 `FIX_BRAKING_30FPS` in `fixes/walking.lua` (its own switch; `FIX_WALKING_ACCELERATION` is unchanged). Above 30 FPS, while walking with no input (not path following, no wall hit this frame), the velocity follows 30 FPS frames. Each 1/30 s step's velocity is the engine's braking over 1/30 s from the last. The velocity written back is the one the engine's own one-frame braking turns into that step's value (`movement.unbrake`). The frame braking starts in, and each frame that crosses a step's end, moves partly at the wrong step's speed, so the next step is shortened by that extra distance. A collision (the engine's velocity off by more than rounding) or new input hands back to the engine.
 
-`lua tools\tests\braking30_test.lua` runs the real `walking.lua` against the engine model at 60, 144, 240, 320 and 500 FPS, at the origin and 300,000 out: every stop is within 0.15 units of 30 FPS (limit 0.3).
+`lua tools\tests\braking30_test.lua` runs the real `walking.lua` against the engine model at 60, 144, 240, 320 and 500 FPS, at the origin and 300,000 out: every stop is within 0.15 units of 30 FPS (limit 0.3). The model only runs on frames the engine brakes in one step (1/33 s or shorter): `unbrake` inverts a single step. At 31–32 FPS the engine's own stop is 0.15–0.25 from 30 FPS and is left alone; at 33–34 FPS the fix lands 0.4–0.56 from it, against 1.3–1.5 short without it (the test only asks for nearer than the engine there).
 
 ## Regression
 
