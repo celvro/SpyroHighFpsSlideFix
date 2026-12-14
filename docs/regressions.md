@@ -60,14 +60,6 @@ the take), unless marked absolute.
 
 Add `"all": true` to a check to judge the 30 FPS run with it too (absolute checks only make sense there).
 
-### Script entries (added 2026-12-14)
-
-Replays cannot drive every fix: they send Spyro's input component, which Spyro 3's sub-characters ignore
-(`docs/findings/char-byrd.md`). An entry with `script` (a game-test script, path from the repo root), `level` and
-optional `arguments` instead of `take` and `checks` has the suite travel to `level` and run the script, which
-drives the game itself and judges the result: exit 0 PASS, 1 FAIL, anything else ERROR. First one: `byrd-jump`
-(`tools/tests/game/char_byrd_jump.ps1 -Caps 30,120,320 -Expect on`). `-NoReplay` does not run script entries.
-
 ## Adding an entry
 
 1. **Record a take** that goes straight at the fix, at 30 FPS, from a fresh level entry (`level-replay`
@@ -87,6 +79,17 @@ drives the game itself and judges the result: exit 0 PASS, 1 FAIL, anything else
    An entry that cannot fail proves nothing.
 6. A new check kind goes in `Invoke-Check` in `tools/RegressionMeasures.ps1`, returning value, limit and
    pass (`$null` for "could not measure").
+
+### Script entries (2026-12-14)
+
+For what a replay cannot drive (the Spyro 3 sub-characters read native input axes that the probe's replay does
+not feed), an entry can name a game-test script instead of a take: `script` (repo-relative), `level`, and
+`scriptArgs` (an object splatted as named parameters; `Caps` is added from the suite's own `-Caps`). The suite
+runs it and turns each `REGRESSION <cap> <check> <value> <limit> PASS|FAIL|ERROR <note>` line of its output into
+a row. `-NoReplay` skips these entries (there is nothing to read back without running the script), and `-List`
+shows them as `<level> script`. First one: `sp3-gun` (`tools/tests/game/char_agent9.ps1 -Only firehold
+-Regression`, `docs/findings/char-agent9.md`): FAIL unfixed at 144 (-0.026 s) and 320 (-0.032 s), PASS fixed
+(+0.000 s at 314 FPS).
 
 ## Proven (2026-12-12, through the coordinator)
 

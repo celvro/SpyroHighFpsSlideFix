@@ -7,8 +7,14 @@
 # Exit 1 with -Expect on|off when the high caps do not match (on) or do not miss (off) 30 FPS by -Tolerance %;
 # exit 2 when the harness failed (Byrd not playing, a run that did not finish): an ERROR, not a FAIL.
 param([string] $Caps = '30,120,320', [switch] $Clip, [ValidateSet('', 'on', 'off')] [string] $Expect = '',
-    [double] $Tolerance = 2.0)
+    [double] $Tolerance = 2.0, [switch] $Regression)
 $ErrorActionPreference = 'Stop'
+# -Regression (tools/Test-Regressions.ps1, entry byrd-jump): judge as -Expect on and write one
+# "REGRESSION <cap> <check> <value> <limit> PASS|FAIL|ERROR <note>" line per jump and high cap to the output
+if ($Regression) { $Expect = 'on' }
+function Write-Regression([string] $cap, [string] $check, [string] $value, [string] $limit, [string] $result, [string] $note) {
+    if ($Regression) { Write-Output ("REGRESSION {0} {1} {2} {3} {4} {5}" -f $cap, $check, $value, $limit, $result, $note) }
+}
 $probe = Join-Path $PSScriptRoot '..\..\Invoke-Probe.ps1'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path
 $stamp = Get-Date -Format 'yyyyMMdd_HHmmss'
@@ -34,10 +40,10 @@ if ($who.Text -notmatch 'Byrd') {
     Probe 'settle quiet=2 timeout=60' 80 | Out-Null
     $who = Probe 'play-as'
 }
-if ($who.Text -notmatch 'Byrd') { Write-Host 'ERROR: Byrd is not playing'; exit 2 }
+if ($who.Text -notmatch 'Byrd') { Write-Host 'ERROR: Byrd is not playing'; Write-Regression '-' 'harness' '-' '-' 'ERROR' 'Byrd is not playing'; exit 2 }
 $lua = (Join-Path $PSScriptRoot 'char_byrd.lua') -replace '\\', '/'
-if ((Probe "eval dofile([[$lua]])").Code -ne 0) { Write-Host 'ERROR: char_byrd.lua did not load'; exit 2 }
-if ((Probe 'byrd-home').Code -ne 0) { exit 2 }
+if ((Probe "eval dofile([[$lua]])").Code -ne 0) { Write-Host 'ERROR: char_byrd.lua did not load'; Write-Regression '-' 'harness' '-' '-' 'ERROR' 'char_byrd.lua did not load'; exit 2 }
+if ((Probe 'byrd-home').Code -ne 0) { Write-Regression '-' 'harness' '-' '-' 'ERROR' 'byrd-home failed'; exit 2 }
 
 # each jump's rise: highest z in its window minus z at the window's start (Byrd stands on the start between them)
 $windows = @(@{ name = 'tap 1'; a = 1.0; b = 4.0 }, @{ name = 'tap 2'; a = 4.0; b = 7.0 }, @{ name = 'hold 1 s'; a = 7.0; b = 10.0 })
@@ -71,7 +77,7 @@ $failed = $false
 $harnessFailed = $false
 foreach ($cap in ($Caps -split ',' | ForEach-Object { [int]$_ })) {
     $csv = Run-Cap $cap "cap$cap"
-    if (-not $csv) { Write-Host "ERROR: cap $cap run failed"; $harnessFailed = $true; continue }
+    if (-not $csv) { Write-Host "ERROR: cap $cap run failed"; Write-Regression "$cap" 'harness' '-' '-' 'ERROR' 'the run did not finish'; $harnessFailed = $true; continue }
     $results["$cap"] = Measure-Jumps $csv
     Write-Host ("cap {0}: reached {1:N1} FPS" -f $cap, $results["$cap"].fps)
 }
@@ -90,6 +96,8 @@ foreach ($key in @('fps') + ($windows | ForEach-Object { $_.name; $_.name + ' fi
             if ($key -notmatch 'first vz') {
                 if ($Expect -eq 'on' -and [math]::Abs($pct) -gt $Tolerance) { $failed = $true }
                 if ($Expect -eq 'off' -and $key -match 'tap' -and [math]::Abs($pct) -le $Tolerance) { $failed = $true }
+                $ok = [math]::Abs($pct) -le $Tolerance
+                Write-Regression $cap ($key -replace ' ', '') ('{0:+0.0;-0.0}%' -f $pct) ('+-{0}%' -f $Tolerance) $(if ($ok) { 'PASS' } else { 'FAIL' }) ('rise {0:N2} vs {1:N2} at 30 FPS, run at {2:N0} FPS, fix {3}' -f $v, $ref[$key], $results[$cap].fps, $(if ($fixOn) { 'on' } else { 'off' }))
             }
         } else { $row += '{0,22}' -f ('{0:N2}' -f $v) }
     }
