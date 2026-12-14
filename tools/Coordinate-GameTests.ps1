@@ -643,7 +643,7 @@ function Set-SlotPlacement($slot, [string] $name) {
         try { if ($want.mask) { $p.ProcessorAffinity = [IntPtr] $want.mask } } catch { Log "  placement: affinity of pid $($p.Id) failed: $_" }
         try { if ($want.priority) { $p.PriorityClass = $want.priority } } catch { Log "  placement: priority of pid $($p.Id) failed: $_" }
     }
-    if ($slot.placement -ne $name -and $procs.Count) {
+    if ($procs.Count -and ($slot.placement -ne $name -or $slot.placedPids -ne $pids)) {
         Log ("placement: slot {0} -> {1} (affinity 0x{2:X}, {3}; pids {4})" -f $slot.name, $name, $(if ($want.mask) { $want.mask } else { 0 }), $(if ($want.priority) { $want.priority } else { 'priority unchanged' }), $pids)
     }
     $slot.placement = $name; $slot.placedPids = $pids
