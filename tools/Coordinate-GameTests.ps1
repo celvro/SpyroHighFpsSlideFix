@@ -375,12 +375,16 @@ foreach ($c in $Copies) {
 
 $state = @{ state = 'starting' }
 $myStart = (Get-Process -Id $PID).StartTime.ToString('o')
+# The commit this coordinator's code was loaded from, and when (the pid is the hosting shell's, which can be
+# much older): tools\Update-AfterMerge.ps1 restarts it only when its own files differ from main's.
+$myCode = try { git -C $RepoRoot rev-parse HEAD 2>$null } catch { $null }
+$myLoaded = Get-Date -Format o
 # Rewritten on every state change. Readers trust it while process $PID with this start time is alive.
 # "current" is the main slot's test, which is all a checkout from before slots existed reads.
 function Update-Heartbeat {
     $main = $slots[0]
     Write-JsonAtomic (Get-GameTestPath 'coordinator.json') ([ordered]@{
-        pid = $PID; processStart = $myStart; state = $state.state
+        pid = $PID; processStart = $myStart; code = $myCode; loaded = $myLoaded; state = $state.state
         current = $(if ($main.request) { $main.request.id } else { $null })
         slots = @($slots | ForEach-Object { [ordered]@{ name = $_.name; gameDir = $_.gameDir; current = $(if ($_.request) { $_.request.id } else { $null }); exclusive = [bool]($_.request -and $_.request.exclusive); highCap = [bool]($_.request -and $_.request.highCap) } })
         updated = (Get-Date -Format o); dryRun = [bool] $DryRun
