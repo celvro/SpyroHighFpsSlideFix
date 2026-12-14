@@ -38,6 +38,36 @@ cuts.skel = {
     end,
     revert = function(o, old) o.MeshComponentUpdateFlag = old end,
 }
+-- skel, but only meshes whose owner is not a pawn (props, pickups, scenery: no AI, no attack notifies).
+cuts.skelprops = {
+    apply = function(list)
+        local pawnClass = StaticFindObject("/Script/Engine.Pawn")
+        for _, c in ipairs(FindAllOf("SkeletalMeshComponent") or {}) do
+            local owner = valid(c) and try(function() return c:GetOwner() end)
+            if valid(owner) and try(function() return owner:IsA(pawnClass) end) == false then
+                local old = try(function() return c.MeshComponentUpdateFlag end)
+                if old and old < 2 then
+                    c.MeshComponentUpdateFlag = 2
+                    list[#list + 1] = { c, old }
+                end
+            end
+        end
+    end,
+    revert = cuts.skel.revert,
+}
+-- Wwise occlusion traces only (OcclusionRefreshInterval 0 turns them off; the component keeps ticking).
+cuts.akocclusion = {
+    apply = function(list)
+        for _, c in ipairs(FindAllOf("AkComponent") or {}) do
+            local old = valid(c) and try(function() return c.OcclusionRefreshInterval end)
+            if old and old > 0 then
+                c.OcclusionRefreshInterval = 0
+                list[#list + 1] = { c, old }
+            end
+        end
+    end,
+    revert = function(o, old) o.OcclusionRefreshInterval = old end,
+}
 cuts.particles = {
     apply = function(list)
         for _, c in ipairs(FindAllOf("ParticleSystemComponent") or {}) do
