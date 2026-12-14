@@ -60,27 +60,31 @@ How much testing the coordinator gets done, and where the rest of the time goes:
   - queue waits;
   - slot-minutes lost to crashed, hung, error and timeout results;
   - **blocked copy-minutes**: a copy slot standing idle while an ordinary request waited, split into time during an exclusive script (copies must be idle then) and other time.
+  - **idle copy-minutes, queue non-empty**: a copy slot standing idle while any request waited, same split. The part outside exclusive scripts is what scheduling alone could win back.
+- **Requests without a result yet.** Requests still in `queue\` or `running\` count as waiting, or as holding their slot, up to now (`-NoPending` leaves them out). Without that, a period that ends now looks unblocked while requests in it are still waiting. Copies come from `-Copies`, else the copies the period's tests ran in, the `coordinatorSlots` their results name, and the running coordinator's.
 - **Opportunities.** `-Opportunities` adds back-to-back same-checkout pairs (a game that could have been reused), exclusive tests by worker, repeated scripts and the failures.
 - **More detail from 2026-12-13.** `result.json` now also records the request's `arguments`, `level`, `priority` and `main`.
 
-Baseline, today's history (active hours):
+Baseline, today's history (active hours; four copies, a–d; read at 23:18 with the requests still queued counted):
 
-| | 18:43–21:54 (before frozen batch mode) | 21:54–22:48 (batch mode) |
-|---|---|---|
-| Tests | 92 in 3.0 h | 27 in 0.9 h |
-| Script busy | 66% | 69% |
-| Script-seconds per hour | 2492 | 2743 |
-| Tests per hour (ordinary / high cap / exclusive) | 30.3 (5.9 / 0.7 / 23.7) | 29.6 (11 / 1.1 / 17.5) |
-| Load, main (median) | 33 s | 61 s (Steam wait, fixed in 7cc0419: the close phase went from 31 s to 4–7 s) |
-| Exclusive back-to-back gap (median) | 34 s | 68 s |
-| Ordinary queue wait, median | 42 min | 55 min |
-| Copies idle while ordinary requests waited | 570 copy-min (360 during exclusive scripts), **188 per hour** | 32 copy-min, 36 per hour |
-| Lost to crashes, hangs, errors, timeouts | 2.9 slot-min (2 crashes) | 0 |
+| | 18:43–21:54 (before frozen batch mode) | 21:54–22:49 (batch mode) | 22:49–23:12 (Steam release fix, e2f04d0) |
+|---|---|---|---|
+| Tests | 92 in 3.0 h | 27 in 0.9 h | 5 in 0.4 h |
+| Script busy | 66% | 69% | 77% |
+| Script-seconds per hour | 2492 | 2710 | 2789 |
+| Tests per hour (ordinary / high cap / exclusive) | 30.3 (5.9 / 0.7 / 23.7) | 29.2 (10.8 / 1.1 / 17.3) | 13.1 (0 / 0 / 13.1) |
+| Load, main (median) | 33 s | 61 s (Steam wait, fixed in 7cc0419: the close phase went from 31 s to 4–7 s) | 42 s |
+| Exclusive back-to-back gap (median) | 34 s | 68 s | 50 s |
+| Ordinary queue wait, median | 42 min | 55 min | (none started) |
+| Copies idle while ordinary requests waited (blocked) | 570 copy-min (360 during exclusive scripts), **188 per hour** | 164 copy-min (97), **177 per hour** | 69 copy-min (53), **180 per hour** |
+| Copies idle while anything was queued, per hour (outside exclusive scripts) | 228 (89) | 210 (85) | 240 (54) |
+| Lost to crashes, hangs, errors, timeouts | 2.9 slot-min (2 crashes) | 0 | 16.4 machine-min (2 timeouts) |
 
 What the numbers say:
 - **Three quarters of the tests are exclusive.** 86 of the 88 before batch mode ran in main, one after another. Their loads sit on the critical path, and the copies stand idle the whole time.
-- **The largest loss is head-of-line blocking.** Ordinary requests wait behind exclusive ones (often a priority-300 stream), while the copies are free.
-- **Failures cost little.** Most `failed` results are genuine fix-off A/B outcomes. Of the quick ones (script under 30 s), most are short regression entries, not broken harnesses.
+- **The largest loss is head-of-line blocking.** Ordinary requests wait behind exclusive ones (often a priority-300 stream), while the copies are free. Batch mode did not change it: three ordinary `char_*` requests queued at 22:01–22:06 were still waiting at 23:18. About two thirds of the idle copy-minutes fall during exclusive scripts, when the copies must be idle anyway. The rest, 54–89 copy-min per hour, is lost between and around them: loads, and requests that can only use main.
+- **Long exclusive scripts lose everything at the cap.** Two `level_fps.ps1` sweeps of 8 and 12 levels (~40 s a level) were stopped at the 420 s exclusive cap. That cost 16.4 machine-min, and no rows were kept, because the script writes `results.jsonl` only after its loop. Remedies: at most ~8 levels per request, or a script that writes each row as it is measured.
+- **Failures cost little otherwise.** Most `failed` results are genuine fix-off A/B outcomes. Of the quick ones (script under 30 s), most are short regression entries, not broken harnesses.
 - **Game reuse.** 32 of the 122 tests (26%) started within 120 s of a test from the same checkout ending. Their loads add up to 25 slot-min, 22 of them exclusive.
 
 Ideas ranked by projected time saved per active hour:
