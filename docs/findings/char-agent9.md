@@ -160,3 +160,9 @@ Clip (2026-12-14, test `20261214_022045_782`, main game alone, vsync off, fix on
 `build\gametest\done\20261214_022045_782_happy-bhaskara-0ffb9c\`: `a9_run1_cap30.mp4`, `a9_run2_cap320.mp4` (each with
 a `.sheet.jpg`), side by side `a9_firehold_sbs.mp4` and `a9_firehold_sbs.sheet.jpg`. The clip is queued with `-Video`
 (an alias of `-Clip`) so the coordinator closes the copies' games first (OBS cannot tell their windows apart).
+
+Seventh run (`20261214_035240_189`, copy a, vsync on; feet = `L_ankle`/`R_ankle`): **30 FPS, release**: the box opened
+1.81 s after W; speed 0 from the stop, and the ankle gap swung **19.4 units while running** (11.4..30.9, 1.5-1.0 s before
+the box) against **0.0 from 0.5 s into the conversation** (17.6 throughout): a still pose, no run cycle, at 30 FPS. No
+later run in the same game opened a conversation (one got within 33 units of him), so the Professor's talk starts once
+per level load: each cap and way is now its own test (`-Caps 320 -Ways release [-Video]`, and so on).
