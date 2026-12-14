@@ -29,7 +29,7 @@ local sparx = {}
 -- SP3_Char_FaceL = Left Shift, SP3_Char_FaceD = Space), not through lib/input.lua's component events, which
 -- moved nothing (2026-12-13). So keys go out as real posted keys through tools/tests/game/sparx_keys.ps1, with
 -- the window focused. Keyboard only: the stick is digital here, no half-stick moves.
-local VK = { W = 0x57, A = 0x41, S = 0x53, D = 0x44, SHIFT = 0xA0, SPACE = 0x20 }
+local VK = { W = 0x57, A = 0x41, S = 0x53, D = 0x44, SHIFT = 0xA0, SPACE = 0x20, F = 0x46, E = 0x45, Q = 0x51, X = 0x58 }
 local HOLD, COAST = 0.8, 0.6
 local SCRIPT = {
     { 1.0, "idle" },
@@ -69,7 +69,18 @@ local FIRE_SCRIPT = {
     { 5.0, "fire_hold", keys = { "MOUSE" } }, { 1.0, "fire_off" },
     { 2.0, "fire2_hold", keys = { "MOUSE" } }, { 1.5, "end" },
 }
-local SCRIPTS = { full = SCRIPT, fire = FIRE_SCRIPT }
+-- Which button fires a power-up weapon: after the pickup, each Sparx button the main shot is not bound to
+-- (DefaultInput.ini: Space FaceD, F FaceU, E Trig1R, Q Trig1L, X Trig2R), held 1.5 s in turn. The projectile
+-- classes in the summary show which one launched it.
+local SPECIAL_SCRIPT = {
+    { 0.7, "pickup", keys = { "A" } }, { 0.8, "idle" },
+    { 1.5, "try_space", keys = { "SPACE" } }, { 0.7, "gap1" },
+    { 1.5, "try_f", keys = { "F" } }, { 0.7, "gap2" },
+    { 1.5, "try_e", keys = { "E" } }, { 0.7, "gap3" },
+    { 1.5, "try_q", keys = { "Q" } }, { 0.7, "gap4" },
+    { 1.5, "try_x", keys = { "X" } }, { 1.5, "end" },
+}
+local SCRIPTS = { full = SCRIPT, fire = FIRE_SCRIPT, special = SPECIAL_SCRIPT }
 
 -- The key helper (tools/tests/game/sparx_keys.ps1), started once per probe session.
 local keyPipe, keyReady = nil, nil
@@ -315,6 +326,28 @@ local function summarize(r)
         end
         add("sparx held fire %s: %d projectiles in %d launches from %.3f to %.3f s, launch spacing median %s s",
             class, #times, launches, times[1], times[#times], f(median(spacing), "%.4f"))
+    end
+    -- The special script: what each tried button (try_<key>) launched, by class, with the launch spacing.
+    local tries, tryOrder = {}, {}
+    for _, p in ipairs(projectiles) do
+        local key = p.step:match("^try_(%a+)$")
+        if key then
+            if not tries[key] then tries[key] = {}; tryOrder[#tryOrder + 1] = key end
+            local c = tries[key][p.class]
+            if not c then c = {}; tries[key][p.class] = c end
+            c[#c + 1] = p.bornT
+        end
+    end
+    for _, key in ipairs(tryOrder) do
+        for class, times in pairs(tries[key]) do
+            table.sort(times)
+            local spacing = {}
+            for i = 2, #times do
+                if times[i] - times[i - 1] > 1e-4 then spacing[#spacing + 1] = times[i] - times[i - 1] end
+            end
+            add("sparx try %s: %s %d projectiles, %d launches, spacing median %s s", key, class, #times, #spacing + 1,
+                f(median(spacing), "%.4f"))
+        end
     end
     local tapText, fastText = {}, {}
     for i = 1, 6 do tapText[i] = tostring(perTap[i] or 0) end

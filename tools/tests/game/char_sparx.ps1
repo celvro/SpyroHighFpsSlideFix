@@ -5,7 +5,7 @@
 # the probe's `settle` presses through cutscenes and text boxes with real keys, and a real Space is tapped
 # until the pawn is Sparx. Then tools/sparxtest.lua (loaded through eval, so main.lua is untouched) plays
 # the same scripted inputs at each cap and prints its summary; CSVs and dumps are copied to build\sparx\.
-param([string] $Caps = '30,320', [switch] $InfoOnly, [int] $Repeat = 1, [string] $Powerups = '', [switch] $SkipFull, [double] $Tolerance = 0.04, [string] $Clip = '')
+param([string] $Caps = '30,320', [switch] $InfoOnly, [int] $Repeat = 1, [string] $Powerups = '', [switch] $SkipFull, [double] $Tolerance = 0.04, [string] $Clip = '', [string] $PowerupScript = 'fire')
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot '..\..\Config.ps1')
 $probe = Join-Path $PSScriptRoot '..\..\Invoke-Probe.ps1'
@@ -80,7 +80,7 @@ if (-not $InfoOnly) {
             Write-Host "== $name, cap $cap"
             Write-Host (Invoke-P "sparx powerup $name" 15)
             Start-Sleep -Milliseconds 500
-            Write-Host (Invoke-Run "sparx run script=fire label=$name helper=$helper" 120)
+            Write-Host (Invoke-Run "sparx run script=$PowerupScript label=$name helper=$helper" 120)
         }
     }
     # Video proof (-Clip '<label>', with -SkipFull; queue -Exclusive, OBS can't tell game copies apart): the
