@@ -69,6 +69,19 @@ cuts.akocclusion = {
     end,
     revert = function(o, old) o.OcclusionRefreshInterval = old end,
 }
+-- Wwise components with no event playing stop ticking (gems, chests and the like that are silent until touched).
+cuts.akidle = {
+    apply = function(list)
+        for _, c in ipairs(FindAllOf("AkComponent") or {}) do
+            if valid(c) and try(function() return c:IsComponentTickEnabled() end)
+                and try(function() return c:HasActiveEvents() end) == false then
+                c:SetComponentTickEnabled(false)
+                list[#list + 1] = { c, true }
+            end
+        end
+    end,
+    revert = function(o) o:SetComponentTickEnabled(true) end,
+}
 cuts.particles = {
     apply = function(list)
         for _, c in ipairs(FindAllOf("ParticleSystemComponent") or {}) do
