@@ -193,6 +193,28 @@ $ex = @($m.mA, $m.mB, $m.cX, $m.cY, $m.oZ)
 Check (-not ($ex | Where-Object { $x = $_; $ex | Where-Object { $_ -ne $x -and (Test-Overlap $_ $x) } })) 'head-of-line: no two scripts overlap'
 Check ($m.oZ.Start -ge (@($m.mA, $m.mB, $m.cX, $m.cY | ForEach-Object End | Sort-Object -Descending)[0])) 'head-of-line: the ordinary request waits for them all'
 
+# Priority over a loaded test (2026-12-13): pB (ordinary, 6 s) runs in a copy and eL (exclusive, priority 0) loads
+# ahead and waits for it; oH (ordinary, priority 300) queued while eL waits starts at once in a free copy instead
+# of waiting behind eL, and eL waits for it too. oL (ordinary, priority 0) queued then still waits for eL.
+Add-Request 'pB' 6 0
+Add-Request 'eL' 1 0 -exclusive
+$env:SPYRO_GAMETEST_DIR = $gt
+$prLog = Join-Path $tmp 'prio.log'
+try {
+    $cp = Start-Process powershell.exe -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$(Join-Path $repo 'tools\Coordinate-GameTests.ps1')`"",
+        '-DryRun', '-Once', '-Poll', '1', '-Copies', 'a,b', '-CopiesRoot', "`"$copies`"", '-GameProcess', 'NoSuchProcessForTest') -RedirectStandardOutput $prLog -PassThru -WindowStyle Hidden
+} finally { Remove-Item Env:\SPYRO_GAMETEST_DIR }
+$deadline = (Get-Date).AddSeconds(60)
+while ((Get-Date) -lt $deadline -and -not (Test-Path "$gt\running\*_eL.json.ready")) { Start-Sleep -Milliseconds 200 }
+Add-Request 'oH' 1 0 -priority 300
+Add-Request 'oL' 1 0
+if (-not $cp.WaitForExit(90000)) { Stop-Process -Id $cp.Id -Force }
+$p = @{}; $pr = @{}; foreach ($k in 'pB', 'eL', 'oH', 'oL') { $p[$k] = Get-Run $k; $pr[$k] = Get-Result $k }
+Check (@($pr.Values | Where-Object { $_.status -eq 'passed' }).Count -eq 4) 'priority: every request passed'
+Check ($p.oH.Start -lt $p.eL.Start -and $p.oH.Slot -ne $pr.eL.slot) 'priority: a higher-priority ordinary request runs before a loaded lower-priority exclusive one'
+Check (-not (Test-Overlap $p.eL $p.oH) -and -not (Test-Overlap $p.eL $p.pB)) 'priority: the exclusive one still runs alone'
+Check ($p.oL.Start -ge $p.eL.End) 'priority: an ordinary request of its priority still waits for it'
+
 # Vsync and the player's settings (fifth run): a request without a vsync field (an older checkout's) and one asking
 # for 'off' get vsync off, one asking for 'on' gets it on, all recorded; a test that writes the settings file fails
 # and the file is put back.

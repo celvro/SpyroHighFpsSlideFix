@@ -723,8 +723,11 @@ try {
         # would make the higher one wait a whole test).
         $exclusiveRunning = @($busy | Where-Object { $_.request.exclusive -and $_.phase -eq 'running' }).Count -gt 0
         if (-not $paused -and -not $exclusiveRunning) {
-            # While a loaded-ahead exclusive request waits, nothing ordinary starts (it would hold it back).
-            $holdOrdinary = @($slots | Where-Object { $_.proc -and $_.preload }).Count -gt 0
+            # While a loaded-ahead exclusive request waits, nothing ordinary of its priority or lower starts (it
+            # would hold it back); a higher-priority ordinary request still does, and the loaded one waits for it.
+            # An exclusive request seen ahead in the queue holds back every ordinary one behind it.
+            $holdOrdinary = $false
+            $preloadTop = @($slots | Where-Object { $_.proc -and $_.preload } | ForEach-Object { $_.priority } | Sort-Object -Descending) | Select-Object -First 1
             $hcSlots = @($slots | Select-Object -First ([Math]::Max(1, $HighCapSlots)))
             $reserved = $false   # a high-cap request ahead is waiting for a high-cap slot
             $queue = @(Get-GameTestQueue)
@@ -760,7 +763,7 @@ try {
                     $null = Start-SlotRequest $free[0] $next $request -Preload -Priority $q.Priority
                     continue
                 }
-                if ($holdOrdinary) { break }
+                if ($holdOrdinary -or ($null -ne $preloadTop -and $q.Priority -le $preloadTop)) { break }
                 if ($request.exclusive -and $slots.Count -gt 1) {
                     # A checkout that predates game copies: its Restart-Game closes every game, so wait for every
                     # slot to finish, close the copies' games, then run it alone in main.
