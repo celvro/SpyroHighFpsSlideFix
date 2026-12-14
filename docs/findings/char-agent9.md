@@ -166,3 +166,10 @@ Seventh run (`20261214_035240_189`, copy a, vsync on; feet = `L_ankle`/`R_ankle`
 the box) against **0.0 from 0.5 s into the conversation** (17.6 throughout): a still pose, no run cycle, at 30 FPS. No
 later run in the same game opened a conversation (one got within 33 units of him), so the Professor's talk starts once
 per level load: each cap and way is now its own test (`-Caps 320 -Ways release [-Video]`, and so on).
+
+**Cap 320, release, vsync off, with a clip** (`20261214_045001_368`, main game alone): the box opened 1.72 s after W;
+speed 0 from the stop; ankle gap swing **22.1 running** (9.3..31.4) against **0.0 talking** (17.7 throughout), the same
+still pose as at 30. The clip (`build\gametest\done\20261214_045001_368_happy-bhaskara-0ffb9c\a9_prof_release_cap320.mp4`
+and `.sheet.jpg`) shows him standing, blaster held, through all three lines. Framerate reached: **219.7 FPS mean**
+(178-244 per second), with OBS recording in the lab itself (the test-room clip run reached 271 with OBS, the room
+alone 330-386 uncapped); the runs queued without video measure it without OBS. Not reproduced so far.
