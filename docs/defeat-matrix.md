@@ -1,0 +1,117 @@
+# Defeat matrix (`tools/Get-DefeatMatrix.ps1`)
+
+The stricter view of the roadmap's first "done" criterion (`docs/roadmap.md`). `tools/Get-Coverage.ps1`
+(`docs/coverage.md`) counts an enemy as measured when a recording saw it near Spyro. This report counts it
+only when a recording shows it **defeated** (a minigame: **finished**), at 30 FPS and at a high cap, by the
+character who fights it there. Offline, about 10 s.
+
+```powershell
+.\tools\Get-DefeatMatrix.ps1                 # build\coverage\defeats.md and defeats.json, prints the summary line
+.\tools\Get-DefeatMatrix.ps1 -HighCap 160    # what counts as "high" (default 120; uncapped always counts)
+.\tools\Get-DefeatMatrix.ps1 -RefreshPlacements   # re-read the level maps (cached in build\coverage\placements.tsv)
+```
+
+Summary line (also `summary` in the JSON, for the coordinator dashboard): `enemies defeated at both caps:
+N/M; bosses ...; minigames finished ...; fodder ...`.
+
+## Rows
+
+| Kind | One row per | Source |
+|---|---|---|
+| enemy (CES), fodder (CFS) | class x level | the level maps: an actor of the class placed in a map's PersistentLevel ("placed N"), or its Blueprint class imported by a map ("spawned": spawners, level scripts). `AssetDump --placements` over all 1471 `.umap` under `Plugins\Levels`, about a second |
+| boss (CBS) | boss class x level it is placed in | the same placements. A boss folder also holds helpers (Metalhead's tesla coils, Crush's circles, Gulp's egg manager): they make the row but their death is not the boss's |
+| minigame | named activity x level | the list below, checked against the game's own Blueprint for it |
+
+The character is the level's: Spyro, or Sheila (LS306), Sgt Byrd (LS315), Bentley (LS324), Agent 9 (LS333),
+Sparx (LS309, LS318, LS327, LS336). A sub-character section is a level of its own. The Colossus yeti
+(CBS3009, LS321) is Bentley's boxing match. Minigame rows name their own player (Spyro flying, on a
+skateboard, in the sub; Sheila's, Byrd's, Bentley's and Agent 9's challenges inside Spyro's levels).
+
+### Minigames: the source
+
+The wiki and guide sites refuse automated fetches (spyro.fandom.com 402, strategywiki.org 403, 2026-12-13),
+so the list is the one the user supplied on 2026-12-13: a Google summary of the Reignited Trilogy's Orb
+challenges, Egg minigames and bonus activities, per level. It is in the script as `$MinigameTable`, with
+descriptive names. Left out: Spyro 1's egg thief chases (the thieves are rows of their own), the companion
+and Sparx stages (their enemies and bosses are rows of their own), and egg fights against a boss class
+(Sleepyhead, the twin dragons, the Ox, which are boss rows).
+
+Each row also names, where one exists, the game's own Blueprint that runs it, found in that level's maps
+(`HockeySetup_Blueprint_C`, `BP_Orb_Turtle_Controller_C`, `BP_SkateboardRaceChallenge_C`,
+`LS331_design_minigame_tank_C`, a map of its own such as `LS329_Whack_A_Mole`...). The "In level" column
+shows that class, or `list` when none was identified; a pattern the maps do not have reads
+`list (class not found)` and is listed under the summary. First run: 81 of 122 have their class, 41 are
+from the list alone, none missing.
+
+## What counts as a defeat
+
+Decided from the data on 2026-12-13:
+
+- **Actor traces cannot show a defeat** (every replay take's `*_actors.csv` before 2026-12-13). A killed
+  enemy is not freed: it stays in the level as a dead actor and keeps its rows (Zephyr's birds,
+  `lib/actorstart.lua`). Of 290 traces, the only characters whose rows stop early went in groups at the same
+  instant (Zephyr's birds at ~27.5 s in every uncapped run of take LS213_20261119_151147) or are spirit
+  particles: a sublevel streaming out, not a kill.
+- **The world tour does show them.** `autotest_anims.csv` samples the stop's target (`who=target`) every
+  0.1 s with its `FalconEnemy` state. A **tour defeat** is a stop and pass whose target is seen in a living
+  state and then in a death state: `Death`, `Dead`, `InstantDeath`, `DeathByFire`, `LaunchToDeath`,
+  `Death_*` (`Death_GemDrop`), `BeastKilled`, `Shell_Destroy` (every state the 2026-11 and 2026-12 tours
+  logged for a target was read). Not a defeat: `Explode` (a bomber's own attack), `*Burned` (an enemy that
+  takes a second hit), and a target already dead when the stop starts (a corpse a previous stop left). Any
+  script counts, not only flame and charge: a TNT rat walked into dies too. Sources: `build\tour\*\` and
+  the probe folder's `autotest_anims_*.csv` and `minigame_anims_*.csv`.
+- **Replay takes from 2026-12-13 on** carry a death log (below). A **replay defeat** is a `# death` line
+  within `-DefeatRadius` (2000 units) of the player. The recording's cap is read from the death frame's dt,
+  a run's from its file name (`run0` = uncapped).
+- **Manual** (`tools/defeats-manual.json`): a hand-checked entry, for what no log shows yet (a minigame
+  finished, a boss beaten): level, `minigame` or `class`, cap (0 = uncapped), take. Empty so far.
+- **Not counted**: animtest (the test room plays death montages, nothing is defeated), and the probe log
+  (it has no kill lines).
+
+30 FPS is a cap of 45 or less; "high" is `-HighCap` or more, or uncapped. A status is `both`, `30 only`,
+`high only` or `none`.
+
+## The death log (`lib/actortrace.lua`)
+
+Every replay recording and run that traces the characters (config `REPLAY_ACTORS`) now also asks
+`IsDead` of 4 living characters a frame, round robin (Zephyr's 52 go round in 13 frames), and the first time
+one answers yes writes a comment line into the same `*_actors.csv`:
+
+```
+# death,t,name,class,x,y,z,dist,who,charging,montage,state,dt
+```
+
+`dist` is from the player, `who` the played character's class, `charging` and `montage` what he was doing
+(a flame shows in the montage), `state` the enemy's `FalconEnemy` state as it died, `dt` that frame's delta
+time. The header has a `# deaths,on` line, so a trace with none reads "nobody died" rather than "made before
+the log". It is a comment line, not a sibling file, because the tools that pick a run's trace take
+`replay_<take>_run*.csv` but not `*_actors.csv`; every reader of the actor traces skips `#` lines past the
+header. A character dead at the start, one without `IsDead`, and one that was freed are never asked.
+`lua tools\tests\actortrace_deaths_test.lua` checks it against fake characters. Not yet run in game: the first
+replay through the coordinator will show it.
+
+## Record next
+
+Per gap: **tour** when the route has a flame or charge stop for that class in that level and the level is
+Spyro's (the report prints one `Tour-Unattended.ps1 -Caps 30,320 -Levels ...` line for them); **hand take**
+for bosses, fodder, sub-character levels and classes with no attack stop; **minigame take** for a minigame.
+The table ranks level x method by bosses, then gaps.
+
+## First run (2026-12-13)
+
+Enemies defeated at both caps 28/299 (19 at 30 only, 16 high only), bosses 0/28, minigames finished 0/122,
+fodder 0/84. Every defeat so far is from the tours (393 stop defeats); no replay has the death log yet.
+Tour gaps are in 64 levels; the hand takes that close most are the bosses (Gulp's Overlook, Ripto's Arena
+and Crush's Dungeon first) and the Sparx levels.
+
+## Self-test
+
+```powershell
+powershell -NoProfile -File tools\tests\Test-DefeatMatrix.ps1
+lua tools\tests\actortrace_deaths_test.lua
+```
+
+The first builds a fixture (content, placements, route, a tour, replay traces with and without the death log,
+a manual entry) and checks each rule: death after a living state at 30 and high, a corpse and `Explode` not
+counting, a boss helper not being the boss, the replay radius, the sub-character, minigame evidence, the
+record-next method and the summary line.

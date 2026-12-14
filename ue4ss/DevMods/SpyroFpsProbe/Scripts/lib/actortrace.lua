@@ -24,11 +24,34 @@
 --
 -- Every character is IsValid-checked before every read: a sublevel streaming out frees its actors, and
 -- touching a freed one takes the game down (CLAUDE.md).
+--
+-- Deaths (2026-12-13, docs/defeat-matrix.md): a killed enemy is NOT freed -- it stays in the level as a dead
+-- actor and keeps its rows above, and the actors that do vanish from a trace went with a sublevel streaming
+-- out -- so the rows cannot say who was defeated. Each frame DEATH_CHECKS characters still alive (round
+-- robin) are asked IsDead, and the first time one answers yes a comment line goes into this same file,
+-- between the rows (every reader of these files skips '#' lines past the header; a sibling file would be
+-- taken for a run trace by the tools that pick runs as "replay_<take>_run*.csv but not *_actors.csv"):
+--     "# death,t,name,class,x,y,z,dist,who,charging,montage,state,dt"
+--       t, x, y, z   when and where (level-origin relative, as in the actors file) it was seen dead
+--       dist         from Spyro (or whoever is played) at that frame
+--       who          the played character's class (Spyro, or Sheila / Byrd / Bentley / Agent 9 / Sparx)
+--       charging     whether he was charging that frame; montage his montage (a flame shows here)
+--       state        the enemy's FalconEnemy state as it died (Death, LaunchToDeath, ...)
+--       dt           that frame's delta time, so the framerate is in the file as well as its name
+-- The header gets a "# deaths,on" line, so a file with no death lines reads as "nobody died" rather than as
+-- a take made before this.
+-- Cost: DEATH_CHECKS IsDead calls a frame (a UFunction call each), plus a pawn read on a death.
 local log = require("lib.log")
 
 local actortrace = {}
 
 local HEADER = "t,name,x,y,z,vx,vy,vz,mode,yaw\n"
+
+local DEATH_CHECKS = 4 -- characters asked IsDead per frame: 52 in Zephyr go round in 13 frames
+
+local function csvText(s)
+    return (tostring(s or ""):gsub("[,\r\n]", " "))
+end
 
 -- Opens the file and lists the characters. `skip` is the player's pawn. Returns the trace state, or nil.
 function actortrace.open(path, origin, skip)
@@ -51,6 +74,7 @@ function actortrace.open(path, origin, skip)
             -- is not being alive: PhasmidCharacter's IsDead says which.
             local deadOk, dead = pcall(function() return actor:IsDead() end)
             return { actor = actor, cmc = cmc, root = root, name = name, dead = deadOk and dead == true,
+                     killed = deadOk and dead == true, canDie = deadOk,
                      class = actor:GetClass():GetFName():ToString() }
         end)
         if ok and entry then list[#list + 1] = entry end
@@ -59,9 +83,61 @@ function actortrace.open(path, origin, skip)
     for _, e in ipairs(list) do
         file:write(string.format("# actor,%s,%s,%s\n", e.name, e.class, e.dead and "dead" or "alive"))
     end
+    file:write("# deaths,on\n")
     file:write(HEADER)
     log("replay: tracing %d character(s) -> %s", #list, path)
-    return { file = file, list = list, ox = origin.x, oy = origin.y, gone = 0 }
+    local who = ""
+    pcall(function() who = skip:GetClass():GetFName():ToString() end)
+    return { file = file, list = list, ox = origin.x, oy = origin.y, gone = 0,
+             pawn = skip, who = who, next = 1, killed = 0 }
+end
+
+-- The first frame a character answers IsDead: one "# death" line. `r` is the frame's trace row
+-- (tools/replay.lua: x, y, z in world space, dt, charging), or nil.
+local function writeDeath(st, e, t, r)
+    e.killed = true
+    st.killed = (st.killed or 0) + 1
+    local x, y, z = 0, 0, 0
+    if e.root:IsValid() then
+        pcall(function() local l = e.root.RelativeLocation; x, y, z = l.X - st.ox, l.Y - st.oy, l.Z end)
+    end
+    local dist, charging, dt = -1, "", 0
+    if r then
+        local px, py, pz = (r.x or 0) - st.ox, (r.y or 0) - st.oy, r.z or 0
+        dist = math.sqrt((x - px) ^ 2 + (y - py) ^ 2 + (z - pz) ^ 2)
+        charging, dt = tostring(r.charging), r.dt or 0
+    end
+    local montage, state = "", ""
+    if st.pawn and st.pawn:IsValid() then
+        pcall(function()
+            local m = st.pawn.Mesh:GetAnimInstance():GetCurrentActiveMontage()
+            if m and m:IsValid() then montage = m:GetFName():ToString() end
+        end)
+    end
+    pcall(function() state = e.actor.FalconEnemy:BP_GetCurrentStateName():ToString() end)
+    st.file:write(string.format("# death,%.5f,%s,%s,%.2f,%.2f,%.2f,%.1f,%s,%s,%s,%s,%.5f\n", t, csvText(e.name),
+        csvText(e.class), x, y, z, dist, csvText(st.who), csvText(charging), csvText(montage), csvText(state), dt))
+end
+
+-- DEATH_CHECKS characters that can die and have not yet, round robin from where the last frame stopped.
+local function checkDeaths(st, t, r)
+    local list, n = st.list, #st.list
+    if n == 0 then return end
+    local asked, i = 0, st.next or 1
+    for _ = 1, n do
+        if asked >= DEATH_CHECKS then break end
+        if i > n then i = 1 end
+        local e = list[i]
+        i = i + 1
+        if e.canDie and not e.killed and not e.dead then
+            asked = asked + 1
+            if e.actor:IsValid() then
+                local ok, dead = pcall(function() return e.actor:IsDead() end)
+                if ok and dead == true then writeDeath(st, e, t, r) end
+            end
+        end
+    end
+    st.next = i
 end
 
 -- One row per character still alive.
@@ -74,8 +150,9 @@ end
 -- base, a teleport) shows up within one 30 FPS frame. The file format is unchanged.
 local IDLE_REFRESH = 1 / 30
 
-function actortrace.sample(st, t)
+function actortrace.sample(st, t, r)
     if not st then return end
+    checkDeaths(st, t, r)
     local file, ox, oy = st.file, st.ox, st.oy
     local tText = string.format("%.5f,", t)
     for _, e in ipairs(st.list) do
@@ -110,6 +187,7 @@ end
 function actortrace.close(st)
     if not st then return end
     st.file:close()
+    if (st.killed or 0) > 0 then log("replay: %d traced character(s) died during the run", st.killed) end
     if st.gone > 0 then log("replay: %d traced character(s) were freed during the run", st.gone) end
 end
 
