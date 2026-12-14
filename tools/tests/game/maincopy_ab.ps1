@@ -19,7 +19,7 @@
     The checks, as that session asked for them:
       vsync     tools\tests\game\vsync_check.ps1 -Set <-VSync> (game FPS, r.VSync read back, SyncInterval share,
                 present mode per window). ~80 s a run, so one round (main, copy) per request; queue it 2-3 times per
-                vsync setting, with -CopyFirst on every other request. A run ends in LS103 (its travel window).
+                vsync setting, with -CopyFirst on every other request. A run travels to LS103 and back to LS102 (its travel window).
       level     tools\tests\game\level_fps.ps1 -Levels <-Level> (game FPS, PresentMon FPS, present mode), -Rounds
                 rounds of main then copy (copy then main with -CopyFirst).
     Single runs vary by about +-5%, so the verdict is the average ratio over runs and requests.
@@ -149,18 +149,26 @@ try {
             $code = $LASTEXITCODE
             if ($code) { $failedRuns++ }
             $out | ForEach-Object { Say "  [$which] $_" }
+            # The scripts' markdown tables, columns found by their header (vsync_check: window, game FPS, presents at
+            # SyncInterval n, r.VSync reads, present mode; level_fps: level, FPS, PresentMon FPS, present mode).
+            $col = $null
             foreach ($line in $out) {
                 $cells = @($line.Trim() -split '\|' | ForEach-Object { $_.Trim() })
-                if ($cells.Count -lt 4 -or $cells[1] -match '^(window|level|-+)$') { continue }
-                if ($Check -eq 'vsync' -and $cells.Count -ge 8 -and $cells[2] -match '^[\d,.]+$') {
-                    # | window | game FPS | PresentMon FPS | presents at SyncInterval n | r.VSync reads | present mode |
-                    $runs.Add([pscustomobject]@{ round = $r; game = $which; window = $cells[1]; fps = [double]($cells[2] -replace ',', '')
-                        sync = $cells[4]; read = $cells[5]; mode = $cells[6]; exit = $code })
-                } elseif ($Check -eq 'level' -and $cells[1] -match '^LS\d+$' -and $cells[2] -match '^[\d,.]+$') {
-                    # | level | FPS | PresentMon FPS | ... | present mode |
-                    $runs.Add([pscustomobject]@{ round = $r; game = $which; window = $cells[1]; fps = [double]($cells[2] -replace ',', '')
-                        sync = ''; read = $cells[3]; mode = $cells[$cells.Count - 2]; exit = $code })
+                if ($cells.Count -lt 4) { continue }
+                if ($cells[1] -in 'window', 'level') {
+                    $col = @{}
+                    for ($i = 1; $i -lt $cells.Count; $i++) {
+                        $n = $cells[$i]
+                        if ($n -in 'game FPS', 'FPS') { $col.fps = $i } elseif ($n -like 'presents at SyncInterval*') { $col.sync = $i }
+                        elseif ($n -eq 'r.VSync reads') { $col.read = $i } elseif ($n -eq 'PresentMon FPS') { $col.pm = $i } elseif ($n -eq 'present mode') { $col.mode = $i }
+                    }
+                    continue
                 }
+                if (-not $col -or -not $col.fps -or $cells[$col.fps] -notmatch '^[\d,.]+$') { continue }
+                if ($Check -eq 'level' -and $cells[1] -notmatch '^LS\d+$') { continue }
+                $get = { param($k) if ($col.ContainsKey($k) -and $col[$k] -lt $cells.Count) { $cells[$col[$k]] } else { '' } }
+                $runs.Add([pscustomobject]@{ round = $r; game = $which; window = $cells[1]; fps = [double]($cells[$col.fps] -replace ',', '')
+                    sync = (& $get 'sync'); read = $(if ($Check -eq 'vsync') { & $get 'read' } else { & $get 'pm' }); mode = (& $get 'mode'); exit = $code })
             }
         }
     }
