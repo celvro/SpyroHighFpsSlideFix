@@ -41,8 +41,9 @@ local Zoe = class("CNS2161_Zoe_C", class("BP_Base_NPC_C", Actor))
 local IgcBase = class("Spyro_IGC_Base_C", Actor)
 local DoEvent = class("Spyro_IGC_DoEvent_C", IgcBase)
 local Sequence = class("Spyro_IGC_Sequence_C", IgcBase)
+local Whirlwind = class("BP_Whirlwind_C", Actor)
 
-local readied, states = {}, {}
+local readied, states, begun = {}, {}, {}
 local function actor(name, sub, cls, opts)
     opts = opts or {}
     local a = { name = name, sub = sub, cls = cls, freed = opts.freed, raises = opts.raises }
@@ -60,6 +61,11 @@ local function actor(name, sub, cls, opts)
         guard("PlayerReady")
         if self.raises then error("no PlayerReady") end
         readied[name] = (readied[name] or 0) + 1
+    end
+    function a:Begin()
+        guard("Begin")
+        if self.raises then error("no Begin") end
+        begun[name] = (begun[name] or 0) + 1
     end
     function a:GameStateChange(prev, nextState)
         guard("GameStateChange")
@@ -84,6 +90,10 @@ local world = {
     actor("Freed_Sequence", "LS213_design", Sequence, { freed = true }),
     actor("IGC_Selector_Raises", "LS213_Loot", Selector, { raises = true }),
     actor("Raises_DoEvent", "LS213_Loot", DoEvent, { raises = true }),
+    actor("BP_Whirlwind_542", "LS213_design", Whirlwind),
+    actor("BP_Whirlwind_Art", "LS213_Art01", Whirlwind),          -- not reloaded
+    actor("BP_Whirlwind_Freed", "LS213_design", Whirlwind, { freed = true }),
+    actor("BP_Whirlwind_Raises", "LS213_design", Whirlwind, { raises = true }),
 }
 FindAllOf = function(name) assert(name == "Actor"); return world end
 local gameState = { theCurrentGameState = 3, thePreviousGameState = 5 }
@@ -126,12 +136,19 @@ check(states["CNS2161_Zoe_1122"] == nil, "Zoe does not get GameStateChange")
 check(#r.state == 2, "two IGCs called (got " .. #r.state .. ")")
 check(#r.stateFailed == 1 and r.stateFailed[1] == "Raises_DoEvent", "a GameStateChange that raises is reported")
 check(r.current == 3 and r.previous == 5, "the game state sent is reported")
+check(begun["BP_Whirlwind_542"] == 1, "a reloaded whirlwind gets Begin once")
+check(begun["BP_Whirlwind_Art"] == nil, "an art-sublevel whirlwind is not started")
+check(begun["IGC_Selector2_3253"] == nil and begun["CNS2161_Zoe_1122"] == nil, "only whirlwinds get Begin")
+check(#r.started == 1 and #r.startFailed == 1 and r.startFailed[1] == "BP_Whirlwind_Raises",
+    "a Begin that raises is reported")
 check(#violations == 0, "freed actors were touched: " .. table.concat(violations, ", "))
 
 playerready.notifyAndLog("LS213")
 local line = logLines[#logLines]
 check(line:find("PlayerReady sent to 3") ~= nil, "the log line counts the selectors")
 check(line:find("game state 3 sent to 2") ~= nil, "the log line counts the IGCs")
+check(line:find("1 other level%-start actor") ~= nil, "the log line counts the whirlwinds")
+check(line:find("BP_Whirlwind_Raises") ~= nil, "the log line names a failed Begin")
 check(line:find("Raises_DoEvent") ~= nil and line:find("IGC_Selector_Raises") ~= nil, "the log line names failures")
 
 -- No game state to read: PlayerReady still goes out, GameStateChange does not.

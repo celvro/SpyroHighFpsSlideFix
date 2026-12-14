@@ -644,6 +644,9 @@ seconds of preset script on a stop.
     a fresh one of its class is spawned at its transform: a new name has no records, so it loads whole. The
     fresh ones live in the persistent level, so they are destroyed before the next reload and once Spyro is
     in another level. They hold the class's default loot, not what the level set on that chest. Takes
+    They are spawned with `AlwaysSpawn`, exactly at the placed transform: `AdjustIfPossibleButAlwaysSpawn`
+    pushed a Cloud Temples vase that overlaps the ramp 17.6 units down into it (2026-12-13,
+    `docs/findings/replay-world-state.md`).
     without the file count every chest as whole at their start. Log lines: `replay: chests: N already broken
     at the start of <take>`, `... N broken one(s) spawned fresh, M left broken as the take started`.
     Verified in LS301: 12 broken chests came back whole with their models, twice in a row, with 12 spawned
@@ -743,6 +746,12 @@ seconds of preset script on a stop.
     `GameStateChange(thePreviousGameState, theCurrentGameState)` on every `Spyro_IGC_Base_C` in the
     reloaded sublevels. Log line: `replay: PlayerReady sent to 10 reloaded NPC dialogue selector(s),
     game state 3 sent to 36 dialogue/cutscene actor(s) in LS213`.
+  - **Whirlwinds (2026-12-13):**
+    - `BP_Whirlwind` activates its particles only in `Begin`, its `OnPlayerReady` handler. After a reload a
+      whirlwind still lifted Spyro but could not be seen.
+    - `lib/playerready.lua` now calls the handlers listed in `playerready.STARTERS` (class -> handler) on the
+      reloaded actors. The list has one entry so far, `BP_Whirlwind_C = "Begin"`.
+    - The log line gains `, N other level-start actor(s) started`.
   - **Verified end to end (take `LS213_20261117_161516` at 30 FPS, 2026-11-19):** after the reset the
     intro played as Spyro walked in, the take's own Space presses (as real keys) closed it, the
     selector moved on to `1_SergeantTub1_Instructions`, and Tub walked off the cannon to

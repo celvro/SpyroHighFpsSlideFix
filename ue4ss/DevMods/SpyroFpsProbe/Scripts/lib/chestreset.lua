@@ -25,7 +25,10 @@ local chestreset = {}
 
 local CHEST_CLASS = "BP_TreasureChest_BASE_C"
 local DEATH = "State_Death"
-local ALWAYS_SPAWN = 2 -- ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn
+-- ESpawnActorCollisionHandlingMethod::AlwaysSpawn: put it exactly where the level placed it, as loading the
+-- level does. AdjustIfPossibleButAlwaysSpawn (2) moved a Cloud Temples vase that overlaps the ramp 17.6 units
+-- down into it, the same on every respawn (MetalVase3_10482 in LS224_design, 2026-12-13).
+local ALWAYS_SPAWN = 1
 -- The sublevels the replay reloads (tools/quicksave.lua's RELOAD_SUFFIXES): only their chests come back.
 local RELOADED = { design = true, enemy = true, loot = true, cinematics = true }
 
