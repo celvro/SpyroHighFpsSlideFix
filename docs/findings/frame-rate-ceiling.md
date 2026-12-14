@@ -707,6 +707,10 @@ The render thread spends 3.1–3.4 ms a frame in both levels: 1.9–2.3 ms in th
 
 ### Shadows, level by level (ShadowQuality 3, 2, 1, 0; 2026-12-14)
 
+**Decision (the user, 2026-12-14): shadows are off in every game, the install's included.** `tools/Restart-Game.ps1` writes `sg.ShadowQuality=0` into each game's `GameUserSettings.ini`, and `ShadowQuality=0` into its `Engine.ini` for the graphics menu, before every launch. The coordinator also sets the value at runtime and records it in `result.json`; see `docs/gametest.md`.
+
+Every framerate in this doc measured before that change ran at the player's 3. `level_fps.ps1` rows now record `shadowQuality`. Compare a row only with rows at the same value.
+
 `level_cost.ps1 -Levels <two levels> -Steps 'sq2=sg.ShadowQuality 2,sq1=sg.ShadowQuality 1,sq0=sg.ShadowQuality 0'` ran six requests, two levels each, in the main game.
 - The player's 3 was measured against each lower setting, 3 rounds per level, every step judged against the baselines either side of it.
 - Changes were made at runtime only. Each set and restore was read back, and every run ended reading `sg.ShadowQuality 3`.
@@ -754,3 +758,25 @@ These two came from the all-groups run above:
   - In the game-bound Enchanted Towers and Skelos Badlands, the render thread loses 0.67 ms and the framerate doesn't move.
   - Charmed Ridge, limited by both threads, tops out at +16–17, held by its 3.5 ms game thread.
 - **The ranking's Spyro 1 numbers read low.** Each level's baseline here is 12–24% above its ranking row: Lofty Castle 284 against 248, Gnasty's Loot 336 against 270, Jacques 339 against 302, Haunted Towers 362 against 303. Those ranking rows were measured in launches at 22:34 and 22:43, while another session's trace decodes (`xperf`) were using the machine. `level_fps.ps1` now records other processes' CPU per level (`othersCpu`), and those levels are queued again.
+
+### The game-bound levels: fix mod against none (cpu_profile, 2026-12-14)
+
+`tools/tests/game/cpu_profile.ps1 -Level LS212` and `-Level LS322` ran in spare copy h, uncapped and standing, at the copy's own graphics. The copy runs in a composed window, so its FPS sits below the main game's: LS212 222–241 here against 249 there. Read the game-thread split, not the FPS.
+
+The split is the stack sampler's, in ms per frame:
+
+| | LS212 Skelos Badlands, fix mod | LS212, without | LS322 Fireworks Factory, fix mod | LS322, without |
+|---|---|---|---|---|
+| FPS (unsampled) | 222 | 241 | 236 | 240 |
+| game thread busy | 4.39 | 4.04 | 4.09 | 4.10 |
+| game code | 2.80 | 2.57 | 2.90 | 2.80 |
+| Windows | 0.84 | 0.88 | 0.67 | 0.84 |
+| all Lua | 0.34 | 0.20 | 0.36 | 0.24 |
+| UE4SS outside Lua | 0.14 | 0.09 | 0.06 | 0.08 |
+| PhysX | 0.28 | 0.32 | 0.17 | 0.15 |
+
+- **The fix mod costs 0.12–0.14 ms of Lua a frame in both levels**, the same as the ~0.15 measured in LS305.
+- **The probe (command channel) and UE4SS's default mods** account for the other 0.20–0.24 ms of Lua.
+- **Without any mod, at most ~0.5 ms would come back** (all Lua plus UE4SS outside it), about 10% of the frame.
+- **The game's own code is 2.6–2.9 ms of a 4.0–4.4 ms game thread** in both levels, and that is what holds them near 250 FPS.
+- **The FPS gap between the LS212 runs (222 against 241) is bigger than its Lua and UE4SS difference (0.19 ms).** Their game code differs by 0.23 ms too, between two launches, so the rest is launch-to-launch noise. LS322's two runs differ by 0.07 ms.

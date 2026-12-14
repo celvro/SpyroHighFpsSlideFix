@@ -263,9 +263,9 @@ $startAt = [array]::FindIndex([string[]]$vout, [Predicate[string]]{ param($l) $l
 Check ($closeAt -ge 0 -and $startAt -gt $closeAt) "video: the copies' games are closed before it starts (close line $closeAt, start line $startAt)"
 Check ($v.vxB.Start -ge $v.videoV.End) 'video: the exclusive request behind it waits for it'
 
-# Vsync and the player's settings (fifth run): a request without a vsync field (an older checkout's) and one asking
-# for 'off' get vsync off, one asking for 'on' gets it on, all recorded; a test that writes the settings file fails
-# and the file is put back.
+# Vsync, shadows and the player's settings (fifth run): a request without a vsync field (an older checkout's) and one
+# asking for 'off' get vsync off, one asking for 'on' gets it on, all recorded; every one gets shadows off; a test
+# that writes the settings file fails and the file is put back.
 # Each slot has its own settings file ({slot} in SPYRO_GAMETEST_USERSETTINGS), as each game does. wr4 writes main's,
 # run exclusive in main on its own (-PreloadMax 0).
 $iniText = "[/Script/Engine.GameUserSettings]`r`nbUseVSync=True`r`nFrameRateLimit=320.000000`r`n"
@@ -278,6 +278,7 @@ try { $null = Invoke-Coordinator @('-Once') } finally { Remove-Item Env:\SPYRO_G
 $v = @{}; foreach ($k in 'vs1', 'vs2', 'vs3') { $v[$k] = Get-Result $k }
 Check ($v.vs1.vsync -eq 'off' -and $v.vs3.vsync -eq 'off' -and $v.vs2.vsync -eq 'on') 'vsync: off unless the request asks for on, recorded in the result'
 Check (@($v.vs1, $v.vs2, $v.vs3 | Where-Object { $_.vsyncSet -eq 'dry run' -and $_.status -eq 'passed' -and -not $_.settingsChanged }).Count -eq 3) 'vsync: set before the script (dry run), settings untouched'
+Check (@($v.vs1, $v.vs2, $v.vs3 | Where-Object { $_.shadows -eq 'off' -and $_.shadowsSet -eq 'dry run' }).Count -eq 3) 'shadows: off in every test, set before the script (dry run), recorded in the result'
 Add-Request 'wr4' 1 0 -touch (Join-Path $tmp 'GameUserSettings_main.ini') -exclusive
 $env:SPYRO_GAMETEST_USERSETTINGS = Join-Path $tmp 'GameUserSettings_{slot}.ini'
 try { $null = Invoke-Coordinator @('-Once', '-PreloadMax', '0') } finally { Remove-Item Env:\SPYRO_GAMETEST_USERSETTINGS }

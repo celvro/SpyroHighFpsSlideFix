@@ -123,7 +123,8 @@ $qpcFreq = [Diagnostics.Stopwatch]::Frequency
 function Get-QpcMs { [Diagnostics.Stopwatch]::GetTimestamp() * 1000.0 / $qpcFreq }
 
 $lowGraphics = 'sg.ResolutionQuality 50; sg.AntiAliasingQuality 0; sg.ShadowQuality 0; sg.PostProcessQuality 0; r.MotionBlurQuality 0; r.BloomQuality 0; r.SSR.Quality 0; r.AmbientOcclusionLevels 0; r.PostProcessAAQuality 0; r.DepthOfFieldQuality 0'
-$ownGraphics = 'sg.ResolutionQuality 100; sg.AntiAliasingQuality 3; sg.ShadowQuality 3; sg.PostProcessQuality 3; r.MotionBlurQuality 3; r.BloomQuality 5; r.SSR.Quality 3; r.AmbientOcclusionLevels 3; r.PostProcessAAQuality 4'
+# The player's graphics, shadows off since 2026-12-14 (Restart-Game.ps1 writes sg.ShadowQuality=0 into every game's ini).
+$ownGraphics = 'sg.ResolutionQuality 100; sg.AntiAliasingQuality 3; sg.ShadowQuality 0; sg.PostProcessQuality 3; r.MotionBlurQuality 3; r.BloomQuality 5; r.SSR.Quality 3; r.AmbientOcclusionLevels 3; r.PostProcessAAQuality 4'
 $state = @{ focused = $false; throttle = 'windows'; priority = 'Normal'; affinity = 'all'; graphics = 'own'; window = '640x480 windowed'; view = 'as launched' }
 $script:cover = $null; $script:after = $null; $script:switched = $false
 # Sleep, pumping the cover window's messages so it never goes Not Responding (DWM would ghost it).

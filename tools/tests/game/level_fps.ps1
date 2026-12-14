@@ -53,6 +53,11 @@ $fixConfig = Join-Path $GameDir 'Falcon\Binaries\Win64\ue4ss\Mods\HighFpsSliding
 $fixOn = @(Select-String -LiteralPath $fixConfig -Pattern '^\s*FIX_\w+\s*=\s*true' -ErrorAction SilentlyContinue).Count
 $fixAll = @(Select-String -LiteralPath $fixConfig -Pattern '^\s*FIX_\w+\s*=' -ErrorAction SilentlyContinue).Count
 $fixState = "$fixOn of $fixAll fixes on"
+# Shadows: the coordinator sets sg.ShadowQuality 0 for tests (-Shadows player keeps the player's 3), worth 12-32% in
+# the render-bound levels, so a row is comparable only with rows at the same value.
+$shadowQuality = ((Probe "eval local ok, v = pcall(function() return UEHelpers.GetKismetSystemLibrary():GetConsoleVariableIntValue(pc, 'sg.ShadowQuality') end) return ok and v or '?'").Text -replace '^ok:\s*', '').Trim()
+if ($shadowQuality -notmatch '^\d+$') { $shadowQuality = $null }
+Write-Output "sg.ShadowQuality $(if ($null -ne $shadowQuality) { $shadowQuality } else { 'unreadable' }) (coordinator shadows: $(if ($env:SPYRO_GAMETEST_SHADOWS) { $env:SPYRO_GAMETEST_SHADOWS } else { 'not set' }))"
 Write-Output ("fix mod: {0}; game window topmost for the run: {1}; r.VSync {2} while measuring; game started {3:HH:mm:ss}" -f $fixState, (-not $NoTopmost), $VSync, $game.StartTime)
 $qpcFreq = [Diagnostics.Stopwatch]::Frequency
 function Get-Frame { $p = Probe 'ping' 5; if ($p.Text -match 'frame=(\d+)') { [int64]$Matches[1] } else { $null } }
@@ -142,7 +147,7 @@ $out = foreach ($m in $marks) {
         cpuBusy = $(if ($w.Count) { [math]::Round((Avg 'CPUBusy'), 2) }); gpuBusy = $(if ($w.Count) { [math]::Round((Avg 'GPUBusy'), 2) }); cpuWait = $(if ($w.Count) { [math]::Round((Avg 'CPUWait'), 2) }); vsync = $VSync; pmFps = $(if ($pmFps) { [math]::Round($pmFps, 1) })
         actors = $c[0]; skelMeshes = $(if ($c.Count -gt 1) { $c[1] }); particles = $(if ($c.Count -gt 2) { $c[2] })
         present = (($w | Group-Object PresentMode | Sort-Object Count -Descending | Select-Object -First 1).Name); shown = $m.shown
-        note = $m.note; othersCpu = [math]::Round($m.others, 1); fixMod = $fixState; gameStarted = $game.StartTime.ToString('s'); time = (Get-Date).ToString('s')
+        note = $m.note; othersCpu = [math]::Round($m.others, 1); shadowQuality = $(if ($null -ne $shadowQuality) { [int] $shadowQuality }); fixMod = $fixState; gameStarted = $game.StartTime.ToString('s'); time = (Get-Date).ToString('s')
     }
 }
 foreach ($o in $out) { Add-Content -LiteralPath (Join-Path $outDir 'results.jsonl') -Value ($o | ConvertTo-Json -Compress) -Encoding utf8 }

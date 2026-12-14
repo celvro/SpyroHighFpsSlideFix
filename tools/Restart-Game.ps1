@@ -237,6 +237,9 @@ function Wait-GameUp([int] $seconds = 30) {
     }
     return $false
 }
+# Shadows off in every game, the install's included (Config.ps1 Set-ShadowsOff), written while it is closed.
+foreach ($c in @(Set-ShadowsOff (Join-Path $SavedDir 'Config\WindowsNoEditor'))) { Write-Host "Shadows off: $c" }
+
 # The launch can still land in Steam's "Game already running" window and do nothing at all, so this checks
 # that the process actually came up and tries again if it didn't.
 for ($try = 1; $try -le 3; $try++) {

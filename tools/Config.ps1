@@ -40,6 +40,24 @@ function Set-IniSection([System.Collections.Generic.List[string]] $lines, [strin
     }
 }
 
+# Shadows off in a game's user config (the user, 2026-12-14: in every game, the install's included, overwriting the
+# player's setting): sg.ShadowQuality 0 in GameUserSettings.ini, and the game's graphics menu's own ShadowQuality key
+# in Engine.ini to match, as Set-LowGraphics writes them. Worth 12-32% FPS in the render-bound levels (Lofty Castle
+# 284 -> 375 standing; docs/findings/frame-rate-ceiling.md, "Shadows, level by level"). Restart-Game.ps1 writes them
+# before each launch, while the game is closed; a file is only rewritten when a value differs. Returns what changed.
+function Set-ShadowsOff([string] $configDir) {
+    New-Item -ItemType Directory -Force $configDir | Out-Null
+    foreach ($f in @(@{ file = 'GameUserSettings.ini'; section = 'ScalabilityGroups'; key = 'sg.ShadowQuality' },
+                     @{ file = 'Engine.ini'; section = 'SystemSettings'; key = 'ShadowQuality' })) {
+        $path = Join-Path $configDir $f.file
+        $lines = New-Object System.Collections.Generic.List[string]
+        if (Test-Path -LiteralPath $path) { $lines.AddRange([string[]](Get-Content -LiteralPath $path)) }
+        $before = $lines -join "`n"
+        Set-IniSection $lines $f.section ([ordered]@{ $f.key = '0' })
+        if (($lines -join "`n") -ne $before) { [IO.File]::WriteAllLines($path, $lines); "$($f.key)=0 in $path" }
+    }
+}
+
 # A game copy's graphics at their lowest pixel work, in its own user config (Saved_<name>\Config\WindowsNoEditor;
 # never the install's): half resolution, no AA, shadows, post-processing or reflections. View distance, effects and
 # foliage keep the player's settings: low effects lower the detail mode (particle effects some regressions count can
