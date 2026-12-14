@@ -81,26 +81,30 @@ Write-Host (Invoke-Eval ('local w = pawn.Weapon; if not (w and w:IsValid()) then
     'if ok and type(v) == "userdata" then local okx, x = pcall(function() return string.format("(%s,%s,%s)", tostring(v.X), tostring(v.Y), tostring(v.Z)) end); v = okx and x or tostring(v) end; ' +
     'out[#out+1] = cn .. "." .. n .. "=" .. tostring(ok and v or "?") end); if cn == "ActorComponent" then break end; c = c:GetSuperStruct() end; return table.concat(out, " ; ")') -Timeout 30)
 
-# The spot: $Distance from the Professor on the line back towards Agent 9's start, on the ground there, facing him.
-# The straight line can cross water (the first run's spot was at ground z 11 and Agent 9 drowned), so scan every
-# 10 deg for a ray whose ground stays within 25 units of the Professor's feet all the way out, and take the one
-# closest to the direction of Agent 9's start.
-$spotLua = ('local p = FindFirstOf("BP_LS333_TheProfessor_C"); if not (p and p:IsValid()) then return "no professor" end; ' +
-    'local g = require("lib.ground"); local pl = p:K2_GetActorLocation(); local feet = g.zAt(pawn, pl.X, pl.Y, pl.Z, 50, 400); ' +
-    'if not feet then return "no ground under the professor" end; local h = pawn:K2_GetActorLocation(); local home = math.atan(h.Y - pl.Y, h.X - pl.X); ' +
-    "local best, bestd, gzb; for a = 0, 350, 10 do local r = math.rad(a); local ok, gz = true, nil; for d = 100, $Distance, 50 do " +
-    'local z = g.zAt(pawn, pl.X + math.cos(r) * d, pl.Y + math.sin(r) * d, feet, 150, 300); if not z or math.abs(z - feet) > 25 then ok = false; break end; gz = z end; ' +
-    'if ok then local dd = math.abs(math.atan(math.sin(r - home), math.cos(r - home))); if not bestd or dd < bestd then best, bestd, gzb = r, dd, gz end end end; ' +
-    'if not best then return string.format("no dry ray around the professor (feet %.0f)", feet) end; ' +
-    "local sx, sy = pl.X + math.cos(best) * $Distance, pl.Y + math.sin(best) * $Distance; " +
-    'local half = pawn.CapsuleComponent:GetScaledCapsuleHalfHeight(); local yaw = math.deg(math.atan(pl.Y - sy, pl.X - sx)); ' +
-    'A9.spot = { x = sx, y = sy, z = gzb + half + 2, yaw = yaw }; ' +
-    'return string.format("professor at %.0f %.0f %.0f feet %.0f; spot %.0f %.0f ground %.0f (ray %.0f deg, %.0f deg off home), facing %.1f", pl.X, pl.Y, pl.Z, feet, sx, sy, gzb, math.deg(best), math.deg(bestd), yaw)')
-$spotMsg = Invoke-Eval $spotLua -Timeout 30
+# The spot: Agent 9 walks along the camera's forward, and setting his yaw or the control rotation does not turn the
+# camera (2026-12-14: placed facing the Professor, he walked off along the camera's 180 deg into the water and
+# drowned, and after that drown W moved him in none of the later runs). So A9.profSpot puts him $Distance behind the
+# Professor on the camera's own line when that line is dry ground; when it is wet, free look (F, a toggle; D turns
+# yaw down at ~183 deg/s, A up) turns the camera onto the nearest dry ray first.
+$A = 0x41; $D = 0x44; $F = 0x46
+function Go-Spot {
+    for ($try = 0; $try -lt 4; $try++) {
+        $r = Invoke-Eval "return A9.profSpot($Distance)" -Timeout 30
+        if ($r -match '^at spot') { return $r }
+        if ($r -notmatch '^turn (-?[\d.]+)') { return $r }
+        $deg = [double]$Matches[1]
+        Write-Host "  $r"
+        Tap $F; Start-Sleep -Milliseconds 400
+        $vk = if ($deg -lt 0) { $D } else { $A }
+        [void][A9ProfKeys]::Key($window, $vk, $true); Start-Sleep -Milliseconds ([int]([math]::Abs($deg) / 183 * 1000)); [void][A9ProfKeys]::Key($window, $vk, $false)
+        Start-Sleep -Milliseconds 400
+        Tap $F; Start-Sleep -Milliseconds 800
+    }
+    return 'could not line the camera up with a dry ray'
+}
+$spotMsg = Go-Spot
 Write-Host $spotMsg
-if ($spotMsg -notmatch '; spot ') { Write-Host 'no usable spot; stopping'; exit 1 }
-$goSpot = 'local s = A9.spot; pawn:K2_SetActorLocation({X=s.x, Y=s.y, Z=s.z}, false, {}, true); pawn:K2_SetActorRotation({Pitch=0, Yaw=s.yaw, Roll=0}, true); ' +
-    'pc:SetControlRotation({Pitch=-10, Yaw=s.yaw, Roll=0}); pawn.CharacterMovement.Velocity = {X=0, Y=0, Z=0}; return "at spot"'
+if ($spotMsg -notmatch '^at spot') { Write-Host 'no usable spot; stopping'; exit 1 }
 Write-Host (Invoke-Eval 'A9.watchTalk = true; return "watching the text box"')
 
 function Wait-Talk([bool] $want, [double] $timeout) {
@@ -122,9 +126,11 @@ foreach ($cap in ($Caps -split ',')) {
         for ($i = 0; $i -lt 6 -and (Invoke-Eval 'return A9.talking()') -eq 'true'; $i++) { Tap $ENTER; Start-Sleep -Milliseconds 800 }
         & $probe "cap $cap" -Timeout 20 | Out-Null
         Write-Host (& $probe "mode replay actors=off" -Timeout 20 2>&1 | Out-String).Trim()
-        Write-Host (Invoke-Eval $goSpot)
+        Write-Host "  $(Go-Spot)"
         Start-Sleep -Seconds 2
-        Write-Host (Invoke-Eval $goSpot)
+        $placed = Go-Spot
+        Write-Host "  $placed"
+        if ($placed -notmatch '^at spot') { Write-Host '  no spot; stopping'; $exit = 1; break }
         Start-Sleep -Seconds 1
         $label = "prof_${way}_cap$cap"
         Write-Host "== $label -> $(Invoke-Eval "return A9.start('$label')")"
@@ -152,6 +158,8 @@ foreach ($cap in ($Caps -split ',')) {
         $csv = Invoke-Eval 'return A9.stop()'
         & $probe "mode full" -Timeout 20 | Out-Null
         if (Test-Path -LiteralPath $csv) { Copy-Item -LiteralPath $csv (Join-Path $outDir "a9_$label.csv") } else { Write-Host "missing $csv"; $exit = 1 }
+        # after a drown W moved him in no later run (2026-12-14): stop rather than record nothing
+        if ((Test-Path -LiteralPath $csv) -and (Select-String -LiteralPath $csv -Pattern ',Death,' -SimpleMatch -Quiet)) { Write-Host '  Agent 9 died in this run; stopping'; $exit = 1; break }
     }
     if ($exit) { break }
 }

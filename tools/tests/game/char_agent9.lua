@@ -230,4 +230,51 @@ function A9.groundMap(cx, cy, cz, radius, step)
     return table.concat(rows, "|")
 end
 
+-- Agent 9 walks along the camera's forward, not his own yaw (setting actor or control rotation does not turn the
+-- camera), so the Professor test puts him `dist` behind the Professor on the camera's line, when that line is dry
+-- ground at the Professor's feet level. Returns "at spot ..." or "turn <deg> ..." (the camera turn, in yaw degrees,
+-- that would bring the line onto the nearest dry ray) or an error text.
+function A9.profSpot(dist)
+    local ground = require("lib.ground")
+    local p = A9.prof
+    if not (p and p:IsValid()) then
+        p = FindFirstOf("BP_LS333_TheProfessor_C")
+        if not (p and p:IsValid()) then return "no professor" end
+        A9.prof = p
+    end
+    local pl = p:K2_GetActorLocation()
+    local feet = ground.zAt(pawn, pl.X, pl.Y, pl.Z, 50, 400)
+    if not feet then return "no ground under the professor" end
+    local function dry(a)
+        local r = math.rad(a)
+        local gz
+        for d = 100, dist + 50, 50 do
+            local z = ground.zAt(pawn, pl.X + math.cos(r) * d, pl.Y + math.sin(r) * d, feet, 150, 300)
+            if not z or math.abs(z - feet) > 25 then return nil end
+            gz = z
+        end
+        return gz
+    end
+    local cy = pc.PlayerCameraManager:GetCameraRotation().Yaw
+    local ray = cy + 180
+    local gz = dry(ray)
+    if not gz then
+        local best
+        for k = 0, 350, 10 do
+            if dry(k) then
+                local d = (k - ray + 540) % 360 - 180
+                if not best or math.abs(d) < math.abs(best) then best = d end
+            end
+        end
+        if not best then return string.format("no dry ray around the professor (feet %.0f)", feet) end
+        return string.format("turn %.1f (camera %.1f, line %.1f wet)", best, cy, ray)
+    end
+    local r = math.rad(ray)
+    local half = pawn.CapsuleComponent:GetScaledCapsuleHalfHeight()
+    pawn:K2_SetActorLocation({ X = pl.X + math.cos(r) * dist, Y = pl.Y + math.sin(r) * dist, Z = gz + half + 2 }, false, {}, true)
+    pawn:K2_SetActorRotation({ Pitch = 0, Yaw = cy, Roll = 0 }, true)
+    pawn.CharacterMovement.Velocity = { X = 0, Y = 0, Z = 0 }
+    return string.format("at spot: professor %.0f %.0f feet %.0f, camera %.1f, ray %.1f, ground %.0f", pl.X, pl.Y, feet, cy, ray, gz)
+end
+
 return "A9 loaded"
