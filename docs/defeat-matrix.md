@@ -100,8 +100,14 @@ time. The header has a `# deaths,on` line, so a trace with none reads "nobody di
 the log". It is a comment line, not a sibling file, because the tools that pick a run's trace take
 `replay_<take>_run*.csv` but not `*_actors.csv`; every reader of the actor traces skips `#` lines past the
 header. A character dead at the start, one without `IsDead`, and one that was freed are never asked.
-`lua tools\tests\actortrace_deaths_test.lua` checks it against fake characters. Not yet run in game: the first
-replay through the coordinator will show it.
+`lua tools\tests\actortrace_deaths_test.lua` checks it against fake characters.
+
+Run in game 2026-12-13 through the coordinator (`tools\tests\game\deathlog_check.ps1`, slot a, 110 s), at 30:
+`LS213_20261119_151147` and `_150914` wrote the header and no deaths (nothing died during those runs; their
+victims were already dead in the ref headers), and `LS213_20261119_145814` wrote
+`# death,3.66668,BP_CES2038_BreezebuilderChick2_3381,BP_CES2038_BreezebuilderChick_C,...,150.6,BP_CPS1999_Playable_C,false,,Death,0.03333`
+and logged "1 traced character(s) died during the run", with no Lua errors. Older takes have no death log
+until they are replayed again; the matrix counts a replay defeat only from runs made since.
 
 ## Record next
 
