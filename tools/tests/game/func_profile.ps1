@@ -92,10 +92,10 @@ $info = [ordered]@{ pid = $game.Id; gameStarted = $game.StartTime.ToString('o');
 
 function Save-Window([string] $path) {
     $r = [GameWindow]::Rect($hwnd)
-    $w = $r.Right - $r.Left; $hh = $r.Bottom - $r.Top
+    $w = $r.R - $r.L; $hh = $r.B - $r.T
     $bmp = New-Object Drawing.Bitmap $w, $hh
     $g = [Drawing.Graphics]::FromImage($bmp)
-    $g.CopyFromScreen($r.Left, $r.Top, 0, 0, $bmp.Size)
+    $g.CopyFromScreen($r.L, $r.T, 0, 0, $bmp.Size)
     $g.Dispose(); $bmp.Save($path, [Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose()
 }
 
@@ -176,7 +176,7 @@ try {
             $lvInfo.census = $r.Text
             Say ("{0} census: {1} ({2:N1} s)" -f $lv, $r.Text, ((Get-Date) - $t0).TotalSeconds)
         }
-        if ($first -and $Stats) {
+        if ($first -and $Stats) { try {
             Start-Sleep -Seconds 1
             Save-Window (Join-Path $outDir "stat_none_$lv.png")
             foreach ($s in ($Stats -split ',')) {
@@ -185,7 +185,7 @@ try {
                 $null = Probe "console stat $s"; Start-Sleep -Milliseconds 400
             }
             Say "stat screenshots: $($Stats -split ',' -join ', ')"
-        }
+        } catch { Say "stat screenshots failed: $_" } }
         Start-Sleep -Seconds 2
         $a = Get-ThreadTimes; $f0 = Get-Frame; $q0 = Get-QpcMs
         Start-Sleep -Milliseconds ([int]($Unsampled * 1000))
