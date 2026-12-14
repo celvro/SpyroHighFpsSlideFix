@@ -15,7 +15,9 @@ param(
     [string[]] $Copies = @('e', 'f'),
     [string] $HighCapTake = 'LS102_20261116_233040',
     [int] $HighCapRepeat = 2,
-    [string[]] $Takes = @('LS224_20261212_210309', 'LS301_20261119_231655')
+    [string[]] $Takes = @('LS224_20261212_210309', 'LS301_20261119_231655'),
+    # The high-cap request with no ordinary ones beside it: the baseline its FPS is judged against.
+    [switch] $Alone
 )
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\..\..\Config.ps1"
@@ -47,6 +49,7 @@ function Add-Request([string] $script, [string[]] $arguments, [string] $level, [
     Start-Sleep -Milliseconds 50   # keeps the created order
 }
 Add-Request 'highcap_replay.ps1' @('-Take', $HighCapTake, '-Repeat', "$HighCapRepeat") ($HighCapTake -split '_')[0] $true
+if ($Alone) { $Takes = @() }
 foreach ($take in $Takes) { Add-Request 'replay30.ps1' @('-Take', $take) ($take -split '_')[0] $false }
 
 $saved = @{ dir = $env:SPYRO_GAMETEST_DIR; game = $env:SPYRO_GAME_DIR; coord = $env:SPYRO_GAMETEST_COORDINATOR; id = $env:SPYRO_GAMETEST_ID }
