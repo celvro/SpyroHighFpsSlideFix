@@ -80,6 +80,26 @@ Notes from the measurement:
    press and believes the game after 20 s; when the state can't be read, igc decides as before.
    `tools/tests/game/cutscene_skip.ps1` (queued `-Level LS201`): LS204 13.2 s, LS202 14.6 s, LS213 13.2 s, each 2-4
    skip presses with the state reading 5, settle 1.7 s with no press and no jump, 2026-12-13.
+   **A text box left over by a travel never closes (LS229, 2026-12-14).** The per-level FPS ranking marked LS229
+   (Dragon Shores) invalid: settle pressed Enter on a text box there for 60 s. LS229 itself is fine: fresh, it has no
+   dialogue widget at all and settles in 1.6 s. The box was Zoe's pre-fight speech from LS227 (Ripto's arena, "Spyro,
+   we want to help you fight Ripto! Elora is using the Orbs..."), which comes up a few seconds after arriving there
+   (4 s in the repro, game state 5 while it is up); the ranking travelled on with it up. Its speaker
+   (`Spyro_IGC_DoEvent_506` in `LS227_Enemy`) is the box's `callback actor`, the one thing that closes it: Enter only
+   skips the text, shows "Continue" and hands the reply to that actor (`UI_Dialogue_C`'s `HandleKeyDown`,
+   `return reply`). A travel (`BP_LoadIntoLevel`) streams the speaker out
+   with LS227, and `Spyro_IGC_Base`'s end-play (`IGC Shutdown`) never hides the box. The HUD, which a travel inside
+   one game keeps, still holds it: `UI_Dialogue_C` in `UI_DialogueFrame_C` in the HUD's
+   `UI_GenericFullScreenContainer_C`, every step visible at opacity 1 and the container in the viewport. So it stays
+   on screen in LS229, and settle's presses go through (text skipped, question shown, reply returned, input back to
+   game-only) to nobody. Only the next conversation, which reuses the frame and replaces the box, or a restart
+   removes it. It is not stale or off screen, not a question list and not a balloonist, and no key closes it; a
+   player can't travel in the middle of a conversation. `lib/dialogue.lua` now logs a box still up after 4 presses
+   with its speaker (`dialogue: text box still up after 4 presses: speaker gone, reply returned true, text "..."`).
+   `tools/dialoguediag.lua` dumps every dialogue widget's state, text, speaker and parent chain up to the viewport;
+   `tools/tests/game/settle_dialogue.ps1` (queued `-Level LS229`) reproduces the case (LS229, LS227 until its box is
+   up, LS229 again). Open: how to handle it (the travel pressing a conversation through first, or settle failing
+   at once on a box whose speaker is gone, instead of after its timeout).
    **Straight into a test's level.** A request with `-Level` has the coordinator write that level into the probe's
    resume note while the game is closed, so the restart picks the right game and lands in the level: no game swap
    and travel after the restart (that path crashed at exe+0x115F48B, 2026-12-13). The travel stays as a fallback

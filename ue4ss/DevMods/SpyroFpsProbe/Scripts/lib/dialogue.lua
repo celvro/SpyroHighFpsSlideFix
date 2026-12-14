@@ -19,13 +19,22 @@
 --
 -- The key needs no focus. Presses are PRESS_EVERY apart, the pace of a player reading along.
 --
---   "dialogue" lines  each text box or question pressed through, and how many presses it took
+-- Enter only ever hands the box's reply to its speaker (the "callback actor", an IGC actor), and the
+-- speaker closes the box. A box whose speaker is gone never closes: a travel (BP_LoadIntoLevel) made in
+-- the middle of a conversation streams the speaker out with its level, while the box lives in the HUD,
+-- which a travel inside one game keeps, so it stays drawn in the next level until another conversation
+-- replaces it (LS227's pre-fight speech in LS229, 2026-12-14, docs/restart-loop.md). STUCK_PRESSES presses
+-- into one box, the log says what it is and whether its speaker is still there.
+--
+--   "dialogue" lines  each text box or question pressed through, and how many presses it took; a box
+--                     still up after STUCK_PRESSES presses, with its speaker and text
 local log = require("lib.log")
 local realkeys = require("lib.realkeys")
 
 local dialogue = {}
 
 local PRESS_EVERY = 2 -- seconds (os.time, whole seconds) between presses
+local STUCK_PRESSES = 4 -- presses into one box before the log says why it may not be closing
 local QUESTIONS = "UI_DialogueQuestions_C"
 
 local lastPress = nil -- os.time() of the last press
@@ -59,6 +68,19 @@ function dialogue.question()
     return nil
 end
 
+-- What a box is, for the log: whether its speaker is still alive (and which it is), whether its reply has
+-- gone out, and the start of its text. Reads properties only; the box is one FindAllOf just returned.
+function dialogue.describe(box)
+    local speaker, replied, text = "none", "?", "?"
+    pcall(function()
+        local actor = box["callback actor"]
+        if actor and actor:IsValid() then speaker = actor:GetFullName() else speaker = "gone" end
+    end)
+    pcall(function() replied = tostring(box["returned reply"]) end)
+    pcall(function() text = box.dialogText:ToString():gsub("%s+", " "):sub(1, 80) end)
+    return string.format('speaker %s, reply returned %s, text "%s"', speaker, replied, text)
+end
+
 -- Presses Enter once (see the top of the file). False while the key helper is still starting.
 function dialogue.press()
     if not realkeys.start() or not realkeys.ready() then return false end
@@ -88,6 +110,9 @@ function dialogue.advance()
     if dialogue.press() then
         lastPress = now
         current.presses = current.presses + 1
+        if current.presses == STUCK_PRESSES then
+            log("dialogue: %s still up after %d presses: %s", current.kind, current.presses, dialogue.describe(box))
+        end
     end
     return true
 end
