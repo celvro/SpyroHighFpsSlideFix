@@ -101,6 +101,10 @@ Fixes (numbers were recorded in game at 30 FPS and at 144 FPS, before and after 
   drops into the gap three times too fast.
     Time for a block to drop into the gap:  30 FPS 0.87 s  |  320 FPS before 0.27 s  |  after 0.87 s
 
+- Bentley, Agent 9 and Sheila (Spyro 3): with the jump button held, they jump higher than at 30 FPS.
+    Bentley's held jump:  30 FPS 34.5  |  320 FPS before 37.4  |  after 34.5
+    Sheila's held jump:   30 FPS 117.4  |  320 FPS before 122.5  |  after 117.4
+
 - Lost Fleet (Spyro 3) Hunter on his skateboard: at high FPS, once something nudges him he keeps
   sliding slowly instead of stopping, for example while you talk to him after the race.
     Slide after a small push:  30 FPS stops within 0.5 s  |  320 FPS before never stops (10 units/s)  |  after stops within 0.5 s

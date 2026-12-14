@@ -28,6 +28,7 @@ return {
     FIX_SAND_BLOCK_FALL = true,           -- false: Seashell Shore sand blocks dropping into a stomped gap three times faster at high FPS
     FIX_SP3_GUN_RATE = true,              -- false: Agent 9's blaster firing about 10% faster when held at high FPS
     FIX_SPARX_SHOT_RATE = true,           -- false: Sparx's shot (shooter levels) firing about a third faster at high FPS
+    FIX_SUBCHAR_HELD_JUMP = true,         -- false: Bentley, Agent 9 and Sheila jump up to ~4% higher with the button held at high FPS
 
     PROFILE = false,                     -- log the fixes' per-frame cost to UE4SS.log
     PROFILE_INTERVAL = 10,                -- seconds between profile log lines
