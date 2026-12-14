@@ -147,7 +147,7 @@ $out = foreach ($m in $marks) {
 }
 foreach ($o in $out) { Add-Content -LiteralPath (Join-Path $outDir 'results.jsonl') -Value ($o | ConvertTo-Json -Compress) -Encoding utf8 }
 Write-Output ''
-Write-Output '| level | FPS | PresentMon FPS | game thread ms | render thread ms | CPUBusy | CPUWait | GPUBusy | actors | skeletal meshes | particle systems | present mode | others' CPU % | note |'
+Write-Output '| level | FPS | PresentMon FPS | game thread ms | render thread ms | CPUBusy | CPUWait | GPUBusy | actors | skeletal meshes | particle systems | present mode | others CPU % | note |'
 Write-Output '|---|---|---|---|---|---|---|---|---|---|---|---|---|---|'
 foreach ($o in ($out | Sort-Object fps)) {
     Write-Output ('| {0} | {1} | {10} | {2} | {3} | {4} | {11} | {5} | {6} | {7} | {8} | {9} | {13} | {12} |' -f $o.level, $o.fps, $o.gtMs, $o.rtMs, $o.cpuBusy, $o.gpuBusy, $o.actors, $o.skelMeshes, $o.particles, $o.present, $o.pmFps, $o.cpuWait, $o.note, $o.othersCpu)
