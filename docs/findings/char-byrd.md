@@ -1,9 +1,10 @@
 # Sgt. Byrd (Spyro 3): basic abilities at 30 vs 320 FPS
 
-Status (2026-12-14): **one difference found, not fixed**: the flappy-jump climb speed rises by a fixed step per
-frame, so a tap jump goes ~25% higher at high FPS. Everything else measured matches 30 FPS. The 320 side is one
-clean run at 293 FPS (exclusive, vsync off); the heading-dependent walk and flight distances still need a 320 run
-that starts facing the home heading (see "Open").
+Status (2026-12-14): **one difference found and fixed** (`FIX_BYRD_JUMP_RAMP`): the flappy-jump climb speed rises by a fixed step per
+frame, so a tap jump went ~25% higher at high FPS; with the fix every jump is within 1% of 30 FPS at 120 and
+292-295 FPS, and it fails by +25% with the fix off (regression entry `byrd-jump`, clips below). Everything else
+measured matches 30 FPS. The ability survey's 320 side is one clean run at 293 FPS (exclusive, vsync off); its
+heading-dependent walk and flight distances are provisional until a 320 run starts facing the home heading ("Open").
 
 ## Method
 
@@ -77,14 +78,58 @@ per-tick increment rather than a per-second rate, so the climb reaches its cap i
 0.167 s at 30 and 0.017 s at 293. A short tap (the game saw Space for 0.1 s = 3 frames at 30) climbs less at
 30, so the tap jump peaks 25% higher at high FPS. A long hold differs only by the ramp's first 0.17 s (+3.7%).
 
-The ability is native (`SP3_CharacterComponent` / FlappyJump), so a fix would correct the CMC's vertical velocity
-after the ability's tick: cap the per-frame gain to 5 x 30 x dt while the climb is below m_maxAirVelocity. Not
-started.
+Two more native details showed up once the fix ran (per-frame CSVs of `char_byrd_jump.ps1`):
+- **Coast frame.** Above 30 FPS the frame after the last thrust keeps its speed (105.22 twice at 120, 105.84 twice
+  at 293) before gravity starts; at 30 FPS gravity starts on that frame. Worth ~vz x dt on a tap: +2.1% at 120.
+- **Skipped thrust frames.** At ~300 FPS the ability now and then applies no thrust on a held frame (115.161
+  twice, the third frame of a climb at 298 FPS).
+
+## The fix (`FIX_BYRD_JUMP_RAMP`, `fixes/byrdjump.lua`)
+
+Above 30 FPS only, after each frame's tick, on `BP_CPS3341_SgtByrd_C` only:
+- from the launch (Walking -> Falling at vz >= 90) the climb speed may not exceed the 30 FPS profile: 120 - 743.4 t
+  for the first 1/30 s (the launch frame's loss spread over the frame it takes at 30 FPS), then 95.218 + 150 t up
+  to 120; it ends when the speed drops (Space let go) or the profile reaches 120;
+- a later climb (a re-press in the air) that rises by the step of 5 is limited to 150 per second;
+- a climb frame that neither rises nor falls gets the climb's gravity (238.9/s), as 30 FPS has it, but does not
+  end the climb (it may be a skipped thrust frame; the next frame tells);
+- where it lowers the speed it takes back the height that frame gained above it (a swept `K2_SetActorLocation`),
+  so the path matches 30 FPS and not only the speed.
+
+Offline check: `lua tools\tests\byrdjump_test.lua`, a per-frame model of the native ability (launch frame at the mean
+of 120 and its end speed, thrust frames at their new speed, gravity frames at the mean, the coast frame above 30
+FPS, every 9th thrust frame skipped at 320). It reproduces the game unfixed (33.60 at 30, 42.13 at 320) and puts
+every fixed case within 2% of 30 FPS (0.1 s tap -0.5%/-0.6%, 0.2 s tap +1.2%/-1.8%, 1 s hold +0.4%/-0.0% at
+120/320).
+
+In game (`tools/tests/game/char_byrd_jump.ps1`: two 0.1 s Space taps and a 1 s hold, real keys, probe in
+`mode replay actors=off` above 60; exclusive, vsync off, shadows off). The fix-on rows are regression run
+`20261214_070542_090` (`build\regressions\20261214_073628.txt`, ran in copy b); the fix-off rows and a second fix-on run are from the clip requests:
+
+| Jump | 30 FPS | 120 off | 320 cap off (306 FPS) | 120 on | 320 cap on (292 FPS) | 320 cap on, clip run (295 FPS) |
+|---|---|---|---|---|---|---|
+| tap 1 | 33.60 | 42.10 (+25.3%) | 42.30 (+25.9%) | 33.41 (-0.5%) | 33.42 (-0.5%) | 33.25 (-1.0%) |
+| tap 2 | 33.60 | 42.10 (+25.3%) | 42.10 (+25.3%) | 33.41 (-0.5%) | 33.55 (-0.2%) | 33.61 (+0.0%) |
+| hold 1 s | 148.09 | 150.13 (+1.4%) | 150.36 (+1.5%) | 147.72 (-0.2%) | 147.82 (-0.2%) | 147.06 (-0.7%) |
+
+Fix off: `20261214_074107_933` (`-Expect off`, ran alone in main). Clip run: `20261214_073727_967` (alone in main).
+
+
+The first climb frame still differs (113.6 at 120, 117.3 at 292 against 95.2): that is the launch frame's loss
+spread over its 1/30 s, by design. The 320 runs reached 289–298 FPS against LS315's ~318.5 standing; the gap is
+the probe and the copies' low graphics, not measured further.
+
+Regression entry `byrd-jump` (`tools/regressions.json`), a script entry (Agent 9's format, `docs/regressions.md`):
+`char_byrd_jump.ps1 -Regression` at 30, 120 and 320, each rise within 2% of 30 FPS.
+
+Clips (`char_byrd_jump.ps1 -Video`, which the coordinator runs alone in main; 854x480, contact sheet beside each):
+`build\gametest\done\20261214_073727_967_cool-clarke-2d13d3\byrd_jump_cap{30,320}_fixon.mp4` and
+`build\gametest\done\20261214_074107_933_cool-clarke-2d13d3\byrd_jump_cap{30,320}_fixoff.mp4` (build/ is not
+committed; rerun the same request to regenerate).
 
 ## Open
 
 - A clean 320 run with the start heading held, for the heading-dependent distances: stop forcing the actor yaw
   every frame (teleport once, turn the camera and control rotation only).
-- The jump fix above, with a regression entry and a clip (CLAUDE.md fix recipe step 8).
-- The 293 vs ~318 FPS gap of the 320 run (CLAUDE.md: a 320 run below 320 is top priority);
+- The 289-306 vs ~318 FPS gap of the 320 run (CLAUDE.md: a 320 run below 320 is top priority);
   `tools/tests/game/fps_ceiling.ps1` not yet run on LS315 with Byrd.
