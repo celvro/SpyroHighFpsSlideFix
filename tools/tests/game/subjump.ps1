@@ -16,6 +16,9 @@
     in percent of the 30 FPS apex. -Expect on (the fix deployed) passes within 2%. -Expect off (the fix switched
     off) passes a held jump that is more than 2% higher, which shows the take still exercises the bug.
 
+    -Video records each cap's jumps with OBS (tools\Record-Clip.ps1 -Start/-Stop; the clips go in the test's done
+    folder). Queue it -Exclusive -Main: OBS cannot tell game copies apart.
+
     Queue: .\tools\Request-GameTest.ps1 -Script tools\tests\game\subjump.ps1 -Level LS324 -Exclusive
            -Arguments @('-Character','Bentley','-Caps','30,60,144,320')
 #>
@@ -25,7 +28,9 @@ param(
     [string] $Only = '',
     [int] $Repeat = 1,
     [switch] $Regression,
-    [ValidateSet('on', 'off')] [string] $Expect = 'on'
+    [ValidateSet('on', 'off')] [string] $Expect = 'on',
+    [switch] $Video,
+    [string] $VideoLabel = ''
 )
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path
@@ -84,6 +89,7 @@ $rows = [System.Collections.Generic.List[object]]::new()
 foreach ($cap in ($Caps -split ',')) {
     Write-Host (Invoke-P "cap $cap")
     Start-Sleep -Milliseconds 500
+    if ($Video) { & (Join-Path $repo 'tools\Record-Clip.ps1') -Start -Out "subjump_${Character}_cap$cap.mp4" -Label "$Character held jump, cap $cap $VideoLabel" | Out-Host }
     foreach ($name in $Moves.Keys) {
         if ($Only -and ($Only -split ',') -notcontains $name) { continue }
         for ($i = 1; $i -le $Repeat; $i++) {
@@ -105,6 +111,7 @@ foreach ($cap in ($Caps -split ',')) {
             $rows.Add([pscustomobject]@{ move = $name; cap = [int]$cap; apex = $apex; fps = $run.Count / $dtSum })
         }
     }
+    if ($Video) { & (Join-Path $repo 'tools\Record-Clip.ps1') -Stop | Out-Host }
     $who = Invoke-Eval 'return pawn:GetClass():GetFName():ToString()'
     if ($who -notmatch $classPattern) { Write-Host "stopping: the pawn is now $who"; break }
 }
