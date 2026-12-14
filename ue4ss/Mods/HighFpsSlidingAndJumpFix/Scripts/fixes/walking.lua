@@ -15,6 +15,18 @@
 -- PathFollowingComponent is moving) and writes it back whenever the engine's value only differs
 -- by quantization. At low framerates the difference is negligible.
 --
+-- Braking like 30 FPS (FIX_BRAKING_30FPS)
+--
+-- The braking itself, rounding aside, depends on the framerate. ApplyVelocityBraking steps at most 1/33 s,
+-- so a 30 FPS frame brakes in two 1/60 s steps of v * (1 - friction / 60) - deceleration / 60, harsher than
+-- the near-continuous decay of a high framerate: from full speed Spyro stops in 8.9 units at 30 FPS and
+-- 14.3 at 320, Sheila in 10.3 and 16.5 (docs/findings/braking.md). So above 30 FPS, while braking without
+-- input, the velocity follows the 30 FPS frames: each 1/30 s step's velocity is the engine's braking over
+-- 1/30 s from the last, and the velocity written back is the one that the engine's own braking next frame
+-- turns into it (movement.unbrake). The frame that braking starts in, and each frame that crosses a step's
+-- end, went partly at the wrong step's speed; the next step is shortened by that extra distance. A
+-- collision (the engine's velocity off by more than rounding) or new input hands back to the engine.
+--
 -- Wall slide (FIX_WALL_SLIDE)
 --
 -- Sliding along a wall at high FPS, a frame's move is under a unit, and rounding it to the 1/32
@@ -48,6 +60,7 @@ local util = require("lib.util")
 
 local MIN_TICK_TIME = util.MIN_TICK_TIME
 local MOVE_WALKING = util.MOVE_WALKING
+local REFERENCE_DT = util.REFERENCE_DT
 local HIT_FUNCTION = "/CharacterCommon/BaseClasses/BP_Base_Playable.BP_Base_Playable_C:ReceiveHit"
 local MAX_WALL_HITS = 8     -- wall normals kept per frame
 local WALL_MAX_NZ = 0.7     -- steeper than this counts as a wall (walkable floors are nz >= ~0.71)
@@ -71,6 +84,9 @@ local steps = { normals = {}, count = 0, lowestZ = math.huge, walkableZ = 0.7 }
 -- false while there is nothing carried over (including after a move that ended at a standstill);
 -- standing still ready to move is tracked at zero.
 local tracked, tx, ty, tz = false, 0, 0, 0
+-- Braking like 30 FPS (FIX_BRAKING_30FPS): the velocity of the current 1/30 s braking step and the time
+-- left in it. `on` only while every frame since braking began followed the model.
+local b30 = { on = false, x = 0, y = 0, left = 0 }
 -- Written into by-value struct properties and out-params; reused for the same reason.
 local VELOCITY = { X = 0, Y = 0, Z = 0 }
 local REQUEST = { X = 0, Y = 0, Z = 0 }
@@ -264,6 +280,8 @@ function fix.update(ctx)
         -- Registered as both the pre and the post callback: this UE4SS build only calls one for Blueprints.
         lookup.registerBlueprintHook(walls, HIT_FUNCTION, onHitGuarded, onHitGuarded, "wall slide")
     end
+    local brakingOn = b30.on -- each path below that keeps the model on says so again
+    b30.on = false
     if ctx.mode ~= MOVE_WALKING then tracked = false return end
     local vel = ctx.vel
     local vx, vy, vz = vel.X, vel.Y, vel.Z
@@ -335,7 +353,48 @@ function fix.update(ctx)
         end
     end
 
-    if math.abs(vx - bx) <= tolerance and math.abs(vy - by) <= tolerance and math.abs(vz - bz) <= tolerance then
+    local quantized = math.abs(vx - bx) <= tolerance and math.abs(vy - by) <= tolerance and math.abs(vz - bz) <= tolerance
+
+    -- Braking above 30 FPS: move at the velocity a 30 FPS frame would have for this 1/30 s step, and write
+    -- back what the engine's own braking next frame turns into that velocity.
+    -- Only for frames the engine brakes in one step (1/33 s or shorter): unbrake inverts a single step.
+    -- Between 30 and 33 FPS the stop differs from 30 FPS by under half a unit; the engine keeps those.
+    if config.FIX_BRAKING_30FPS and quantized and braking and not request and wallCount == 0
+        and util.aboveReferenceFps(dt) and dt <= movement.MAX_BRAKING_STEP then
+        if not brakingOn then
+            -- Braking began this frame (from the carried velocity): the first 1/30 s step. This frame already
+            -- moved at the engine's barely braked velocity, so the step is cut short by the extra distance.
+            b30.x, b30.y = movement.brake(cmc, px, py, REFERENCE_DT)
+            b30.left = REFERENCE_DT
+            local first = math.sqrt(b30.x * b30.x + b30.y * b30.y)
+            if first > 0 then
+                b30.left = b30.left - (math.sqrt(bx * bx + by * by) / first - 1) * dt
+            end
+        end
+        b30.left = b30.left - dt
+        while b30.left <= 0 and (b30.x ~= 0 or b30.y ~= 0) do
+            -- The part of this frame past the step's end went at the old step's speed: the new step is cut
+            -- short by that extra distance, so the stop covers what 30 FPS frames do.
+            local over = -b30.left
+            local old = math.sqrt(b30.x * b30.x + b30.y * b30.y)
+            b30.x, b30.y = movement.brake(cmc, b30.x, b30.y, REFERENCE_DT)
+            b30.left = b30.left + REFERENCE_DT
+            local new = math.sqrt(b30.x * b30.x + b30.y * b30.y)
+            if new > 0 then b30.left = b30.left - (old - new) * over / new end
+        end
+        if b30.x == 0 and b30.y == 0 then
+            if vx ~= 0 or vy ~= 0 or vz ~= 0 then setVelocity(cmc, 0, 0, 0) end
+            track(0, 0, 0)
+            return
+        end
+        local wx, wy = movement.unbrake(cmc, b30.x, b30.y, dt)
+        setVelocity(cmc, wx, wy, 0)
+        track(wx, wy, 0)
+        b30.on = true
+        return
+    end
+
+    if quantized then
         if vx ~= bx or vy ~= by or vz ~= bz then
             setVelocity(cmc, bx, by, bz)
         end

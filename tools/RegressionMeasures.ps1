@@ -123,6 +123,27 @@ function Get-Jumps($tr) {
     $jumps
 }
 
+# Stops on the ground from at least `minTop` to a standstill: per stop, the braking distance (horizontal,
+# from the last frame at 99.5% of the stretch's top speed to the first frame at speed 0) and its time.
+# Measured from the game's own slowdown, so the three frames of input latency (0.1 s at 30 FPS) are left out.
+function Get-Stops($tr, [double] $minTop) {
+    $stops = @()
+    for ($i = 1; $i -lt $tr.t.Count; $i++) {
+        if ($tr.speed[$i] -ne 0 -or $tr.speed[$i - 1] -le 0 -or $tr.mode[$i] -ne 1) { continue }
+        $k = $i - 1; $peak = 0.0
+        while ($k -ge 0 -and $tr.speed[$k] -gt 0) { if ($tr.speed[$k] -gt $peak) { $peak = $tr.speed[$k] }; $k-- }
+        if ($peak -lt $minTop) { continue }
+        $top = $i - 1
+        while ($top -gt $k + 1 -and $tr.speed[$top] -lt 0.995 * $peak) { $top-- }
+        $grounded = $true
+        for ($j = $top; $j -le $i; $j++) { if ($tr.mode[$j] -ne 1) { $grounded = $false; break } }
+        if (-not $grounded) { continue }
+        $dx = $tr.x[$i] - $tr.x[$top]; $dy = $tr.y[$i] - $tr.y[$top]
+        $stops += [pscustomobject]@{ t = $tr.t[$top]; top = $peak; distance = [Math]::Sqrt($dx * $dx + $dy * $dy); time = $tr.t[$i] - $tr.t[$top] }
+    }
+    $stops
+}
+
 # Moves from a standstill (Compare-ReplayActors.ps1's definition): horizontal speed rising through 1 after
 # at least 0.1 s below it; the move ends at its first change of movement mode or after 2 s; t90 = time to
 # 90% of its top speed. Twitches (top under 20) are skipped.
@@ -189,6 +210,17 @@ function Invoke-Check($check, $ctx) {
             }
             if ($null -eq $min) { return New-CheckResult $null $check.min $null "no frames in $($check.from)-$($check.to) s" }
             return New-CheckResult (Format-Num $min '0') ">= $($check.min)" ($min -ge $check.min) "min at $(Format-Num $at) s"
+        }
+        # Braking distances against the 30 FPS run's, stop by stop in order (path-independent: how far each
+        # stop from at least minTop slides). Stops are paired by order before 'until'.
+        'spyroStops' {
+            $until = [double](Get-Prop $check 'until' 1e9); $minTop = [double](Get-Prop $check 'minTop' 150)
+            $rs = @(Get-Stops $ctx.ref $minTop | Where-Object { $_.t -le $until }); $us = @(Get-Stops $ctx.run $minTop | Where-Object { $_.t -le $until })
+            if ($rs.Count -eq 0) { return New-CheckResult $null $check.maxDiff $null 'no stop in the 30 FPS run' }
+            if ($us.Count -ne $rs.Count) { return New-CheckResult "$($us.Count) stops" "$($rs.Count) stops" $false 'stop count differs (the runs drifted?)' }
+            $worst = 0.0; $wi = 0
+            for ($i = 0; $i -lt $rs.Count; $i++) { $d = [Math]::Abs($us[$i].distance - $rs[$i].distance); if ($d -gt $worst) { $worst = $d; $wi = $i } }
+            return New-CheckResult (Format-Num $worst) "<= $($check.maxDiff)" ($worst -le $check.maxDiff) ("{0} stops; worst #{1}: {2} vs {3}" -f $rs.Count, ($wi + 1), (Format-Num $us[$wi].distance), (Format-Num $rs[$wi].distance))
         }
         # Jump rises against the 30 FPS run's, in order (path-independent: the height of each jump).
         'spyroJumps' {

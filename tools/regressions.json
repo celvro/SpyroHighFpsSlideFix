@@ -14,6 +14,17 @@
       ]
     },
     {
+      "name": "braking-30fps",
+      "fix": "walking.lua (FIX_BRAKING_30FPS)",
+      "doc": "docs/findings/braking.md",
+      "take": "LS102_20261116_223337",
+      "what": "the same walking take: its first stop from full speed (2.6 s) brakes over 8.93 units at 30 FPS",
+      "harness": { "until": 4.4, "max": 5, "why": "as the braking entry: every replay is deflected at 4.5 s" },
+      "checks": [
+        { "kind": "spyroStops", "until": 4.4, "minTop": 150, "maxDiff": 1, "why": "measured 2026-12-14 at 320: 8.98 with the fix against 8.93 at 30 FPS, 14.14 without it (the engine's braking at 1/320 s steps; braking.md)" }
+      ]
+    },
+    {
       "name": "jump-height",
       "fix": "jump.lua (no switch)",
       "doc": "docs/findings/jump-glide.md",
@@ -21,7 +32,7 @@
       "what": "gamepad take (21.3 s): analog walking, charges, three full-hold jumps by 14 s",
       "harness": { "until": 15, "max": 5, "why": "the checks use the jumps up to 14 s; a 30 FPS run parted by 8 units at 18.8 s on 2026-12-12" },
       "checks": [
-        { "kind": "spyroJumps", "until": 14, "maxRiseDiff": 1.0, "why": "full-hold jump rises +84.64 at 30, +84.68 fixed, +79.74 unfixed (jump-glide.md)" }
+        { "kind": "spyroJumps", "until": 11, "maxRiseDiff": 1.0, "why": "full-hold jump rises +84.64 at 30, +84.68 fixed, +79.74 unfixed (jump-glide.md: every full-hold GE_SpyroJumpNoGravity jump). Only jump 1 (10.27 s, full hold, +84.64) is checked since 2026-12-14: at 11.2 s, after it lands, the take lets go of the stick about a unit from a ledge edge, and a 320 run (20-29 units off the 30 FPS path by 10 s, the 30 FPS run ~40 to the side there) stops short of it or steps off by luck within a unit or two. With FIX_BRAKING_30FPS it stepped off and lost a jump (20261214_051618_332, 20261214_070323_432); with it off it did not (20261214_070323_942)" }
       ]
     },
     {
