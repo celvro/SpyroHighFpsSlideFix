@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
     Offline test of the game test coordinator's loop (tools\Coordinate-GameTests.ps1 -DryRun): slots in
-    parallel, exclusive requests (frozen batch mode: loading ahead, frozen, one let go at a time, stopping), old checkouts, results, timeouts, and Assert-GameFree per game folder.
+    parallel, exclusive requests (frozen batch mode: loading ahead, frozen, one let go at a time, stopping), old checkouts, results, timeouts, vsync per request and the player's settings guard, and Assert-GameFree per game folder.
 
 .DESCRIPTION
     Never touches the game: the coordinator runs with -DryRun, a queue in a temp SPYRO_GAMETEST_DIR and two
@@ -26,8 +26,10 @@ function Check([bool] $ok, [string] $what) {
 # The test script every request runs: records start/end and the environment the coordinator gave it.
 $script = Join-Path $tmp 'job.ps1'
 @'
-param([string] $Name, [int] $Sleep, [int] $Code, [string] $LogDir)
+param([string] $Name, [int] $Sleep, [int] $Code, [string] $LogDir, [string] $Touch)
 $start = Get-Date
+# -Touch: write the player's settings file, as a test must never do.
+if ($Touch) { [IO.File]::WriteAllText($Touch, ([IO.File]::ReadAllText($Touch) -replace 'bUseVSync=True', 'bUseVSync=False')) }
 Start-Sleep -Seconds $Sleep
 [IO.File]::WriteAllText((Join-Path $LogDir "$Name.txt"), ("{0}|{1}|{2}|{3}|{4}" -f $start.ToString('o'), (Get-Date).ToString('o'), $env:SPYRO_GAME_DIR, $env:SPYRO_GAMETEST_SLOT, $env:SPYRO_GAMETEST_ID))
 Write-Output "job $Name done"
@@ -37,12 +39,12 @@ exit $Code
 '$GameDir = $env:SPYRO_GAME_DIR' | Set-Content (Join-Path $tmp 'legacy\tools\Config.ps1') -Encoding ascii
 
 $n = 0
-function Add-Request([string] $name, [int] $sleep, [int] $code, [switch] $exclusive, [string] $checkout = $repo, [int] $timeout = 60, [switch] $highCap) {
+function Add-Request([string] $name, [int] $sleep, [int] $code, [switch] $exclusive, [string] $checkout = $repo, [int] $timeout = 60, [switch] $highCap, [string] $vsync, [string] $touch) {
     $script:n++
     $id = '{0:D3}_{1}' -f $script:n, $name
     [ordered]@{ id = $id; worker = $name; checkout = $checkout; script = $script
-        arguments = @('-Name', $name, '-Sleep', "$sleep", '-Code', "$code", '-LogDir', $log)
-        level = $null; timeout = $timeout; exclusive = [bool] $exclusive; highCap = [bool] $highCap; created = (Get-Date -Format o)
+        arguments = @('-Name', $name, '-Sleep', "$sleep", '-Code', "$code", '-LogDir', $log) + @(if ($touch) { '-Touch', $touch })
+        level = $null; timeout = $timeout; exclusive = [bool] $exclusive; highCap = [bool] $highCap; vsync = $(if ($vsync) { $vsync } else { $null }); created = (Get-Date -Format o)
     } | ConvertTo-Json | Set-Content (Join-Path "$gt\queue" "$id.json") -Encoding ascii
 }
 Add-Request 'p1' 5 0
@@ -170,6 +172,28 @@ Check ((Test-Path "$gt\queue\*_exD.json") -and -not (Get-Result 'exD') -and -not
 Check (([regex]::Matches($sl, 'froze the game in slot')).Count -eq ([regex]::Matches($sl, 'thawed the game in slot')).Count) 'stop: nothing left frozen'
 Check (-not (Test-Path "$gt\coordinator.json") -and @(Get-ChildItem "$gt\running" -ErrorAction SilentlyContinue).Count -eq 0) 'stop: heartbeat gone, running\ empty'
 Remove-Item "$gt\queue\*_exD.json", "$gt\stop" -ErrorAction SilentlyContinue
+
+# Vsync and the player's settings (fifth run): a request without a vsync field (an older checkout's) and one asking
+# for 'off' get vsync off, one asking for 'on' gets it on, all recorded; a test that writes the settings file fails
+# and the file is put back.
+# Each slot has its own settings file ({slot} in SPYRO_GAMETEST_USERSETTINGS), as each game does. wr4 writes main's,
+# run exclusive in main on its own (-PreloadMax 0).
+$iniText = "[/Script/Engine.GameUserSettings]`r`nbUseVSync=True`r`nFrameRateLimit=320.000000`r`n"
+foreach ($s in 'main', 'a', 'b') { [IO.File]::WriteAllText((Join-Path $tmp "GameUserSettings_$s.ini"), $iniText) }
+Add-Request 'vs1' 1 0
+Add-Request 'vs2' 1 0 -vsync on
+Add-Request 'vs3' 1 0 -vsync off
+$env:SPYRO_GAMETEST_USERSETTINGS = Join-Path $tmp 'GameUserSettings_{slot}.ini'
+try { $null = Invoke-Coordinator @('-Once') } finally { Remove-Item Env:\SPYRO_GAMETEST_USERSETTINGS }
+$v = @{}; foreach ($k in 'vs1', 'vs2', 'vs3') { $v[$k] = Get-Result $k }
+Check ($v.vs1.vsync -eq 'off' -and $v.vs3.vsync -eq 'off' -and $v.vs2.vsync -eq 'on') 'vsync: off unless the request asks for on, recorded in the result'
+Check (@($v.vs1, $v.vs2, $v.vs3 | Where-Object { $_.vsyncSet -eq 'dry run' -and $_.status -eq 'passed' -and -not $_.settingsChanged }).Count -eq 3) 'vsync: set before the script (dry run), settings untouched'
+Add-Request 'wr4' 1 0 -touch (Join-Path $tmp 'GameUserSettings_main.ini') -exclusive
+$env:SPYRO_GAMETEST_USERSETTINGS = Join-Path $tmp 'GameUserSettings_{slot}.ini'
+try { $null = Invoke-Coordinator @('-Once', '-PreloadMax', '0') } finally { Remove-Item Env:\SPYRO_GAMETEST_USERSETTINGS }
+$v.wr4 = Get-Result 'wr4'
+Check ($v.wr4.slot -eq 'main' -and $v.wr4.status -eq 'failed' -and $v.wr4.note -match 'GameUserSettings' -and "$($v.wr4.settingsChanged)" -match 'bUseVSync: True -> False') 'settings: a test that writes GameUserSettings.ini fails, the change is named'
+Check ([IO.File]::ReadAllText((Join-Path $tmp 'GameUserSettings_main.ini')) -eq $iniText) 'settings: the file is put back'
 
 # Assert-GameFree per game folder, against a heartbeat naming this very process (so it counts as alive).
 $hbScript = Join-Path $tmp 'assert.ps1'

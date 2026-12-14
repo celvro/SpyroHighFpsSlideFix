@@ -207,9 +207,10 @@ driver cap of 2026-11-19 was not in force this time (frames went past 3.125 ms i
     replay tool calls through a module table.
   - Profiling itself costs a little (two clock reads per bucket per frame), so these are upper bounds.
 - **PresentMon is unreliable here.** From the second window of a launch on, most windows wrote no CSV,
-  even with a retry. Windows where the game was not in front ("Composed: Flip") ran 20–40% slower than
-  "Hardware: Independent Flip" ones. Idle numbers below come from the few clean windows; replay numbers
-  do not depend on PresentMon.
+  even with a retry. Windows where the game was not in front ("Composed: Flip") seemed 20–40% slower than
+  "Hardware: Independent Flip" ones; that was PresentMon missing presents, not the game slowing down
+  (2026-12-13, "What limits the framerate" below). Idle numbers below come from the few clean windows;
+  replay numbers do not depend on PresentMon.
 - **Noise.** Other sessions were busy on the same machine (AssetDump scans and the like), and the same
   configuration varied by ±15 FPS between runs. Read the replay rows as ranges, not points.
 
@@ -276,12 +277,198 @@ Tests through the coordinator at cap 320 reached a median of 285 FPS over 90 run
 
 | Probe mode | fps reached | Other processes |
 |---|---|---|
-| `mode full` (the default, what most tests run in) | 222.5, 214.1 | 1.5�1.8% of the machine |
-| `mode replay actors=off` | 256.1, 259.5 | 1.7�1.9% |
+| `mode full` (the default, what most tests run in) | 222.5, 214.1 | 1.5–1.8% of the machine |
+| `mode replay actors=off` | 256.1, 259.5 | 1.7–1.9% |
 
 - **Background load is not it** when the run is exclusive: everything else together used under 2% of the 20 cores.
 - **The probe's full mode costs ~40 FPS here** (~0.7 ms a frame). Most sessions' tests never switch it, which is the largest fixable cause.
 - **The rest is the game itself plus the fix mod**: Zephyr reaches 267 with both mods off, and LS305 is in the same range, so 320 is out of reach on this CPU in the heavier levels. The game and render threads each take ~3 ms a frame (`docs/native-port.md`).
-- **Copies working beside a run** cost far more (153�157 against 243�247, `docs/multicopy.md`); frozen copies remove that.
+- **Copies working beside a run** cost far more (153–157 against 243–247, `docs/multicopy.md`); frozen copies remove that.
 
 So a high-cap test should run in `mode replay` (and `actors=off` unless it needs the actor trace), and judge against the level's own ceiling rather than a flat 320.
+
+## What limits the framerate, measured in the game (2026-12-13)
+
+The question behind this section: why don't our tests reach 320 FPS? The user expects this CPU to reach 320 everywhere, and has seen 500–600 FPS in uncapped runs of their own. The candidates were Windows (throttling, hybrid cores, focus), the way the window is shown, overlays, engine config caps, neighbours, and the levels themselves.
+
+**Answer: two limits, depending on the level.**
+
+- **The frame**: 280–310 FPS. Consecutive 5 s windows vary ±5%. The median frame is 3.2–3.6 ms, and 5% of frames take over 5.1 ms.
+- **The threads**: the game thread is 88–99% busy; the render thread takes 1.4–3.0 ms a frame; the GPU is busy ~1 ms.
+- **The game thread's time**:
+  - 2.0–2.3 ms is the game's own code.
+  - 0.45–0.5 ms is Windows: mostly `SetEvent` waking other threads, `QueryPerformanceCounter` and the heap.
+  - 0.24–0.27 ms is UE4SS (the fix mod plus the probe's command channel), and 0.15 ms PhysX.
+  - 14–16% of its samples are waits: for the render thread, and UE4's frame-rate wait.
+- **Every Spyro 1 level presents at 301–320 FPS standing with vsync on**: held by vsync, not by its work. The cost barely depends on how many actors are loaded (719 to 2871). The other games, measured with vsync off, are in "Per level" below.
+- **Nothing reached 500–600 FPS.** The fastest window measured, Stone Hill standing with vsync off, reached 401 FPS with the game thread busy ~2.4 ms a frame. 500–600 would need a frame under 2 ms.
+
+- **Windows' throttling, focus, priority and core choice change nothing.** The game thread already runs on a P-core at 4.79 GHz.
+- **NVIDIA Instant Replay was recording the game the whole time.** It cost ~4%. It is now off.
+- **A covered or hidden game window runs as fast as an uncovered one.** PresentMon just miscounts it: in "Composed: Flip" it misses half or more of the presents.
+- **Graphics barely matter.** The copies' low graphics gain 7%; 1920x1080 gains nothing; the GPU is busy ~1 ms a frame.
+- **No frame cap from the settings is in force at `cap 0`.** Each of these was switched live, and none moved the framerate past the ±5% noise:
+  - the player's `FrameRateLimit` (320), and vsync in a heavy level (see the next bullet for light ones);
+  - the engine's `FixedFrameRate`;
+  - frame-rate smoothing, which the pak turns on.
+- **The Steam overlay waits for vblank on the render thread while `r.VSync` is 1.** It spends 9–16% of that thread's time there.
+- **The CPU sampler's "os ~1.1 ms" on the game thread was mostly waiting** (`cpu_profile.ps1` counts waits as busy). Real Windows work is ~0.5 ms.
+- **Exclusive tests may now run in a game copy.** Since the coordinator's frozen batch mode, an `-Exclusive` request can land in a copy, with low graphics and composed presents. A framerate measurement meant for the main game should pass `-Main` (new in `Request-GameTest.ps1`).
+
+### Method
+
+- `tools/tests/game/fps_limits.ps1`, queued `-Exclusive -Level LS305`.
+  - Spyro stands where Seashell Shore puts him. The probe is in `mode off` (command channel only), `cap 0`, and the fix mod is on.
+  - Each step changes one thing, waits 2.5 s, then measures 6 s.
+- **FPS is the game's own**: the probe's frame counter (`ping`, one count per engine tick) over the window.
+  - In these first runs the frames were counted over a slightly longer span than the window's time, so the game FPS in the next three tables reads ~3% high. The gap to PresentMon in Independent Flip is that: 325 against 315, for example. Comparisons within a table hold.
+  - The scripts now time the count from ping to ping.
+- **Thread CPU** comes from the process's thread times, split into user and kernel. The game thread is the first thread; the render thread is the busiest of the others.
+- **PresentMon** (one capture per test, split by QPC time) gives CPUBusy, GPUBusy and the present mode.
+- **nvidia-smi** gives the GPU's clock, P-state and encoder sessions.
+- Output: `build\fpslimits\<stamp>\summary.txt` and `steps.json`.
+
+The machine:
+
+- i7-12700K: logical CPUs 0–15 are P-core threads, 16–19 are E-cores.
+- RTX 5080 and a 320 Hz 1920x1080 monitor, Windows 11 24H2.
+- Power plan "Bitsum Highest Performance" (minimum and maximum processor state 100%), timer resolution 1 ms, no Process Lasso.
+- `Win32PrioritySeparation` is 0x18 (long fixed quanta, no foreground boost). That is the user's setting and was left alone; with focus making no difference, it doesn't matter here.
+
+### Windows: throttling, hybrid cores, focus (none matters)
+
+Steps are cumulative, in this order. NVIDIA Instant Replay was still recording during this test.
+
+| Step | game FPS | game thread ms a frame (kernel) | render thread ms |
+|---|---|---|---|
+| bg: window not in front | 296 | 3.32 (0.46) | 2.73 |
+| fg: in front, focused | 297 | 3.32 (0.69) | 2.65 |
+| bg2 / fg2: the same again | 307 / 308 | 3.23 / 3.15 | 2.81 / 2.86 |
+| nothrottle: EcoQoS opted out (execution speed and timer resolution) | 300 | 3.28 (0.74) | 2.81 |
+| high: priority class High | 296 | 3.33 | 2.72 |
+| pcores: affinity to the P-cores only | 297 | 3.28 | 2.60 |
+| fg-all: all three, in front | 301 | 3.26 | 2.94 |
+| fg-low: the copies' low graphics, applied live | 322 | 3.00 | 2.04 |
+| fg-1080: own graphics, borderless 1920x1080 | 295 | 3.21 | 2.75 |
+
+- **The game thread already runs on P-cores at 4.79 GHz** (turbo). The E-cores were ~0.1 core busy in every step.
+- **Low graphics gain 7%**: the render thread drops 0.9 ms and the game thread 0.26 ms.
+- **1920x1080 gains nothing.** The GPU is busy 1.85 ms instead of 1.0, and the framerate stays the same. The GPU is never the limit.
+
+### Overlays: NVIDIA Instant Replay was recording the game
+
+nvidia-smi showed an NVENC session the whole time. It belonged to nvcontainer: the NVIDIA App overlay's Instant Replay, recording at 640x480, 60 fps, H.264. The test switched it with its hotkey (Alt+Shift+F10) within one launch:
+
+| Instant Replay | off | on | off | on | off |
+|---|---|---|---|---|---|
+| game FPS | 322 | 310 | 326 | 314 | 290 |
+| render thread ms a frame | 1.65 | 1.91 | 1.49 | 1.99 | 2.33 |
+
+- **It costs ~4%**, mostly 0.3–0.5 ms on the render thread. The last window is low with it off, most likely the overlay's own notification.
+- It is now off, at the user's request.
+- Windows Game Bar's background recording was already off (`HistoricalCaptureEnabled` 0).
+- `Measure-FrameTime.ps1` now warns while an NVENC session runs.
+
+### How the window is shown: the game keeps its pace, PresentMon miscounts
+
+Instant Replay off. Steps in order:
+
+| Step | game FPS | PresentMon FPS | present mode |
+|---|---|---|---|
+| front | 325 | 315 | Hardware: Independent Flip |
+| covered: a topmost window over it | 317 | 151 | Composed: Flip |
+| half covered | 300 | 291 | Independent Flip |
+| front | 295 | 286 | Independent Flip |
+| desktop: another virtual desktop shown | 296 | 111 | Composed: Flip |
+| the game window topmost, a normal window over it | 320 | 311 | Independent Flip |
+| the game window a topmost tool window, other desktop shown | 309 | 136 | Composed: Flip |
+| covered, plus throttling off, High priority, P-cores | 314–318 | 155–157 | Composed: Flip |
+| front | 319 | 309 | Independent Flip |
+
+- **In "Composed: Flip" PresentMon 2.2 writes a row for only a third to a half of the presents.** Covered, it wrote 963 rows for 1930 game frames; on another desktop, 568 for 1800. Each row's FrameTime spans the frames it missed, so its FPS comes out far too low. The game's own frame count moves by 3% at most, within noise.
+  - So the 2026-12-12 note above, that composed windows "ran 20–40% slower", was this artefact.
+- **The game copies are counted correctly.** They present as "Composed: Copy with GPU GDI", and PresentMon came within 3–11% of the replay's own fps in all 28 ini-tweak runs (`docs/ini-tweaks.md`). The difference is the capture window.
+- **What keeps the window in Independent Flip**:
+  - Making it topmost keeps it there under other windows.
+  - A tool window does not keep it shown on other virtual desktops: DWM still cloaks it.
+  - DWM refuses `DWMWA_CLOAK` on another process's window.
+- **Tooling fixed**:
+  - `Measure-FrameTime.ps1` prints the game's own frames (probe `ping`) beside PresentMon's, and flags a composed capture.
+  - `level_fps.ps1` takes its FPS from the probe.
+
+### Engine and driver caps: none in force at `cap 0`, except vsync
+
+- **Pak config** (`chunk0\Falcon\Config`):
+  - `DefaultEngine.ini`: `bUseFixedFrameRate=True`, `FixedFrameRate=30`, `bSmoothFrameRate=False`.
+  - `ConsoleVariables.ini`: `t.MaxFPS=30`.
+- **The user's `GameUserSettings.ini`**: `bUseVSync=True`, `FrameRateLimit=320`.
+- **None of these caps a test.** The probe's `cap 0` sets `t.MaxFPS 0`, and the game then runs past 320: 325 standing here, 348 in Zephyr on 2026-12-12. (`console get` can't read cvars in 4.19, which has no Kismet getter for them.)
+- **The 2026-11-19 "driver cap" at 3.125 ms was the player's vsync**: with `r.VSync 1` a light level can't present more than once per 320 Hz refresh. `r.VSync 0` at runtime lifts it; the driver's own settings (global vsync On, G-SYNC on, no Max Frame Rate) don't cap a game that presents with tearing allowed.
+
+### Where the game thread's time goes
+
+`tools/tests/game/os_time.ps1` (exclusive, LS305 standing, probe `mode off`, cap 0) samples the three busiest threads with `tools/CpuSampler.cs`.
+
+- **Splitting waits from work.** A sample whose innermost frame is a Windows wait counts as waiting: `NtWaitFor*`, `NtDelayExecution`, the vblank wait. The rest are scaled to the thread's measured CPU per frame.
+- **Naming the Windows frames.** `CpuSampler.Resolve` names them by their export, since no PDBs are fetched. Each is listed with the API the thread called and the first frame outside Windows and the driver: who asked.
+- **Its cost.** The sampler slows the game while it runs (~230–250 FPS), so read the shares, not the absolute numbers.
+- Output: `build\ostime\<stamp>\summary.txt`.
+
+Game thread, two runs: 311.6 FPS with the thread 88% busy, and 299.8 FPS with it 98.5% busy.
+
+| Running samples | ms a frame |
+|---|---|
+| the game's code (`Spyro-Win64-Shipping.exe`) | 2.00 / 2.34 |
+| Windows | 0.45 / 0.51 |
+| UE4SS (fix mod; the probe's command channel) | 0.24 / 0.27 |
+| PhysX, APEX, Steam | 0.13 / 0.16 |
+
+- **Windows, by the API the game called**:
+  - `SetEvent` 0.10 ms, from two call sites in the exe: waking task-graph and render threads.
+  - `QueryPerformanceCounter` 0.04–0.09 ms, and `SleepEx` 0.04–0.06 ms. Both come from the frame-rate wait below.
+  - Heap and critical sections ~0.05 ms each, half of it from UE4SS.
+  - `GetCursorPos` 0.007 ms. There is no message-pump or input-polling cost to speak of.
+- **Waiting: 14–16% of its samples.**
+  - `SleepEx(0)`/`SwitchToThread` spins: 13%.
+  - `WaitForSingleObject`: 1–2%.
+
+Render thread (a different thread id per launch):
+
+- **It runs 1.4–3.0 ms a frame.** The game's render code takes 0.7–1.9 ms; `d3d11.dll` and the NVIDIA driver (`nvwgf2umx.dll`) take 0.26–0.77 ms.
+- **It waits 40–59% of the time** for the game thread (`WaitForSingleObject`).
+- **9–16% of its samples are in `NtGdiDdDDIWaitForVerticalBlankEvent`, called by `dxgi.dll` from `gameoverlayrenderer64.dll`**: the Steam overlay's Present hook waiting for vblank.
+  - It only happens while `r.VSync` is 1. The player's `bUseVSync=True` sets that, and the coordinator's launches keep it.
+  - `r.VSync 0` live removes the wait, but the framerate stays the same (299.8 → 299.2, and 313.6 → 313.6 back and forth). The render thread is not the bottleneck.
+- **A third busy thread** is the NVIDIA driver's own worker: ~1.3 ms a frame, 70% waiting.
+
+#### The frame-rate wait at `cap 0`: frame-rate smoothing, and it costs nothing measurable
+
+The game thread's `SleepEx(0)` spin comes from exe RVA 0x17122e4–0x1712312, which is `UEngine::UpdateTimeAndHandleMaxTickRate`. Read with `dumpbin` from the decrypted exe (`build\exe\decrypted.exe`, same build as the install):
+
+- **The wait**: `WaitTime = max(1/MaxTickRate - DeltaTime, 0)`, then `SleepNoStats(0)` until it has passed.
+- **`MaxTickRate`** is the engine's virtual `GetMaxTickRate` (vtable +0x270 → `UGameEngine::GetMaxTickRate`, RVA 0x1385B90). It is `FixedFrameRate` (engine +0x754) instead when bit 6 of the dword at engine +0x750 (`bUseFixedFrameRate`) is set.
+- **`UEngine::GetMaxTickRate`** (0x141700450):
+  - If `t.MaxFPS` is above 0, it returns `t.MaxFPS`.
+  - Otherwise, with `bSmoothFrameRate` (bit 5), it returns `1/RunningAverageDeltaTime` (+0xBF0), clamped to `SmoothedFrameRateRange` (+0x758).
+- **What the game runs with** (read from memory, flags 0x27):
+  - Smoothing on and the fixed rate off (`FixedFrameRate` 60), with both range bounds open. That is the pak's `Config/Windows/WindowsEngine.ini` (`bSmoothFrameRate=True`, `bUseFixedFrameRate=False`), which overrides `DefaultEngine.ini`.
+  - So at `cap 0` every frame is held to the running average of the recent ones, and at any cap above 0 smoothing is bypassed.
+
+`tools/tests/game/frame_limit.ps1 -Main` (LS305 standing, game window topmost so PresentMon sees direct flips) switched each candidate live:
+
+| Step | game FPS | median / p95 frame ms | game thread ms a frame |
+|---|---|---|---|
+| `t.MaxFPS 0` (smoothing on) | 294.2 | 3.30 / 5.47 | 3.37 |
+| smoothing off (bit 5 cleared in memory) | 308.6 | 3.28 / 4.03 | 3.24 |
+| smoothing on | 298.3 | 3.26 / 5.23 | 3.28 |
+| smoothing off | 271.6 | 3.50 / 5.46 | 3.56 |
+| smoothing on | 272.6 | 3.52 / 5.28 | 3.58 |
+| `t.MaxFPS 1000` | 266.5 | 3.60 / 5.47 | 3.54 |
+| `t.MaxFPS 320` | 297.9 | 3.22 / 5.14 | 3.31 |
+
+- **Smoothing makes no difference beyond the drift between windows.** An earlier run had also switched the player's `FrameRateLimit` (0 and 320, applied without saving), vsync and `bUseFixedFrameRate`: 278–309 FPS, the same noise.
+- **The game's frame really is ~3.2–3.6 ms here.** `GameUserSettings.ini` was checked byte for byte after each run: unchanged.
+
+### Per level
+
+LEVEL_RANKING

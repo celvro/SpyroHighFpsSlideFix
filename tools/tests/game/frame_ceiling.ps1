@@ -15,8 +15,9 @@
          deployed config), with the cmd lines that mark which phase each window belongs to.
 
     PresentMon misses some windows here (no CSV); a miss is retried once and never ends the run. Note each
-    window's present mode: "Composed: Flip" (the game window not in front) runs slower than "Hardware:
-    Independent Flip". docs/findings/frame-rate-ceiling.md, 2026-12-12.
+    window's present mode: in "Composed: Flip" (the game window covered, or its virtual desktop not shown)
+    PresentMon misses half or more of the presents, so its FPS is far too low although the game runs as fast;
+    Measure-FrameTime.ps1 prints the game's own frames beside it. docs/findings/frame-rate-ceiling.md, 2026-12-13.
 #>
 param(
     [string] $Take = 'LS213_20261119_151147', # Zephyr, 39 s

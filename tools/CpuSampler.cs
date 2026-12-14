@@ -28,6 +28,8 @@ public static class CpuSampler
     [DllImport("dbghelp.dll")] static extern bool StackWalk64(uint machine, IntPtr process, IntPtr thread, IntPtr frame,
         IntPtr context, IntPtr readMemory, IntPtr functionTableAccess, IntPtr getModuleBase, IntPtr translateAddress);
 
+    [DllImport("dbghelp.dll")] static extern bool SymFromAddr(IntPtr process, ulong address, out ulong displacement, IntPtr symbol);
+
     const uint PROCESS_ALL_READ = 0x0400 | 0x0010;        // QUERY_INFORMATION | VM_READ
     const uint THREAD_ACCESS = 0x0002 | 0x0008 | 0x0040;  // SUSPEND_RESUME | GET_CONTEXT | QUERY_INFORMATION
     const int CONTEXT_SIZE = 1232;
@@ -124,5 +126,34 @@ public static class CpuSampler
         }
         WalkMicros = walks > 0 ? held / walks : 0;
         return result;
+    }
+
+    // Names addresses in the running process: "symbol+0xoffset", or null. Without PDBs (none are downloaded) dbghelp
+    // falls back to each module's exports, so a Windows DLL's address names the exported function at or before it:
+    // right for the Nt*/user32 entry points a thread calls, approximate inside them.
+    public static string[] Resolve(int pid, ulong[] addrs)
+    {
+        var names = new string[addrs.Length];
+        IntPtr process = OpenProcess(PROCESS_ALL_READ, false, pid);
+        if (process == IntPtr.Zero) throw new Exception("OpenProcess failed: " + Marshal.GetLastWin32Error());
+        SymSetOptions(0x2 /* UNDNAME */ | 0x4 /* DEFERRED_LOADS */ | 0x200 /* FAIL_CRITICAL_ERRORS */);
+        if (!SymInitialize(process, System.IO.Path.GetTempPath(), true)) { CloseHandle(process); throw new Exception("SymInitialize failed"); }
+        const int SIZE = 88, MAXNAME = 500;   // sizeof(SYMBOL_INFO) on x64; Name at 84, NameLen at 76, MaxNameLen at 80
+        IntPtr sym = Marshal.AllocHGlobal(SIZE + MAXNAME + 8);
+        try
+        {
+            for (int i = 0; i < addrs.Length; i++)
+            {
+                for (int b = 0; b < SIZE; b += 4) Marshal.WriteInt32(sym, b, 0);
+                Marshal.WriteInt32(sym, 0, SIZE);
+                Marshal.WriteInt32(sym, 80, MAXNAME);
+                ulong disp;
+                if (!SymFromAddr(process, addrs[i], out disp, sym)) continue;
+                int len = Math.Min(Marshal.ReadInt32(sym, 76), MAXNAME);
+                names[i] = Marshal.PtrToStringAnsi(new IntPtr(sym.ToInt64() + 84), len) + "+0x" + disp.ToString("x");
+            }
+        }
+        finally { Marshal.FreeHGlobal(sym); SymCleanup(process); CloseHandle(process); }
+        return names;
     }
 }
