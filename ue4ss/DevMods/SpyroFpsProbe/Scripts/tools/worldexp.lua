@@ -211,13 +211,24 @@ function exp.props(x, y, z, r)
                 local lvl = c:GetFullName():match("Maps/([%w_]+)%.") or "?"
                 local state = "?"
                 pcall(function() state = c.FalconLevelActorStateMachine.CurrentState:GetFName():ToString() end)
-                local mesh, root = c.tempmesh_base, c.SceneRoot
-                return string.format("%s [%s] actor=%s root=%s mesh=%s scale=%s phys=%s state=%s",
-                    c:GetFName():ToString(), lvl, v3(l), v3(root:K2_GetComponentLocation()),
-                    v3(mesh:K2_GetComponentLocation()), v3(mesh:K2_GetComponentScale()),
-                    tostring(root:IsSimulatingPhysics()), state)
+                -- Positions relative to the centre (the vase's placement when found from the whirlwind), so
+                -- runs with a different world origin compare directly.
+                local function rel(v) return v and { X = v.X - x, Y = v.Y - y, Z = v.Z - z } end
+                local function comp(name, f)
+                    local o = c[name]
+                    if not valid(o) then return "none" end
+                    local okc, v = pcall(f, o)
+                    return okc and v3(v) or "?"
+                end
+                return string.format("%s [%s] actor=%s root=%s mesh=%s destructible=%s meshScale=%s actorScale=%s state=%s",
+                    c:GetFName():ToString(), lvl, v3(rel(l)),
+                    comp("SceneRoot", function(o) return rel(o:K2_GetComponentLocation()) end),
+                    comp("tempmesh_base", function(o) return rel(o:K2_GetComponentLocation()) end),
+                    comp("Destructible", function(o) return rel(o:K2_GetComponentLocation()) end),
+                    comp("tempmesh_base", function(o) return o:K2_GetComponentScale() end),
+                    v3(c:GetActorScale3D()), state)
             end)
-            if not ok then parts[#parts + 1] = "chest error: " .. tostring(line)
+            if not ok then parts[#parts + 1] = "chest error: " .. tostring(line):match("^[^\n]*")
             elseif line then parts[#parts + 1] = line end
         end
     end
