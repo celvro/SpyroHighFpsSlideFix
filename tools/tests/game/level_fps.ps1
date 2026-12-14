@@ -62,6 +62,13 @@ function Get-ThreadTimes {
     foreach ($t in $game.Threads) { try { $h[$t.Id] = $t.TotalProcessorTime.TotalMilliseconds } catch { } }
     $h
 }
+# Other processes' CPU (% of the machine): a trace decode beside the run read 12-24% low on Spyro 1 (2026-12-13).
+function Get-CpuTimes { $h = @{}; foreach ($p in Get-Process) { if ($p.CPU) { $h[$p.Id] = @{ n = $p.ProcessName; c = $p.CPU } } }; $h }
+function Format-Others($before, [double] $secs) {
+    $now = Get-CpuTimes; $cores = [Environment]::ProcessorCount
+    $use = foreach ($id in $now.Keys) { if ($id -eq $game.Id -or -not $before.ContainsKey($id)) { continue }; [pscustomobject]@{ n = $now[$id].n; pct = 100 * ($now[$id].c - $before[$id].c) / $secs / $cores } }
+    [pscustomobject]@{ pct = ($use | Measure-Object pct -Sum).Sum; text = '{0:N1}% (top: {1})' -f ($use | Measure-Object pct -Sum).Sum, (($use | Sort-Object pct -Descending | Select-Object -First 3 | ForEach-Object { '{0} {1:N1}' -f $_.n, $_.pct }) -join ', ') }
+}
 $countLua = '(function() local function n(c) local t = FindAllOf(c); return t and #t or 0 end; return n("Actor"), n("SkeletalMeshComponent"), n("ParticleSystemComponent") end)()'
 
 $csv = Join-Path $outDir "${stamp}_presentmon.csv"
@@ -94,9 +101,9 @@ try {
         $null = Probe 'cap 0'
         $null = Probe "console r.VSync $VSync"   # the player's vsync (on) holds a level at the 320 Hz refresh: the Steam overlay waits for vblank in Present
         Start-Sleep -Milliseconds ([int]($Settle * 1000))
-        $a = Get-ThreadTimes; $q0 = Get-QpcMs; $f0 = Get-Frame; $p0 = Get-QpcMs
+        $o0 = Get-CpuTimes; $a = Get-ThreadTimes; $q0 = Get-QpcMs; $f0 = Get-Frame; $p0 = Get-QpcMs
         Start-Sleep -Seconds $Seconds
-        $f1 = Get-Frame; $p1 = Get-QpcMs; $q1 = Get-QpcMs; $b = Get-ThreadTimes
+        $f1 = Get-Frame; $p1 = Get-QpcMs; $q1 = Get-QpcMs; $b = Get-ThreadTimes; $others = Format-Others $o0 (($q1 - $q0) / 1000)
         $counts = Probe "eval $countLua"
         # Still settled at the end of the window (a cutscene, text box or fall that started inside it shows here).
         $null = Probe 'mode full'
@@ -107,9 +114,9 @@ try {
         $d = foreach ($id in $b.Keys) { if ($a.ContainsKey($id)) { [pscustomobject]@{ Id = $id; Ms = $b[$id] - $a[$id] } } }
         $gt = ($d | Where-Object Id -eq $mainThread).Ms
         $rt = ($d | Where-Object Id -ne $mainThread | Sort-Object Ms -Descending | Select-Object -First 1).Ms
-        $marks += [pscustomobject]@{ level = $level; q0 = $q0; q1 = $q1; frames = $(if ($null -ne $f0 -and $null -ne $f1) { $f1 - $f0 }); p0 = $p0; p1 = $p1; gtMs = $gt; rtMs = $rt; counts = ($counts.Text -replace '\s', ''); shown = ('cloaked {0} topmost {1}' -f [GameWindow]::Cloaked($hwnd), [GameWindow]::IsTopmost($hwnd)); secs = ((Get-Date) - $t0).TotalSeconds; note = $note; settled = ($st.Text -replace '^.*?(settled in .*)$', '$1') }
+        $marks += [pscustomobject]@{ level = $level; q0 = $q0; q1 = $q1; frames = $(if ($null -ne $f0 -and $null -ne $f1) { $f1 - $f0 }); p0 = $p0; p1 = $p1; gtMs = $gt; rtMs = $rt; counts = ($counts.Text -replace '\s', ''); shown = ('cloaked {0} topmost {1}' -f [GameWindow]::Cloaked($hwnd), [GameWindow]::IsTopmost($hwnd)); secs = ((Get-Date) - $t0).TotalSeconds; note = $note; others = $others.pct; othersText = $others.text; settled = ($st.Text -replace '^.*?(settled in .*)$', '$1') }
         $longest = [math]::Max($longest, $marks[-1].secs + 5)
-        Write-Output ("[{0:HH:mm:ss}] {1} measured ({2:N0} s: travel {3:N0} s, {4}){5}" -f (Get-Date), $level, $marks[-1].secs, $tTravel, $marks[-1].settled, $(if ($note) { " - $note" }))
+        Write-Output ("[{0:HH:mm:ss}] {1} measured ({2:N0} s: travel {3:N0} s, {4}); others {5}{6}" -f (Get-Date), $level, $marks[-1].secs, $tTravel, $marks[-1].settled, $others.text, $(if ($note) { " - $note" }))
     }
 } finally {
     if (-not $NoTopmost) { $null = [GameWindow]::SetTopmost($hwnd, $wasTopmost) }
@@ -135,15 +142,15 @@ $out = foreach ($m in $marks) {
         cpuBusy = $(if ($w.Count) { [math]::Round((Avg 'CPUBusy'), 2) }); gpuBusy = $(if ($w.Count) { [math]::Round((Avg 'GPUBusy'), 2) }); cpuWait = $(if ($w.Count) { [math]::Round((Avg 'CPUWait'), 2) }); vsync = $VSync; pmFps = $(if ($pmFps) { [math]::Round($pmFps, 1) })
         actors = $c[0]; skelMeshes = $(if ($c.Count -gt 1) { $c[1] }); particles = $(if ($c.Count -gt 2) { $c[2] })
         present = (($w | Group-Object PresentMode | Sort-Object Count -Descending | Select-Object -First 1).Name); shown = $m.shown
-        note = $m.note; fixMod = $fixState; gameStarted = $game.StartTime.ToString('s'); time = (Get-Date).ToString('s')
+        note = $m.note; othersCpu = [math]::Round($m.others, 1); fixMod = $fixState; gameStarted = $game.StartTime.ToString('s'); time = (Get-Date).ToString('s')
     }
 }
 foreach ($o in $out) { Add-Content -LiteralPath (Join-Path $outDir 'results.jsonl') -Value ($o | ConvertTo-Json -Compress) -Encoding utf8 }
 Write-Output ''
-Write-Output '| level | FPS | PresentMon FPS | game thread ms | render thread ms | CPUBusy | CPUWait | GPUBusy | actors | skeletal meshes | particle systems | present mode | note |'
-Write-Output '|---|---|---|---|---|---|---|---|---|---|---|---|---|'
+Write-Output '| level | FPS | PresentMon FPS | game thread ms | render thread ms | CPUBusy | CPUWait | GPUBusy | actors | skeletal meshes | particle systems | present mode | others' CPU % | note |'
+Write-Output '|---|---|---|---|---|---|---|---|---|---|---|---|---|---|'
 foreach ($o in ($out | Sort-Object fps)) {
-    Write-Output ('| {0} | {1} | {10} | {2} | {3} | {4} | {11} | {5} | {6} | {7} | {8} | {9} | {12} |' -f $o.level, $o.fps, $o.gtMs, $o.rtMs, $o.cpuBusy, $o.gpuBusy, $o.actors, $o.skelMeshes, $o.particles, $o.present, $o.pmFps, $o.cpuWait, $o.note)
+    Write-Output ('| {0} | {1} | {10} | {2} | {3} | {4} | {11} | {5} | {6} | {7} | {8} | {9} | {13} | {12} |' -f $o.level, $o.fps, $o.gtMs, $o.rtMs, $o.cpuBusy, $o.gpuBusy, $o.actors, $o.skelMeshes, $o.particles, $o.present, $o.pmFps, $o.cpuWait, $o.note, $o.othersCpu)
 }
 Write-Output "PresentMon CSV: $csv"
 exit $(if ($bad) { 1 } else { 0 })
