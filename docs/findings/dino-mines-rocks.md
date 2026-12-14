@@ -52,6 +52,6 @@ registers when LS332 loads.
 box is walked into and a rock touching Spyro resets the tunnel): `tickwatch` per cap, `activePerSec` within
 x1.1 of the 30 FPS run, harness 390 +-5%. Fix on PASS, off FAIL (above).
 
-CLIPS_ROCK
+Video: not usable yet. Two automated rounds (2026-12-13; `tools/tests/game/video_probe.ps1`, requests `20261213_083611_*` and `20261213_191653_738`/`_926` in `build/gametest/done/`) recorded clips. Neither framed the falling rocks: the first used the player camera, and the second used a CameraActor spawned beside the rock row, which showed only the cliff wall. The fix-off copy had its level at another world offset, so its view was somewhere else entirely. The numbers above come from `tickwatch` and do not depend on the clips. **Clip still to do: a hand recording** at 30 and 320, standing by the tunnel rocks while they fall.
 
 **Status**: fixed, verified.
