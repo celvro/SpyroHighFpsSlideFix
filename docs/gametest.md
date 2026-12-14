@@ -5,6 +5,7 @@ Sessions working in their own worktrees share one game. Deploying (`Install-UE4S
 ## For a worker session
 
 1. Write the in-game check as a `.ps1` in your checkout (for example under `tools\tests\game\`). It runs with the working directory at your checkout's root, after the game was restarted with **your checkout's** fix mod and probe deployed and Spyro back in a level. It may call `tools\Invoke-Probe.ps1` freely (`travel`, `cap`, `replay`, `eval` ...). Print what you measured; exit 0 for pass, non-zero for fail.
+   **A C++ UE4SS mod of ours** (a `Spyro*` folder with `dlls\`) loads only in tests from a checkout whose `Install-UE4SS.ps1` names it: after each deploy the coordinator disables every other one (`Disable-ForeignCppMods` in `tools\GameTest.ps1`, self-test `tools\tests\Test-CppModGuard.ps1`). Before 2026-12-14 one branch's DLL stayed enabled in its slot for every later test there. So a branch that adds one must deploy it from its own `Install-UE4SS.ps1` (enabled with `-Probe` when built, disabled otherwise).
 2. Queue it and wait:
 
    ```powershell

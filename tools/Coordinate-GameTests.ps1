@@ -145,7 +145,10 @@ function Restart-WithCheckout([string] $checkout, [string] $level) {
         $file = Join-Path $GameDir 'Falcon\Binaries\Win64\ue4ss\Mods\SpyroFpsProbe\resume.txt'
         $note = "; [IO.File]::WriteAllText('$file', '$level $([int]$Matches[1] - 1) 0' + [char]13 + [char]10, [Text.UTF8Encoding]::new(`$false))"
     }
-    $whileClosed = [scriptblock]::Create("& '$install' -ModsOnly -Probe$note")
+    # Then main's guard: a C++ mod of ours that this checkout's deploy does not know about is disabled
+    # (Disable-ForeignCppMods in GameTest.ps1).
+    $guard = "; foreach (`$n in @(Disable-ForeignCppMods '$GameDir' '$install')) { Write-Host `"Disabled C++ mod `$n (the test's checkout does not deploy it)`" }"
+    $whileClosed = [scriptblock]::Create("& '$install' -ModsOnly -Probe$guard$note")
     & (Join-Path $PSScriptRoot 'Restart-Game.ps1') -WhileClosed $whileClosed -Wait 240
 }
 

@@ -166,6 +166,25 @@ function Update-StalePriorities {
     return $result
 }
 
+# Our own C++ UE4SS mods (Spyro*, with a dlls\ folder: the probe's SpyroFpsProbeNative, the rand() spike's
+# SpyroRandHook) are deployed, and disabled again, by the Install-UE4SS.ps1 of a checkout that knows them. A
+# checkout that predates one leaves it as it was, so a DLL that one branch's test enabled kept loading in every
+# later test of that game slot, whatever checkout queued it (SpyroFpsProbeNative in the main game from 21:37 on
+# 2026-12-13; the rand hook patches the exe's rand imports as soon as it loads). Run after a checkout's deploy:
+# disables every such mod that its Install-UE4SS.ps1 does not name, and returns the names it disabled.
+function Disable-ForeignCppMods([string] $gameDir, [string] $install) {
+    $mods = Join-Path $gameDir 'Falcon\Binaries\Win64\ue4ss\Mods'
+    if (-not (Test-Path -LiteralPath $mods) -or -not (Test-Path -LiteralPath $install)) { return }
+    $text = Get-Content -LiteralPath $install -Raw
+    foreach ($m in Get-ChildItem -LiteralPath $mods -Directory | Where-Object { $_.Name -like 'Spyro*' }) {
+        $enabled = Join-Path $m.FullName 'enabled.txt'
+        if (-not (Test-Path -LiteralPath (Join-Path $m.FullName 'dlls')) -or -not (Test-Path -LiteralPath $enabled)) { continue }
+        if ($text -match "\b$([regex]::Escape($m.Name))\b") { continue }
+        Remove-Item -LiteralPath $enabled -Force
+        $m.Name
+    }
+}
+
 function Write-JsonAtomic([string] $path, $object) {
     $tmp = "$path.$PID.tmp"
     [IO.File]::WriteAllText($tmp, ($object | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
