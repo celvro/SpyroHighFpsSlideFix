@@ -438,111 +438,25 @@ cmd.register("travel", function(ctx, args)
     end, 90
 end, { pawn = true, help = "travel <LS###> - load a level of the current game (done once Spyro stands there)" })
 
--- settle: done once the level is really ready for a test, judged in the game frame by frame rather than
--- by the coordinator asking `state` three times 4 s apart (which cost ~15 s a test, docs/gametest.md
--- "Where a test's time goes"). Ready means, continuously for `quiet` seconds: the probe's resume, travel
--- and game swap are all finished, Spyro is in an LS### level (the given one, if any), every sublevel the
--- world wants loaded and shown is (levels.pending: the coordinator's settle exists because a probe reload
--- started while sublevels were still streaming in crashed the game), he is not falling, and no cinematic
--- or text box is up.
---
--- A cinematic that is up is moved along the way a player would (unless skip=0): Enter on a text box
--- (lib/dialogue.lua), or a real Space -- the SkipCutscene binding -- on a cutscene, through the key helper
--- (lib/realkeys.lua), one press every SKIP_EVERY seconds. A first visit to a level plays its intro this
--- way; nothing is ended from Lua.
---
--- What counts as a cutscene is the game's own state first (lib/gamestate.lua: 5 is a cutscene or an intro
--- movie). Space is also Jump, so it is pressed only in state 5. When the state can't be read, lib/igc.lua
--- decides and Space is pressed on its word, as before. When the state can be read and is not 5 but igc
--- still reports a cinematic, settle waits without pressing anything, for at most IGC_TRUST seconds, then
--- believes the game: igc once reported a cinematic for 30 s in LS204 while Spyro was in play, and settle's
--- 29 presses were 29 jumps (2026-12-13).
-local SETTLE_POLL = 0.2
-local SKIP_EVERY = 1.0
-local IGC_TRUST = 20
+-- settle: done once the level is really ready for a test (lib/settle.lua says what that means), judged in the
+-- game frame by frame rather than by the coordinator asking `state` three times 4 s apart (which cost ~15 s a
+-- test, docs/gametest.md "Where a test's time goes").
 cmd.register("settle", function(_, args)
-    local levels = require("lib.levels")
-    local quicksave = require("tools.quicksave")
-    local gameswap = require("lib.gameswap")
-    local resume = require("lib.resume")
-    local igc = require("lib.igc")
-    local dialogue = require("lib.dialogue")
-    local realkeys = require("lib.realkeys")
-    local gamestate = require("lib.gamestate")
     local want = args.level and args.level:upper() or nil
-    local quiet = tonumber(args.quiet) or 1.5
     local limit = tonumber(args.timeout) or 180
-    local skip = args.skip ~= "0"
     local started = os.clock()
-    local nextCheck, stableSince, nextSkip = 0, nil, 0
-    local skips, why = 0, "starting"
-    local igcSince, igcIgnored = nil, false
-    if skip then realkeys.start() end
-    local function press(key)
-        if not (skip and os.clock() >= nextSkip and realkeys.ready()) then return end
-        nextSkip = os.clock() + SKIP_EVERY
-        skips = skips + 1
-        if key == "Enter" then dialogue.advance() else realkeys.tap(realkeys.SPACE) end
-        log("settle: %s up; pressed %s", why, key == "Enter" and "Enter" or "Space (skip)")
-    end
+    local checker = require("lib.settle").new({ level = want, quiet = tonumber(args.quiet) or 1.5,
+                                                skip = args.skip ~= "0" })
     return "started", string.format("waiting for %s to settle", want or "the level"), function(now)
-        local clock = os.clock()
-        if clock < nextCheck then return nil end
-        nextCheck = clock + SETTLE_POLL
-        local pawn = now.pawn
-        local level = pawn and levels.current(pawn) or nil
-        local ready = false
-        if resume.busy() then why = "resuming"
-        elseif quicksave.travelling() then why = "travelling"
-        elseif gameswap.running() then why = "swapping games"
-        elseif not pawn then why = "no Spyro"
-        elseif not (level and level:match("^LS%d+$")) then why = "no level"
-        elseif want and level ~= want then why = "in " .. level
-        else
-            local pending = levels.pending(pawn)
-            local state = gamestate.current(pawn)
-            local box = dialogue.open()
-            local cinematic = igc.active(level)
-            -- The game says it is not in a cutscene but igc says otherwise: wait without pressing (Space
-            -- would be a jump), and after IGC_TRUST s believe the game.
-            if cinematic and state ~= nil and state ~= gamestate.CUTSCENE then
-                igcSince = igcSince or clock
-                if clock - igcSince > IGC_TRUST then
-                    if not igcIgnored then
-                        igcIgnored = true
-                        log("settle: igc reports a cinematic in %s for %.0f s while the game state is %d; ignoring it",
-                            level, clock - igcSince, state)
-                    end
-                    cinematic = false
-                end
-            else
-                igcSince = nil
-            end
-            if pending ~= 0 then why = string.format("%s sublevel(s) streaming", tostring(pending))
-            elseif box then
-                why = "text box in " .. level
-                press("Enter")
-            elseif state == gamestate.CUTSCENE then
-                why = "cutscene (game state 5) in " .. level
-                press("Space")
-            elseif cinematic then
-                why = "cinematic in " .. level
-                if state == nil then press("Space")
-                else why = string.format("%s (game state %d: waiting, no Space)", why, state) end
-            elseif now.r and now.r.mode == 3 then why = "falling"
-            else ready = true end
+        local level = checker:step(now.pawn, now.r)
+        if level then
+            return "done", string.format("settled in %s after %.1f s%s", level, os.clock() - started,
+                checker.skips > 0 and string.format(" (%d skip press(es))", checker.skips) or "")
         end
-        if not ready then
-            stableSince = nil
-            if clock - started > limit then
-                return "error", string.format("not settled after %.0f s: %s", clock - started, why)
-            end
-            return nil
+        if os.clock() - started > limit then
+            return "error", string.format("not settled after %.0f s: %s", os.clock() - started, checker.why)
         end
-        stableSince = stableSince or clock
-        if clock - stableSince < quiet then return nil end
-        return "done", string.format("settled in %s after %.1f s%s", level, clock - started,
-            skips > 0 and string.format(" (%d skip press(es))", skips) or "")
+        return nil
     end, limit + 10
 end, { help = "settle [level=<LS###>] [quiet=<s>] [skip=0] [timeout=<s>] - done once the level is loaded, streamed in and free of cutscenes and text boxes for quiet s (default 1.5); skips cutscenes with a real Space, text boxes with Enter" })
 

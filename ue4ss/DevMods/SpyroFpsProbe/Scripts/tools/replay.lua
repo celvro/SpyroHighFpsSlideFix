@@ -47,6 +47,7 @@ local realkeys = require("lib.realkeys")
 local input = require("lib.input")
 local invuln = require("lib.invuln")
 local levels = require("lib.levels")
+local levelreset = require("lib.levelreset") -- boss arenas re-entered by travel; a reset that leaves the level fails
 local log = require("lib.log")
 local paths = require("lib.paths")
 local playerready = require("lib.playerready")
@@ -485,6 +486,12 @@ local function startRecord(pawn, pc, r)
         log("replay: start on the ground, not falling; not recording")
         return
     end
+    -- Inside a portal or airship trigger the reset can set off the trip to another level (lib/levelreset.lua).
+    local trigger = levelreset.transportOverlap(pawn)
+    if trigger then
+        log("replay: Spyro is inside %s's trigger, which can take him to another level; step out of it first. Not recording", trigger)
+        return
+    end
     local id = string.format("%s_%s", level, os.date("%Y%m%d_%H%M%S"))
     local inputsPath = string.format("%s\\replay_%s_inputs.csv", paths.modDir, id)
     local refPath = string.format("%s\\replay_%s_ref.csv", paths.modDir, id)
@@ -727,6 +734,7 @@ local function finishRun(pawn, pc, reason)
     run = nil
     injectAxes = nil
     if not s then return end
+    levelreset.cancel() -- a boss-arena re-entry still running for this run calls back no more
     input.clear(pawn, pc)
     if s.spaceDown then realkeys.up(realkeys.SPACE) end -- never leave the player's Space held
     deferredStick, jumpPending = nil, false
@@ -848,14 +856,15 @@ local function startReplay(pawn, pc, r, setFpsCap, trim)
         #take.rows, take.rows[#take.rows].t)
     if config.REPLAY_CHEST_RESET then chestreset.clearSpawned() end
     replaystate.applyAndLog(pawn, run.world, "before the reload") -- the reloaded gates read it
-    if not quicksave.reloadLevel(pawn, function()
+    if not levelreset.reload(pawn, level, function(fresh, failed)
+        if failed then if run then run.failed, run.phase = failed, "place" end return end
         if run then replaystate.applyAndLog(pawn, run.world, "after the reload") end
         -- The reloaded NPC dialogue selectors missed the level's player-ready event (lib/playerready.lua).
-        if config.REPLAY_PLAYER_READY then playerready.notifyAndLog(level) end
+        if config.REPLAY_PLAYER_READY and not fresh then playerready.notifyAndLog(level) end
         -- Enemies dead when the take started stay dead (lib/actorstart.lua).
         if run and run.start then actorstart.removeAndLog(run.start, pawn, level) end
         -- Chests the take broke come back whole (lib/chestreset.lua).
-        if config.REPLAY_CHEST_RESET then
+        if config.REPLAY_CHEST_RESET and not fresh then
             local broken, hadFile = chestreset.read(id)
             chestreset.respawnAndLog(level, broken, hadFile, pawn)
         end
@@ -905,11 +914,12 @@ local function startReset(pawn, pc, r)
     log("replay: resetting %s to the start of %s", level, id)
     if config.REPLAY_CHEST_RESET then chestreset.clearSpawned() end
     replaystate.applyAndLog(pawn, run.world, "before the reload")
-    if not quicksave.reloadLevel(pawn, function()
+    if not levelreset.reload(pawn, level, function(fresh, failed)
+        if failed then if run then run.failed, run.phase = failed, "place" end return end
         if run then replaystate.applyAndLog(pawn, run.world, "after the reload") end
-        if config.REPLAY_PLAYER_READY then playerready.notifyAndLog(level) end
+        if config.REPLAY_PLAYER_READY and not fresh then playerready.notifyAndLog(level) end
         if run and run.start then actorstart.removeAndLog(run.start, pawn, level) end
-        if config.REPLAY_CHEST_RESET then
+        if config.REPLAY_CHEST_RESET and not fresh then
             local broken, hadFile = chestreset.read(id)
             chestreset.respawnAndLog(level, broken, hadFile, pawn)
         end
@@ -952,10 +962,11 @@ local function startRecordAfterReset(pawn, pc, r)
     }
     log("replay: resetting %s before recording, as a replay's start would", level)
     if config.REPLAY_CHEST_RESET then chestreset.clearSpawned() end
-    if not quicksave.reloadLevel(pawn, function()
-        if config.REPLAY_PLAYER_READY then playerready.notifyAndLog(level) end
+    if not levelreset.reload(pawn, level, function(fresh, failed)
+        if failed then if run then run.failed, run.phase = failed, "place" end return end
+        if config.REPLAY_PLAYER_READY and not fresh then playerready.notifyAndLog(level) end
         -- No take yet, so every broken chest counts as one to put back.
-        if config.REPLAY_CHEST_RESET then chestreset.respawnAndLog(level, {}, true, pawn) end
+        if config.REPLAY_CHEST_RESET and not fresh then chestreset.respawnAndLog(level, {}, true, pawn) end
         if run and run.phase == "reload" then run.phase = "place" end
     end) then
         log("replay: no sublevels to reload; recording the level as it stands")
@@ -1069,7 +1080,8 @@ end
 
 local function updateReplay(pawn, pc, cmc, r)
     local s = run
-    if s.phase == "reload" then return end -- quicksave is doing the work; its callback moves us on
+    if s.phase == "reload" then levelreset.update(pawn, r) return end -- quicksave or levelreset does the work; its callback moves us on
+    if s.failed then finishRun(pawn, pc, "aborted: " .. s.failed) return end
     if s.phase == "place" or s.phase == "settle" then
         -- The world origin may move while the level reloads (tools/origin.lua's follow mode goes back to
         -- zero for the streaming and rebases again once it is done): keep the level placement current
