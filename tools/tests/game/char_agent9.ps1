@@ -12,7 +12,9 @@
 #   while running) / jump tap / jump held 0.8 s / running jump / fire tap x3 / fire held 3 s / fire while walking /
 #   Q, E, 2, X held 1 s each (shoulders and triggers) / F held 3 s with D inside it (first-person look) and a shot.
 # Between caps Agent 9 is put back on his start spot and heading.
-param([string] $Caps = '30,320', [string] $Level = 'LS333', [switch] $Map)
+param([string] $Caps = '30,320', [string] $Level = 'LS333', [switch] $Map, [string] $Only = '', [switch] $Regression)
+# -Only firehold,jumphold: just those phases (the regression suite runs -Only firehold -Regression).
+$onlyList = @($Only -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path
 . (Join-Path $repo 'tools\Config.ps1')
@@ -71,6 +73,7 @@ $schedule = [System.Collections.Generic.List[object]]::new()
 $phaseList = [System.Collections.Generic.List[object]]::new()
 $script:at = 1.0
 function Phase([string] $name, [object[]] $events, [double] $length, [double] $rest) {
+    if ($onlyList.Count -and $onlyList -notcontains $name) { return }
     $phaseList.Add([pscustomobject]@{ name = $name; start = $script:at; length = $length })
     foreach ($e in $events) { $schedule.Add([pscustomobject]@{ t = $script:at + $e[0]; kind = $e[1]; key = $e[2] }) }
     $script:at += $length + $rest
@@ -184,5 +187,8 @@ if (-not $Map) { Write-Host (Invoke-Eval 'require("tools.testroom").leave(pawn, 
 & $probe 'cap 30' -Timeout 20 | Out-Null
 Write-Host "out: $outDir"
 $compare = Join-Path $PSScriptRoot 'char_agent9_compare.ps1'
-if (Test-Path $compare) { & $compare -Dir $outDir | Out-Host }
+if (Test-Path $compare) {
+    if ($Regression) { & $compare -Dir $outDir -Regression | ForEach-Object { if ("$_" -like 'REGRESSION *') { Write-Output "$_" } else { Write-Host "$_" } } }
+    else { & $compare -Dir $outDir | Out-Host }
+}
 exit $exit

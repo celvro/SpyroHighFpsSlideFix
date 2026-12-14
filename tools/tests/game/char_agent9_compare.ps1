@@ -3,7 +3,9 @@
 #   .\tools\tests\game\char_agent9_compare.ps1 -Dir build\char_agent9\<stamp>
 # Phase windows come from the host's schedule (phases.csv); the recording starts up to ~0.4 s before the host
 # clock (the eval round trip), so every measure finds its own onset inside the window instead of trusting it.
-param([Parameter(Mandatory)] [string] $Dir)
+param([Parameter(Mandatory)] [string] $Dir, [switch] $Regression)
+# -Regression: also writes "REGRESSION <cap> <check> <value> <limit> PASS|FAIL <note>" lines to the output for
+# tools\Test-Regressions.ps1 (a script entry), judging each run against the 30 FPS run (the first a9_*cap30.csv).
 $ErrorActionPreference = 'Stop'
 $inv = [Globalization.CultureInfo]::InvariantCulture
 
@@ -143,3 +145,23 @@ for ($p = 0; $p -lt $phases.Count; $p++) {
 }
 $out | Set-Content -Path (Join-Path $Dir 'compare.txt') -Encoding ascii
 $out | ForEach-Object { Write-Host $_ }
+
+if ($Regression) {
+    $refRun = $runs | Where-Object { $_.name -match '_cap30$' } | Select-Object -First 1
+    $fire = $phases | Where-Object { $_.name -eq 'firehold' } | Select-Object -First 1
+    if (-not $refRun -or -not $fire) { Write-Output 'REGRESSION - firehold - - ERROR no 30 FPS run or no firehold phase'; exit 1 }
+    $fi = [array]::IndexOf($phases, $fire)
+    $next = if ($fi + 1 -lt $phases.Count) { $phases[$fi + 1].start - 0.1 } else { 1e9 }
+    $ref = Measure-Phase $refRun.data $fire $next
+    foreach ($r in $runs) {
+        if ($r -eq $refRun) { continue }
+        $cap = if ($r.name -match 'cap(\d+)$') { $Matches[1] } else { $r.name }
+        $m = Measure-Phase $r.data $fire $next
+        $dts = @($r.data.rows | Where-Object { $_.dt -gt 0 } | ForEach-Object { $_.dt })
+        $fps = if ($dts.Count) { $dts.Count / ($dts | Measure-Object -Sum).Sum } else { 0 }
+        if ($null -eq $m['shot gap mean'] -or $null -eq $ref['shot gap mean']) { Write-Output "REGRESSION $cap gunGap - - ERROR fewer than two shots held"; continue }
+        $d = $m['shot gap mean'] - $ref['shot gap mean']
+        $ok = if ([math]::Abs($d) -le 0.01) { 'PASS' } else { 'FAIL' }
+        Write-Output ('REGRESSION {0} gunGap {1} {2} {3} held-fire gap vs 30 FPS {4} ({5} shots vs {6}); run at {7:F0} FPS' -f $cap, $d.ToString('+0.000;-0.000', $inv), '+-0.010', $ok, $ref['shot gap mean'].ToString('0.000', $inv), $m['shots'], $ref['shots'], $fps)
+    }
+}
