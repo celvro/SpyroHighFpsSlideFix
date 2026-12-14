@@ -208,8 +208,28 @@ the coordinator's 120 s settle, so the test never ran. LS329 crashed in the game
   attacked (the skips above). 47 are classes the hunt found no living actor of, all spawned or in a sublevel
   that was not loaded.
 
-The second pass (`-Suffix r2`, 2026-12-14) reruns the 37 levels with a skipped stop, the four that never
-started and LS329.
+## Kill runs, second pass (2026-12-14, `-Suffix r2`)
+
+38 requests: the 37 levels with a skipped stop, which includes the four that never started and LS329. All
+38 ran to the end; this time the Spyro 2 text boxes cleared and LS329 did not crash.
+
+- **Results**: 186 classes killed and 85 not killed. 50 stops were still skipped as "teleport never landed"
+  and 6 as over a drop. The retry fix worked: these skips are now first tries, and each logs its
+  `not killed ... (skipped, ...)` line.
+- **The matrix after both passes**:
+  - Enemies defeated at 30: 118 of 299 (40 at both caps, 78 at 30 only).
+  - Fodder: 47 of 84 at 30.
+- **Still not killed**, recurring kinds:
+  - flyers: gecko, cupid, flying ghost rhynoc, flying beaver, vulture;
+  - swimmers and divers: octopus, seahorse, swimming rhynoc, diving duck;
+  - enemies a hit only stuns or turns away, or that are no target until triggered: box turtle, clock fool,
+    gnorc sentry, TNT boxes, the seashell;
+  - Toadstool mushrooms;
+  - ceiling ninja rhynocs.
+  These go to the hand-take list unless a later kill mode handles them.
+- **Open:** a first-try teleport that never lands (about 1 stop in 6). Most of these follow the "putting
+  enemies back" sublevel reload. Each run leaves the class untried, so the only cure so far is running the
+  level again.
 
 ## First run (2026-12-13)
 
