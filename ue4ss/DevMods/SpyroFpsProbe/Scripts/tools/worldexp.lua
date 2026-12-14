@@ -188,8 +188,19 @@ end
 -- level, actor location, root and mesh world locations, mesh scale, physics, state. For each whirlwind: its
 -- particle system active/visible, and its Inactive/Saved/InUse flags.
 function exp.props(x, y, z, r)
-    -- Default: the start of LS224_20261212_210309 in world space (LS224 sits at 300000,-300000).
-    x, y, z, r = x or 297470, y or -299704, z or 373, r or 1500
+    -- Default: around the metal vase in front of the start of LS224_20261212_210309, found from
+    -- BP_Whirlwind2_592 in the same sublevel (placed at -3477.7,163,413.3; the vase at -2576,188,350), since
+    -- the level's world position moves (its streaming offset; the world origin was also seen shifted).
+    if not x then
+        x, y, z = 0, 0, 0
+        for _, w in ipairs(FindAllOf("BP_Whirlwind_C") or {}) do
+            if valid(w) and w:GetFName():ToString() == "BP_Whirlwind2_592" then
+                local l = w:K2_GetActorLocation()
+                x, y, z = l.X + 901.7, l.Y + 25, l.Z - 63.3
+            end
+        end
+    end
+    r = r or 1500
     local parts = {}
     for _, c in ipairs(FindAllOf("BP_TreasureChest_BASE_C") or {}) do
         if valid(c) then
