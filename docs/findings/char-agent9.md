@@ -96,6 +96,10 @@ The running held jump varies more between runs: in the fixed run (`20261214_0038
 unfixed run; the standing held jump rose 67.3 (30: 64.6). The gun fix does not touch the jump (it only writes
 `DelayTimes`), so this is the same open boost, landing differently from run to run.
 
+The same boost (the same total, arriving earlier at high FPS) was found on Bentley. One shared fix for every Spyro 3
+sub-character is owned by Bentley's session (2026-12-14), which will check it on Agent 9 too; there is no separate
+Agent 9 jump fix.
+
 ### Walk-off and stop (engine, not Agent 9)
 
 From 275 the 30 FPS stop takes 5 frames (275, 143.6, 72.9, 34.9, 14.4, 0) and slides 8.8 units; at 144-320 the slide
