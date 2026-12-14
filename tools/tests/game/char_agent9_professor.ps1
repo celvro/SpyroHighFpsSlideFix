@@ -84,8 +84,8 @@ Write-Host (Invoke-Eval ('local w = pawn.Weapon; if not (w and w:IsValid()) then
 # The spot: Agent 9 walks along the camera's forward, and setting his yaw or the control rotation does not turn the
 # camera (2026-12-14: placed facing the Professor, he walked off along the camera's 180 deg into the water and
 # drowned, and after that drown W moved him in none of the later runs). So A9.profSpot puts him $Distance behind the
-# Professor on the camera's own line when that line is dry ground; when it is wet, free look (F, a toggle; D turns
-# yaw down at ~183 deg/s, A up) turns the camera onto the nearest dry ray first.
+# Professor on the camera's own line when that line is dry ground; when it is wet, free look (F, a toggle; A turns
+# yaw down at ~183 deg/s, D up; measured 2026-12-14: A for 0.6 s took the camera from 180 to 69) turns the camera onto the nearest dry ray first.
 $A = 0x41; $D = 0x44; $F = 0x46
 function Go-Spot {
     for ($try = 0; $try -lt 4; $try++) {
@@ -97,7 +97,7 @@ function Go-Spot {
         $deg = [double]$Matches[1]
         Write-Host "  $r"
         Tap $F; Start-Sleep -Milliseconds 400
-        $vk = if ($deg -lt 0) { $D } else { $A }
+        $vk = if ($deg -lt 0) { $A } else { $D }
         [void][A9ProfKeys]::Key($window, $vk, $true); Start-Sleep -Milliseconds ([int]([math]::Abs($deg) / 183 * 1000)); [void][A9ProfKeys]::Key($window, $vk, $false)
         Start-Sleep -Milliseconds 400
         Tap $F; Start-Sleep -Milliseconds 800
