@@ -236,6 +236,10 @@ end
 -- that would bring the line onto the nearest dry ray) or an error text.
 function A9.profSpot(dist)
     local ground = require("lib.ground")
+    -- pc and pawn are the eval environment's, not this file's globals (2026-12-14: nil here, so every trace missed)
+    local pc = controller.get()
+    local pawn = pc and pc:IsValid() and pc.Pawn
+    if not (pawn and pawn:IsValid()) then return "no pawn" end
     local p = A9.prof
     if not (p and p:IsValid()) then
         p = FindFirstOf("BP_LS333_TheProfessor_C")

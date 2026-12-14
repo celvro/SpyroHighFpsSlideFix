@@ -122,9 +122,9 @@ Second run (`20261213_225015_165`, copy a, vsync on, 268-277 FPS at cap 320): th
 along the **camera's** forward, and setting his yaw or the control rotation does not turn the camera; he walked off
 along the camera's 180 deg into the water and drowned, and W moved him in none of the later runs. The script now puts
 him on the camera's own line behind the Professor (`A9.profSpot`), turns the camera with free look onto the nearest
-dry ray when that line is wet, and stops after a death. Third run (`20261214_003715_458`, copy d, vsync off): the trace
-under the Professor found no ground (the same trace had found it in both earlier runs); the spot is now retried for a
-few seconds and the miss logs his position. The fix mod's NaN animation-speed guard healed the Professor twice as
+dry ray when that line is wet, and stops after a death. Third and fourth runs (`20261214_003715_458`, copy d, vsync
+off; `20261214_004957_202`, copy a, vsync on): no ground under the Professor, a bug in the test: `A9.profSpot` read
+`pawn` and `pc` as globals, which exist only in the probe's eval environment, so every trace had no world context. The fix mod's NaN animation-speed guard healed the Professor twice as
 LS333 loaded in that run (`BP_LS333_TheProfessor_C`, animation speed not a number).
 
 ## Regression and clip
