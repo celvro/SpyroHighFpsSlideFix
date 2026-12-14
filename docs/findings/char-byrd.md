@@ -116,8 +116,25 @@ Fix off: `20261214_074107_933` (`-Expect off`, ran alone in main). Clip run: `20
 
 
 The first climb frame still differs (113.6 at 120, 117.3 at 292 against 95.2): that is the launch frame's loss
-spread over its 1/30 s, by design. The 320 runs reached 289–298 FPS against LS315's ~318.5 standing; the gap is
-the probe and the copies' low graphics, not measured further.
+spread over its 1/30 s, by design.
+
+Framerate reached at cap 320 against LS315's ~319 ceiling, measured with `tools/tests/game/char_byrd_fps.ps1`
+(`20261214_075557_780`, alone in main, `mode replay actors=off`, vsync off, Byrd at his home spot; probe game
+frames, PresentMon agrees within 2% except the jump case at 305):
+
+| Byrd at home | FPS |
+|---|---|
+| standing, uncapped | 323.7 |
+| standing, cap 320 | 316.1 |
+| `byrd-run` with no keys (CSV row and key reads every frame), cap 320 | 311.3 |
+| `byrd-run` jump schedule, cap 320 | 305–314 |
+
+So in main a jump run lands at 305–316: the cap itself takes ~4–8 FPS off this level (`t.MaxFPS` paces a little
+under its value), the run's per-frame logging ~5 more, the jumps a few more. The fix-off run (306, main) is that.
+The other two were lower because of where they ran: the suite run (292) in copy b at low graphics with the other
+games frozen, and the clip request's measuring run (295) in main with OBS open for the clip that followed (its
+recorded run reached 286). None of this hides anything that only shows near 320: the unfixed tap is the same +25%
+at 120 and at 306.
 
 Regression entry `byrd-jump` (`tools/regressions.json`), a script entry (Agent 9's format, `docs/regressions.md`):
 `char_byrd_jump.ps1 -Regression` at 30, 120 and 320, each rise within 2% of 30 FPS.
@@ -131,5 +148,4 @@ committed; rerun the same request to regenerate).
 
 - A clean 320 run with the start heading held, for the heading-dependent distances: stop forcing the actor yaw
   every frame (teleport once, turn the camera and control rotation only).
-- The 289-306 vs ~318 FPS gap of the 320 run (CLAUDE.md: a 320 run below 320 is top priority);
-  `tools/tests/game/fps_ceiling.ps1` not yet run on LS315 with Byrd.
+- Until then the walk and flight distances that depend on the heading (table above) are provisional.
