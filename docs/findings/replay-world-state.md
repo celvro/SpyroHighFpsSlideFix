@@ -102,6 +102,41 @@ The recording knocks cowleks back 5 times (c04 3, c05 2).
 - Other wanderers (fodder, birds) can be added to `REPLAY_NPC_MOVES` if they move by requested moves;
   not measured.
 
+## Cloud Temples (LS224): a vase sunk into the ramp, invisible whirlwinds (2026-12-13)
+
+Two problems the user saw watching `LS224_20261212_210309`, the ramp-beam take of the regression suite.
+Both were measured with `tools/tests/game/ls224_world_facts.ps1`, using `tools/worldexp.lua`'s `props`.
+`props` lists the chests near the vase relative to its placement, and each whirlwind's particle state.
+
+**The vase: the chest reset's spawn mode.**
+- The vase is `BP_S2_TreasureChest_MetalVase3_10482` in `LS224_design`, about 240 units ahead of the take's start.
+- The save already has it broken, so `lib/chestreset.lua` spawns a fresh one at the broken actor's transform after
+  every reload, the first replay after a restart included.
+- That spawn used `AdjustIfPossibleButAlwaysSpawn`. The vase overlaps the ramp, so the engine moved it **17.6 units
+  down** into the ramp, the same on every respawn. The vase beside it (`MetalVase4_11454`) moved 0.3.
+- The spawn now uses `AlwaysSpawn` (1), which puts the fresh vase exactly where the level places its own.
+- Measured over three reload rounds (tests `20261213_215739_053`, then `20261213_220114_931` with the fix):
+
+  | Vase | Placed z | Respawned z, before | Respawned z, with the fix |
+  |---|---|---|---|
+  | MetalVase3 | -0.0 | -17.6 | -0.0 |
+  | MetalVase4 | -0.0 | +0.3 | -0.0 |
+
+**The whirlwinds: a level-start handler the reload never calls.**
+- `BP_Whirlwind`'s `ReceiveBeginPlay` binds `Begin` to the game state's `OnPlayerReady`.
+- `Begin` (bytecode at 11396 → 7802 → 7636) clears `Inactive` for a saved whirlwind, sets the spin, and, when not
+  `Inactive`, calls `ParticleSystem.Activate(true)`. That is the only place the particles are activated.
+- A sublevel reload never broadcasts `OnPlayerReady`. So the reloaded whirlwind's capsule still lifted Spyro, but
+  its particles stayed off.
+- Fix: `lib/playerready.lua` calls the reloaded whirlwinds' `Begin` (`playerready.STARTERS`). The unit test is
+  `tools/tests/playerready_test.lua`.
+- In game, every reload logs "4 other level-start actor(s) started". All three active whirlwinds have their
+  particles active after each reload. `BP_Whirlwind_542` stays `Inactive`, as on a fresh level.
+
+**Other level-start handlers.** 179 Blueprints bind a handler to `OnPlayerReady`, 22 of them in LS224's reloaded
+sublevels (list in `onplayerready-handlers.md`). Calling them all blindly started a cinematic
+before (see `docs/probe.md`), so each has to be added to `STARTERS` deliberately, once a replay shows it matters.
+
 ## Open: the reset before a recording in Spyro 3 hubs and boss arenas (logged 2026-12-13, not fixed)
 
 Both were hit by hand at 30 FPS on 2026-12-13 with `REPLAY_RESET_BEFORE_RECORD` (Home →
