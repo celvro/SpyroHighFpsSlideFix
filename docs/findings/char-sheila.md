@@ -36,6 +36,7 @@ Run `20261214_032039_167` (vsync off): copy a, cap 30 at 30.0 FPS, cap 320 at 31
 | Stomp: hover, fall acceleration | 0.333 s, 2572.5 | 0.32 s, 2572 | matches (the landing speed only follows the hover height) |
 | Running jump: length | 212.3 | 200.3 / 202.4 | follows the held jump (taken off with the jump held) |
 | Kick: walking speed while it lasts, length | 204.75 (0.65 × 315), 0.700 s | 204.75, 0.650 s unfixed, 0.700 fixed | **fixed** (`FIX_SUBCHAR_MELEE`): phase timers ended on whole frames at 30 (Kick, below) |
+| Kick end: speed after its braking frame, 0.2 s distance | 105.6, 31.97 | unfixed 196.0, 52.0; fixed 106.9, 31.2 | **fixed** (`FIX_SUBCHAR_MELEE`): one engine braking frame, 1/30 s at 30 (Kick, below) |
 
 ### Braking
 
@@ -79,14 +80,28 @@ Regression: `subchar-melee` in `tools/regressions.json` is a script entry (`tool
 
 Clips (`-Video`, alone in the main game, `walkkick3` once, 854x480, contact sheet beside each), in `build\gametest\done\`: fix on `20261214_082121_804_happy-dijkstra-9e08a4\sheila_cap320.mp4` (kick 0.699 s) and `sheila_cap30.mp4` (0.700), fix off `20261214_082122_216_sheila-melee-fixoff\sheila_cap320.mp4` (0.650). The 0.05 s is a few frames of the kick pose at this size: the regression line is the proof.
 
-**The kick's end brakes one frame, and that frame is not fixed.** On the frame a walking kick ends, the engine brakes with no acceleration (friction 16, deceleration 150), then she accelerates again. At 30 FPS that frame is two 1/60 s braking steps: 204.4 → 105.6, a loss of 98.8. At 120 it loses 28.75 and at 320 10.8, in every run. So after each walking kick the 30 FPS Sheila starts again from about 105 against 196 at 320, about 7 units further behind. It is the same one-frame braking as `docs/findings/braking.md`. `FIX_BRAKING_30FPS` (branch `claude/braking-30fps`) brakes such frames as 1/30 s and may cover it, but that was not measured.
+**The kick's end brakes one frame, fixed as at 30 FPS (`FIX_SUBCHAR_MELEE`, 2026-12-14).** While a walking kick lasts, MaxWalkSpeed is 0.65 x 315 = 204.75 (`maxws` column; nothing else reflected on `SP3_Character` changes, `kickdump`). The frame the kick ends puts 315 back. The frame after that has no acceleration (`acc` column 0), so the engine brakes for one frame (friction 16, deceleration 150), then she accelerates again. At 30 FPS that frame is two 1/60 s braking steps: 204.4 → 105.6, a loss of 98.8. At 120 it loses 28.75 and at 320 10.8, in every run.
+
+Coverage: `FIX_BRAKING_30FPS` (branch `claude/braking-30fps`) keys on zero engine acceleration (`GetCurrentAcceleration`), not on the stick, so it would act on this frame too. But it hands back on the next frame, when acceleration returns, so it brakes the frame as 1/30 s without holding it for 1/30 s. Not measured together; `submelee.lua` handles the frame itself.
+
+Fix (`fixes/submelee.lua`, under `FIX_SUBCHAR_MELEE`): above 30 FPS, the end is MaxWalkSpeed coming back from base x an attack's `m_moveScalar`. On the next walking frame with zero acceleration, the velocity is set to the engine's 1/30 s braking of the velocity before it (`movement.brake`). It is put back to that after every frame until 1/30 s has passed since that frame began, then she accelerates as at 30 FPS. The braking frame's own distance is not corrected ((v − v30) x dt: 0.28 units at 320, 0.6 at 120). Offline model in `tools/tests/submelee_test.lua`: at 40–500 FPS the braking frame costs 28.3–31.4 units over the next 0.5 s, against 29.7 at 30 (unfixed 24.0 at 40, 6.5 at 120, 2.3 at 320).
+
+Measured A/B, the same moves as the kick length, vsync off, `mode replay actors=off`. Speed after the braking frame, and distance covered in the 0.2 s (six 30 FPS frames) from its start. 0.2 s because by 0.5 s she reaches a bump near home x = 0 that deflects her.
+
+| | 30 | 120 | 320 |
+|---|---|---|---|
+| fix on, speed after (`20261214_083158_368`) | 105.57 | 106.58 | 106.87 |
+| fix on, 0.2 s distance | 31.97 | 31.59 (−0.37) | 31.03–31.31 (−0.78) |
+| fix off, speed after (`20261214_083158_771`, `claude/sheila-melee-fixoff`) | 105.57 | 177.50 | 195.97 |
+| fix off, 0.2 s distance | 31.97 | 47.97 (+16.00) | 52.00–52.03 (+20.04) |
+
+Framerates: 120 at 119.9–120.0, 320 at 317.9–319.6. The fixed speed after is 1.0–1.3 above 30 FPS because the kick's last frame ends faster at high caps (206.8 at 320 against 204.4 at 30), before this frame. Regression lines (`subchar-melee`, `kickEndDist`, limit ±2.5 units: the model is 1.4–1.75 short from walking acceleration over the longer ramp): fix on `REGRESSION 120 kickEndDist -0.37 PASS`, `320 -0.78 PASS`; fix off `+16.00 FAIL`, `+20.04 FAIL`. No `error:` lines in either `UE4SS.log`.
 
 The mouse quirk: in the two runs that did cap 30 first (`20261214_075018_662`, `20261214_075658_434`), the mouse kick did nothing at 30, every pass, and then kicked at 320. With 320 first, it kicked at every cap in every run (`080038_699`, `081538_938`, `081539_360`). That points to the posted mouse message (Sparx's helper), not the framerate, so runs with the mouse do 320 first. The standing Shift kick that first did nothing used VK 0x10.
 
 
 ## Open
 
-- **The kick's end** (above): one braking frame loses 98.8 speed at 30 and 10.8 at 320; possibly covered by `FIX_BRAKING_30FPS`, not measured. The kick's length is fixed (`FIX_SUBCHAR_MELEE`).
 - **Braking** (above): fixed for every walker by `FIX_BRAKING_30FPS` (branch `claude/braking-30fps`, `docs/findings/braking.md`), measured on Spyro first (8.9 at 30, 14.3 before and 9.0 after at 320); Sheila is covered by the offline test only, no in-game take yet.
 - **The held jump** (above): fixed by `FIX_SUBCHAR_HELD_JUMP` on `claude/jolly-gauss-0dfd66` (117.35 at both caps).
 - The CSVs: `build\chartest\sheila_20261214_041504\` (gitignored).
