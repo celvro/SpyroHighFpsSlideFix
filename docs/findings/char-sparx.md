@@ -75,6 +75,7 @@ verdicts.
 | Space while moving | nothing | nothing | match |
 | projectile speed | 499.7 | 499.9–500.0 | match |
 | projectile flight before it is parked | 1.40 s | 1.43 s | match (one frame later) |
+| projectile flight on open ground (power-up runs, nothing in the way) | 1.800 s, 404 units from where it was first seen | 1.84 s, 420 units | match: `m_lifetime` 1.8; the probe first sees a shot one frame after launch, 16.7 units out at 30 against 2 at 250, about the size of the gap (16 units, 0.04 s) |
 | **held fire, shot spacing** | **0.1667 s (5 frames, 6.0/s)** | **0.1250 / 0.1246 s (8.0/s)** | **33% more shots** (`CHECK` −25%, FAIL) |
 | slow taps (every 0.5 s) | 1 shot each | 1 shot each | match |
 | **fast taps (every 0.1 s)** | **5 of 10 fire** | **7 of 10 fire** | follows from the shot spacing |
@@ -84,10 +85,12 @@ Input latency: a posted key takes effect about 2 frames later, 67 ms at 30 FPS a
 shifts where the distance falls between a hold and the coast after it. It does not change the total.
 
 Framerate: the 320 cap was not reached (286–298 FPS full script, 241–266 FPS with held fire and 40–56
-projectiles alive), with the probe's lightest mode on. The game copies were frozen (`-HighCap` runs in the main
-game alone). The shot gap does not depend on reaching 320 (it shows from 60 FPS up, see the cause below); the
-power-up run (`char_sparx.ps1` now samples the CPU every other process used during each run) records what else
-ran.
+projectiles alive), with the probe's lightest mode on and the game copies frozen (`-HighCap` runs in the main
+game alone). `char_sparx.ps1` now samples the CPU every other process used during each run: 1.5–5% of the machine
+in every later run, so the shortfall is not other programs. One later run (20261214_004723_945) reached only 187
+FPS (full script) and 154–166 (held fire) with the same 4–5% from others, while the runs either side of it reached
+253–301; that one is unexplained. The shot comparison does not depend on reaching 320: the gap shows from 60 FPS
+up (see the cause below), and the fixed spacing held from 154 to 301 FPS.
 
 ## The shot: why it fires faster
 
@@ -127,6 +130,19 @@ per cap):
 Unfixed in the same conditions (the measured table above): 0.1250 / 0.1246 s, fast taps 7 of 10. Regression
 check: `char_sparx.ps1`'s `CHECK` lines (exit code), listed in `tools/regressions.json` as `sparx-shot`; it fails
 with the fix off (−25%) and passes with it on.
+
+Video (2026-12-14, `char_sparx.ps1 -SkipFull -Clip '<label>'`, queued `-Exclusive -Level LS309`; Sparx steps left
+onto open ground, then holds fire 5 s, lets go 1 s, holds 2 s; the shots stream to the right). Each clip has a
+contact sheet beside it (`.sheet.jpg`):
+
+| clip | fix | framerate reached | held-fire spacing | file |
+|---|---|---|---|---|
+| 30 FPS | on | 30 | 0.1667 s | `build\gametest\done\20261214_022530_721_great-leavitt-abae55\sparx_fire_cap30.mp4` |
+| 320 cap | on | 230 (OBS recording) | 0.1660 s | `build\gametest\done\20261214_022530_721_great-leavitt-abae55\sparx_fire_cap320.mp4` |
+| 320 cap | off | 280 (OBS recording) | 0.1254 s | `build\gametest\done\20261214_012301_936_great-leavitt-fixoff\sparx_fire_cap320.mp4` |
+
+The fix-off clip ran from a scratch checkout of this branch with `FIX_SPARX_SHOT_RATE = false`. At 854x480 the
+difference shows as tighter spacing between the bolts in the fix-off clip (63 units apart against 83).
 
 ## Not covered
 
