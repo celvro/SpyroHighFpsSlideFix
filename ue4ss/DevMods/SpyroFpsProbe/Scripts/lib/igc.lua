@@ -54,8 +54,12 @@ local skipKey = nil
 -- Spyro 1 dragon statue (Collectable_Dragon_C, which runs its own release cutscene), false otherwise.
 -- Reading a property off an actor that does not have one does NOT come back nil in this UE4SS build
 -- (every actor in LS321 answered SkipCheck), so the class chain is the only honest test. Answers are
--- cached per class, not per actor.
-local isBase = {}
+-- cached per class, not per actor: keyed on the class's address, with its name kept beside the answer and
+-- compared on every hit, because a level's Blueprint classes are freed when it streams out and another
+-- class can be given the same address. A cache keyed on the address alone handed such a class the old
+-- answer, which is how a plain Actor (LS204's HockeySetup_Blueprint_C) came to be asked CurrentlyActiveIGC
+-- and read as a cinematic that never ended (2026-12-13). igc.forget empties it.
+local isBase = {}      -- class address -> { name = class name, answer = kind or false }
 
 -- Is this wrapper still backed by a live object? Asked before every single call on an actor that was
 -- found earlier, because a freed one takes the game down rather than raising a Lua error (see above).
@@ -69,9 +73,13 @@ local function derivesFromBase(object)
     if not alive(object) then return false end
     local class
     if not pcall(function() class = object:GetClass() end) or not alive(class) then return false end
-    local key
-    if not pcall(function() key = class:GetAddress() end) then return false end
-    if isBase[key] ~= nil then return isBase[key] end
+    local key, className
+    if not pcall(function() key = class:GetAddress(); className = class:GetFName():ToString() end) then return false end
+    local known = isBase[key]
+    if known and known.name == className then return known.answer end
+    -- The class chain alone decides. (A rule that also counted any class whose own name contains "IGC",
+    -- kept from before the chain walk was trusted, is gone: GetSuperStruct works in this build, and the
+    -- rule took in classes such as IGC_Selector_C, which are not cinematics.)
     local answer, at = false, class
     for _ = 1, 16 do
         if not alive(at) then break end
@@ -80,15 +88,12 @@ local function derivesFromBase(object)
         if name == "Collectable_Dragon_C" then answer = "dragon"; break end
         if name == "SP3_CinematicsActor" or name == "BP_SP3_CinematicActor_C" then answer = "movie"; break end
         if name == "Spyro_IGC_Base_C" then answer = "igc"; break end
-        -- Belt and braces while the chain walk is new: a class whose own name says IGC counts too, so a
-        -- build where GetSuperStruct is unavailable still finds the level subclasses.
-        if name and name:find("IGC") then answer = "igc"; break end
         local super
         if not pcall(function() super = at:GetSuperStruct() end) then break end
         if not super or not super:IsValid() then break end
         at = super
     end
-    isBase[key] = answer
+    isBase[key] = { name = className, answer = answer }
     return answer
 end
 
@@ -128,6 +133,8 @@ local function instances(level)
         return found
     end
     local list = {}
+    -- A new level: the classes behind the old answers may be gone (and their addresses reused).
+    if foundFor ~= level then isBase, skipName = {}, {} end
     local ok, actors = pcall(FindAllOf, "Actor")
     if ok and actors then
         for _, actor in ipairs(actors) do
@@ -172,6 +179,7 @@ end
 function igc.forget()
     found, foundFor, foundAt, quiet, lastSummary, droppedNoted = nil, nil, 0, false, nil, false
     skippedAt = {}
+    isBase, skipName = {}, {} -- both keyed on class addresses, which the next level's classes may reuse
 end
 
 -- The skip button. A cutscene that can be skipped binds the SkipCutscene input action (DefaultInput.ini:

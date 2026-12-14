@@ -67,6 +67,19 @@ Notes from the measurement:
    ~31 s "load". The resume (`lib/resume.lua`) now presses a real Space once a second while it loads with no pawn and
    no menu, from 3 s in (Spyro 1 loads in ~4). Zephyr (LS213): game pick to Spyro in 12.0 s with 8 presses, was ~31
    (`tools/tests/game/intro_skip.ps1`, queued `-Level LS213`, 2026-12-13).
+   **A travel inside Spyro 2 keeps the pawn through the level's intro movie** (an MP4 played by
+   `PortalTransporterTarget_Fade_C.PlayFMV`, with no IGC actor, so `lib/igc.lua` never saw it either; Spyro falls
+   through the void behind it). So the no-pawn rule pressed nothing, and every travel sat through its movie: 33-35 s
+   a level, LS202's two movies the whole 90 s timeout (the FPS-limits level ranking, 2026-12-13). Both travel and
+   `settle` now read the game's own state (`lib/gamestate.lua`: `FalconGameStateBase.theCurrentGameState`, 3 in play,
+   5 in a cutscene or intro movie), kept and IsValid-checked, a few microseconds a read, only while travelling or
+   settling. Travel presses Space while it reads 5, Spyro loaded or not. `settle` presses Space only in 5: Space is
+   Jump, and igc once reported a cinematic for 30 s in LS204 while Spyro was in play, so settle's 29 presses were 29
+   jumps (igc's class cache, keyed on addresses that the next level's classes reused, and its "IGC in the class name"
+   rule were fixed too). When the state reads something else but igc says a cinematic is up, settle waits without a
+   press and believes the game after 20 s; when the state can't be read, igc decides as before.
+   `tools/tests/game/cutscene_skip.ps1` (queued `-Level LS201`): LS204 13.2 s, LS202 14.6 s, LS213 13.2 s, each 2-4
+   skip presses with the state reading 5, settle 1.7 s with no press and no jump, 2026-12-13.
    **Straight into a test's level.** A request with `-Level` has the coordinator write that level into the probe's
    resume note while the game is closed, so the restart picks the right game and lands in the level: no game swap
    and travel after the restart (that path crashed at exe+0x115F48B, 2026-12-13). The travel stays as a fallback

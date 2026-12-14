@@ -450,8 +450,16 @@ end, { pawn = true, help = "travel <LS###> - load a level of the current game (d
 -- (lib/dialogue.lua), or a real Space -- the SkipCutscene binding -- on a cutscene, through the key helper
 -- (lib/realkeys.lua), one press every SKIP_EVERY seconds. A first visit to a level plays its intro this
 -- way; nothing is ended from Lua.
+--
+-- What counts as a cutscene is the game's own state first (lib/gamestate.lua: 5 is a cutscene or an intro
+-- movie). Space is also Jump, so it is pressed only in state 5. When the state can't be read, lib/igc.lua
+-- decides and Space is pressed on its word, as before. When the state can be read and is not 5 but igc
+-- still reports a cinematic, settle waits without pressing anything, for at most IGC_TRUST seconds, then
+-- believes the game: igc once reported a cinematic for 30 s in LS204 while Spyro was in play, and settle's
+-- 29 presses were 29 jumps (2026-12-13).
 local SETTLE_POLL = 0.2
 local SKIP_EVERY = 1.0
+local IGC_TRUST = 20
 cmd.register("settle", function(_, args)
     local levels = require("lib.levels")
     local quicksave = require("tools.quicksave")
@@ -460,6 +468,7 @@ cmd.register("settle", function(_, args)
     local igc = require("lib.igc")
     local dialogue = require("lib.dialogue")
     local realkeys = require("lib.realkeys")
+    local gamestate = require("lib.gamestate")
     local want = args.level and args.level:upper() or nil
     local quiet = tonumber(args.quiet) or 1.5
     local limit = tonumber(args.timeout) or 180
@@ -467,7 +476,15 @@ cmd.register("settle", function(_, args)
     local started = os.clock()
     local nextCheck, stableSince, nextSkip = 0, nil, 0
     local skips, why = 0, "starting"
+    local igcSince, igcIgnored = nil, false
     if skip then realkeys.start() end
+    local function press(key)
+        if not (skip and os.clock() >= nextSkip and realkeys.ready()) then return end
+        nextSkip = os.clock() + SKIP_EVERY
+        skips = skips + 1
+        if key == "Enter" then dialogue.advance() else realkeys.tap(realkeys.SPACE) end
+        log("settle: %s up; pressed %s", why, key == "Enter" and "Enter" or "Space (skip)")
+    end
     return "started", string.format("waiting for %s to settle", want or "the level"), function(now)
         local clock = os.clock()
         if clock < nextCheck then return nil end
@@ -483,17 +500,35 @@ cmd.register("settle", function(_, args)
         elseif want and level ~= want then why = "in " .. level
         else
             local pending = levels.pending(pawn)
-            local cinematic = igc.active(level)
+            local state = gamestate.current(pawn)
             local box = dialogue.open()
-            if pending ~= 0 then why = string.format("%s sublevel(s) streaming", tostring(pending))
-            elseif cinematic or box then
-                why = box and "text box" or "cinematic"
-                if skip and clock >= nextSkip and realkeys.ready() then
-                    nextSkip = clock + SKIP_EVERY
-                    skips = skips + 1
-                    if box then dialogue.advance() else realkeys.tap(realkeys.SPACE) end
-                    log("settle: %s up in %s; pressed %s", why, level, box and "Enter" or "Space (skip)")
+            local cinematic = igc.active(level)
+            -- The game says it is not in a cutscene but igc says otherwise: wait without pressing (Space
+            -- would be a jump), and after IGC_TRUST s believe the game.
+            if cinematic and state ~= nil and state ~= gamestate.CUTSCENE then
+                igcSince = igcSince or clock
+                if clock - igcSince > IGC_TRUST then
+                    if not igcIgnored then
+                        igcIgnored = true
+                        log("settle: igc reports a cinematic in %s for %.0f s while the game state is %d; ignoring it",
+                            level, clock - igcSince, state)
+                    end
+                    cinematic = false
                 end
+            else
+                igcSince = nil
+            end
+            if pending ~= 0 then why = string.format("%s sublevel(s) streaming", tostring(pending))
+            elseif box then
+                why = "text box in " .. level
+                press("Enter")
+            elseif state == gamestate.CUTSCENE then
+                why = "cutscene (game state 5) in " .. level
+                press("Space")
+            elseif cinematic then
+                why = "cinematic in " .. level
+                if state == nil then press("Space")
+                else why = string.format("%s (game state %d: waiting, no Space)", why, state) end
             elseif now.r and now.r.mode == 3 then why = "falling"
             else ready = true end
         end

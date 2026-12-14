@@ -41,8 +41,23 @@ package.preload["lib.log"] = function()
 end
 package.preload["lib.paths"] = function() return { modDir = tmp, stamp = "test" } end
 package.preload["lib.levels"] = function()
-    return { current = function() return world.level, { X = 1000, Y = 2000 } end }
+    return { current = function() return world.level, { X = 1000, Y = 2000 } end, pending = function() return 0 end }
 end
+-- settle's view of the game: the game state (nil = unreadable), igc's cinematic, a text box; and the keys
+-- it pressed.
+local scene = { state = 3, cinematic = false, box = false, spaces = 0, enters = 0 }
+package.preload["lib.gamestate"] = function()
+    return { IN_PLAY = 3, CUTSCENE = 5, current = function() return scene.state end }
+end
+package.preload["lib.igc"] = function() return { active = function() return scene.cinematic end } end
+package.preload["lib.dialogue"] = function()
+    return { open = function() return scene.box end, advance = function() scene.enters = scene.enters + 1 end }
+end
+package.preload["lib.realkeys"] = function()
+    return { SPACE = 32, start = function() end, ready = function() return true end,
+             tap = function() scene.spaces = scene.spaces + 1 end }
+end
+package.preload["lib.resume"] = function() return { busy = function() return false end } end
 package.preload["tools.quicksave"] = function()
     return {
         travel = function(_, level) world.travelling, world.travelTo = true, level return true end,
@@ -288,6 +303,34 @@ frames(10)
 check(last("e1").status == "ok" and last("e1").text == "3, spyro", "eval returns its values")
 check(last("e2").status == "ok" and state.fpsCap == 99, "eval runs a statement")
 check(last("e3").status == "error", "a syntax error is an error")
+
+-- settle and cutscenes (2026-12-13): Space is Jump, so it is pressed only while the game state says cutscene
+-- (5), or on igc's word when the state can't be read; igc alone in state 3 is waited on, without a press, and
+-- then ignored after IGC_TRUST (20 s).
+local function settleCase(id, setup, seconds, cleared)
+    scene.state, scene.cinematic, scene.box, scene.spaces, scene.enters = 3, false, false, 0, 0
+    setup()
+    write("@" .. id .. " settle quiet=1\n")
+    frames(10)
+    frames(math.floor(seconds * 10))
+    local during = { spaces = scene.spaces, enters = scene.enters, status = last(id).status }
+    if cleared then cleared() end
+    frames(30)
+    return during, last(id)
+end
+local d, r = settleCase("q1", function() scene.state = 5 end, 4, function() scene.state = 3 end)
+check(d.status == "started" and d.spaces >= 3, "settle presses Space while the game state is 5, Spyro loaded (intro movie): " .. d.spaces)
+check(r.status == "done", "settle is done once the state is back to 3")
+d, r = settleCase("q2", function() scene.cinematic = true end, 10)
+check(d.status == "started" and d.spaces == 0, "igc alone in state 3: settle waits and presses no Space: " .. d.spaces)
+frames(150)
+check(last("q2").status == "done" and scene.spaces == 0, "igc alone in state 3 is ignored after IGC_TRUST, still no Space")
+d, r = settleCase("q3", function() scene.state, scene.cinematic = nil, true end, 3, function() scene.cinematic = false end)
+check(d.spaces >= 2 and r.status == "done", "with no readable state, igc's cinematic gets Space as before: " .. d.spaces)
+d, r = settleCase("q4", function() scene.box = true end, 3, function() scene.box = false end)
+check(d.enters >= 2 and d.spaces == 0 and r.status == "done", "a text box gets Enter, never Space")
+d, r = settleCase("q5", function() end, 0)
+check(r.status == "done" and scene.spaces == 0 and scene.enters == 0, "a quiet level settles with no key pressed")
 
 -- help lists every verb
 write("@h1 help\n")

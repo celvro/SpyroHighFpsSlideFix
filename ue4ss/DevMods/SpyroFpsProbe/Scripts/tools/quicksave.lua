@@ -11,6 +11,7 @@
 local UEHelpers = require("UEHelpers")
 local dump = require("lib.dump")
 local frontend = require("lib.frontend")
+local gamestate = require("lib.gamestate")
 local levels = require("lib.levels")
 local log = require("lib.log")
 local paths = require("lib.paths")
@@ -328,11 +329,14 @@ local function updateTravel(pawn, pc, cmc, r)
 end
 
 -- A travel into a level that plays an entry cutscene (Spyro 2's: Zephyr's way in was a fixed 32.5 s,
--- docs/ini-tweaks.md) waits it out with no pawn, like a resume's load (lib/resume.lua). Skip it the way a
--- player does: a real Space (SkipCutscene) every TRAVEL_SKIP_EVERY s once TRAVEL_SKIP_AFTER s have passed
--- with no pawn and no menu. Space is also Jump, so it is never pressed while Spyro exists. Runs from
--- main.lua's sample() before the pawn checks. Every TRAVEL_NOTE_EVERY s it logs whether there is a pawn,
--- so a cutscene that plays with one shows in the log.
+-- docs/ini-tweaks.md) is skipped the way a player does: a real Space (SkipCutscene) every TRAVEL_SKIP_EVERY s
+-- once TRAVEL_SKIP_AFTER s have passed, with no menu up, while either there is no pawn (a load, like a
+-- resume's, lib/resume.lua) or the game says a cutscene is playing (lib/gamestate.lua, state 5). The second
+-- is what Spyro 2's intro movies need: a travel inside one game keeps Spyro's pawn through them (he falls
+-- through the void behind the movie), so the no-pawn rule alone pressed nothing and every Spyro 2 travel sat
+-- through its movie, 33-35 s, LS202's two for the whole 90 s timeout (2026-12-13). Space is also Jump, so
+-- with a pawn it is pressed only in state 5. Runs from main.lua's sample() before the pawn checks. Every
+-- TRAVEL_NOTE_EVERY s it logs the pawn and the game state, so a cutscene that slips through shows in the log.
 local TRAVEL_SKIP_INTRO = true
 local TRAVEL_SKIP_AFTER = 2
 local TRAVEL_SKIP_EVERY = 1
@@ -343,18 +347,24 @@ function quicksave.updateTravelIntro(pc)
     local now = os.clock()
     local pawn = pc:IsValid() and pc.Pawn or nil
     local hasPawn = pawn ~= nil and pawn:IsValid()
+    local state = gamestate.current(pc)
+    local cutscene = state == gamestate.CUTSCENE
     if now >= (s.nextNote or s.started + TRAVEL_NOTE_EVERY) then
         s.nextNote = now + TRAVEL_NOTE_EVERY
-        log("travel: %.0f s into %s: pawn=%s skips=%d", now - s.started, s.level, tostring(hasPawn), s.skips or 0)
+        log("travel: %.0f s into %s: pawn=%s state=%s skips=%d", now - s.started, s.level, tostring(hasPawn),
+            tostring(state), s.skips or 0)
     end
-    if not TRAVEL_SKIP_INTRO or hasPawn then return end
+    if not TRAVEL_SKIP_INTRO or (hasPawn and not cutscene) then return end
     if now - s.started < TRAVEL_SKIP_AFTER or now < (s.nextSkip or 0) then return end
     s.nextSkip = now + TRAVEL_SKIP_EVERY
     realkeys.start()
     if realkeys.ready() and not frontend.open() then
         realkeys.tap(realkeys.SPACE)
         s.skips = (s.skips or 0) + 1
-        if s.skips == 1 then log("travel: no Spyro %.0f s into %s; pressing Space (skip) each %.0f s", now - s.started, s.level, TRAVEL_SKIP_EVERY) end
+        if s.skips == 1 then
+            log("travel: %s %.0f s into %s; pressing Space (skip) each %.0f s",
+                hasPawn and "cutscene (game state 5)" or "no Spyro", now - s.started, s.level, TRAVEL_SKIP_EVERY)
+        end
     end
 end
 
