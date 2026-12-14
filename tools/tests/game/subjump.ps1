@@ -28,7 +28,7 @@ param(
     [ValidateSet('on', 'off')] [string] $Expect = 'on'
 )
 $ErrorActionPreference = 'Stop'
-$repo =(Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path
+$repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path
 . (Join-Path $repo 'tools\Config.ps1')
 $probe = Join-Path $repo 'tools\Invoke-Probe.ps1'
 $inv = [Globalization.CultureInfo]::InvariantCulture
