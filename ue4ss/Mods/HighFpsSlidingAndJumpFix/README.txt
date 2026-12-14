@@ -107,6 +107,10 @@ Fixes (numbers were recorded in game at 30 FPS and at 144 FPS, before and after 
     Bentley's held jump:  30 FPS 34.5  |  320 FPS before 37.4  |  after 34.5
     Sheila's held jump:   30 FPS 117.4  |  320 FPS before 122.5  |  after 117.4
 
+- Sheila's kick (Spyro 3): at high FPS the kick ended a little early, and she slowed down less after it.
+    Length of Sheila's kick:  30 FPS 0.70 s  |  120-320 FPS before 0.65 s  |  after 0.70 s
+    Speed right after a walking kick:  30 FPS 106  |  320 FPS before 196  |  after 107
+
 - Lost Fleet (Spyro 3) Hunter on his skateboard: at high FPS, once something nudges him he keeps
   sliding slowly instead of stopping, for example while you talk to him after the race.
     Slide after a small push:  30 FPS stops within 0.5 s  |  320 FPS before never stops (10 units/s)  |  after stops within 0.5 s
