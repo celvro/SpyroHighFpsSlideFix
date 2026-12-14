@@ -201,21 +201,24 @@ function Enter-Level([string] $level) {
 # Set at runtime through the console, which outranks the game setting (ECVF_SetByConsole) and is never written to
 # GameUserSettings.ini: the probe's `console` verb, or `eval` with ExecuteConsoleCommand for a probe without it.
 # A request with vsync = 'on' (Request-GameTest.ps1 -VSync on: a bug a player reported) gets r.VSync 1.
-# Returns how it was set, for result.json: "console", "eval", "dry run" or "failed: <answer>".
+# Returns how it was set, for result.json: "console" or "eval" (with ", reads <n>" when it could be read back), "dry run"
+# or "failed: <answer>".
 function Set-TestVSync($request) {
     $want = if ("$($request.vsync)" -eq 'on') { 1 } else { 0 }
     if ($DryRun) { return 'dry run' }
     $probe = Join-Path $PSScriptRoot 'Invoke-Probe.ps1'
     $text = (@(& $probe "console r.VSync $want" -Timeout 20 -Quiet 2>&1 | ForEach-Object { "$_" }) -join ' ').Trim()
-    if ($LASTEXITCODE -eq 0) { Log "  r.VSync $want"; return 'console' }
     $how = 'console'
-    if ($text -match 'unknown command') {
+    if ($LASTEXITCODE -ne 0 -and $text -match 'unknown command') {
         $how = 'eval'
         $text = (@(& $probe "eval UEHelpers.GetKismetSystemLibrary():ExecuteConsoleCommand(pc, 'r.VSync $want', pc) or 'r.VSync $want'" -Timeout 20 -Quiet 2>&1 | ForEach-Object { "$_" }) -join ' ').Trim()
-        if ($LASTEXITCODE -eq 0) { Log "  r.VSync $want (eval: this probe has no console verb)"; return 'eval' }
     }
-    Log "  WARNING: could not set r.VSync $want ($how): $text"
-    return "failed: $text"
+    if ($LASTEXITCODE -ne 0) { Log "  WARNING: could not set r.VSync $want ($how): $text"; return "failed: $text" }
+    # Read it back (KismetSystemLibrary's getter, through eval): the value the renderer will use.
+    $read = (@(& $probe "eval local ok, v = pcall(function() return UEHelpers.GetKismetSystemLibrary():GetConsoleVariableIntValue('r.VSync') end) return ok and v or '?'" -Timeout 20 -Quiet 2>&1 | ForEach-Object { "$_" }) -join ' ').Trim() -replace '^ok:\s*', ''
+    if ($read -match '^\d+$' -and [int]$read -ne $want) { Log "  WARNING: set r.VSync $want ($how) but it reads $read"; return "failed: set $want ($how), reads $read" }
+    Log "  r.VSync $want ($how$(if ($read -match '^\d+$') { ", reads $read" }))"
+    return "$how$(if ($read -match '^\d+$') { ", reads $read" })"
 }
 
 # The slot's GameUserSettings.ini (the player's settings for the main game). A test may change settings at runtime,

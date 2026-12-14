@@ -57,7 +57,8 @@ function Measure-Window([string] $name) {
     $f0 = Get-Frame; $q0 = Get-QpcMs
     Start-Sleep -Milliseconds ([int]($Seconds * 1000))
     $f1 = Get-Frame; $q1 = Get-QpcMs
-    $windows.Add([pscustomobject]@{ name = $name; q0 = $q0; q1 = $q1; fps = $(if ($f0 -ne $null -and $f1 -ne $null) { 1000 * ($f1 - $f0) / ($q1 - $q0) } else { $null }) })
+    $read = ((Probe "eval local ok, v = pcall(function() return UEHelpers.GetKismetSystemLibrary():GetConsoleVariableIntValue('r.VSync') end) return ok and v or '?'").Text) -replace '^ok:\s*', ''
+    $windows.Add([pscustomobject]@{ name = $name; q0 = $q0; q1 = $q1; read = $read; fps = $(if ($f0 -ne $null -and $f1 -ne $null) { 1000 * ($f1 - $f0) / ($q1 - $q0) } else { $null }) })
     Write-Output ("[{0:HH:mm:ss}] {1} measured" -f (Get-Date), $name)
 }
 $gus = '(function() local cdo = StaticFindObject("/Script/Engine.Default__GameUserSettings"); return cdo:GetGameUserSettings() end)()'
@@ -97,15 +98,15 @@ try {
 $rows = if (Test-Path $csv) { @(Import-Csv $csv) } else { @() }
 $bad = 0
 Out-Line ''
-Out-Line ('| window | game FPS | PresentMon FPS | presents at SyncInterval {0} | present mode |' -f $expect)
-Out-Line '|---|---|---|---|---|'
+Out-Line ('| window | game FPS | PresentMon FPS | presents at SyncInterval {0} | r.VSync reads | present mode |' -f $expect)
+Out-Line '|---|---|---|---|---|---|'
 foreach ($w in $windows) {
     $in = @($rows | Where-Object { $t = [double]$_.CPUStartQPCTime; $t -ge $w.q0 -and $t -lt $w.q1 })
     $share = if ($in.Count) { @($in | Where-Object { [int]$_.SyncInterval -eq $expect }).Count / $in.Count } else { 0 }
     $ftSum = 0.0; foreach ($r in $in) { $ftSum += [double]$r.FrameTime }
     $mode = ($in | Group-Object PresentMode | Sort-Object Count -Descending | Select-Object -First 1).Name
     if ($share -lt 0.95) { $bad++ }
-    Out-Line ('| {0} | {1:N1} | {2:N1} | {3:P0} of {4} | {5} |' -f $w.name, $w.fps, $pmFps, $share, $in.Count, $mode)
+    Out-Line ('| {0} | {1:N1} | {2:N1} | {3:P0} of {4} | {6} | {5} |' -f $w.name, $w.fps, $pmFps, $share, $in.Count, $mode, $w.read)
 }
 $all = @($rows | Group-Object SyncInterval | ForEach-Object { "SyncInterval $($_.Name): $($_.Count)" }) -join ', '
 Out-Line "whole run, every present PresentMon saw: $all"
