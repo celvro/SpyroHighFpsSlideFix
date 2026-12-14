@@ -33,7 +33,8 @@ Spyro 3 sub-characters (`docs/probe.md`), reads native input axes from `DefaultI
 | `SP3_Char_JoyL_X/Y` | WASD | move |
 | `SP3_Char_FaceR` | left mouse | shoot |
 | `SP3_Char_FaceL` | Left Shift | dash |
-| `SP3_Char_FaceD` | Space | nothing seen |
+| `SP3_Char_FaceD` | Space | fires the power-up weapon (nothing without one) |
+| `SP3_Char_Trig2R` | X | fires the default shot, like the left mouse button |
 
 Posted keys only reach the game when its window has the focus. The helper takes the focus (AttachThreadInput, an Alt
 tap, SetForegroundWindow) and every run so far reported `window focused true`. Keyboard input is digital, so
@@ -106,7 +107,26 @@ So the rate grows with the framerate towards 1 / 0.12 = 8.3 shots a second. The 
 - the 0.5 s weapons: 0.533 s at 30 against 0.503 at 320;
 - the Sweeper (`m_cycleDelay` 0): one shot **every frame**, so 30 a second at 30 FPS and one per frame uncapped.
 
-Power-up measurements: pending (`-Powerups Sweeper,Rocket,Ricochet`, queued 2026-12-13 22:22).
+Power-ups (2026-12-14, main game, `-HighCap`, vsync off; fix on 03:49, test 20261214_034907_779; fix off 04:40, test
+20261214_043837_684 from a scratch checkout with `FIX_SPARX_SHOT_RATE = false`;
+`char_sparx.ps1 -SkipFull -Powerups Sweeper,Rocket,Ricochet -PowerupScript special`). The probe spawns the
+power-up 120 units left of the start and Sparx walks into it with a real A key; the HUD then shows the weapon and
+its ammo. Spawned on top of him, it is never picked up (no overlap begins). The left mouse button still fires the
+default shot after a pickup; **Space** fires the power-up weapon. The `special` script holds Space, F, E, Q and X
+for 1.5 s each:
+
+| weapon (button) | 30 FPS | 320 cap, fix off (144–153 FPS) | 320 cap, fix on (153–163 FPS) |
+|---|---|---|---|
+| Sweeper (Space), 1.5 s held | 44 shots, every 0.0333 s | **176 shots, every 0.0083 s (4x)** | 45 shots, every 0.0333 s |
+| Rocket (Space) | 3 launches of 3 rockets, every 0.533 s | 3 launches, every 0.5125 s | 3 launches, every 0.535 s |
+| Ricochet (Space) | 3 launches of 3, every 0.533 s | not run | 3 launches, every 0.533 s |
+| default shot (X) | every 0.1667 s | every 0.129–0.131 s | every 0.165–0.169 s |
+| F, E, Q | nothing | nothing | nothing |
+
+The Sweeper (`m_cycleDelay` 0) is the worst case unfixed: a shot every frame or two. Sea Mine (level 4) was not
+picked up; its delay is the same 0.5 s as the Rocket's and Ricochet's. Both runs reached
+only 144–163 FPS at the 320 cap, with other processes at 3–5% of the machine, as in run 20261214_004723_945
+(also `-HighCap`); the other `-HighCap` runs reached 286–301. Not explained.
 
 ## Fix: `fixes/sparxshot.lua` (`FIX_SPARX_SHOT_RATE`)
 
