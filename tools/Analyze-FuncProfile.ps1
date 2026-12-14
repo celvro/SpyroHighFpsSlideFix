@@ -46,7 +46,7 @@ function New-Profile {
             if (-not $byRva.ContainsKey($p[0])) { $byRva[$p[0]] = [Collections.Generic.List[string]]::new() }
             $byRva[$p[0]].Add($n)
         }
-        foreach ($k in $byRva.Keys) { $v = $byRva[$k]; $fp.AddName([Convert]::ToUInt32($k, 16), $(if ($v.Count -gt 1) { "$($v[0]) (+$($v.Count - 1) more)" } else { $v[0] }), $false) }
+        foreach ($k in $byRva.Keys) { $v = $byRva[$k]; $fp.AddName([Convert]::ToUInt32($k, 16), $(if ($v.Count -gt 20) { "thunk shared by $($v.Count) UFunctions (e.g. $($v[0]))" } elseif ($v.Count -gt 1) { "$($v[0]) (+$($v.Count - 1) more)" } else { $v[0] }), $false) }
     }
     $vf = Join-Path $NamesDir 'vtables.tsv'
     if (Test-Path $vf) {
