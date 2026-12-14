@@ -62,6 +62,26 @@ local function brakingParams(cmc)
     return friction, math.max(0, cmc.BrakingDecelerationWalking)
 end
 
+-- Horizontal velocity after `dt` of the engine's walking braking (ApplyVelocityBraking with the
+-- movement component's friction and deceleration).
+function movement.brake(cmc, vx, vy, dt)
+    local friction, deceleration = brakingParams(cmc)
+    local x, y = applyBraking(vx, vy, 0, dt, friction, deceleration)
+    return x, y
+end
+
+-- The velocity that one frame of braking at `dt` (a single sub-step: dt under 1/33) turns into (vx, vy),
+-- so the engine's own braking next frame lands on the velocity wanted. Same direction, larger size.
+function movement.unbrake(cmc, vx, vy, dt)
+    local size = math.sqrt(vx * vx + vy * vy)
+    if size == 0 then return 0, 0 end
+    local friction, deceleration = brakingParams(cmc)
+    local keep = 1 - friction * dt
+    if keep <= 0 then return vx, vy end
+    local k = (size + deceleration * dt) / keep / size
+    return vx * k, vy * k
+end
+
 -- FVector::IsExceedingMaxSpeed's 1% tolerance, on horizontal velocity.
 local function exceedsSpeed(vx, vy, maxSpeed)
     maxSpeed = math.max(0, maxSpeed)
