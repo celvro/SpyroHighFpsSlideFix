@@ -161,3 +161,8 @@ disabled and his flappy jump has its own fix (`fixes/byrdjump.lua`).
 - **Regression:** `subjump.ps1 -Regression` writes `REGRESSION <cap> heldApex|tapApex <%> <limit> PASS|FAIL` lines in
   Agent 9's script-entry format (`-Expect off` passes a held jump over +2%). The `tools/regressions.json` entry waits
   for that entry kind to reach main.
+- **Clips** (fix on, Bentley, tap then held jump, request `20261214_071341_498`, exclusive in the main game):
+  `build\gametest\done\20261214_071341_498_jolly-gauss-0dfd66\subjump_Bentley_cap30.mp4` and `..._cap320.mp4`, each
+  with a `.sheet.jpg`. The same run re-checked the rebound guard (default keys read down at the launch): held 34.49
+  at 318 FPS against 34.46 at 30, tapped 20.00 at both. A 3-unit difference does not show on video. The clips show the
+  jump itself and the frame counter; the numbers are the proof.
