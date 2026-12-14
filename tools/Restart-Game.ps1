@@ -83,7 +83,12 @@ function Get-SteamStillTracked([int[]] $pids) {
     } catch { return -1 }
     return @($pids | Where-Object { $tail -notmatch "AppID $AppId no longer tracking PID $_\b" }).Count
 }
-function Wait-SteamRelease([int[]] $pids) {
+# While a game copy runs under the same app id, Steam logs the launcher's (Spyro.exe) exit about 5 s after the
+# close but the shipping exe's only at its next process change, which is the next launch: every main restart
+# then waited out the timeout below, 25 s, and the launch after it always worked with the old shipping exe
+# still tracked (2026-12-13, 11 main restarts in a row in batch mode). So the launcher's line is enough: it
+# comes with the shipping exe's when no copy runs, and on its own when one does.
+function Wait-SteamRelease([int[]] $pids, [int[]] $launcherPids) {
     $sw = [Diagnostics.Stopwatch]::StartNew()
     if ($GameCopy -or -not $pids -or (Get-SteamStillTracked $pids) -lt 0) {
         Write-Host "Waiting ${SteamSettle}s for Steam to release the game session..."
@@ -92,6 +97,11 @@ function Wait-SteamRelease([int[]] $pids) {
     }
     Write-Host 'Waiting for Steam to stop tracking the game (logs\gameprocess_log.txt)...'
     while ((Get-SteamStillTracked $pids) -gt 0) {
+        if ($launcherPids -and (Get-SteamStillTracked $launcherPids) -eq 0) {
+            Start-Sleep -Seconds $STEAM_MARGIN
+            Write-Host ("Steam let go of the launcher after {0:N1} s (a game copy runs, so the game's own exit is logged later)." -f $sw.Elapsed.TotalSeconds)
+            return
+        }
         if ($sw.Elapsed.TotalSeconds -gt $SteamSettle + 10) {
             Write-Warning "Steam still tracks the game after $([int] $sw.Elapsed.TotalSeconds) s; starting anyway."
             return
@@ -109,6 +119,7 @@ Set-Content -Path $stamp -Value (Get-Date -Format o) -Encoding ascii
 
 $running = @(Get-GameProcesses)
 $closedPids = @($running | ForEach-Object Id)
+$closedLaunchers = @($running | Where-Object ProcessName -eq 'Spyro' | ForEach-Object Id)
 if ($running) {
     foreach ($p in $running) {
         Write-Host "Closing $($p.ProcessName) (pid $($p.Id))..."
@@ -132,7 +143,7 @@ if ($running) {
 while (@(Get-GameProcesses).Count) { Start-Sleep -Milliseconds 250 }
 # The deploy goes first: the processes are gone, and the wait for Steam usually covers it.
 if ($WhileClosed) { & $WhileClosed }
-Wait-SteamRelease $closedPids
+Wait-SteamRelease $closedPids $closedLaunchers
 
 $note = Join-Path $probeDir 'resume.txt'
 function Set-ResumeArmed {
