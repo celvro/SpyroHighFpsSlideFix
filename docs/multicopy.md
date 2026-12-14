@@ -120,9 +120,31 @@ The 2026-12-12 finding that "a game at 30 costs the other nothing" holds for one
 
 **What follows for the coordinator.**
 - **Two high-cap tests never share the machine.** Two games uncapped get ~200–225 each, which is not a "320 FPS" test. `-HighCapSlots` (default 1) allows more, but nothing measured justifies it.
-- **Implemented (2026-12-13): `-HighCap` requests** (`Request-GameTest.ps1 -HighCap`). One runs in `main` while the copies keep running ordinary 30 FPS tests: 258–273 FPS next to four copies standing in a level, 300 next to two. A high-cap request waiting for `main` reserves it, and ordinary requests behind it go to the copies only. A neighbour's restarts and level loads still dip the main game's framerate, so such a test reports the framerate it reached (replays print `fps=`). Frame-time measurements, cap sweeps and video stay `-Exclusive`. The main game's graphics are the player's own and are left alone.
+- **Implemented (2026-12-13): `-HighCap` requests** (`Request-GameTest.ps1 -HighCap`). One runs in `main` while the copies keep running ordinary 30 FPS tests: 258–273 FPS next to four copies standing in a level, 300 next to two, but much less next to copies that are working. Proof run (`tools/tests/game/highcap_proof.ps1`, a private coordinator over copies h, e and f): the LS102 take at cap 320 reached **153 and 157 FPS** while the two copies restarted, loaded LS224/LS301 and replayed, against **243 and 247** with the copies idle (`-Alone`, the same copy and take). That is a 37% drop, mostly from level loads. A high-cap request waiting for `main` reserves it, and ordinary requests behind it go to the copies only. So such a test reports the framerate it reached (replays print `fps=`) and judges against it. A bug that only shows above ~200 FPS (Sheila's stall above ~250, the step-edge stall above ~180) stays `-Exclusive`. Frame-time measurements, cap sweeps and video stay `-Exclusive`. The main game's graphics are the player's own and are left alone.
 - **Implemented: copies draw as little as they can.** `New-GameCopy.ps1 -Graphics low` (the default on create; a `-Refresh` keeps the copy's previous choice, stored in `gamecopy.json`; `-Graphics keep` leaves the settings alone), and `Restart-Game.ps1` applies it again before every copy launch, so the live copies get it without a refresh, writes into the copy's own user config: half resolution, and no AA, shadows, post-processing or reflections (`sg.ResolutionQuality 50`, `sg.AntiAliasingQuality`/`ShadowQuality`/`PostProcessQuality`/`TextureQuality` 0, and the menu's `r.*` keys in `Engine.ini` `[SystemSettings]` at their lowest). A copy at 30 then costs the main game less (273 against 258 with four). View distance, effects and foliage keep the player's settings on purpose. Low effects lower the detail mode, which can drop particle effects that regressions count (charge dust, flame lines). A shorter view distance changes which meshes count as rendered, and so which skeletal meshes tick their animation. Graphics settings don't touch gameplay timing otherwise. The live copies `a`–`d` get it with `New-GameCopy.ps1 -Name <x> -Refresh` from the main checkout, while their games are closed. The game honours them from the ini (its menu writes its own keys into `[SystemSettings]` too): the `copy-graphics` run in `docs/ini-tweaks.md` launched a copy with exactly these values and its GPU time fell from 1.17 to 0.47 ms a frame. Setting every group to 0 from the ini (`lowest-graphics`) was no faster on this CPU-bound game.
 
+## Frozen copies (prototype, 2026-12-13)
+
+The idea: load several copies at once while nothing is being measured, freeze every copy that is waiting (the whole process, `NtSuspendProcess`), then thaw one at a time and run its test. It gets the machine to itself, and no restart or level load sits in front of it. `tools/tests/game/freeze_proto.ps1` (exclusive; copies h, e and f; main waiting at 30):
+
+| Step | Result |
+|---|---|
+| Load 3 copies at once (one `Restart-Game.ps1` each, in parallel), each into its own level | 40 s for all three |
+| A frozen copy | 0 ms of CPU; 2.3–2.5 GB private memory (working set 1.3–1.4 GB) |
+| Copy h replaying LS102 at cap 320 beside two frozen copies | **274 and 275 FPS**. Against 153–157 beside two working copies. The 243–247 "alone" baseline was taken with the probe in full mode, this run in `mode replay actors=off`, so the two are not directly comparable |
+| Thaw copy e after 74 s frozen | probe answered in 0.2 s, still in LS224 and settled; its LS224 replay at 320 completed at 269 FPS |
+| Thaw copy f after 116 s frozen | probe answered in 0.2 s; its LS102 replay at 320 completed at 285 FPS |
+
+What this settles: a frozen copy costs the running one nothing, and a copy frozen for two minutes picks up where it was. The first frame after a thaw is as long as the freeze, but nothing in a replay depends on it: a replay reloads the level's gameplay sublevels first. Nothing in `UE4SS.log` beyond the usual startup lines.
+
+Not checked yet:
+- The replays' outcomes against 30 FPS (each only reported "completed").
+- Longer freezes, and Steam over a long freeze.
+- How many copies fit. At ~2.5 GB each, 32 GB holds about 8 beside the main game.
+- The coordinator does not do this yet. It would need:
+  - a batch mode: start N copies, freeze, thaw one per test;
+  - to skip its hang watch for frozen copies (a frozen window reads as Not Responding);
+  - to thaw every copy before closing it.
 ## Coordinator slots
 
 ```powershell

@@ -186,6 +186,8 @@ local function sample()
     gameswap.update()   -- the same, for a tour swapping games through the title (lib/gameswap.lua)
     if full then dumpstate.update() end -- the dumpstate.txt diagnostic, also with no pawn
     cmd.update(setFpsCap) -- cmd.txt commands (lib/cmd.lua); also at the title and while paused
+    local pcTravel = controller.get()
+    if pcTravel:IsValid() then quicksave.updateTravelIntro(pcTravel) end -- skips a travel's entry cutscene (no pawn)
     local pc = controller.get()
     if not pc:IsValid() then return end
     originTool.update(pc, pc.Pawn:IsValid() and pc.Pawn or nil) -- origin follow mode (experiment), also during loads
