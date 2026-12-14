@@ -5,8 +5,9 @@ ground at the level start (about (302756, -298199), rel (2756, 1801)). Every res
 (coordinator result `vsync: off`), the probe in `mode replay actors=off`, and real key events (`lib/realkeys.lua`).
 
 **Verdict: everything matches 30 FPS except the held jump, which peaks up to 2.9 units (8.5%) higher above 30 FPS.**
-The cause is native and shared by every Spyro 3 sub-character (`SP3CharAbilParamsJump`). It is not fixed here: see
-"Held jump" for the per-frame rule a fix would need.
+The cause is native and shared by every Spyro 3 sub-character on the native jump (`SP3CharAbilParamsJump`): Bentley,
+Agent 9 and Sheila. Fixed by `fixes/subjump.lua` (`FIX_SUBCHAR_HELD_JUMP`) and verified in game for all three at 60, 144
+and 320: see "Held jump" and "Fix".
 
 ## How it is measured
 
@@ -105,13 +106,58 @@ Per frame (vz change beyond gravity, gravity 735/s² at every cap):
 - **Not Bentley-specific.** Agent 9's session (`char-agent9`) measured the same boost on Agent 9 (`m_heightMin 40`;
   rise 64.6 at 30, 66.1–68.8 at 144–320, tap identical). All the sub-characters use `SP3CharAbilParamsJump`, so one fix
   belongs in a shared module (e.g. `fixes/sp3jump.lua`), not a Bentley one.
-- **Fix design** (not built): above 30 FPS, from an SP3 sub-character's launch (vz jumps to sqrt(2 g heightMin) as it
-  leaves the ground):
-  - cancel each frame's native boost (vz change beyond gravity);
-  - add `m_holdForce` at the 30 FPS frame starts 4/30, 5/30 and 6/30 s after the launch frame, while the native boost
-    shows the button still held. A release inside the native window ends the kicks. A full native window counts as held
-    for the 6/30 kick, so a release in the 0.178–0.2 s gap is the one case it gets wrong.
-  - The "3 × holdForce" total and the start frame come from Bentley at five caps only. Check them on a second character
-    (Agent 9: `m_heightMin 40`) before shipping.
-  - A regression entry needs the script-entry kind that Agent 9's branch adds to `tools/Test-Regressions.ps1`: replays
-    cannot drive the sub-characters.
+
+## Fix: `fixes/subjump.lua` (`FIX_SUBCHAR_HELD_JUMP`)
+
+Built 2026-12-14 for every Spyro 3 sub-character on the native jump. Sgt. Byrd is not covered: his `Jump` ability is
+disabled and his flappy jump has its own fix (`fixes/byrdjump.lua`).
+
+- **Who:** any pawn whose `SP3_Character` has an enabled ability named `Jump` with `m_holdForce > 0`. The fix reads
+  that state from the character, not from a class list.
+- **What:** above 30 FPS, from the launch (vz rises to sqrt(2 g `m_heightMin`), from the ground or a late jump), every
+  frame:
+  - The native boost (vz change beyond gravity) is cancelled, and the height it added is taken back.
+  - `m_holdForce` is added at 4/30, 5/30 and 6/30 s after the launch frame's start, if the jump button was down then
+    and has not been let go since. The kick's height for the part of the frame after the kick time is added too, with
+    a swept `K2_SetActorLocation`.
+  - A ceiling (vz below gravity alone) or a landing ends it.
+- **The button:** the jump button is read through the controller's key state (`IsInputKeyDown`) for each key mapped to
+  `SP3_Char_FaceD`.
+  - The pawn's own `GetInputAxisValue("SP3_Char_FaceD")` reads 0 throughout a held jump. Measured 2026-12-14 with probe
+    `charseq sample=input`: the key state read the press, the axis never did.
+  - Reading `PlayerInput.AxisMappings` failed in game, so the keys are the game's defaults: SpaceBar and
+    `Gamepad_FaceButton_Bottom`. A jump starts with the button down, so when no key reads down at the launch (jump
+    rebound to another key) the fix uses the native boost alone for that jump (below; the offline test checks it).
+  - Without a readable button, the fix judges a release from the native boost stopping early. That is right except
+    for a release between 0.175 and 0.2 s, which gets the third kick it would not get at 30 FPS. The offline test
+    prints both.
+- **Offline model test:** `lua tools\tests\subjump_test.lua`. It runs the native rule above at 60–320 against 30 FPS
+  for Bentley, Agent 9 and Sheila: tap, release at 0.12, 0.15 and 0.19 s, and full hold. It fails beyond 2%. With
+  the fix, every case is within 0.1 units of 30 FPS.
+- **In game** (`tools/tests/game/subjump.ps1`, the probe's sky test room over each character's level, real keys,
+  vsync off, `mode replay actors=off`, two runs per cap, identical). Apex above the floor, with the FPS reached:
+
+| Character (level) | Move | 30 | 60 off → on | 144 off → on | 320 off → on | FPS reached at 320 |
+|---|---|---|---|---|---|---|
+| Bentley (LS324) | held | 34.46 | 36.23 → 34.48 | 36.68 → 34.49 | 37.39 → 34.49 | 317–319 |
+| Bentley | let go at 0.15 s | 24.26 | 25.73 → 24.33 | 26.72 → 24.33 | 30.04 → 24.33 | 319 |
+| Bentley | tapped | 20.00 | 20.00 → 20.00 | 20.00 → 20.00 | 20.00 → 20.00 | 317–319 |
+| Agent 9 (LS333) | held | 64.63 | 66.38 → 64.63 | 66.83 → 64.64 | 67.49 → 64.64 | 317–319 |
+| Agent 9 | let go at 0.15 s | 47.67 | 49.80 → 47.70 | 51.33 → 47.71 | 56.37 → 47.71 | 317–319 |
+| Agent 9 | tapped | 40.00 | 40.00 → 40.00 | 40.00 → 40.00 | 40.00 → 40.00 | 316–318 |
+| Sheila (LS306) | held | 117.35 | 120.46 → 117.35 | 121.24 → 117.35 | 122.50 → 117.35 | 318–319 |
+| Sheila | let go at 0.15 s | 71.59 | 76.46 → 71.59 | 80.18 → 71.59 | 92.71 → 71.59 | 319 |
+| Sheila | tapped | 53.42 | 53.50 → 53.50 | 53.50 → 53.50 | 53.50 → 53.50 | 319 |
+
+  - The fix-off runs are requests `20261214_055629_927` (Bentley), `055630_345` (Agent 9) and `055630_768` (Sheila),
+    from a local branch that only switches the fix off. The fix-on runs are `064358_801`, `064359_167` and
+    `064359_551`. Every held jump with the fix on is within 0.1% of 30 FPS; off, it is 2.7–8.5% high.
+  - The early release is worse than the full hold. A release at 0.15 s gets one 30 FPS kick, but up to 0.15 s of the
+    smooth native boost: Sheila +29% at 320, Bentley +24%.
+  - Sheila's tapped jump: 53.42 at 30 against 53.50 above it. That is her 30 FPS apex falling between two frames, the
+    same with the fix off.
+  - An earlier fix-on run (`055628_659`) read the button through the pawn's axis. That read 0, so every high-cap held
+    jump lost its whole boost (apex 20.00): the reason the button is read from the key state.
+- **Regression:** `subjump.ps1 -Regression` writes `REGRESSION <cap> heldApex|tapApex <%> <limit> PASS|FAIL` lines in
+  Agent 9's script-entry format (`-Expect off` passes a held jump over +2%). The `tools/regressions.json` entry waits
+  for that entry kind to reach main.

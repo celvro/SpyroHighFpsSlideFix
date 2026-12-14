@@ -144,13 +144,16 @@ local function heldAt(t)
     return nil
 end
 
-local function startJump(p, dt, vz)
+-- keysSeen: a mapped key read down at the launch. A jump starts with the button down, so when none is (the player
+-- rebound jump to another key), the keys say nothing about this jump and the native boost alone tells a release.
+local function startJump(p, dt, vz, keysSeen)
     local first = math.ceil(p.x * REF_FPS - EPS) + 1
     local count = math.ceil((p.y - p.x) * REF_FPS - EPS)
     j = {
         e = dt, lastDt = dt, gSum = 0, gTime = 0, g = nil, dz = 0,
         nextKick = first, lastKick = first + count - 1,
         boosting = false, lastBoostStart = nil, releasedAt = nil, completed = false,
+        keysSeen = keysSeen,
     }
     lastVz = vz
 end
@@ -173,13 +176,14 @@ function fix.update(ctx)
         local v0 = math.sqrt(2 * math.max(g0, 1) * (p.heightMin or 0))
         local fromGround = prevMode ~= nil and prevMode ~= util.MOVE_FALLING and vz > 0.5 * v0
         local late = prevMode == util.MOVE_FALLING and prevVz ~= nil and vz - prevVz > 0.5 * v0
-        if v0 > 1 and (fromGround or late) and vz < 1.3 * v0 then startJump(p, dt, vz) end
+        if v0 > 1 and (fromGround or late) and vz < 1.3 * v0 then startJump(p, dt, vz, buttonDown(ctx.pc) == true) end
         return
     end
 
     j.e = j.e + dt
     j.lastDt = dt
-    local down = buttonDown(ctx.pc)
+    local down = nil
+    if j.keysSeen then down = buttonDown(ctx.pc) end
     if down ~= nil then
         j.button = true
         if not down then j.letGo = true end -- once let go, the boost is over (as the native one is)

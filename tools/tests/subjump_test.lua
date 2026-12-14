@@ -45,7 +45,8 @@ local function run(c, fps, hold, useFix, noButton)
     -- the jump key as the engine reads it at this tick: down until `hold` after the launch frame's start
     local pc = {
         IsInputKeyDown = function(_, key)
-            if noButton then error("no key state") end
+            if noButton == "error" then error("no key state") end
+            if noButton == "rebound" then return false end -- jump moved to a key the fix does not read
             return key.KeyName == "SpaceBar" and (state.e or 0) < hold - 1e-9
         end,
     }
@@ -94,8 +95,11 @@ for _, entry in ipairs(CHARACTERS) do
         local line = string.format("  %-9s 30: %6.2f", case[1], ref)
         for _, fps in ipairs({ 60, 100, 144, 240, 320 }) do
             local off, on = run(c, fps, case[2], false), run(c, fps, case[2], true)
-            local native = run(c, fps, case[2], true, true)
+            local native = run(c, fps, case[2], true, "error")
+            local rebound = run(c, fps, case[2], true, "rebound")
             line = line .. string.format(" | %d: %6.2f -> %6.2f (%6.2f)", fps, off, on, native)
+            -- a rebound key must fall back to the native boost exactly, never lose the kicks
+            if math.abs(rebound - native) > 1e-6 then failed = true line = line .. string.format(" REBOUND %.2f", rebound) end
             if math.abs(on - ref) > math.max(0.02 * ref, 0.5) then failed = true line = line .. " FAIL" end
         end
         print(line)
