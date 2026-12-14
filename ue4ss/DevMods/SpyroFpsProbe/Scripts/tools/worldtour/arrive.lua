@@ -20,6 +20,7 @@ local quicksave = require("tools.quicksave")
 local routes = require("tools.routes")
 local drive = require("tools.worldtour.drive")
 local scripts = require("tools.worldtour.scripts")
+local kill = require("tools.worldtour.kill")
 
 local arrive = {}
 
@@ -158,6 +159,13 @@ function arrive.start(run, pawn, pc, cmc)
         quicksave.request("reload")
         run.phase, run.refreshAt = "refresh", os.clock()
         log("autotest: putting %s's enemies back before stop %d", stop.level, entry.id)
+        return
+    end
+    -- Kill mode's hunt marker (kill.lua): now that the level is loaded and its enemies are back, add a
+    -- stop for every living class the route has none for, and go on to the first of them.
+    if stop.hunt then
+        kill.expand(run, pawn, levels, drive)
+        run.phase = "next"
         return
     end
     -- Never teleport out of a conversation. A cinematic holds the camera and the input, and it keeps

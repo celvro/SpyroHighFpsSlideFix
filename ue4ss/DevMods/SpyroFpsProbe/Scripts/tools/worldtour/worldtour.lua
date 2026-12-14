@@ -123,7 +123,7 @@ local function start(pawn, pc, cmc, options, setFpsCap)
     plan.use(options) -- what the progress file's index has to belong to, before it is read
     if not options.restart then index = math.max(plan.savedIndex(), 1) end
     local caps = plan.caps(options)
-    local steps = plan.build(stops, caps, options.review or options.nolead)
+    local steps = plan.build(stops, caps, options.review or options.nolead or options.kill)
     if index > #steps then index = 1 end
     run = { caps = caps, stops = stops, plan = steps, index = index, step = steps[index],
             phase = "start", started = os.clock(), review = options.review and { count = 0 } or nil }

@@ -47,6 +47,7 @@ param(
     [string] $RoutesFile,            # route seed (default: ue4ss\DevMods\SpyroFpsProbe\routes.txt)
     [string] $ManualFile,            # hand-checked defeats (default: tools\defeats-manual.json)
     [string] $RandomAiFile,          # classes whose AI draws at random (default: tools\random-ai.txt)
+    [string] $WeaknessFile,          # class -> kill method (default: the probe's tools\worldtour\weakness.lua)
     [string] $Out,                   # report (default: build\coverage\defeats.md; the .json beside it)
     [int] $Next = 15,
     [switch] $RefreshPlacements,     # re-read the level maps even when the cached TSV exists
@@ -218,18 +219,28 @@ function Get-MainCheckout {
     } catch { }
     return $null
 }
-if (-not $BuildDir) {
-    $BuildDir = Join-Path $RepoRoot 'build'
-    if (-not (Test-Path (Join-Path $BuildDir 'tour'))) {
-        $main = Get-MainCheckout
-        if ($main -and (Test-Path (Join-Path $main 'build\tour'))) { $BuildDir = Join-Path $main 'build' }
+# Tours are read from every checkout's build\: tour parts and kill runs are written by whichever worktree
+# queued them, and a whole tour usually sits in the main checkout's. A -BuildDir given reads that one only.
+$BuildDirs = @()
+if ($BuildDir) { $BuildDirs = @($BuildDir) }
+else {
+    $BuildDirs = @(Join-Path $RepoRoot 'build')
+    $main = Get-MainCheckout
+    if ($main) {
+        $BuildDirs += Join-Path $main 'build'
+        $wt = Join-Path $main '.claude\worktrees'
+        if (Test-Path $wt) { $BuildDirs += @(Get-ChildItem $wt -Directory | ForEach-Object { Join-Path $_.FullName 'build' }) }
     }
+    $seenDirs = @{}
+    $BuildDirs = @($BuildDirs | Where-Object { $k = ([IO.Path]::GetFullPath($_)).TrimEnd('\').ToLowerInvariant(); $new = -not $seenDirs[$k]; $seenDirs[$k] = $true; $new -and (Test-Path $_) })
+    $BuildDir = $BuildDirs[0]
 }
 if (-not $PSBoundParameters.ContainsKey('ProbeDir')) { $ProbeDir = $defaultProbe }
 if (-not $ContentDir) { $ContentDir = Join-Path $GameDir 'Falcon\Content\Paks' }
 if (-not $RoutesFile) { $RoutesFile = Join-Path $RepoRoot 'ue4ss\DevMods\SpyroFpsProbe\routes.txt' }
 if (-not $ManualFile) { $ManualFile = Join-Path $RepoRoot 'tools\defeats-manual.json' }
 if (-not $RandomAiFile) { $RandomAiFile = Join-Path $RepoRoot 'tools\random-ai.txt' }
+if (-not $WeaknessFile) { $WeaknessFile = Join-Path $RepoRoot 'ue4ss\DevMods\SpyroFpsProbe\Scripts\tools\worldtour\weakness.lua' }
 if (-not $Out) { $Out = Join-Path $RepoRoot 'build\coverage\defeats.md' }
 $jsonOut = [IO.Path]::ChangeExtension($Out, '.json')
 if (-not $Placements) { $Placements = Join-Path (Split-Path -Parent $Out) 'placements.tsv' }
@@ -351,7 +362,7 @@ function Get-Row([string] $level, [string] $kind, [string] $key, [string] $label
             Placed = 0; Spawned = $false; RouteStop = $false; Evidence = ''; RandomAi = ''
             At30 = (New-Object 'System.Collections.Generic.List[string]')
             AtHigh = (New-Object 'System.Collections.Generic.List[string]')
-            Status = 'none'; How = '' }
+            Status = 'none'; How = ''; Weakness = '' }
         $rows[$k] = $r
     }
     return $r
@@ -455,11 +466,15 @@ function Read-TourDefeats([string] $path) {
     return ,$found
 }
 $tourFiles = @()
-$tourRoot = Join-Path $BuildDir 'tour'
-if (Test-Dir $tourRoot) {
-    foreach ($d in (Get-ChildItem $tourRoot -Directory | Sort-Object Name)) {
-        $f = Join-Path $d.FullName 'autotest_anims.csv'
-        if (Test-File $f) { $tourFiles += @{ Path = $f; Source = "tour $($d.Name)" } }
+# Whole tours (Tour-Unattended.ps1), tour parts through the coordinator (tour_part.ps1) and its kill runs.
+foreach ($bd in $BuildDirs) {
+    foreach ($sub in 'tour', 's3tour', 'kills') {
+        $tourRoot = Join-Path $bd $sub
+        if (-not (Test-Dir $tourRoot)) { continue }
+        foreach ($d in (Get-ChildItem $tourRoot -Directory | Sort-Object Name)) {
+            $f = Join-Path $d.FullName 'autotest_anims.csv'
+            if (Test-File $f) { $tourFiles += @{ Path = $f; Source = "$sub $($d.Name)" } }
+        }
     }
 }
 if (Test-Dir $ProbeDir) {
@@ -563,14 +578,45 @@ foreach ($r in $rows.Values) {
 }
 $inputs['random AI classes'] = $randomClasses
 
+# ---------------------------------------------------------------- weakness -----------------------------
+# How each class can be killed (tools/Get-EnemyWeakness.ps1, from the enemy state machines). A class id with
+# several Blueprints takes the most hopeful method of them, as the probe's kill mode does.
+$weakRank = @{ flame = 8; charge = 7; flameBack = 6; none = 5; headbash = 4; powerup = 3; character = 2; other = 1 }
+$weakById = @{}
+$weakClasses = 0
+if (Test-File $WeaknessFile) {
+    foreach ($line in [DefeatIO]::Lines($WeaknessFile)) {
+        if ($line -notmatch '^\s*\["([^"]+)"\]\s*=\s*"(\w+)"') { continue }
+        $m = $Matches[2]
+        $c = Resolve-Class $Matches[1]
+        if (-not $c -or -not $weakRank.ContainsKey($m)) { continue }
+        $weakClasses++
+        $have = $weakById[$c.Id]
+        if (-not $have -or $weakRank[$m] -gt $weakRank[$have]) { $weakById[$c.Id] = $m }
+    }
+}
+foreach ($r in $rows.Values) {
+    if ($r.Kind -ne 'minigame' -and $weakById.ContainsKey($r.Key)) { $r.Weakness = $weakById[$r.Key] }
+}
+$inputs['weakness classes'] = $weakClasses
+$manualWeakness = @{ headbash = $true; powerup = $true; character = $true; other = $true }
+
 # ---------------------------------------------------------------- status and record next ---------------
 foreach ($r in $rows.Values) {
     $r.Status = if ($r.At30.Count -and $r.AtHigh.Count) { 'both' } elseif ($r.At30.Count) { '30 only' } elseif ($r.AtHigh.Count) { 'high only' } else { 'none' }
     if ($r.Status -eq 'both') { continue }
+    # Kill runs (the tour's kill mode, at 30) take what an automatic attack can reach; the rest is a hand
+    # take, with the reason: bosses, flight and speedway levels, other characters' levels, enemies only a
+    # power-up, a headbash or another character can kill, and classes the route has no attack stop for.
+    $name = [string]$levelNames[$r.Level]
     $r.How = if ($r.Kind -eq 'minigame') { 'minigame take' }
-             elseif ($r.Kind -eq 'boss') { 'hand take' }
-             elseif ($r.RouteStop -and $r.Who -eq 'Spyro') { 'tour' }
-             else { 'hand take' }
+             elseif ($r.Kind -eq 'boss') { 'hand take (boss)' }
+             elseif ($name -match 'Flight|Speedway') { 'hand take (flight)' }
+             elseif ($r.Who -ne 'Spyro') { "hand take ($($r.Who))" }
+             elseif ($manualWeakness.ContainsKey($r.Weakness)) { "hand take ($($r.Weakness))" }
+             elseif ($r.Label -match '^CES[13]\d+_[A-Za-z]*Thief') { 'hand take (chase)' }   # Spyro 1 and 3 egg thieves flee: never hit by a kill run (Spyro 2's thieves fight)
+             elseif ($r.RouteStop) { 'kill run' }
+             else { 'kill run (hunt)' }   # no route stop: the kill run's hunt finds it alive in the level
 }
 $kindOrder = @{ boss = 0; enemy = 1; minigame = 2; fodder = 3 }
 $sorted = @($rows.Values | Sort-Object @{ e = { $kindOrder[$_.Kind] } }, Level, Label)
@@ -606,7 +652,7 @@ foreach ($g in $groups.Values) {
         Items = ($labels -join ', ') + $(if ($g.Count -gt 6) { ', ...' } else { '' }) })
 }
 $nextRows = @($nextRows | Sort-Object @{ Expression = 'Bosses'; Descending = $true }, @{ Expression = 'Gaps'; Descending = $true }, Level)
-$tourLevels = @($gaps | Where-Object How -eq 'tour' | ForEach-Object Level | Sort-Object -Unique)
+$tourLevels = @($gaps | Where-Object How -like 'kill run*' | ForEach-Object Level | Sort-Object -Unique)
 
 # ---------------------------------------------------------------- report -------------------------------
 $sb = New-Object Text.StringBuilder
@@ -632,11 +678,13 @@ W ''
 W '## Record next'
 W ''
 if ($tourLevels.Count) {
-    W "Tour (stops that flame or charge the class exist; the tour's death check needs a high pass too):"
+    W "Kill runs (the tour's kill mode attacks each class with its weakness until it dies; one request per level, docs\defeat-matrix.md):"
     W ''
     W '```powershell'
-    W ".\tools\Tour-Unattended.ps1 -Caps 30,320 -Levels $($tourLevels -join ',')"
+    W ".\tools\Request-GameTest.ps1 -Script tools\tests\game\tour_part.ps1 -Level <level> -Arguments '-Level','<level>','-Caps','30','-Kill','-Budget','480'"
     W '```'
+    W ''
+    W "Levels: $($tourLevels -join ', ')"
     W ''
 }
 W '| How | Level | Name | Gaps | Bosses | First gaps |'
@@ -648,24 +696,41 @@ foreach ($kind in 'boss', 'enemy', 'minigame', 'fodder') {
     W ''
     W "### $($plural[$kind])"
     W ''
-    W '| Level | Name | Class / minigame | Fought by | In level | Random AI | Defeated at 30 | Defeated high | Status | Record next |'
-    W '|---|---|---|---|---|---|---|---|---|---|'
+    W '| Level | Name | Class / minigame | Fought by | In level | Random AI | Weakness | Defeated at 30 | Defeated high | Status | Record next |'
+    W '|---|---|---|---|---|---|---|---|---|---|---|'
     foreach ($r in ($sorted | Where-Object Kind -eq $kind)) {
         $where = if ($r.Kind -eq 'minigame') { $r.Evidence } elseif ($r.Placed) { "placed $($r.Placed)" } elseif ($r.Spawned) { 'spawned' } else { 'seen' }
         if ($r.RouteStop) { $where += ', route' }
-        W "| $($r.Level) | $($levelNames[$r.Level]) | $($r.Label) | $($r.Who) | $where | $($r.RandomAi) | $(Show-Cap $r.At30) | $(Show-Cap $r.AtHigh) | $($r.Status) | $($r.How) |"
+        W "| $($r.Level) | $($levelNames[$r.Level]) | $($r.Label) | $($r.Who) | $where | $($r.RandomAi) | $($r.Weakness) | $(Show-Cap $r.At30) | $(Show-Cap $r.AtHigh) | $($r.Status) | $($r.How) |"
     }
 }
 $outDir = Split-Path -Parent $Out
 if (-not (Test-Path $outDir)) { New-Item -ItemType Directory -Force $outDir | Out-Null }
 [IO.File]::WriteAllText($Out, $sb.ToString(), [Text.UTF8Encoding]::new($false))
 
+# The hand takes, per level, for the user to record (bosses, flight levels, other characters, power-ups).
+$hand = @($gaps | Where-Object { $_.How -like 'hand take*' })
+$sb = New-Object Text.StringBuilder
+W '# Hand takes to record'
+W ''
+W "Generated $((Get-Date).ToString('yyyy-MM-dd HH:mm')) by tools\Get-DefeatMatrix.ps1: the enemies, bosses and fodder an automatic kill run cannot reach, and what is missing (a defeat at 30, at a high cap, or both). Record each as a level replay take that kills it at 30 (the level-replay skill); its replay at a high cap is the other half. Minigames are in defeats.md."
+W ''
+W '| Level | Name | Kind | Class | Weakness | Why by hand | Missing |'
+W '|---|---|---|---|---|---|---|'
+foreach ($r in ($hand | Sort-Object Level, @{ e = { $kindOrder[$_.Kind] } }, Label)) {
+    $why = $r.How -replace '^hand take \((.*)\)$', '$1'
+    $missing = switch ($r.Status) { 'none' { '30 and high' } '30 only' { 'high' } 'high only' { '30' } }
+    W "| $($r.Level) | $($levelNames[$r.Level]) | $($r.Kind) | $($r.Label) | $($r.Weakness) | $why | $missing |"
+}
+$handOut = Join-Path $outDir 'hand-takes.md'
+[IO.File]::WriteAllText($handOut, $sb.ToString(), [Text.UTF8Encoding]::new($false))
+
 $json = [ordered]@{
     generated = (Get-Date).ToString('s'); highCap = $HighCap; summary = $summaryLine; counts = $counts
     inputs = $inputs; tourLevels = $tourLevels
     next = @($nextRows | Select-Object -First $Next | ForEach-Object { [ordered]@{ how = $_.How; level = $_.Level; name = $levelNames[$_.Level]; gaps = $_.Gaps; bosses = $_.Bosses } })
     rows = @($sorted | ForEach-Object { [ordered]@{ level = $_.Level; kind = $_.Kind; key = $_.Key; label = $_.Label; who = $_.Who
-        placed = $_.Placed; spawned = $_.Spawned; evidence = $_.Evidence; randomAi = $_.RandomAi; routeStop = $_.RouteStop; at30 = @($_.At30); atHigh = @($_.AtHigh); status = $_.Status; how = $_.How } })
+        placed = $_.Placed; spawned = $_.Spawned; evidence = $_.Evidence; randomAi = $_.RandomAi; weakness = $_.Weakness; routeStop = $_.RouteStop; at30 = @($_.At30); atHigh = @($_.AtHigh); status = $_.Status; how = $_.How } })
 }
 [IO.File]::WriteAllText($jsonOut, ($json | ConvertTo-Json -Depth 5), [Text.UTF8Encoding]::new($false))
 

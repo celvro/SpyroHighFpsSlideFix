@@ -13,6 +13,7 @@ local log = require("lib.log")
 local paths = require("lib.paths")
 local routes = require("tools.routes")
 local scripts = require("tools.worldtour.scripts")
+local kill = require("tools.worldtour.kill")
 
 local plan = {}
 
@@ -68,10 +69,70 @@ local function subworldEntry(note)
     return false
 end
 
+-- Kill mode (kill.lua): one stop per enemy or fodder class per level, taken from the route's flame and
+-- charge stops at it (the flame one where there are both), its script replaced by the first of the kill
+-- plan its weakness gives. Classes only a hand take can kill are logged and left out.
+local function killStops(all, levels, game)
+    local picked, seen, skipped = {}, {}, 0
+    for index, stop in ipairs(all) do
+        local wanted = (stop.script == "flame" or stop.script == "charge") and kill.wanted(stop.note)
+            and (not levels or levels[stop.level:upper()])
+            and (not game or stop.level:match("^LS(%d)") == tostring(game))
+        local key = stop.level .. "|" .. tostring(stop.note)
+        if wanted then
+            local method = kill.method(stop.note)
+            local tries = kill.plan(method)
+            if not tries then
+                if not seen[key] then kill.noteSkip(stop.level, stop.note, method) end
+                seen[key] = "skip"
+                skipped = skipped + 1
+            elseif not seen[key] or (seen[key] ~= "skip" and stop.script == "flame" and seen[key].fromCharge) then
+                local copy = {}
+                for k, v in pairs(stop) do copy[k] = v end
+                copy.script, copy.killPlan, copy.killMethod = tries[1], tries, method
+                local entry = { stop = copy, id = index, fromCharge = stop.script == "charge" }
+                if seen[key] then
+                    for i, e in ipairs(picked) do if e == seen[key] then picked[i] = entry end end
+                else
+                    picked[#picked + 1] = entry
+                end
+                seen[key] = entry
+            end
+        end
+    end
+    log("autotest: kill mode, %d enemy class(es) to kill, %d left for a hand take", #picked, skipped)
+    return picked
+end
+
 -- The stops this run covers, { stop, id } each, in level order so each level is travelled to once.
 -- routes.txt is read again, so edits made to it between runs count.
 function plan.stops(options)
     routes.load()
+    if options.kill then
+        local levels = wantedLevels(options.level)
+        local picked = killStops(routes.all(), levels, tonumber(options.game))
+        -- A hunt marker closes every level (kill.lua), including a level asked for that has no route
+        -- stop to kill at all.
+        local markers = {}
+        for _, e in ipairs(picked) do markers[e.stop.level] = true end
+        for name in pairs(levels or {}) do markers[name] = true end
+        if not options.nohunt then
+            for name in pairs(markers) do picked[#picked + 1] = { stop = kill.marker(name), id = 0 } end
+        end
+        table.sort(picked, function(a, b)
+            if a.stop.level ~= b.stop.level then return a.stop.level < b.stop.level end
+            if (a.stop.hunt or false) ~= (b.stop.hunt or false) then return not a.stop.hunt end
+            return a.id < b.id
+        end)
+        local k, n = tostring(options.part or ""):match("^(%d+)/(%d+)$")
+        k, n = tonumber(k), tonumber(n)
+        if k and n and n > 1 and k >= 1 and k <= n then
+            local total, slice = #picked, {}
+            for i = math.floor((k - 1) * total / n) + 1, math.floor(k * total / n) do slice[#slice + 1] = picked[i] end
+            picked = slice
+        end
+        return picked
+    end
     local all, picked, promoted, skipped = routes.all(), {}, 0, 0
     local only = wantedScripts(options.script)
     local levels = wantedLevels(options.level)
@@ -236,6 +297,7 @@ function plan.signature(options)
         tostring(options.caps or ""), tostring(options.level or ""),
         tostring(options.script or ""), tostring(options.review or false)
         .. (options.nolead and " nolead" or "")
+        .. (options.kill and " kill" or "")
         .. (options.part and (" part=" .. tostring(options.part)) or "")
         .. (options.stops and (" stops=" .. tostring(options.stops)) or ""))
 end

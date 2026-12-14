@@ -28,6 +28,7 @@ local drive = require("tools.worldtour.drive")
 local plan = require("tools.worldtour.plan")
 local samples = require("tools.worldtour.samples")
 local scripts = require("tools.worldtour.scripts")
+local kill = require("tools.worldtour.kill")
 
 local play = {}
 
@@ -140,8 +141,77 @@ local function reportHit(run)
     run.hitSet = nil
 end
 
+-- Kill mode (kill.lua): is the target dead yet? Looked at every HIT_CHECK seconds, whatever watchHit has
+-- already seen (a hit comes before the death). The stop plays on for KILL_LINGER seconds after, so the
+-- samples catch the death state the defeat matrix reads.
+local KILL_LINGER = 1.5
+local KILLS = paths.modDir .. "\\autotest_kills.txt"
+
+local function killWatch(run, r)
+    if not run.step.entry.stop.killPlan or run.killedAt then return end
+    run.killNext = (run.killNext or 0) - r.dt
+    if run.killNext > 0 then return end
+    run.killNext = HIT_CHECK
+    local target = run.target
+    if not (target and pcall(function() return target:IsValid() end) and target:IsValid()) then
+        run.killedAt, run.killHow = run.elapsed or 0, "the actor is gone"
+        return
+    end
+    local state = anim.state(target)
+    if kill.isDeath(state.enemyState) then
+        run.killedAt, run.killHow = run.elapsed or 0, state.enemyState
+    end
+end
+
+-- Kill mode, the script has run out and the target lives: the next attack in its plan, from a fresh
+-- walk-in. True when another try was started.
+local function killRetry(run, pawn, pc, r)
+    local stop = run.step.entry.stop
+    if not stop.killPlan or run.killedAt then return false end
+    local try = (run.killTry or 1) + 1
+    local nextScript = stop.killPlan[try]
+    local target = run.target
+    if not nextScript or not (target and pcall(function() return target:IsValid() end) and target:IsValid()) then
+        return false
+    end
+    samples.take(run, pawn, r, run.nextSample)
+    input.clear(pawn, pc)
+    log("autotest: %s stop %d %s still alive after %s; try %d: %s", stop.level, run.step.entry.id,
+        stop.note, stop.script, try, nextScript)
+    run.killTry = try
+    stop.script = nextScript
+    anim.release(run.targetHeld)
+    run.targetHeld = nil
+    run.hitWatch, run.hit = nil, nil
+    run.approached, run.approachPlaced = nil, nil
+    -- He stays where the last try left him, beside the target: that is the spot now. The stop's own spot
+    -- would read as a teleport that never landed and drop the stop without a result (24 of 45 skips in
+    -- the kill runs of 2026-12-14).
+    run.spot = { x = r.x, y = r.y, z = r.z }
+    run.phase, run.settled = "settle", SETTLE
+    return true
+end
+
+local function killReport(run)
+    local stop = run.step.entry.stop
+    if not stop.killPlan then return end
+    local line = string.format("%s stop %d %s %s at %d FPS: %s", stop.level, run.step.entry.id, stop.note,
+        stop.killMethod or "?", run.step.cap,
+        run.killedAt and string.format("KILLED by %s on try %d (%s)", stop.script, run.killTry or 1, run.killHow or "")
+            or string.format("not killed after %d tries (%s)", run.killTry or 1, run.hit or "never hit"))
+    log("autotest: kill %s", line)
+    local file = io.open(KILLS, "a")
+    if file then
+        file:write(os.date("%Y-%m-%d %H:%M:%S") .. " " .. line .. "\n")
+        file:close()
+    end
+    stop.script = stop.killPlan[1] -- the same stop at the next cap starts from the first attack again
+    run.killTry, run.killedAt, run.killHow, run.killNext = nil, nil, nil, nil
+end
+
 local function finish(run, pawn, pc, reason)
     local entry = run.step.entry
+    killReport(run)
     input.clear(pawn, pc)
     reportHit(run)
     drive.thaw(run.frozen)
@@ -187,6 +257,8 @@ function play.settle(run, r, pawn, pc, cmc)
         if run.settled >= SETTLE_MAX then
             log("autotest: %s stop %d skipped, still falling after %.1f s (the spot is over a drop)",
                 entry.stop.level, entry.id, run.settled)
+            run.hit = run.hit or "skipped, the spot is over a drop"
+            killReport(run)
             run.phase = "next"
         end
         return
@@ -206,6 +278,8 @@ function play.settle(run, r, pawn, pc, cmc)
                 log("autotest: %s stop %d skipped, still %.0f units from the spot after %.1f s " ..
                     "(the teleport never landed)", entry.stop.level, entry.id,
                     math.sqrt(dx * dx + dy * dy + dz * dz), run.settled)
+                run.hit = run.hit or "skipped, the teleport never landed"
+                killReport(run)
                 run.phase = "next"
             end
             return
@@ -283,7 +357,10 @@ function play.approach(run, pawn, pc, cmc, r)
     -- Within reach on the map but on another level (a perch above him, a field below a ledge): no
     -- amount of walking at it closes that, and a charge from here runs under it or off the edge.
     local apart = distance <= want and grounded and not level
-    local walking = not run.approachPlaced and not apart and drive.walkAt(run, pawn, pc, r)
+    -- Kill mode's flame from behind (front armour, kill.lua): no walk, which would meet the armour. He is
+    -- put behind it at once, by placing as though he already stood there.
+    local behind = entry.stop.script == "killFlameBack" and not run.approachPlaced
+    local walking = not behind and not run.approachPlaced and not apart and drive.walkAt(run, pawn, pc, r)
     if walking and run.approachStalled < APPROACH_STALL and run.approachFor < APPROACH_MAX then return end
     -- The walk is not getting there. Put him at the distance, on the side he is already on, facing it;
     -- again each frame it has moved out of reach, until he is standing there.
@@ -300,7 +377,15 @@ function play.approach(run, pawn, pc, cmc, r)
         return
     end
     local reach = want * 0.85
-    local spot = drive.spotBeside(pawn, run.target, r, reach)
+    local from = r
+    if behind then
+        local okF, fwd = pcall(function() return run.target:GetActorForwardVector() end)
+        local okL, loc = pcall(function() return run.target:K2_GetActorLocation() end)
+        if okF and okL then
+            from = { x = loc.X - fwd.X * 100, y = loc.Y - fwd.Y * 100, z = r.z }
+        end
+    end
+    local spot = drive.spotBeside(pawn, run.target, from, reach)
     if not spot then
         -- Nowhere to stand beside it. Under it, at the distance, is the best there is; the stop will
         -- most likely end without a hit and be flagged.
@@ -459,6 +544,12 @@ local function playScript(run, pawn, pc, r)
     -- A cutscene or a text box that opened during the script: skip or Continue it as it comes, the
     -- way a player would, rather than only once the script is over.
     if igc.active(level) then igc.close(pc, pawn, level) end
+    -- Kill mode: the target is dead, and has lain dead long enough for the samples to show it.
+    if run.killedAt and run.elapsed >= run.killedAt + KILL_LINGER then
+        samples.take(run, pawn, r, run.nextSample)
+        finish(run, pawn, pc, "killed its target")
+        return false
+    end
     local phase, into = scripts.phaseAt(entry.stop.script, run.elapsed)
     if phase then
         samples.due(run, pawn, r)
@@ -479,6 +570,7 @@ local function playScript(run, pawn, pc, r)
             return true
         end
     end
+    if killRetry(run, pawn, pc, r) then return false end
     samples.take(run, pawn, r, run.nextSample)
     finish(run, pawn, pc, (run.talking or 0) > 0 and "played (waited out a conversation)" or "played")
     return false
@@ -497,6 +589,7 @@ function play.step(run, pawn, pc, cmc, r)
         return true
     end
     watchHit(run, r)
+    killWatch(run, r)
     if trouble(run, pawn, pc, cmc, r) then return true end
     return playScript(run, pawn, pc, r)
 end
