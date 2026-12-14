@@ -11,6 +11,8 @@ has at every framerate.
 Fixes (numbers were recorded in game at 30 FPS and at 144 FPS, before and after the fix)
 - Sliding: above ~80 FPS Spyro keeps sliding slowly after you let go of the stick.
     Before: slides for seconds, or until something stops him.  After: stops in 0.1-0.2 seconds, as at 30 FPS.
+- Stopping: letting go of the stick at full speed, Spyro (and Sheila) slid about 60% further at high FPS.
+    Stop from full speed at 320 FPS:  before 14.3 units  |  after 9.0  |  30 FPS 8.9
 - Jump height: jumps and glide-end hovers don't go as high, so some ledges and glides are out of reach.
     Full jump:    30 FPS 84.6   |  144 FPS before 79.7   |  after 84.7
     Charge jump:  30 FPS 74.5   |  144 FPS before 68.7-70.4  |  after 74.6

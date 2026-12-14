@@ -32,7 +32,7 @@
       "what": "gamepad take (21.3 s): analog walking, charges, three full-hold jumps by 14 s",
       "harness": { "until": 15, "max": 5, "why": "the checks use the jumps up to 14 s; a 30 FPS run parted by 8 units at 18.8 s on 2026-12-12" },
       "checks": [
-        { "kind": "spyroJumps", "until": 14, "maxRiseDiff": 1.0, "why": "full-hold jump rises +84.64 at 30, +84.68 fixed, +79.74 unfixed (jump-glide.md)" }
+        { "kind": "spyroJumps", "until": 11, "maxRiseDiff": 1.0, "why": "full-hold jump rises +84.64 at 30, +84.68 fixed, +79.74 unfixed (jump-glide.md: every full-hold GE_SpyroJumpNoGravity jump). Only jump 1 (10.27 s, full hold, +84.64) is checked since 2026-12-14: at 11.2 s, after it lands, the take lets go of the stick about a unit from a ledge edge, and a 320 run (20-29 units off the 30 FPS path by 10 s, the 30 FPS run ~40 to the side there) stops short of it or steps off by luck within a unit or two. With FIX_BRAKING_30FPS it stepped off and lost a jump (20261214_051618_332, 20261214_070323_432); with it off it did not (20261214_070323_942)" }
       ]
     },
     {
