@@ -33,10 +33,8 @@ public static class SheilaWin {
     [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
-    [DllImport("user32.dll")] static extern bool AttachThreadInput(uint a, uint b, bool attach);
-    [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
     [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
-    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
+    [DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr h, int cmd);
     public static IntPtr Find(uint want) {
         IntPtr found = IntPtr.Zero;
         EnumWindows((h, l) => { uint pid; GetWindowThreadProcessId(h, out pid); if (pid != want) return true;
@@ -47,12 +45,9 @@ public static class SheilaWin {
     public static bool Focus(IntPtr h) {
         if (GetForegroundWindow() == h) return true;
         keybd_event(0x12, 0, 0, UIntPtr.Zero); keybd_event(0x12, 0, 2, UIntPtr.Zero); // Alt: lifts the foreground lock
-        uint pid; uint fg = GetWindowThreadProcessId(GetForegroundWindow(), out pid);
-        uint me = GetCurrentThreadId();
-        AttachThreadInput(me, fg, true);
-        ShowWindow(h, 9);
+        // Async only: a frozen (suspended) game copy may own the foreground, and anything synchronous waits on it.
+        ShowWindowAsync(h, 9);
         SetForegroundWindow(h);
-        AttachThreadInput(me, fg, false);
         return GetForegroundWindow() == h;
     }
 }
@@ -68,7 +63,11 @@ function Set-GameFocus {
     if (-not $game) { return 'no game process' }
     $h = [SheilaWin]::Find([uint32]$game.Id)
     if ($h -eq [IntPtr]::Zero) { return 'no game window' }
-    return "focused=" + [SheilaWin]::Focus($h)
+    # In a runspace with a time limit: a stuck window call must not eat the test.
+    $ps = [PowerShell]::Create().AddScript({ param($w) [SheilaWin]::Focus($w) }).AddArgument($h)
+    $ar = $ps.BeginInvoke()
+    if (-not $ar.AsyncWaitHandle.WaitOne(5000)) { return "focus timed out" }
+    return "focused=" + ($ps.EndInvoke($ar) -join "")
 }
 
 Write-Host (Invoke-P 'settle level=LS306 timeout=120' 140)
