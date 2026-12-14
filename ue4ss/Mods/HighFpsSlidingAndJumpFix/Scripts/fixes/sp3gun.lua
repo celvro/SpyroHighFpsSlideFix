@@ -23,6 +23,7 @@ local REF = util.REFERENCE_FPS
 
 local launcher = nil -- { obj, address, base } for the pawn's current gun
 local logged = false
+local delays = { X = 0, Y = 0, Z = 0 } -- reused for every DelayTimes write
 
 -- The 30 FPS gap between held shots for a launcher delay of `base` seconds.
 local function gap30(base)
@@ -36,9 +37,15 @@ local function delayFor(gap, dt)
 end
 fix.delayFor = delayFor
 
+local function setDelay(l, z)
+    -- the whole struct, so the write goes through the property rather than a field of a copy
+    delays.X, delays.Y, delays.Z = l.x, l.y, z
+    l.obj.DelayTimes = delays
+end
+
 local function restore()
     if launcher and launcher.obj:IsValid() then
-        launcher.obj.DelayTimes.Z = launcher.base
+        setDelay(launcher, launcher.base)
     end
     launcher = nil
 end
@@ -58,40 +65,48 @@ local function find(pawn)
     return ok and l or nil
 end
 
+local function wrap(l)
+    local d = l.DelayTimes
+    return { obj = l, address = l:GetAddress(), x = d.X, y = d.Y, base = d.Z }
+end
+
+local nextLook = 0
+
 function fix.update(ctx)
-    local pawn = ctx.pawn
     local current = launcher
     if current and not current.obj:IsValid() then current, launcher = nil, nil end
-    if not current then
-        local l = find(pawn)
-        if not l then return end
-        current = { obj = l, address = l:GetAddress(), base = l.DelayTimes.Z }
-        launcher = current
-    elseif engine.frame % 60 == 0 then
-        -- a new pawn or gun (a level load, another character) is a new launcher
-        local l = find(pawn)
-        if not l then restore() return end
-        if l:GetAddress() ~= current.address then
-            restore()
-            current = { obj = l, address = l:GetAddress(), base = l.DelayTimes.Z }
+    if engine.frame >= nextLook then
+        -- every 60 frames: a new pawn or gun (a level load, another character) is a new launcher;
+        -- a pawn without one (Spyro) costs a property miss every 60 frames, not every frame
+        nextLook = engine.frame + 60
+        local l = find(ctx.pawn)
+        if not l then
+            if current then restore() end
+            return
+        end
+        if not current or l:GetAddress() ~= current.address then
+            if current then restore() end
+            current = wrap(l)
             launcher = current
         end
     end
-    if current.base <= 0 then return end
+    if not current or current.base <= 0 then return end
     local dt = ctx.dt
     if util.aboveReferenceFps(dt) then
-        current.obj.DelayTimes.Z = delayFor(gap30(current.base), dt)
+        setDelay(current, delayFor(gap30(current.base), dt))
         if not logged then
             logged = true
             log("%s: held fire every %.3f s as at 30 FPS (delay %.3f)", fix.name, gap30(current.base), current.base)
         end
-    else
-        current.obj.DelayTimes.Z = current.base
+    elseif not current.atBase then
+        setDelay(current, current.base)
     end
+    current.atBase = not util.aboveReferenceFps(dt)
 end
 
 function fix.reset()
     restore()
+    nextLook = 0
 end
 
 function fix.disable()
