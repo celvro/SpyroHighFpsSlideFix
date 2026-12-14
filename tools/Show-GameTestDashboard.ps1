@@ -21,7 +21,8 @@
 
     The page's top section is progress towards the goal in docs\roadmap.md (every framerate plays like 30
     FPS): coverage at 30 and a high cap, fixes with a regression take, the roadmap's open items (next steps
-    per area) and the coverage report's "record next" levels.
+    per area), the coverage report's "record next" levels, and the defeat matrix (enemies, bosses and
+    minigames defeated or finished at both caps, tools\Get-DefeatMatrix.ps1) with its own "record next".
 #>
 param([int] $Port = 8765, [int] $Recent = 30, [int] $CoverageMaxAge = 30)
 
@@ -42,7 +43,10 @@ function Get-ScriptName($r) {
 #   fixes       FIX_* switches in the fix mod's config.lua
 #   open items  docs\roadmap.md, the "Still open" table (the next steps per area)
 #   record next the coverage report's "Record next" table (levels with the most gaps)
-$script:goalCache = $null; $script:goalAt = [datetime]::MinValue; $script:coverageJob = $null
+#   defeats     build\coverage\defeats.json (tools\Get-DefeatMatrix.ps1, ~10 s; regenerated in the background
+#               like coverage): enemies, bosses and minigames defeated or finished at both caps, and its
+#               "record next" list (docs\defeat-matrix.md)
+$script:goalCache = $null; $script:goalAt = [datetime]::MinValue; $script:coverageJob = $null; $script:defeatJob = $null
 function Get-GoalData {
     if ($script:goalCache -and ((Get-Date) - $script:goalAt).TotalSeconds -lt 60) { return $script:goalCache }
     $root = $MainRepoRoot
@@ -88,7 +92,24 @@ function Get-GoalData {
             if ($c.Count -ge 3) { $open += [ordered]@{ area = $c[0]; doc = $c[1] -replace '`', ''; left = $c[2] -replace '`', '' } }
         }
     }
-    $script:goalCache = [ordered]@{ coverage = $cov; regressions = $reg; fixes = $fixes; open = $open }
+    $def = $null
+    $defFile = Join-Path $root 'build\coverage\defeats.json'
+    $defScript = Join-Path $root 'tools\Get-DefeatMatrix.ps1'
+    $defStale = -not (Test-Path $defFile) -or ((Get-Date) - (Get-Item $defFile).LastWriteTime).TotalMinutes -gt $CoverageMaxAge
+    if ($defStale -and (Test-Path $defScript) -and -not ($script:defeatJob -and -not $script:defeatJob.HasExited)) {
+        $script:defeatJob = Start-Process powershell -WindowStyle Hidden -PassThru -ArgumentList @('-NoProfile', '-File', $defScript, '-Quiet')
+    }
+    if (Test-Path $defFile) {
+        try {
+            $j = Get-Content $defFile -Raw | ConvertFrom-Json
+            $def = [ordered]@{ generated = $j.generated; summary = $j.summary
+                refreshing = [bool] ($script:defeatJob -and -not $script:defeatJob.HasExited)
+                groups = @(foreach ($k in 'enemy', 'boss', 'minigame', 'fodder') { $c = $j.counts.$k
+                    if ($c) { [ordered]@{ kind = $k; both = $c.both; total = $c.total; only30 = $c.only30; onlyHigh = $c.onlyHigh } } })
+                next = @($j.next | Select-Object -First 8 | ForEach-Object { [ordered]@{ how = $_.how; level = $_.level; name = $_.name; gaps = $_.gaps; bosses = $_.bosses } }) }
+        } catch { }
+    }
+    $script:goalCache = [ordered]@{ coverage = $cov; regressions = $reg; fixes = $fixes; open = $open; defeats = $def }
     $script:goalAt = Get-Date
     return $script:goalCache
 }
@@ -177,7 +198,9 @@ th { font-weight: 600; color: #555; font-size: 12px; } td.num { text-align: righ
 <div><h2>Next steps (roadmap open items)</h2>
 <table><thead><tr><th>Area</th><th>What is left</th></tr></thead><tbody id="open"></tbody></table></div>
 <div><h2>Record next (most coverage gaps)</h2>
-<table><thead><tr><th>Level</th><th>Never</th><th>Partial</th><th>Open</th><th>How</th></tr></thead><tbody id="next"></tbody></table></div>
+<table><thead><tr><th>Level</th><th>Never</th><th>Partial</th><th>Open</th><th>How</th></tr></thead><tbody id="next"></tbody></table>
+<h2>Record next (defeats: bosses first, then most gaps)</h2>
+<table><thead><tr><th>Level</th><th>Gaps</th><th>Bosses</th><th>How</th></tr></thead><tbody id="dnext"></tbody></table></div>
 </div>
 <h2>Slots</h2><div class="slots" id="slots"></div>
 <h2 id="qh">Queue</h2>
@@ -211,7 +234,15 @@ async function tick() {
     card('3. Fixes with a regression take', `${g.regressions.withTake}/${g.regressions.total}`, pct(g.regressions.withTake, g.regressions.total), `${g.fixes} FIX_* switches in the mod`) +
     `<div class="card"><div class="sub">Coverage by group</div>${(cv.groups || []).map(x =>
       `<div class="sub">${esc(x.name)}: ${x.covered}/${x.total}${x.open ? `, <b>${x.open} open</b>` : ''}</div>`).join('')}
-      <div class="sub muted">report ${esc(cv.generated || 'missing')}${cv.refreshing ? ', refreshing' : ''}</div></div>`;
+      <div class="sub muted">report ${esc(cv.generated || 'missing')}${cv.refreshing ? ', refreshing' : ''}</div></div>` +
+    (g.defeats ? `<div class="card"><div class="sub">1b. Defeated / finished at 30 and high cap</div>` +
+      g.defeats.groups.filter(x => x.kind !== 'fodder').map(x => `<div class="sub">${esc(x.kind === 'enemy' ? 'enemies' : x.kind === 'boss' ? 'bosses' : 'minigames')}: <b>${x.both}/${x.total}</b>` +
+        (x.only30 || x.onlyHigh ? ` <span class="muted">(${x.only30} at 30 only, ${x.onlyHigh} high only)</span>` : '') + `</div>`).join('') +
+      `<div class="prog"><div style="width:${pct(g.defeats.groups[0].both, g.defeats.groups[0].total)}%"></div></div>` +
+      `<div class="sub muted">defeats ${esc(g.defeats.generated || '')}${g.defeats.refreshing ? ', refreshing' : ''}</div></div>`
+      : `<div class="card"><div class="sub">1b. Defeated / finished</div><div class="sub muted">no defeat matrix yet (tools\\Get-DefeatMatrix.ps1)</div></div>`);
+  document.getElementById('dnext').innerHTML = ((g.defeats && g.defeats.next) || []).map(n =>
+    `<tr><td><b>${esc(n.level)}</b> ${esc(n.name)}</td><td class="num">${esc(n.gaps)}</td><td class="num">${esc(n.bosses)}</td><td class="muted">${esc(n.how)}</td></tr>`).join('');
   document.getElementById('open').innerHTML = g.open.map(o =>
     `<tr><td><b>${esc(o.area)}</b><br><span class="muted">${esc(o.doc)}</span></td><td>${esc(o.left)}</td></tr>`).join('');
   document.getElementById('next').innerHTML = (cv.next || []).map(n =>

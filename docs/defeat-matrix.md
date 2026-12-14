@@ -11,7 +11,7 @@ character who fights it there. Offline, about 10 s.
 .\tools\Get-DefeatMatrix.ps1 -RefreshPlacements   # re-read the level maps (cached in build\coverage\placements.tsv)
 ```
 
-Summary line (also `summary` in the JSON, for the coordinator dashboard): `enemies defeated at both caps:
+Summary line (also `summary` in the JSON; the coordinator dashboard, `tools/Show-GameTestDashboard.ps1`, shows it as card "1b" with its own "record next" table, regenerating the JSON in the background like coverage): `enemies defeated at both caps:
 N/M; bosses ...; minigames finished ...; fodder ...`.
 
 ## Rows
