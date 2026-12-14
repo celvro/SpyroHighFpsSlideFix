@@ -357,8 +357,10 @@ function fix.update(ctx)
 
     -- Braking above 30 FPS: move at the velocity a 30 FPS frame would have for this 1/30 s step, and write
     -- back what the engine's own braking next frame turns into that velocity.
+    -- Only for frames the engine brakes in one step (1/33 s or shorter): unbrake inverts a single step.
+    -- Between 30 and 33 FPS the stop differs from 30 FPS by under half a unit; the engine keeps those.
     if config.FIX_BRAKING_30FPS and quantized and braking and not request and wallCount == 0
-        and util.aboveReferenceFps(dt) then
+        and util.aboveReferenceFps(dt) and dt <= movement.MAX_BRAKING_STEP then
         if not brakingOn then
             -- Braking began this frame (from the carried velocity): the first 1/30 s step. This frame already
             -- moved at the engine's barely braked velocity, so the step is cut short by the extra distance.

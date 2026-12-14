@@ -8,6 +8,7 @@ local BRAKE_TO_STOP_VELOCITY = 10
 local MAX_BRAKING_STEP = 1 / 33
 
 local movement = {}
+movement.MAX_BRAKING_STEP = MAX_BRAKING_STEP -- the engine brakes a longer frame in several steps
 local brakingParamsLogged = false
 
 -- Distance between adjacent float32 values at magnitude v.

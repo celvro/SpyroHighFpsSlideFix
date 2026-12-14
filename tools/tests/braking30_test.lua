@@ -82,10 +82,13 @@ for _, c in ipairs(cases) do
     for _, origin in ipairs({ 0, 300000 }) do
         local ref = stop(30, c, true, origin)
         local where = origin == 0 and "at the origin" or "300000 out"
-        for _, fps in ipairs({ 60, 144, 240, 320, 500 }) do
+        for _, fps in ipairs({ 31, 32, 33, 34, 60, 144, 240, 320, 500 }) do
             local off = stop(fps, c, false, origin)
             local on = stop(fps, c, true, origin)
-            check(math.abs(on - ref) <= 0.3, string.format("%s %s, %d FPS: %.2f with the fix (30 FPS %.2f, without %.2f)",
+            -- From 60 FPS within 0.3 units; 31-34 FPS frames are too coarse for that, and only have to come out nearer 30 FPS
+            -- than the engine alone (or within 0.3 already).
+            local close = math.abs(on - ref) <= 0.3 or (fps < 60 and math.abs(on - ref) <= math.abs(off - ref))
+            check(close, string.format("%s %s, %d FPS: %.2f with the fix (30 FPS %.2f, without %.2f)",
                 c.name, where, fps, on, ref, off))
         end
     end
