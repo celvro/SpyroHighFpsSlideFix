@@ -155,7 +155,7 @@ it, its script replaced by the class's kill plan:
 | flameBack | killFlameBack x3 (put behind the target, then flame) |
 | charge | killCharge x3 |
 | none | killFlame, killCharge, killFlame |
-| headbash, powerup, character, other, and any thief (chase) | not tried: logged to `autotest_killskip.txt`, a hand take |
+| headbash, powerup, character, other, and Spyro 1 and 3 egg thieves (chase; Spyro 2's thieves fight) | not tried: logged to `autotest_killskip.txt`, a hand take |
 
 `killFlame` is four flames a second apart; `killCharge` a 1.6 s charge from 350 units. A stop ends 1.5 s after
 the target reaches a death state (so the samples show it) or after its last try, and logs
@@ -174,7 +174,42 @@ From a session, one request per level, 30 FPS in the game copies:
 
 Each run writes `build\kills\<level>_30[_p<K>of<N>]\` (`autotest_anims.csv`, `autotest.log`), which the
 matrix reads, as it reads `build\tour\` and `build\s3tour\` in every checkout (this one, main and each
-worktree). `lua tools\tests\killplan_test.lua` checks the plan offline.
+worktree). `lua tools\tests\killplan_test.lua` checks the plan offline. A second pass over some levels takes
+`-Suffix r2` (folders `<level>_30_r2`), so it adds to the first pass's results instead of overwriting them.
+
+## Kill runs, first pass (2026-12-14)
+
+70 requests (69 levels, LS322 in two parts) at 30 in copies a-d and the main game, about 75 min of queue.
+65 ran to the end. Four Spyro 2 levels never started: LS201, LS202, LS204 and LS205 stayed in a text box for
+the coordinator's 120 s settle, so the test never ran. LS329 crashed in the game itself, a null read at
+`Spyro-Win64-Shipping.exe+0x1EF4627` with no UE4SS frame on the stack.
+
+- **219 of 283 attacked classes killed**:
+
+  | Killed by | Try 1 | Try 2 | Try 3 |
+  |---|---|---|---|
+  | killFlame | 116 | 13 | 5 |
+  | killCharge | 11 | 5 | 5 |
+
+- **64 not killed**, by weakness: flame 48, charge 8, none 7, flameBack 1. Most are hunt stops at fodder that
+  flees: sheep, frogs, rabbits, ducks, birds, flies. Others are flyers, such as the flying gecko, mosquito,
+  cupid and flying ghost rhynoc, or enemies that are no target until something else happens, such as
+  the TNT boxes and the seashell rhynoc's shell.
+- **50 stops skipped**, with no result line:
+  - 45 "teleport never landed". 24 of them were a retry judged against the stop's original spot while
+    Spyro stood beside the target (fixed: a retry's spot is where he stands, and a skipped kill stop now
+    logs its `not killed` line). 8 came right after the enemies were put back, 13 elsewhere.
+  - 5 spots over a drop.
+- **The matrix after it**:
+  - Enemies defeated at 30: 111 of 299 (40 at both caps, 71 at 30 only), was 47 on 2026-12-13.
+  - Fodder: 35 of 84 at 30, was 0.
+  - The "30 only" rows still need the same kills at a high cap.
+- **Gaps left in the levels that ran: 119.** 72 are classes the route has a stop for but the run never
+  attacked (the skips above). 47 are classes the hunt found no living actor of, all spawned or in a sublevel
+  that was not loaded.
+
+The second pass (`-Suffix r2`, 2026-12-14) reruns the 37 levels with a skipped stop, the four that never
+started and LS329.
 
 ## First run (2026-12-13)
 
