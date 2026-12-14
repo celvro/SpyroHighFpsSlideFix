@@ -12,6 +12,8 @@ local on = false
 local muted = {}     -- components whose tick we switched off
 local pending = {}   -- { object, frame } from NotifyOnNewObject
 local frame = 0
+local RECHECK_PER_FRAME = 8   -- muted components checked again each frame, round robin
+local cursor = 1              -- round robin position in muted
 
 akmute.CLASS = CLASS
 
@@ -32,9 +34,25 @@ function akmute.onNew(object)
     if on then pending[#pending + 1] = { object, frame } end
 end
 
--- Once a frame, from main.lua's loop: cheap unless components were created.
+-- Once a frame, from main.lua's loop. A level reset (a replay starting) switches back on the ticks of the
+-- components it keeps, so while muted a few of them are checked again each frame (~250 within ~30 frames);
+-- freed ones are dropped. New components come through pending.
 function akmute.update()
     frame = frame + 1
+    if on and #muted > 0 then
+        for _ = 1, math.min(RECHECK_PER_FRAME, #muted) do
+            if cursor > #muted then cursor = 1 end
+            local c = muted[cursor]
+            if not c:IsValid() then
+                table.remove(muted, cursor)
+            else
+                if try(function() return c:IsComponentTickEnabled() end) then
+                    pcall(function() c:SetComponentTickEnabled(false) end)
+                end
+                cursor = cursor + 1
+            end
+        end
+    end
     if #pending == 0 then return end
     local keep = {}
     for _, p in ipairs(pending) do
@@ -63,6 +81,7 @@ function akmute.set(wantOff)
             if c:IsValid() and pcall(function() c:SetComponentTickEnabled(true) end) then n = n + 1 end
         end
         muted = {}
+        cursor = 1
     end
     return n
 end
