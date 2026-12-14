@@ -118,9 +118,13 @@ if ($Phase -eq 'diag') {
 # (docs/findings/sliding-walking.md). W is camera-forward, about yaw -104 there. Every move stays within ~200 units of
 # the start: a 2 s walk (~360 units) on 2026-12-13 ran into something that turned him on his own and took input away
 # for the rest of the run.
-$startLua = "local l = pawn:K2_GetActorLocation(); rawset(_G, 'CHARB_START', {X=l.X, Y=l.Y, Z=l.Z}); return string.format('start %.2f %.2f %.2f', l.X, l.Y, l.Z)"
+$startLua = "local l = pawn:K2_GetActorLocation(); local a = pawn:K2_GetActorRotation(); local c = pc:GetControlRotation(); local cy = pawn.FollowCamera:GetCameraYaw(); rawset(_G, 'CHARB_START', {X=l.X, Y=l.Y, Z=l.Z, yaw=a.Yaw, cp=c.Pitch, cy=c.Yaw, camYaw=cy}); return string.format('start %.2f %.2f %.2f yaw %.1f ctrl %.1f/%.1f cam %.1f', l.X, l.Y, l.Z, a.Yaw, c.Pitch, c.Yaw, cy)"
 Write-Host (Invoke-Eval $startLua)
-$resetLua = "local s = rawget(_G, 'CHARB_START'); pawn:K2_SetActorLocation({X=s.X, Y=s.Y, Z=s.Z+5}, false, {}, true); local m = pawn.CharacterMovement; m.Velocity.X = 0; m.Velocity.Y = 0; m.Velocity.Z = 0; return 'reset'"
+# Put him back as the replay tool does (tools/replay.lua place): position and facing, zero velocity, the camera
+# snapped behind and then turned to the start's heading, and the control rotation the stick is relative to. Without
+# the camera the moves drift: it follows his turns, so W pointed ~45 deg apart at 30 and 320 (2026-12-14). After an
+# outside SetCameraPitchYaw the walking camera stays put, so the camera's own follow is not part of these moves.
+$resetLua = "local s = rawget(_G, 'CHARB_START'); pawn:K2_TeleportTo({X=s.X, Y=s.Y, Z=s.Z+5}, {Pitch=0, Yaw=s.yaw, Roll=0}); local m = pawn.CharacterMovement; m.Velocity = {X=0, Y=0, Z=0}; pcall(function() pawn.FollowCamera:ResetBehind(true) end); pc:SetControlRotation({Pitch=s.cp, Yaw=s.cy, Roll=0}); pcall(function() pawn.FollowCamera:SetCameraPitchYaw(s.cp, s.camYaw) end); return string.format('reset cam %.1f', pawn.FollowCamera:GetCameraYaw())"
 
 $Moves = [ordered]@{
     # walk off from rest, reach top speed, let go and stop
@@ -156,7 +160,7 @@ foreach ($cap in $capList) {
     Start-Sleep -Milliseconds 500
     foreach ($name in $Moves.Keys) {
         if ($Only -and ($Only -split ',') -notcontains $name) { continue }
-        Invoke-Eval $resetLua | Out-Null
+        Write-Host "  $(Invoke-Eval $resetLua)"
         Invoke-Seq $name $Moves[$name] 'wait=1 sample=anim'
         # still Bentley, and free to move? (free look, or a hand-over back to Spyro, spoils every later move)
         $st = Invoke-Eval "return pawn:GetClass():GetFName():ToString() .. ' ' .. pawn.Mesh:GetAnimInstance().BaseState:ToString()"
