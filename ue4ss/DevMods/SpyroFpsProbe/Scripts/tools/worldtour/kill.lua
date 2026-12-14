@@ -51,8 +51,9 @@ end
 -- The method for a class name (the route stop's note).
 function kill.method(class)
     -- Thieves run from him the moment he comes near (the blue thief of LS102 was never hit in three tries,
-    -- 2026-12-14): a chase, which only a hand take does.
-    if tostring(class):find("Thief", 1, true) then return "chase" end
+    -- 2026-12-14): a chase, which only a hand take does. Spyro 1 and 3 only: Spyro 2's thieves (Scorch's
+    -- armed and shielded thieves, the kangaroo and gear grinder thieves) are ordinary fighters.
+    if tostring(class):match("CES[13]%d+_%a*Thief") then return "chase" end
     local m = weakness[class]
     if m then return m end
     if not byNumber then

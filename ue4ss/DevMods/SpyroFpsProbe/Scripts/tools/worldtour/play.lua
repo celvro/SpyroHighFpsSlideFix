@@ -184,6 +184,10 @@ local function killRetry(run, pawn, pc, r)
     run.targetHeld = nil
     run.hitWatch, run.hit = nil, nil
     run.approached, run.approachPlaced = nil, nil
+    -- He stays where the last try left him, beside the target: that is the spot now. The stop's own spot
+    -- would read as a teleport that never landed and drop the stop without a result (24 of 45 skips in
+    -- the kill runs of 2026-12-14).
+    run.spot = { x = r.x, y = r.y, z = r.z }
     run.phase, run.settled = "settle", SETTLE
     return true
 end
@@ -253,6 +257,8 @@ function play.settle(run, r, pawn, pc, cmc)
         if run.settled >= SETTLE_MAX then
             log("autotest: %s stop %d skipped, still falling after %.1f s (the spot is over a drop)",
                 entry.stop.level, entry.id, run.settled)
+            run.hit = run.hit or "skipped, the spot is over a drop"
+            killReport(run)
             run.phase = "next"
         end
         return
@@ -272,6 +278,8 @@ function play.settle(run, r, pawn, pc, cmc)
                 log("autotest: %s stop %d skipped, still %.0f units from the spot after %.1f s " ..
                     "(the teleport never landed)", entry.stop.level, entry.id,
                     math.sqrt(dx * dx + dy * dy + dz * dz), run.settled)
+                run.hit = run.hit or "skipped, the teleport never landed"
+                killReport(run)
                 run.phase = "next"
             end
             return

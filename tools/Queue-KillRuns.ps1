@@ -8,7 +8,7 @@
     Each request runs tools\tests\game\tour_part.ps1 -Kill: the world tour's kill mode
     (ue4ss\DevMods\SpyroFpsProbe\Scripts\tools\worldtour\kill.lua) attacks every enemy and fodder class of the
     level with its weakness until it dies, then hunts the classes the route has no stop for. Output goes to
-    build\kills\<level>_30[_p<K>of<N>], which tools\Get-DefeatMatrix.ps1 reads.
+    build\kills\<level>_30[_p<K>of<N>][_<Suffix>], which tools\Get-DefeatMatrix.ps1 reads.
 
     A level with more stops than -StopsPerPart is split into parts (tour_part.ps1 -Part K/N), each its own
     request; the hunt runs in the last part. Requests are queued -Async (not exclusive: 30 FPS runs in the
@@ -25,6 +25,7 @@ param(
     [int] $HuntStops = 6,          # what a level's hunt usually adds (kill.lua HUNT_MAX is 12)
     [int] $Budget = 480,
     [int] $Priority = 0,
+    [string] $Suffix = '',         # output folder suffix (tour_part.ps1 -Suffix): a second pass keeps the first one's results
     [switch] $Wait
 )
 $ErrorActionPreference = 'Stop'
@@ -55,6 +56,7 @@ foreach ($level in $Levels) {
     for ($k = 1; $k -le $parts; $k++) {
         $args = @('-Level', $level, '-Caps', '30', '-Kill', '-Budget', "$Budget")
         if ($parts -gt 1) { $args += @('-Part', "$k/$parts") }
+        if ($Suffix) { $args += @('-Suffix', $Suffix) }
         $what = "$level kill run" + $(if ($parts -gt 1) { " part $k/$parts" } else { '' }) + " (~$stops stops)"
         if ($PSCmdlet.ShouldProcess($what, 'queue')) {
             $out = & "$root\tools\Request-GameTest.ps1" -Script tools\tests\game\tour_part.ps1 -Level $level `

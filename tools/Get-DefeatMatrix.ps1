@@ -614,7 +614,7 @@ foreach ($r in $rows.Values) {
              elseif ($name -match 'Flight|Speedway') { 'hand take (flight)' }
              elseif ($r.Who -ne 'Spyro') { "hand take ($($r.Who))" }
              elseif ($manualWeakness.ContainsKey($r.Weakness)) { "hand take ($($r.Weakness))" }
-             elseif ($r.Label -match 'Thief') { 'hand take (chase)' }   # flees: never hit by a kill run
+             elseif ($r.Label -match '^CES[13]\d+_[A-Za-z]*Thief') { 'hand take (chase)' }   # Spyro 1 and 3 egg thieves flee: never hit by a kill run (Spyro 2's thieves fight)
              elseif ($r.RouteStop) { 'kill run' }
              else { 'kill run (hunt)' }   # no route stop: the kill run's hunt finds it alive in the level
 }
