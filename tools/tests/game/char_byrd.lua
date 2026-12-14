@@ -157,6 +157,26 @@ cmd.register("byrd-home", function(ctx)
         cr.Yaw, describePawn(pawn))
 end, { pawn = true, help = "byrd-home - Byrd's start for byrd-run (tools/tests/game/char_byrd.lua)" })
 
+-- the keys as the game sees them this frame (PlayerController:IsInputKeyDown): posted keys arrive a frame or more
+-- after they are sent, so this, not the schedule, is what a run's timing is judged by
+local GAME_KEYS = { "W", "D", "SpaceBar", "LeftMouseButton" }
+local gameKeyArgs, gameKeysBroken = {}, false
+local function gameKeys(pc)
+    if gameKeysBroken then return "-1,-1,-1,-1" end
+    local ok, out = pcall(function()
+        local t = {}
+        for i, name in ipairs(GAME_KEYS) do
+            gameKeyArgs[i] = gameKeyArgs[i] or { KeyName = FName(name) }
+            t[i] = pc:IsInputKeyDown(gameKeyArgs[i]) and 1 or 0
+        end
+        return table.concat(t, ",")
+    end)
+    if ok then return out end
+    gameKeysBroken = true
+    print("[SpyroFpsProbe] byrd: IsInputKeyDown failed: " .. tostring(out) .. "\n")
+    return "-1,-1,-1,-1"
+end
+
 cmd.register("byrd-run", function(ctx, args)
     if not B.home then return "error", "byrd-home first" end
     local tag, len = "run", LENGTH
@@ -171,7 +191,7 @@ cmd.register("byrd-run", function(ctx, args)
     local main = io.open(mainPath, "w")
     local rk = io.open(rocketPath, "w")
     if not (main and rk) then return "error", "cannot write " .. mainPath end
-    main:write("t,dt,x,y,z,yaw,vx,vy,vz,mode,cmode,cyaw,cpitch,keyD,keyW,space,lmb,shift,rockets\n")
+    main:write("t,dt,x,y,z,yaw,vx,vy,vz,mode,cmode,cyaw,cpitch,keyD,keyW,space,lmb,shift,rockets,gW,gD,gSpace,gLmb\n")
     rk:write("t,id,born,x,y,z\n")
     local s = { phase = "place", t = 0, still = 0, frames = 0 }
     local h = B.home
@@ -191,10 +211,15 @@ cmd.register("byrd-run", function(ctx, args)
         if s.phase == "place" then
             local v = cmc.Velocity
             local speed = math.sqrt(v.X * v.X + v.Y * v.Y + v.Z * v.Z)
-            if speed < 1 and cmc.MovementMode == 1 then s.still = s.still + dt else s.still = 0 end
+            -- hold the start heading every frame: a teleport made while the last run was still landing came
+            -- out facing the other way (2026-12-14: cap 320 started at yaw 86.6 instead of -105)
+            local yawOff = math.abs(((pawn:K2_GetActorRotation().Yaw - h.yaw + 180) % 360) - 180)
+            if yawOff > 0.5 then pawn:K2_SetActorRotation({ Pitch = 0, Yaw = h.yaw, Roll = 0 }, false) end
+            pc:SetControlRotation({ Pitch = h.cpitch, Yaw = h.cyaw, Roll = 0 })
+            if yawOff <= 0.5 and speed < 1 and cmc.MovementMode == 1 then s.still = s.still + dt else s.still = 0 end
             s.t = s.t + dt
             -- Byrd may rest in a mode other than walking: after 4 s, still is enough
-            if s.t > 4 and speed < 1 and cmc.MovementMode ~= 1 then s.still = s.still + dt end
+            if s.t > 4 and yawOff <= 0.5 and speed < 1 and cmc.MovementMode ~= 1 then s.still = s.still + dt end
             setKeys({})
             if s.t > 12 and not keysReady() then
                 main:close()
@@ -202,7 +227,8 @@ cmd.register("byrd-run", function(ctx, args)
                 return "error", "the key helper (char_keys.ps1) never wrote " .. READY
             end
             if s.still >= PLACE_SETTLE and keysReady() then
-                s.placeMode = string.format("%d/%d", cmc.MovementMode, cmc.CustomMovementMode)
+                s.placeMode = string.format("%d/%d yaw=%.1f", cmc.MovementMode, cmc.CustomMovementMode,
+                    pawn:K2_GetActorRotation().Yaw)
                 pc:SetControlRotation({ Pitch = h.cpitch, Yaw = h.cyaw, Roll = 0 })
                 s.phase, s.t = "play", 0
                 s.flights = 0
@@ -224,10 +250,10 @@ cmd.register("byrd-run", function(ctx, args)
         local step = stepAt(s.t) or { 0, 0, {} }
         local held = {}
         for _, k in ipairs(step[3]) do held[k] = true end
-        main:write(string.format("%.5f,%.5f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%d,%d,%.3f,%.3f,%g,%g,%d,%d,%d,%d\n",
+        main:write(string.format("%.5f,%.5f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%d,%d,%.3f,%.3f,%g,%g,%d,%d,%d,%d,%s\n",
             s.t, dt, l.X - h.x, l.Y - h.y, l.Z - h.z, r.Yaw, v.X, v.Y, v.Z, cmc.MovementMode, cmc.CustomMovementMode,
             cr.Yaw, cr.Pitch, held.D and 1 or 0, held.W and 1 or 0, held.SPACE and 1 or 0, held.LMB and 1 or 0,
-            held.SHIFT and 1 or 0, s.flights))
+            held.SHIFT and 1 or 0, s.flights, gameKeys(pc)))
         for _, rocket in ipairs(B.objs) do
             if rocket.obj:IsValid() then
                 -- flying: not Deactivated and moved since last frame (a parked pool actor does neither)

@@ -56,6 +56,14 @@ foreach ($cap in ($Caps -split ',')) {
     if ([int]$cap -gt 60) { Probe 'mode full' | Out-Null }
     if ($r.Text -match 'fps=(\d+(\.\d+)?)') { Write-Host ("cap {0}: reached {1} FPS" -f $cap, $Matches[1]) }
     if ($r.Code -ne 0) { $failed = $true; continue }
+    # every run must start facing the home heading (a run at 320 once started turned round, 2026-12-14)
+    if ($r.Text -match ' yaw=(-?\d+(\.\d+)?)') {
+        $startYaw = [double]$Matches[1]
+        if ($homeR.Text -match ' yaw (-?\d+(\.\d+)?)') {
+            $off = [math]::Abs(((($startYaw - [double]$Matches[1]) + 540) % 360) - 180)
+            if ($off -gt 1) { Write-Host ("FAIL: cap {0} started at yaw {1}, {2:N1} deg off home" -f $cap, $startYaw, $off); $failed = $true }
+        }
+    }
     foreach ($key in 'main', 'rockets') {
         if ($r.Text -match "$key=(.+?\.csv)") {
             Copy-Item -LiteralPath $Matches[1] -Destination (Join-Path $out ("cap{0}_{1}.csv" -f $cap, $key)) -Force

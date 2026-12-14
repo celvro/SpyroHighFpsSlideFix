@@ -53,6 +53,14 @@ function Measure-Run($run, $rockets) {
     # takeoff / hover
     $seg = Between $run 7 10
     $peak = $seg | Sort-Object z -Descending | Select-Object -First 1
+    # the tap as the game saw it (gSpace, PlayerController:IsInputKeyDown): posted keys land a frame or more late
+    if ($run[0].PSObject.Properties['gSpace']) {
+        $seen = @(Between $run 7 8 | Where-Object { $_.gSpace -eq 1 })
+        $m['tap: game saw Space (s)'] = if ($seen) { $seen[-1].t - $seen[0].t + $seen[0].dt } else { 0 }
+        $m['tap: Space seen at'] = if ($seen) { $seen[0].t - 7 } else { [double]::NaN }
+        $lift = @(Between $run 7 8 | Where-Object { $_.vz -gt 1 }) | Select-Object -First 1
+        $m['tap: first rising vz'] = if ($lift) { $lift.vz } else { [double]::NaN }
+    }
     $m['tap: peak rise 7-10'] = $peak.z - (At $run 7).z
     $m['tap: time of peak'] = $peak.t - 7
     $m['tap: z at 10 s'] = (At $run 10).z - (At $run 7).z
