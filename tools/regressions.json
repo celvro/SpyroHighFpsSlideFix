@@ -121,6 +121,10 @@
       "measure": "the thief's anim Speed staying finite (not in the traces)" },
     { "name": "hunter-braking", "fix": "npcwalk.lua (FIX_NPC_WALK), BP_CNS3707_HunterSkater_C", "doc": "docs/findings/s3-reports-2026-11.md", "switch": "FIX_NPC_WALK",
       "needsTake": "Lost Fleet (LS320), 30 FPS, hand-recorded (the race needs its real conversation start): beside Hunter, talk, race him, then talk to him again and stand still ~10 s. Until then tools/tests/game/hunter_brake.ps1 (a push at 30 and 320) is the A/B: unfixed 25.9 units and still moving at 0.5 s, fixed 6.5 units, 30 FPS 4.7.",
-      "measure": "actorPosition class HunterSkater at the end of the talk, max ~10 units from the 30 FPS run (unfixed creeps one 1/32 step a frame, 14 units/s at 320)" }
+      "measure": "actorPosition class HunterSkater at the end of the talk, max ~10 units from the 30 FPS run (unfixed creeps one 1/32 step a frame, 14 units/s at 320)" },
+    { "name": "byrd-jump", "fix": "byrdjump.lua (FIX_BYRD_JUMP_RAMP)", "doc": "docs/findings/char-byrd.md", "switch": "FIX_BYRD_JUMP_RAMP",
+      "script": "tools/tests/game/char_byrd_jump.ps1", "level": "LS315", "arguments": ["-Caps", "30,120,320", "-Expect", "on"],
+      "what": "a script, not a take (replays do not drive Spyro 3 sub-characters): Sgt. Byrd taps Space twice for 0.1 s and holds it 1 s with real keys, at 30, 120 and 320; passes when each rise at 120 and 320 is within 2% of 30 FPS",
+      "why": "tap rise 33.60 at 30, 42.12 unfixed at 293 FPS (+25%); see char-byrd.md for the fixed numbers" }
   ]
 }

@@ -65,12 +65,12 @@ $Only = @($Only | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() 
 $known = @($m.entries | ForEach-Object { $_.name })
 foreach ($n in $Only) { if ($known -notcontains $n) { throw "-Only: no entry '$n' in $Manifest (entries: $($known -join ', '))" } }
 
-$runnable = @($m.entries | Where-Object { $_.take -and -not $_.needsTake -and (-not $Only.Count -or $Only -contains $_.name) })
+$runnable = @($m.entries | Where-Object { ($_.take -or $_.script) -and -not $_.needsTake -and (-not $Only.Count -or $Only -contains $_.name) })
 $todo = @($m.entries | Where-Object { $_.needsTake -and (-not $Only.Count -or $Only -contains $_.name) })
 
 if ($List) {
     Write-Output 'Runnable:'
-    $runnable | ForEach-Object { Write-Output ("  {0,-22} {1,-24} {2}" -f $_.name, $_.take, $_.fix) }
+    $runnable | ForEach-Object { Write-Output ("  {0,-22} {1,-24} {2}" -f $_.name, $(if ($_.take) { $_.take } else { "script $($_.level)" }), $_.fix) }
     Write-Output 'Needs a take (record by hand):'
     $todo | ForEach-Object { Write-Output ("  {0,-22} {1}" -f $_.name, $_.needsTake) }
     exit 0
@@ -139,8 +139,29 @@ if (-not $NoReplay) {
     $st = Invoke-ProbeCmd 150 @('state')
     if ($st.code -eq 0 -and $st.text -match 'level=LS(\d)') { $game = $Matches[1] }
 }
-foreach ($e in ($runnable | Sort-Object { if ($_.take.Substring(2, 1) -eq $game) { 0 } else { 1 } }, { $_.take })) {
-    $level = $e.take.Substring(0, 5)
+# A take's level is its first five characters; a script entry names its level.
+function Get-EntryLevel($e) { if ($e.take) { $e.take.Substring(0, 5) } else { $e.level } }
+foreach ($e in ($runnable | Sort-Object { if ((Get-EntryLevel $_).Substring(2, 1) -eq $game) { 0 } else { 1 } }, { Get-EntryLevel $_ })) {
+    $level = Get-EntryLevel $e
+    if ($e.script) {
+        # A script entry: a game-test script that drives the check itself (characters a replay cannot drive,
+        # e.g. Spyro 3's sub-characters) and exits 0 when it passes, 1 when it fails.
+        Write-Host ''
+        Write-Host "== $($e.name): script $($e.script) in $level ($($e.fix))"
+        try {
+            if (-not $NoReplay) { Enter-Level $level }
+            if ($NoReplay) { Add-Row $e.name '-' 'script' (New-CheckResult $null $null $null 'not run (-NoReplay)'); continue }
+            $args2 = @(Get-Prop $e 'arguments' @())
+            $text = & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $RepoRoot $e.script) @args2 2>&1 | Out-String
+            $code = $LASTEXITCODE
+            $text.TrimEnd() -split "`r?`n" | ForEach-Object { Write-Host "  | $_" }
+            $pass = if ($code -eq 0) { $true } elseif ($code -eq 1) { $false } else { $null }
+            Add-Row $e.name '-' 'script' (New-CheckResult "exit $code" 'exit 0' $pass $e.what)
+        } catch {
+            Add-Row $e.name '-' 'script' (New-CheckResult $null $null $null $_.Exception.Message)
+        }
+        continue
+    }
     $caps = if ($Caps) { $Caps } else { @(Get-Prop $e 'caps' $m.defaults.caps) }
     $caps = @(@(30) + @($caps | Where-Object { $_ -ne 30 }))
     $harness = Get-Prop $e 'harness' $m.defaults.harness

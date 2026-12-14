@@ -47,6 +47,20 @@ local KEYS = {
 }
 local KEY_ORDER = { "W", "D", "SPACE", "SHIFT", "LMB" }
 local LENGTH = 29.0
+
+-- `sched=jump`: only the flappy jump, for the jump ramp fix (fixes/byrdjump.lua): two taps and a 1 s hold from a
+-- standstill, each landing before the next. char_byrd_jump.ps1 reads the peaks.
+local JUMP_SCHEDULE = {
+    { 0.0, 1.0, {} },
+    { 1.0, 1.1, { "SPACE" } },              -- tap 1
+    { 1.1, 4.0, {} },
+    { 4.0, 4.1, { "SPACE" } },              -- tap 2
+    { 4.1, 7.0, {} },
+    { 7.0, 8.0, { "SPACE" } },              -- hold 1 s
+    { 8.0, 10.0, {} },
+}
+local JUMP_LENGTH = 10.0
+local schedule = SCHEDULE
 local PLACE_SETTLE = 1.5 -- seconds standing still before the schedule starts
 
 local B = rawget(_G, "BYRD_TEST") or {}
@@ -128,7 +142,7 @@ end
 keysStart()
 
 local function stepAt(t)
-    for _, s in ipairs(SCHEDULE) do
+    for _, s in ipairs(schedule) do
         if t >= s[1] and t < s[2] then return s end
     end
     return nil
@@ -182,6 +196,8 @@ cmd.register("byrd-run", function(ctx, args)
     local tag, len = "run", LENGTH
     -- lib/cmd.lua hands key=value tokens over as named fields (args.tag), not as list entries
     tag = args.tag or tag
+    schedule = args.sched == "jump" and JUMP_SCHEDULE or SCHEDULE
+    if args.sched == "jump" then len = JUMP_LENGTH end
     len = tonumber(args.len or "") or len
     local statics = UEHelpers.GetGameplayStatics()
     local stamp = os.date("%Y%m%d_%H%M%S")

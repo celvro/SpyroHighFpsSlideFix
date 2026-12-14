@@ -60,6 +60,14 @@ the take), unless marked absolute.
 
 Add `"all": true` to a check to judge the 30 FPS run with it too (absolute checks only make sense there).
 
+### Script entries (added 2026-12-14)
+
+Replays cannot drive every fix: they send Spyro's input component, which Spyro 3's sub-characters ignore
+(`docs/findings/char-byrd.md`). An entry with `script` (a game-test script, path from the repo root), `level` and
+optional `arguments` instead of `take` and `checks` has the suite travel to `level` and run the script, which
+drives the game itself and judges the result: exit 0 PASS, 1 FAIL, anything else ERROR. First one: `byrd-jump`
+(`tools/tests/game/char_byrd_jump.ps1 -Caps 30,120,320 -Expect on`). `-NoReplay` does not run script entries.
+
 ## Adding an entry
 
 1. **Record a take** that goes straight at the fix, at 30 FPS, from a fresh level entry (`level-replay`
