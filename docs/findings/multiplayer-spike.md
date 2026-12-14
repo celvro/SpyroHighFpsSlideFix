@@ -14,10 +14,11 @@ instead of one test per game process.
   arenas together may add 0.74 ms; and to beat separate game processes at all, each extra arena (level copy, its
   player, its fight) must cost under ~0.63 ms, a quarter of that level's whole frame.
 
-What an extra player and an extra level copy really cost is measured by the queued game test (request
-`20261213_232611_718_agent-a58ee3f10900fc3ef`); it waited behind higher-priority framerate work and had not run
-when this spike's time box ran out (first run: see "In game"). Its numbers decide only how far short the second
-wall falls; the first one stands either way.
+What an extra player and an extra level copy really cost was to be measured by a second game test (request
+`20261213_232611_718_agent-a58ee3f10900fc3ef`). It waited behind higher-priority framerate work, and was taken out
+of the queue unrun on 2026-12-14 once the first wall had decided the no-go (first run: see "In game"). Its numbers
+would only have said how far short the second wall falls; the first one stands either way. `mpspike.ps1` still
+runs it if the question comes back.
 
 ## The structural catch
 
@@ -73,7 +74,7 @@ forward):
 
 | boss | level | start condition | could an extra player start it in its own copy? |
 |---|---|---|---|
-| Toasty | LS106 | `Idle1` → `DistanceLessThan(Player, 350)` → `Flee1` (native) | no, if the native `Player` is player 0 (the queued run checks it: an extra player walked up to a copy's Toasty) |
+| Toasty | LS106 | `Idle1` → `DistanceLessThan(Player, 350)` → `Flee1` (native) | no, if the native `Player` is player 0 (the second run, not run, would check it: an extra player walked up to a copy's Toasty) |
 | Dr Shemp | LS112 | `Start1` → `CollisionVolume(Player)` (native) | as Toasty |
 | Blowhard | LS118 | `P1_Float` → `DistanceLessThan(Player, 400)` | as Toasty |
 | Metalhead | LS124 | `Idle` → `DistanceLessThan(Player, 1300)` | as Toasty |
@@ -90,7 +91,7 @@ rewriting the Blueprints' bytecode), the four Spyro 3 level scripts' `InitPlayab
 target of the state machine, which needs a native patch of the trigger evaluation (C++ or a code patch in the
 exe). The HUD, the camera manager and the boss bar are fetched through `GetPlayerController(0)` as well. And the
 game slows far actors to a 0.1 s tick by their distance from Spyro (`docs/findings/bamboo-barrels.md`), so a copy
-far from player 0 would run its AI at 10 Hz unless that is patched too (the queued run reads each copy's tick intervals).
+far from player 0 would run its AI at 10 Hz unless that is patched too (the second run, not run, reads each copy's tick intervals).
 
 ## In game
 
@@ -107,7 +108,7 @@ assigning `_G.MPSPIKE`. Its 13 windows all measured the same unchanged level, wh
 noise above.
 
 **Second run (queued 2026-12-13 23:26 at priority 150, request `20261213_232611_718_agent-a58ee3f10900fc3ef`;
-not run by 2026-12-14 00:26: ten priority-300 framerate tests ahead of it).** Its output lands in
+taken out of the queue unrun on 2026-12-14, after the no-go).** Queued again, its output lands in
 `build\gametest\done\<id>\output.txt`, with a table at the end. What it measures, in order:
 
 | step | what changes | answers |
@@ -138,7 +139,8 @@ processes: 0.79, 0.65 and 0.55 of the lone framerate (419 FPS here) for 2, 3 and
   here, ~2.4 ms in Stone Hill, 3.2–3.5 ms in LS305 (`docs/findings/frame-rate-ceiling.md`). A copy of a boss
   arena is a small level's content plus a second Spyro with its camera and an active fight; its players would
   also run without the fix mod, which acts on player 0 only. So dA is plausibly 0.3–1 ms: around the break-even
-  with separate processes, never far ahead, and short of 320 past two arenas. The queued run measures it.
+  with separate processes, never far ahead, and short of 320 past two arenas. The second run (not run) would
+  measure it.
 - Even a win here is bounded: it gives back at most what separate processes lose to sharing the CPU (~20% at two
   games), at the price of the patching above.
 
