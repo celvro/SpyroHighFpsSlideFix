@@ -19,7 +19,7 @@
     Prints one line per level and a table sorted slowest first; appends each level to
     build\levelfps\results.jsonl (with the fix mod's state, read from the deployed config.lua).
 #>
-param([string[]] $Levels, [int] $Seconds = 4, [double] $Settle = 1.5, [switch] $NoTopmost, [int] $TravelTimeout = 90)
+param([string[]] $Levels, [int] $Seconds = 4, [double] $Settle = 1.5, [switch] $NoTopmost, [int] $TravelTimeout = 90, [int] $SettleTimeout = 30, [int] $VSync = 0)
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\..\..\Config.ps1"
 $Levels = @($Levels | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim().ToUpper() } | Where-Object { $_ })
@@ -44,7 +44,7 @@ $fixConfig = Join-Path $GameDir 'Falcon\Binaries\Win64\ue4ss\Mods\HighFpsSliding
 $fixOn = @(Select-String -LiteralPath $fixConfig -Pattern '^\s*FIX_\w+\s*=\s*true' -ErrorAction SilentlyContinue).Count
 $fixAll = @(Select-String -LiteralPath $fixConfig -Pattern '^\s*FIX_\w+\s*=' -ErrorAction SilentlyContinue).Count
 $fixState = "$fixOn of $fixAll fixes on"
-Write-Output ("fix mod: {0}; game window topmost for the run: {1}" -f $fixState, (-not $NoTopmost))
+Write-Output ("fix mod: {0}; game window topmost for the run: {1}; r.VSync {2} while measuring" -f $fixState, (-not $NoTopmost), $VSync)
 $qpcFreq = [Diagnostics.Stopwatch]::Frequency
 function Get-Frame { $p = Probe 'ping' 5; if ($p.Text -match 'frame=(\d+)') { [int64]$Matches[1] } else { $null } }
 function Get-QpcMs { [Diagnostics.Stopwatch]::GetTimestamp() * 1000.0 / $qpcFreq }
@@ -71,10 +71,11 @@ try {
         $null = Probe 'mode full'
         $tr = Probe "travel $level" $TravelTimeout
         if (-not $tr.Ok) { Write-Output "$level travel failed: $($tr.Text)"; $bad++; continue }
-        $st = Probe "settle level=$level quiet=1.5 timeout=60" 70
+        $st = Probe "settle level=$level quiet=1.5 timeout=$SettleTimeout" ($SettleTimeout + 10)
         if (-not $st.Ok) { Write-Output "$level settle: $($st.Text)" }
         $null = Probe 'mode off'
         $null = Probe 'cap 0'
+        $null = Probe "console r.VSync $VSync"   # the player's vsync (on) holds a level at the 320 Hz refresh: the Steam overlay waits for vblank in Present
         Start-Sleep -Milliseconds ([int]($Settle * 1000))
         $a = Get-ThreadTimes; $q0 = Get-QpcMs; $f0 = Get-Frame; $p0 = Get-QpcMs
         Start-Sleep -Seconds $Seconds
@@ -88,7 +89,7 @@ try {
     }
 } finally {
     if (-not $NoTopmost) { $null = [GameWindow]::SetTopmost($hwnd, $wasTopmost) }
-    try { $null = Probe 'cap 30'; $null = Probe 'mode full' } catch { }
+    try { $null = Probe 'cap 30'; $null = Probe 'mode full'; $null = Probe 'console r.VSync 1' } catch { }
     $null = Start-Process -FilePath $presentMon -ArgumentList @('--session_name', $session, '--terminate_existing_session') -WindowStyle Hidden -PassThru -Wait
     $null = $pm.WaitForExit(15000)
     if (-not $pm.HasExited) { Stop-Process -Id $pm.Id -Force -ErrorAction SilentlyContinue }
@@ -107,7 +108,7 @@ $out = foreach ($m in $marks) {
     $c = $m.counts -split ','
     [pscustomobject][ordered]@{
         level = $m.level; fps = $(if ($fps) { [math]::Round($fps, 1) }); gtMs = $(if ($frames) { [math]::Round($m.gtMs / $frames, 2) }); rtMs = $(if ($frames) { [math]::Round($m.rtMs / $frames, 2) })
-        cpuBusy = $(if ($w.Count) { [math]::Round((Avg 'CPUBusy'), 2) }); gpuBusy = $(if ($w.Count) { [math]::Round((Avg 'GPUBusy'), 2) }); pmFps = $(if ($pmFps) { [math]::Round($pmFps, 1) })
+        cpuBusy = $(if ($w.Count) { [math]::Round((Avg 'CPUBusy'), 2) }); gpuBusy = $(if ($w.Count) { [math]::Round((Avg 'GPUBusy'), 2) }); cpuWait = $(if ($w.Count) { [math]::Round((Avg 'CPUWait'), 2) }); vsync = $VSync; pmFps = $(if ($pmFps) { [math]::Round($pmFps, 1) })
         actors = $c[0]; skelMeshes = $(if ($c.Count -gt 1) { $c[1] }); particles = $(if ($c.Count -gt 2) { $c[2] })
         present = (($w | Group-Object PresentMode | Sort-Object Count -Descending | Select-Object -First 1).Name); shown = $m.shown
         fixMod = $fixState; time = (Get-Date).ToString('s')
@@ -115,10 +116,10 @@ $out = foreach ($m in $marks) {
 }
 foreach ($o in $out) { Add-Content -LiteralPath (Join-Path $outDir 'results.jsonl') -Value ($o | ConvertTo-Json -Compress) -Encoding utf8 }
 Write-Output ''
-Write-Output '| level | FPS | PresentMon FPS | game thread ms | render thread ms | CPUBusy | GPUBusy | actors | skeletal meshes | particle systems | present mode |'
-Write-Output '|---|---|---|---|---|---|---|---|---|---|---|'
+Write-Output '| level | FPS | PresentMon FPS | game thread ms | render thread ms | CPUBusy | CPUWait | GPUBusy | actors | skeletal meshes | particle systems | present mode |'
+Write-Output '|---|---|---|---|---|---|---|---|---|---|---|---|'
 foreach ($o in ($out | Sort-Object fps)) {
-    Write-Output ('| {0} | {1} | {10} | {2} | {3} | {4} | {5} | {6} | {7} | {8} | {9} |' -f $o.level, $o.fps, $o.gtMs, $o.rtMs, $o.cpuBusy, $o.gpuBusy, $o.actors, $o.skelMeshes, $o.particles, $o.present, $o.pmFps)
+    Write-Output ('| {0} | {1} | {10} | {2} | {3} | {4} | {11} | {5} | {6} | {7} | {8} | {9} |' -f $o.level, $o.fps, $o.gtMs, $o.rtMs, $o.cpuBusy, $o.gpuBusy, $o.actors, $o.skelMeshes, $o.particles, $o.present, $o.pmFps, $o.cpuWait)
 }
 Write-Output "PresentMon CSV: $csv"
 exit $(if ($bad) { 1 } else { 0 })

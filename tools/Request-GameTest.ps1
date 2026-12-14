@@ -34,6 +34,13 @@
     Run with every other game copy closed (docs/multicopy.md): for anything framerate-sensitive, such as high
     caps, cap sweeps and frame-time measurements. The coordinator waits for the running tests to finish,
     closes the copies' games and runs this one alone in the main game (the Steam install).
+    In frozen batch mode (docs/multicopy.md) the coordinator may run it in a game copy instead, with the other
+    games frozen; pass -Main as well when the test must measure the main game itself.
+
+.PARAMETER Main
+    With -Exclusive: run in the main game (the Steam install, the player's own graphics and window), never in
+    a copy. For framerate measurements meant to describe the game as the player runs it: the copies run low
+    graphics in a composed window (docs/findings/frame-rate-ceiling.md).
 
 .PARAMETER Worker
     A name for this request in the queue listing (default: this checkout's folder name).
@@ -70,6 +77,7 @@ param(
     [int] $Priority = 0,
     [switch] $Exclusive,
     [switch] $HighCap,
+    [switch] $Main,
     [string] $Worker,
     [switch] $Async,
     [int] $Wait = 7200,
@@ -134,6 +142,7 @@ $request = [ordered]@{
     priority  = $Priority
     exclusive = [bool] $Exclusive
     highCap   = [bool] $HighCap -and -not $Exclusive
+    main      = [bool] $Main
     created   = (Get-Date -Format o)
 }
 Write-JsonAtomic (Join-Path $queue "$id.json") $request

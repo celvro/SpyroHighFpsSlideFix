@@ -203,11 +203,11 @@ try {
         $inFront = [GameWindow]::Describe([GameWindow]::GetForegroundWindow()); $covering = [GameWindow]::Occluders($hwnd)
         $shown = 'cloaked {0}, topmost {1}, tool window {2}' -f [GameWindow]::Cloaked($hwnd), [GameWindow]::IsTopmost($hwnd), [GameWindow]::IsToolWindow($hwnd)
         foreach ($c in $perfCounters.Values) { $null = $c.NextValue() }
-        $f0 = Get-Frame; $c0 = [GameWindow]::CpuTimes(); $t0 = Get-ThreadTimes; $p0 = $game.TotalProcessorTime.TotalMilliseconds; $q0 = Get-QpcMs
+        $f0 = Get-Frame; $g0 = Get-QpcMs; $c0 = [GameWindow]::CpuTimes(); $t0 = Get-ThreadTimes; $p0 = $game.TotalProcessorTime.TotalMilliseconds; $q0 = Get-QpcMs
         Wait-Ms ($Seconds * 500)
         $gpu = Get-Gpu
         Wait-Ms ($Seconds * 500)
-        $q1 = Get-QpcMs; $c1 = [GameWindow]::CpuTimes(); $t1 = Get-ThreadTimes; $game.Refresh(); $p1 = $game.TotalProcessorTime.TotalMilliseconds; $f1 = Get-Frame
+        $q1 = Get-QpcMs; $c1 = [GameWindow]::CpuTimes(); $t1 = Get-ThreadTimes; $game.Refresh(); $p1 = $game.TotalProcessorTime.TotalMilliseconds; $f1 = Get-Frame; $g1 = Get-QpcMs
         $wall = $q1 - $q0
         $busy = @(for ($i = 0; $i -lt $n; $i++) { (($c1[3*$i+1] - $c0[3*$i+1]) + ($c1[3*$i+2] - $c0[3*$i+2]) - ($c1[3*$i] - $c0[3*$i])) / 10000.0 / $wall })
         $mhz = @{}
@@ -218,7 +218,7 @@ try {
         $rt = $threads | Where-Object Id -ne $mainThread | Sort-Object Total -Descending | Select-Object -First 1
         $third = $threads | Where-Object { $_.Id -ne $mainThread -and $_.Id -ne $rt.Id } | Sort-Object Total -Descending | Select-Object -First 1
         $results += [pscustomobject]@{
-            step = $step; q0 = $q0; q1 = $q1; wallMs = $wall; frames = $(if ($f0 -ne $null -and $f1 -ne $null) { $f1 - $f0 } else { $null })
+            step = $step; q0 = $q0; q1 = $q1; wallMs = $wall; pingMs = $g1 - $g0; frames = $(if ($f0 -ne $null -and $f1 -ne $null) { $f1 - $f0 } else { $null })
             gtMs = $gt.Total; gtUserMs = $gt.User; gtKernelMs = $gt.Kernel; rtMs = $rt.Total; rtUserMs = $rt.User; rtKernelMs = $rt.Kernel; thirdMs = $third.Total
             procMs = $p1 - $p0; pBusy = ($pCpus | ForEach-Object { $busy[$_] } | Measure-Object -Sum).Sum; eBusy = ($eCpus | ForEach-Object { $busy[$_] } | Measure-Object -Sum).Sum
             pMhz = ClassClock $pCpus; eMhz = ClassClock $eCpus; topCpus = (0..($n - 1) | Sort-Object { -$busy[$_] } | Select-Object -First 4 | ForEach-Object { '{0}:{1:P0}' -f $_, $busy[$_] }) -join ' '
@@ -261,8 +261,9 @@ foreach ($s in $results) {
     $med = if ($ft.Count) { ($ft | Sort-Object)[[int]($ft.Count / 2)] } else { $null }
     function Avg($col) { $v = @($w | ForEach-Object { $x = $_.$col; if ($x -and $x -ne 'NA') { [double]$x } }); if ($v.Count) { ($v | Measure-Object -Average).Average } else { $null } }
     $modes = ($w | Group-Object PresentMode | Sort-Object Count -Descending | ForEach-Object { "$($_.Name) x$($_.Count)" }) -join ', '
-    $probeFps = if ($s.frames) { 1000 * $s.frames / $s.wallMs } else { $null }
-    $framesForPer = if ($ft.Count) { $pmFps * $s.wallMs / 1000 } elseif ($s.frames) { $s.frames } else { $null }
+    $probeFps = if ($s.frames) { 1000 * $s.frames / $s.pingMs } else { $null }   # ping return to ping return (the probe counts frames between the two pings)
+    # Game frames over the CPU window: PresentMon misses presents when the window is composed, so the probe first.
+    $framesForPer = if ($probeFps) { $probeFps * $s.wallMs / 1000 } elseif ($ft.Count) { $pmFps * $s.wallMs / 1000 } else { $null }
     function Per($ms) { if ($framesForPer -and $ms -ne $null) { '{0:N2}' -f ($ms / $framesForPer) } else { '?' } }
     $s | Add-Member -NotePropertyName pmFps -NotePropertyValue $pmFps -Force
     $s | Add-Member -NotePropertyName medFrameMs -NotePropertyValue $med -Force
