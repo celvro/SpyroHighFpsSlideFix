@@ -148,8 +148,9 @@ per cap):
 | `CHECK` | | −0.1% PASS | −0.4% PASS |
 
 Unfixed in the same conditions (the measured table above): 0.1250 / 0.1246 s, fast taps 7 of 10. Regression
-check: `char_sparx.ps1`'s `CHECK` lines (exit code), listed in `tools/regressions.json` as `sparx-shot`; it fails
-with the fix off (−25%) and passes with it on.
+entry `sparx-shot` in `tools/regressions.json` (a script entry since 2026-12-14: `char_sparx.ps1 -Regression` in LS309 writes
+one `shotSpacing` line per high cap, limit 4%). Through the suite 2026-12-14: fix on −0.1% (0.1666 s), fix off −25.0%
+(0.1251 s), both at 308 FPS, this level's own ceiling with the test running (286–301 above).
 
 Video (2026-12-14, `char_sparx.ps1 -SkipFull -Clip '<label>'`, queued `-Exclusive -Level LS309`; Sparx steps left
 onto open ground, then holds fire 5 s, lets go 1 s, holds 2 s; the shots stream to the right). Each clip has a

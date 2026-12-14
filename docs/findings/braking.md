@@ -37,6 +37,8 @@ The engine model (`lib/movement.lua`, run offline) gives the measured stops exac
 
 `braking-30fps` in `tools/regressions.json`: the walking take `LS102_20261116_223337`'s first stop from full speed (2.6 s), check `spyroStops` (new: each stop's braking distance against the suite's 30 FPS run, paired in order). Re-analysed from the 2026-12-14 runs: fix on 8.98 against 8.93 (0.05), fix off 14.14 (5.21, FAIL; limit 1).
 
+`sheila-braking` (2026-12-14): the same fix on a Spyro 3 sub-character by real keys, `char_sheila.ps1 -Only walk -Passes 3 -Regression` in LS306, check `stopDist` from her last frame at 315 (counting from the script's release time instead added ~20 units at 30 FPS, where the key reaches the game a frame or two later). Through the suite at 318–319 FPS: fix on 10.34 against 10.28 at 30, fix off 16.50 (+6.22, FAIL; limit 1.5).
+
 Live through the coordinator (2026-12-14, exclusive, main game): `20261214_061644_474` fix on, `braking-30fps` PASS (8.90 against 8.93, 0.03) and `braking` PASS (11.3); `20261214_061644_884` fix off (`braking-fixoff`, the branch with the switch false), `braking-30fps` FAIL (14.25 against 8.93, 5.32).
 
 ## Clips

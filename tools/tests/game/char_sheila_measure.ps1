@@ -263,6 +263,39 @@ if ($Regression) {
         $dts = @($rows | Where-Object { $_.dt -gt 0 } | ForEach-Object { $_.dt })
         $caps[$cap] = @{ lengths = $lengths; dists = $dists; fps = $(if ($dts.Count) { $dts.Count / ($dts | Measure-Object -Sum).Sum } else { 0 }) }
     }
+    # Her stop from full walk speed (the walk move, W released at 1.4 s), for entry sheila-braking (-Only walk):
+    # FIX_BRAKING_30FPS, within 1.5 units of the 30 FPS run (unfixed 16.5 at 320 against 10.3; docs/findings/braking.md).
+    $stops = @{}
+    foreach ($file in $files) {
+        $cap = [int]($file.BaseName -replace '^cap', '')
+        foreach ($g in Get-Moves $file.FullName) {
+            $rows = @($g.Group)
+            if ($rows[0].move -ne 'walk') { continue }
+            # From her last frame at full speed (the release reaches the game a frame or two after 1.4 s, more at 30 FPS:
+            # counting from 1.4 s adds ~20 units of walking at 30) to the end.
+            $full = $rows | Where-Object { $_.t -ge 1.0 -and (Hs $_) -ge 314 } | Select-Object -Last 1
+            if (-not $full) { continue }
+            if (-not $stops.ContainsKey($cap)) { $stops[$cap] = @{ d = @(); fps = @() } }
+            $stops[$cap].d += Hd $rows[-1] $full
+            $stops[$cap].fps += 1 / (($rows | Where-Object { $_.dt -gt 0 } | Measure-Object dt -Average).Average)
+        }
+    }
+    if ($stops.Count) {
+        if (-not $stops.ContainsKey(30)) { Write-Output 'REGRESSION - stopDist - - ERROR no walk stop in a 30 FPS run' }
+        else {
+            $refS = ($stops[30].d | Measure-Object -Average).Average
+            foreach ($cap in ($stops.Keys | Where-Object { $_ -ne 30 } | Sort-Object)) {
+                $meanS = ($stops[$cap].d | Measure-Object -Average).Average
+                $ds = $meanS - $refS
+                $okS = if ([math]::Abs($ds) -le 1.5) { 'PASS' } else { 'FAIL' }
+                Write-Output ('REGRESSION {0} stopDist {1} +-1.5 {2} stop from 315 {3} vs {4} at 30 ({5} stops); run at {6:F0} FPS' -f $cap,
+                    $ds.ToString('+0.00;-0.00', $inv), $okS, $meanS.ToString('0.00', $inv), $refS.ToString('0.00', $inv), $stops[$cap].d.Count,
+                    ($stops[$cap].fps | Measure-Object -Average).Average)
+            }
+        }
+    }
+    $anyKick = @($caps.Values | Where-Object { $_.lengths.Count }).Count
+    if (-not $anyKick -and $stops.Count) { return }
     if (-not $caps.ContainsKey(30) -or -not $caps[30].lengths.Count) { Write-Output 'REGRESSION - kickLength - - ERROR no kick in a 30 FPS run'; return }
     $ref = ($caps[30].lengths | Measure-Object -Average).Average
     foreach ($cap in ($caps.Keys | Where-Object { $_ -ne 30 } | Sort-Object)) {

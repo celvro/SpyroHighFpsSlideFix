@@ -92,7 +92,10 @@ shows them as `<level> script`. First one: `sp3-gun` (`tools/tests/game/char_age
 -Regression`, `docs/findings/char-agent9.md`): FAIL unfixed at 144 (-0.026 s) and 320 (-0.032 s), PASS fixed
 (+0.000 s at 314 FPS). Then `subchar-melee` (Sheila's kick, `char_sheila.ps1`), `byrd-jump`
 (`char_byrd_jump.ps1`) and `subchar-held-jump` (Bentley's held jump, `subjump.ps1`), each documented in its
-character's findings doc.
+character's findings doc. Since 2026-12-14 every playable character's fix has one: `sparx-shot` (`char_sparx.ps1``
+-Regression`, LS309), `subchar-held-jump-agent9` (LS333) and `subchar-held-jump-sheila` (LS306) beside Bentley's, and
+`sheila-braking` (`char_sheila.ps1 -Only walk`, `FIX_BRAKING_30FPS` on a sub-character by real keys, measured from her
+last full-speed frame since the release reaches the game a frame or two late at 30 FPS).
 
 ## Proven (2026-12-12, through the coordinator)
 

@@ -1,11 +1,13 @@
 # Game-test script: Sparx's top-down shooter level at 30 FPS and a high cap (docs/findings/char-sparx.md).
 # Queue with the level: tools\Request-GameTest.ps1 -Script tools\tests\game\char_sparx.ps1 -Level LS309 [-HighCap|-Exclusive]
+# -Regression (tools/Test-Regressions.ps1, entry sparx-shot): one "REGRESSION <cap> shotSpacing <value> <limit> PASS|FAIL|ERROR <note>"
+# line per high cap goes to the output; everything else goes to the host.
 #
 # Gets to Sparx like a player (the level opens with a conversation, then hands control from Spyro to Sparx):
 # the probe's `settle` presses through cutscenes and text boxes with real keys, and a real Space is tapped
 # until the pawn is Sparx. Then tools/sparxtest.lua (loaded through eval, so main.lua is untouched) plays
 # the same scripted inputs at each cap and prints its summary; CSVs and dumps are copied to build\sparx\.
-param([string] $Caps = '30,320', [switch] $InfoOnly, [int] $Repeat = 1, [string] $Powerups = '', [switch] $SkipFull, [double] $Tolerance = 0.04, [string] $Clip = '', [string] $PowerupScript = 'fire')
+param([string] $Caps = '30,320', [switch] $InfoOnly, [int] $Repeat = 1, [string] $Powerups = '', [switch] $SkipFull, [double] $Tolerance = 0.04, [string] $Clip = '', [string] $PowerupScript = 'fire', [switch] $Regression)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot '..\..\Config.ps1')
 $probe = Join-Path $PSScriptRoot '..\..\Invoke-Probe.ps1'
@@ -49,7 +51,7 @@ while ((Get-Date) -lt $deadline) {
     Start-Sleep -Milliseconds 700
 }
 Write-Host "pawn: $class after $([int]((Get-Date) - $started).TotalSeconds) s"
-if ($class -notmatch 'Sparx') { Write-Host 'never became Sparx'; exit 1 }
+if ($class -notmatch 'Sparx') { Write-Host 'never became Sparx'; if ($Regression) { Write-Output "REGRESSION - harness - - ERROR never became Sparx (pawn $class)" }; exit 1 }
 Start-Sleep -Seconds 1
 
 Write-Host (Invoke-P 'eval require("tools.sparxtest"); return "loaded"' 15)
@@ -69,7 +71,8 @@ if (-not $InfoOnly) {
             Write-Host "== cap $cap (pass $i)"
             $out = Invoke-Run "sparx run label=p$i helper=$helper" 150
             Write-Host $out
-            if ($out -match 'mean interval ([\d.]+) s') { $intervals += ,@([int]$cap, [double]$Matches[1]) }
+            $fps = if ($out -match 'avg (\d+) FPS') { [double]$Matches[1] } else { 0 }
+            if ($out -match 'mean interval ([\d.]+) s') { $intervals += ,@([int]$cap, [double]$Matches[1], $fps) }
         }
     }
     # Power-up weapons (-Powerups Sweeper,Rocket,Ricochet): picked up at each cap, then fire held.
@@ -105,11 +108,19 @@ if (-not $InfoOnly) {
 $exitCode = 0
 if (-not $InfoOnly -and -not $SkipFull) {
     $ref = $intervals | Where-Object { $_[0] -eq 30 } | Select-Object -First 1
-    if (-not $ref) { Write-Host 'CHECK: no 30 FPS interval'; $exitCode = 1 }
+    if (-not $ref) { Write-Host 'CHECK: no 30 FPS interval'; $exitCode = 1; if ($Regression) { Write-Output 'REGRESSION - shotSpacing - - ERROR no 30 FPS held-fire interval' } }
+    foreach ($c in ($Caps -split ',' | ForEach-Object { [int]$_ } | Where-Object { $_ -ne 30 })) {
+        if ($Regression -and -not ($intervals | Where-Object { $_[0] -eq $c })) { Write-Output "REGRESSION $c shotSpacing - - ERROR no held-fire interval at this cap"; $exitCode = 1 }
+    }
     foreach ($x in $intervals | Where-Object { $_[0] -ne 30 }) {
         $diff = ($x[1] - $ref[1]) / $ref[1]
         $verdict = if ([Math]::Abs($diff) -le $Tolerance) { 'PASS' } else { 'FAIL'; $exitCode = 1 }
         Write-Host ("CHECK held-fire spacing cap {0}: {1:0.0000} s vs {2:0.0000} at 30 ({3:+0.0%;-0.0%}) {4}" -f $x[0], $x[1], $ref[1], $diff, $verdict)
+        if ($Regression -and $ref) {
+            $inv = [Globalization.CultureInfo]::InvariantCulture
+            Write-Output ('REGRESSION {0} shotSpacing {1}% +-{2}% {3} held fire {4} s between shots vs {5} at 30; run at {6:F0} FPS' -f $x[0],
+                (100 * $diff).ToString('+0.0;-0.0', $inv), (100 * $Tolerance).ToString('0', $inv), $verdict, $x[1].ToString('0.0000', $inv), $ref[1].ToString('0.0000', $inv), $x[2])
+        }
     }
 }
 

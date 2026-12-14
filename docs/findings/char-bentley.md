@@ -160,7 +160,9 @@ disabled and his flappy jump has its own fix (`fixes/byrdjump.lua`).
     jump lost its whole boost (apex 20.00): the reason the button is read from the key state.
 - **Regression:** `subjump.ps1 -Regression` writes `REGRESSION <cap> heldApex|tapApex <%> <limit> PASS|FAIL` lines in
   Agent 9's script-entry format (`-Expect off` passes a held jump over +2%). Its `tools/regressions.json` entry is
-  `subchar-held-jump` (Bentley in LS324, caps 30 and 320).
+  `subchar-held-jump` (Bentley in LS324, caps 30 and 320), with `subchar-held-jump-agent9` (LS333) and
+  `subchar-held-jump-sheila` (LS306) beside it since 2026-12-14. Through the suite at 317–319 FPS: heldApex fix on +0.0%
+  for both, fix off +4.5% (Agent 9, 67.53 vs 64.63) and +4.2% (Sheila, 122.28 vs 117.35), FAIL.
 - **Clips** (fix on, Bentley, tap then held jump, request `20261214_071341_498`, exclusive in the main game):
   `build\gametest\done\20261214_071341_498_jolly-gauss-0dfd66\subjump_Bentley_cap30.mp4` and `..._cap320.mp4`, each
   with a `.sheet.jpg`. The same run re-checked the rebound guard (default keys read down at the launch): held 34.49

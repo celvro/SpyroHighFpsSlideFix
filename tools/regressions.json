@@ -73,9 +73,10 @@
       ]
     },
 
-    { "name": "sparx-shot", "fix": "sparxshot.lua (FIX_SPARX_SHOT_RATE)", "doc": "docs/findings/char-sparx.md",
-      "needsTake": "No take: the level replay cannot drive Sparx (native input axes). The check is a game-test script instead: tools\\Request-GameTest.ps1 -Script tools\\tests\\game\\char_sparx.ps1 -Level LS309 -HighCap; it exits non-zero when a high cap's held-fire spacing is more than 4% off 30 FPS.",
-      "measure": "held-fire shot spacing at 320 vs 30 (unfixed 0.127 vs 0.1667 s)" },
+    { "name": "sparx-shot", "fix": "sparxshot.lua (FIX_SPARX_SHOT_RATE)", "doc": "docs/findings/char-sparx.md", "switch": "FIX_SPARX_SHOT_RATE",
+      "script": "tools/tests/game/char_sparx.ps1", "level": "LS309", "scriptArgs": { "Regression": true },
+      "what": "a script, not a take (the level replay cannot drive Sparx, who reads native input axes): in Crawdad Farm the probe presses through the opening conversation until Sparx holds the controller, then tools/sparxtest.lua holds fire with real keys at each cap",
+      "why": "held-fire spacing 0.1667 s at 30, 0.127 unfixed at ~230 FPS (33% more shots at ~300); fixed 0.1666; shotSpacing fails beyond 4% of the 30 FPS run" },
     { "name": "wall-slide", "fix": "walking.lua (FIX_WALL_SLIDE)", "doc": "docs/findings/charge-wall-stall.md",
       "needsTake": "Stone Hill or any level: charge along a wall at a shallow angle for 2-3 s, then charge head-on into a wall. 30 FPS.",
       "measure": "spyroMinSpeed while charging over the slide window (30 FPS keeps 250+; unfixed frames freeze), spyroGap at the end" },
@@ -151,6 +152,18 @@
     { "name": "subchar-held-jump", "fix": "subjump.lua (FIX_SUBCHAR_HELD_JUMP)", "doc": "docs/findings/char-bentley.md", "switch": "FIX_SUBCHAR_HELD_JUMP",
       "script": "tools/tests/game/subjump.ps1", "level": "LS324", "scriptArgs": { "Character": "Bentley", "Regression": true },
       "what": "Bentley (he holds the controller as soon as LS324 loads) on the sky test room taps and holds jump with real keys at each cap; the same native jump serves Agent 9 and Sheila",
-      "why": "held apex 34.46 at 30, 37.39 unfixed at 320 (+8.5%; the hold boost arrives early and smoothly above 30 FPS), 34.49 fixed; heldApex and tapApex fail beyond 2% of the 30 FPS run" }
+      "why": "held apex 34.46 at 30, 37.39 unfixed at 320 (+8.5%; the hold boost arrives early and smoothly above 30 FPS), 34.49 fixed; heldApex and tapApex fail beyond 2% of the 30 FPS run" },
+    { "name": "subchar-held-jump-agent9", "fix": "subjump.lua (FIX_SUBCHAR_HELD_JUMP)", "doc": "docs/findings/char-bentley.md", "switch": "FIX_SUBCHAR_HELD_JUMP",
+      "script": "tools/tests/game/subjump.ps1", "level": "LS333", "scriptArgs": { "Character": "Agent9", "Regression": true },
+      "what": "Agent 9 in his sky test room (LS333) taps and holds jump with real keys at each cap, as subchar-held-jump does for Bentley",
+      "why": "held apex 64.63 at 30, 67.49 unfixed at 320 (+4.4%), 64.64 fixed; heldApex and tapApex fail beyond 2% of the 30 FPS run" },
+    { "name": "subchar-held-jump-sheila", "fix": "subjump.lua (FIX_SUBCHAR_HELD_JUMP)", "doc": "docs/findings/char-bentley.md", "switch": "FIX_SUBCHAR_HELD_JUMP",
+      "script": "tools/tests/game/subjump.ps1", "level": "LS306", "scriptArgs": { "Character": "Sheila", "Regression": true },
+      "what": "Sheila in Sheila's Alp (LS306) taps and holds jump with real keys at each cap, as subchar-held-jump does for Bentley",
+      "why": "held apex 117.35 at 30, 122.50 unfixed at 320 (+4.4%), 117.35 fixed; heldApex and tapApex fail beyond 2% of the 30 FPS run" },
+    { "name": "sheila-braking", "fix": "walking.lua (FIX_BRAKING_30FPS)", "doc": "docs/findings/braking.md", "switch": "FIX_BRAKING_30FPS",
+      "script": "tools/tests/game/char_sheila.ps1", "level": "LS306", "scriptArgs": { "Only": "walk", "Passes": 3, "Regression": true },
+      "what": "Sheila walks off from rest with W for 1.4 s (full speed 315) and lets go, three times per cap; braking-30fps covers Spyro by replay, this one a sub-character by real keys",
+      "why": "stop distance 10.3 at 30, 16.5 unfixed at 320 (engine braking sub-steps of 1/33 s); stopDist fails beyond 1.5 units of the 30 FPS run" }
   ]
 }
