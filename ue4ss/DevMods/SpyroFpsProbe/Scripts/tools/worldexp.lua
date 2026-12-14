@@ -247,4 +247,36 @@ function exp.props(x, y, z, r)
     return out("props: %s", #parts > 0 and table.concat(parts, "\n  ") or "none")
 end
 
+-- One line for the reset-before-record failures (2026-12-14): Spyro's position (relative to the current
+-- level's origin), movement mode, and the streamed sublevels grouped by level, each marked L (loaded),
+-- V (visible), and w when wanted (bShouldBeLoaded) but not loaded yet.
+function exp.streams()
+    local levels = require("lib.levels")
+    local pc = UEHelpers.GetPlayerController()
+    local pawn = pc and pc.Pawn
+    if not valid(pawn) then return out("streams: no pawn") end
+    local level, origin = levels.current(pawn)
+    origin = origin or { X = 0, Y = 0 }
+    local l = pawn:K2_GetActorLocation()
+    local mode = "?"
+    pcall(function() mode = tostring(pawn.CharacterMovement.MovementMode) end)
+    local groups, order = {}, {}
+    levels.each(pawn, function(sl, package)
+        local prefix, suffix = levels.parts(package or "")
+        prefix, suffix = prefix or "other", suffix or tostring(package and package:match("([^/]+)$") or package)
+        local loaded, visible, want = false, false, false
+        pcall(function() loaded = sl:IsLevelLoaded() end)
+        pcall(function() visible = sl:IsLevelVisible() end)
+        pcall(function() want = sl.bShouldBeLoaded end)
+        if not (loaded or want) then return end
+        if not groups[prefix] then groups[prefix] = {}; order[#order + 1] = prefix end
+        local g = groups[prefix]
+        g[#g + 1] = suffix .. ":" .. (loaded and "L" or "") .. (visible and "V" or "") .. ((want and not loaded) and "w" or "")
+    end)
+    local parts = {}
+    for _, p in ipairs(order) do parts[#parts + 1] = p .. "[" .. table.concat(groups[p], " ") .. "]" end
+    return out("streams: t=%.1f level=%s rel=(%.0f %.0f %.0f) mode=%s %s", os.clock(), tostring(level),
+        l.X - origin.X, l.Y - origin.Y, l.Z, mode, table.concat(parts, " "))
+end
+
 return exp
