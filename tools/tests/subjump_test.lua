@@ -22,11 +22,12 @@ local function name(s) return { ToString = function() return s end } end
 local CHARACTERS = {
     { "Bentley", { heightMin = 20, hold = 35, x = 0.1, y = 0.175, g = 735 } },
     { "Agent 9", { heightMin = 40, hold = 35, x = 0.1, y = 0.175, g = 735 } },
-    { "Sheila", { heightMin = 53.5, hold = 62.25, x = 0.1, y = 0.175, g = 735 } },
+    { "Sheila", { heightMin = 53.5, hold = 62.25, x = 0.1, y = 0.175, g = 735, doubleVz = 286.9 } },
 }
 
 -- One jump: the button pressed at a frame boundary and held for `hold` seconds; returns the apex.
-local function run(c, fps, hold, useFix, noButton)
+-- double: the native double jump at that time after the launch (vz set to doubleVz, no hold boost: docs/findings/char-sheila.md).
+local function run(c, fps, hold, useFix, noButton, double)
     fix.reset()
     local dt = 1 / fps
     local abil = { Name = name("Jump"), Enabled = true }
@@ -61,6 +62,7 @@ local function run(c, fps, hold, useFix, noButton)
     local n = math.ceil((c.y - c.x) / dt - 1e-6)
     local boost = 3 * c.hold / n
     local frame, peak = nil, 0 -- frames since the launch frame
+    local doubled = false
     for i = 1, math.floor(3 * fps) do
         local vz = state.vel.Z
         if i == 10 then
@@ -72,7 +74,8 @@ local function run(c, fps, hold, useFix, noButton)
         elseif frame then
             frame = frame + 1
             local start = vz
-            if frame >= first and frame < first + n and frame * dt < hold - 1e-9 then start = start + boost end
+            if frame >= first and frame < first + n and frame * dt < hold - 1e-9 and not doubled then start = start + boost end
+            if double and not doubled and frame * dt >= double - 1e-9 then doubled = true start = c.doubleVz end
             vz = start - c.g * dt
             state.z = state.z + (start + vz) / 2 * dt
             if state.z <= 0 and vz < 0 then state.z, state.mode, vz, frame = 0, 1, 0, nil end
@@ -103,6 +106,23 @@ for _, entry in ipairs(CHARACTERS) do
             if math.abs(on - ref) > math.max(0.02 * ref, 0.5) then failed = true line = line .. " FAIL" end
         end
         print(line)
+    end
+end
+-- A double jump with the button held (Sheila): the native double jump has no hold boost, so the fix must add none.
+for _, entry in ipairs(CHARACTERS) do
+    local who, c = entry[1], entry[2]
+    if c.doubleVz then
+        for _, at in ipairs({ 0.3, 0.45, 0.6 }) do
+            local ref = run(c, 30, 1.5, true, nil, at)
+            local line = string.format("%s double at %.2f s, held  30: %6.2f", who, at, ref)
+            for _, fps in ipairs({ 60, 144, 320 }) do
+                local off, on = run(c, fps, 1.5, false, nil, at), run(c, fps, 1.5, true, nil, at)
+                local native = run(c, fps, 1.5, true, "error", at)
+                line = line .. string.format(" | %d: %6.2f -> %6.2f (%6.2f)", fps, off, on, native)
+                if math.abs(on - ref) > math.max(0.02 * ref, 0.5) or math.abs(native - ref) > math.max(0.02 * ref, 0.5) then failed = true line = line .. " FAIL" end
+            end
+            print(line)
+        end
     end
 end
 if failed then print("FAIL: a fixed apex is more than 2% (0.5 units) from 30 FPS") os.exit(1) end

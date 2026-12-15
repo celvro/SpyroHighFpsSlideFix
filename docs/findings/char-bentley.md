@@ -168,3 +168,15 @@ disabled and his flappy jump has its own fix (`fixes/byrdjump.lua`).
   with a `.sheet.jpg`. The same run re-checked the rebound guard (default keys read down at the launch): held 34.49
   at 318 FPS against 34.46 at 30, tapped 20.00 at both. A 3-unit difference does not show on video. The clips show the
   jump itself and the frame counter; the numbers are the proof.
+
+## Double jumps (review 2026-12-14)
+
+The fix as first merged boosted Sheila's double jump. Its "late jump" start (vz rising by more than half a launch
+while falling) catches the double jump (286.9 up), and with the button read as held it paid the three 30 FPS kicks,
+though the native double jump has no hold boost (56.0 added at 30, held or tapped; `char-sheila.md`). Measured in game
+before the correction (request `20261214_182820_171`, `char_sheila.ps1 -Only double`): peak 173-193 at 318-319 FPS
+against 127.6 at 30, the second jump adding 121.5 against 56.0. Corrected in `heldAt`: with the button readable, a
+kick is paid only once the native boost has been seen in this jump (above ~45 FPS it starts by 0.1 s + 2 frames, before
+the first 30 FPS kick at 0.133 s; below that the kick is deferred and its height made up). `tools/tests/subjump_test.lua`
+has a held double jump at 0.3/0.45/0.6 s (the old code: +65 at 144 and 320, FAIL), and `tools/regressions.json` the
+game check `subchar-double-jump` (`char_sheila.ps1 -Only double -Passes 2 -Regression`, `doubleAdds` within 3%).

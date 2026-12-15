@@ -16,7 +16,8 @@
 -- The 30 FPS drop is z0 - 147 * (t^2 + t / 30) after t seconds (the per-tick sum written in time), so the
 -- hook (which runs after the body) puts a falling block there instead, keeps Speed at 0 so the body's own
 -- step and landing check stay out of the way, and lands it the way the body does once it reaches its target.
--- Ticks of 1/30 s or longer (30 FPS, and far actors' 0.1 s ticks) are left alone.
+-- A fall whose ticks are all 1/30 s or longer (30 FPS, and far actors' 0.1 s ticks) is left alone; once a short
+-- tick has put a fall under the fix, its long ticks follow the same curve.
 
 local config = require("config")
 local engine = require("lib.engine")
@@ -46,14 +47,23 @@ local function correct(block, dt)
         falls[address] = nil
         return
     end
-    if not util.aboveReferenceFps(dt) then return end
+    local fall = falls[address]
+    -- A fall starts under the fix on a tick shorter than 1/30 s; once it has, every tick counts, long ones too (a
+    -- hitch, or a 30 FPS cap whose frames land either side of 1/30 s), or the block would stall that tick with the
+    -- Speed 0 left by the fix and the fall would run late by it.
+    if not fall and not util.aboveReferenceFps(dt) then return end
     if handled[address] == engine.frame then return end
     handled[address] = engine.frame
     local location = block:K2_GetActorLocation()
-    local fall = falls[address]
     if not fall then
-        -- First corrected tick: the body has just moved it by Speed, so it started at z - Speed.
-        fall = { z0 = location.Z - block.Speed, elapsed = 0 }
+        -- The body's Speed after its step is -9.8 x the time fallen (this tick included). The fall's first tick: it
+        -- started at z - Speed. Later (it fell at 30 FPS until now): keep it where it is, on the 30 FPS curve at that time.
+        local fallen = -block.Speed / 9.8
+        if fallen <= dt * 1.5 then
+            fall = { z0 = location.Z - block.Speed, elapsed = 0 }
+        else
+            fall = { z0 = location.Z + GRAVITY_30 * (fallen * fallen + fallen * util.REFERENCE_DT), elapsed = fallen - dt }
+        end
         falls[address] = fall
     end
     fall.elapsed = fall.elapsed + dt

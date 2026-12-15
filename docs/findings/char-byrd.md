@@ -144,6 +144,13 @@ Clips (`char_byrd_jump.ps1 -Video`, which the coordinator runs alone in main; 85
 `build\gametest\done\20261214_074107_933_cool-clarke-2d13d3\byrd_jump_cap{30,320}_fixoff.mp4` (build/ is not
 committed; rerun the same request to regenerate).
 
+## Launch bound (review 2026-12-14)
+
+Any Walking -> Falling frame at 90 up or faster was taken for the flappy launch and held to the launch profile, so a
+harder launch (a jump pad, a knockback) would be cut to about 117 above 30 FPS. The flappy launch is always 95-120, so
+the start now also needs vz <= 120 (+0.05). `tools/tests/byrdjump_test.lua` launches him at 400: the old code cut it to
+113.8 (120 FPS) and 117.7 (320), the new one leaves it.
+
 ## Open
 
 - A clean 320 run with the start heading held, for the heading-dependent distances: stop forcing the actor yaw

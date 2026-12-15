@@ -137,8 +137,16 @@ end
 
 -- Is the button known to be held at time t (since the launch frame's start)? true, false, or nil (not known yet).
 local function heldAt(t)
-    if j.button then return not j.letGo end -- the button itself, read at or within a frame after t
+    if j.button and j.letGo then return false end -- the button itself, read at or within a frame after t
     if j.releasedAt then return j.releasedAt > t + EPS end
+    -- The button says held, but only a jump the native boost serves gets kicks: a double jump or any other launch
+    -- caught as a late jump has none (Sheila's double jump, 286.9 up, adds the same 56 units held or tapped at 30 FPS,
+    -- docs/findings/char-sheila.md). Above 30 FPS the native boost starts by 0.1 s + 2 frames, so waiting for it only
+    -- defers a kick below ~45 FPS, and the kick's height is made up for (dz).
+    if j.button then
+        if j.boosting or j.completed then return true end
+        return nil
+    end
     if j.completed then return true end
     if j.lastBoostStart and j.lastBoostStart >= t - j.lastDt - EPS then return true end
     return nil

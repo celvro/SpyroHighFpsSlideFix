@@ -34,6 +34,18 @@ Measured from far away both caps gave 1.5 s: the block then ticks every 0.1 s (`
 FPS, puts a falling block at the 30 FPS drop, `z0 - 147 * (t^2 + t / 30)` (the per-tick sum written in time), keeps
 `Speed` at 0 so the body's own step and landing check stay out of the way, and lands it as the body does.
 
+## Long ticks during a fall (review 2026-12-14)
+
+The fix first skipped every tick of 1/30 s or longer, falls under way included: that tick the body moved the block by
+the Speed 0 the fix leaves (about 9.8 dt^2) and the fall's clock left the tick out, so every hitch delayed the drop by
+its length, and a 30 FPS cap whose frames land either side of 1/30 s could restart the fall from rest at its first
+short frame. Now a fall starts under the fix on a short tick only, every later tick counts, and a fall taken over
+partway (Speed = -9.8 x the time fallen) stays on the 30 FPS curve at that time. `tools/tests/sandblock_test.lua`
+(model of the body): the old code 1.87 s for the 0.90 s drop with frames alternating 1/31 and 1/29 s, 1.23 s with one
+short frame at a 30 cap, 0.98 s with a 0.1 s hitch at 320, 2.12 s at 144 with every fifth frame 1/25 s; the new one
+within 0.03 s of 30 FPS in every case. Not re-measured in game (no take reaches Sheila's stomp; `regressions.json`
+`sand-blocks` still needs one).
+
 ## Sheila stomping down a full stack (2026-11-20, with the fix)
 
 A broken block hides at once, then switches its collision off after `Delay(TopDelaySpeed = 0.2)`, plus 0.5 or 1 s

@@ -102,7 +102,8 @@ function fix.update(ctx)
         return
     end
 
-    if prevMode == util.MOVE_WALKING and vz >= LAUNCH_MIN_VZ then launchT, climbing = 0, true end
+    -- (no faster than LAUNCH_VZ: a jump pad or knockback launching him harder is not the flappy jump)
+    if prevMode == util.MOVE_WALKING and vz >= LAUNCH_MIN_VZ and vz <= LAUNCH_VZ + STEP_TOLERANCE then launchT, climbing = 0, true end
     if launchT then
         -- a launch follows the 30 FPS profile until Space is let go or the profile reaches the cap: the launch
         -- frame's loss spread over its 1/30 s, then the ramp from where that frame ends

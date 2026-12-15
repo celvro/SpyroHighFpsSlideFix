@@ -182,6 +182,15 @@ function Measure-Move([string] $name, $rows) {
                 $m['z at 2nd press'] = $p2.z
                 $m['peak after 2nd press'] = $peak2
             }
+            if ($name -like 'bounce*') {
+                # The jump off the first landing: the first air frame after she walked again.
+                $land = $air.Land
+                $second = if ($land) { $rows | Where-Object { $_.t -gt $land.t -and $_.mode -ne 1 } | Select-Object -First 1 } else { $null }
+                $m['ground time before 2nd (s)'] = if ($second) { $second.t - $land.t } else { $null }
+                $m['2nd vz at takeoff'] = if ($second) { $second.vz } else { $null }
+                $m['2nd max vz'] = if ($second) { ($rows | Where-Object { $_.t -ge $second.t } | Measure-Object vz -Maximum).Maximum } else { $null }
+                $m['2nd peak height'] = if ($second) { ($rows | Where-Object { $_.t -ge $second.t } | Measure-Object z -Maximum).Maximum } else { $null }
+            }
             if ($name -eq 'stomp') {
                 $f = $rows | Where-Object { $_.t -ge 0.8 } | Select-Object -First 1
                 $m['z at F'] = $f.z
@@ -294,8 +303,70 @@ if ($Regression) {
             }
         }
     }
+    # Her double jump with Space held (the double move: second press at 0.45 s, held to 1.2 s), for entry
+    # subchar-double-jump: the height the second jump adds, from the frame before its vz jump to the peak after it.
+    # The native double jump has no hold boost (56.0 at 30), and FIX_SUBCHAR_HELD_JUMP must not give it one
+    # (before 2026-12-14's correction it added three: peak 173-193 at 320 against 127.6). Within 3% of 30 FPS.
+    $doubles = @{}
+    foreach ($file in $files) {
+        $cap = [int]($file.BaseName -replace '^cap', '')
+        foreach ($g in Get-Moves $file.FullName) {
+            $rows = @($g.Group)
+            if ($rows[0].move -ne 'double') { continue }
+            $i = 1
+            while ($i -lt $rows.Count -and -not ($rows[$i].t -ge 0.3 -and $rows[$i].vz - $rows[$i - 1].vz -gt 150)) { $i++ }
+            if ($i -ge $rows.Count) { continue }
+            $peak = ($rows[$i..($rows.Count - 1)] | Measure-Object z -Maximum).Maximum
+            if (-not $doubles.ContainsKey($cap)) { $doubles[$cap] = @{ d = @(); fps = @() } }
+            $doubles[$cap].d += $peak - $rows[$i - 1].z
+            $doubles[$cap].fps += 1 / (($rows | Where-Object { $_.dt -gt 0 } | Measure-Object dt -Average).Average)
+        }
+    }
+    if ($doubles.Count) {
+        if (-not $doubles.ContainsKey(30)) { Write-Output 'REGRESSION - doubleAdds - - ERROR no double jump in a 30 FPS run' }
+        else {
+            $refJ = ($doubles[30].d | Measure-Object -Average).Average
+            foreach ($cap in ($doubles.Keys | Where-Object { $_ -ne 30 } | Sort-Object)) {
+                $meanJ = ($doubles[$cap].d | Measure-Object -Average).Average
+                $pctJ = 100 * ($meanJ - $refJ) / $refJ
+                $okJ = if ([math]::Abs($pctJ) -le 3) { 'PASS' } else { 'FAIL' }
+                Write-Output ('REGRESSION {0} doubleAdds {1}% +-3% {2} held double jump adds {3} vs {4} at 30 ({5} jumps); run at {6:F0} FPS' -f $cap,
+                    $pctJ.ToString('+0.0;-0.0', $inv), $okJ, $meanJ.ToString('0.00', $inv), $refJ.ToString('0.00', $inv), $doubles[$cap].d.Count,
+                    ($doubles[$cap].fps | Measure-Object -Average).Average)
+            }
+        }
+    }
+    # Her bounce jump (jump again right after landing; moves bounce*), for entry subchar-bounce-jump: the peak after
+    # the second takeoff. 392.12 at 30 and 320, held or tapped, held-jump fix on or off (2026-12-14). Within 2% of 30 FPS.
+    $bounces = @{}
+    foreach ($file in $files) {
+        $cap = [int]($file.BaseName -replace '^cap', '')
+        foreach ($g in Get-Moves $file.FullName) {
+            $rows = @($g.Group)
+            if ($rows[0].move -notlike 'bounce*') { continue }
+            $mm = Measure-Move $rows[0].move $rows
+            if ($null -eq $mm['2nd peak height']) { continue }
+            if (-not $bounces.ContainsKey($cap)) { $bounces[$cap] = @{ d = @(); fps = @() } }
+            $bounces[$cap].d += $mm['2nd peak height']
+            $bounces[$cap].fps += 1 / (($rows | Where-Object { $_.dt -gt 0 } | Measure-Object dt -Average).Average)
+        }
+    }
+    if ($bounces.Count) {
+        if (-not $bounces.ContainsKey(30)) { Write-Output 'REGRESSION - bouncePeak - - ERROR no bounce jump in a 30 FPS run' }
+        else {
+            $refB = ($bounces[30].d | Measure-Object -Average).Average
+            foreach ($cap in ($bounces.Keys | Where-Object { $_ -ne 30 } | Sort-Object)) {
+                $meanB = ($bounces[$cap].d | Measure-Object -Average).Average
+                $pctB = 100 * ($meanB - $refB) / $refB
+                $okB = if ([math]::Abs($pctB) -le 2) { 'PASS' } else { 'FAIL' }
+                Write-Output ('REGRESSION {0} bouncePeak {1}% +-2% {2} bounce jump peak {3} vs {4} at 30 ({5} jumps); run at {6:F0} FPS' -f $cap,
+                    $pctB.ToString('+0.0;-0.0', $inv), $okB, $meanB.ToString('0.00', $inv), $refB.ToString('0.00', $inv), $bounces[$cap].d.Count,
+                    ($bounces[$cap].fps | Measure-Object -Average).Average)
+            }
+        }
+    }
     $anyKick = @($caps.Values | Where-Object { $_.lengths.Count }).Count
-    if (-not $anyKick -and $stops.Count) { return }
+    if (-not $anyKick -and ($stops.Count -or $doubles.Count -or $bounces.Count)) { return }
     if (-not $caps.ContainsKey(30) -or -not $caps[30].lengths.Count) { Write-Output 'REGRESSION - kickLength - - ERROR no kick in a 30 FPS run'; return }
     $ref = ($caps[30].lengths | Measure-Object -Average).Average
     foreach ($cap in ($caps.Keys | Where-Object { $_ -ne 30 } | Sort-Object)) {

@@ -102,6 +102,21 @@ With `FIX_BRAKING_30FPS` too (scratch branch `claude/sheila-kick-braking-combine
 The mouse quirk: in the two runs that did cap 30 first (`20261214_075018_662`, `20261214_075658_434`), the mouse kick did nothing at 30, every pass, and then kicked at 320. With 320 first, it kicked at every cap in every run (`080038_699`, `081538_938`, `081539_360`). That points to the posted mouse message (Sparx's helper), not the framerate, so runs with the mouse do 320 first. The standing Shift kick that first did nothing used VK 0x10.
 
 
+## Review fixes (2026-12-14)
+
+- Her held double jump went far too high at high FPS once `FIX_SUBCHAR_HELD_JUMP` was merged (the fix took it for a
+  new jump and added the hold boost the native double jump does not have): corrected, see `char-bentley.md`, "Double
+  jumps"; regression `subchar-double-jump`.
+- `fixes/submelee.lua` kept each component's original phase times by address for good; a later component at a freed
+  one's address (Bentley's after Sheila's) took her kick's times, at 320 and, restored, at 30 FPS. The cache now lives
+  only while its component is current (`tools/tests/submelee_test.lua`, "reused address"; the old code fails it).
+
+- Her bounce jump (jump again right after landing: `SP3CharAbilParamsBounceJump`, far higher than the double jump) was
+  never measured. Moves `bounce78/82/88` (second press at 0.78/0.82/0.88 s, held 1 s) and `bouncetap` in
+  `tools/chartest_sheila.lua`, requests `20261214_184038_847` (held-jump fix on) and `184039_381` (off): peak 392.12 at
+  30 and at 314-319 FPS in every run, held or tapped, fix on or off, so it has no hold boost and matches. It bounced
+  from 0.013 to 0.133 s after landing at both caps; the edge of its window (`m_lateTime`) was not looked for.
+  Guard entry `subchar-bounce-jump` (`bouncePeak` within 2%).
 ## Open
 
 - **Braking** (above): fixed for every walker by `FIX_BRAKING_30FPS` (branch `claude/braking-30fps`, `docs/findings/braking.md`), measured on Spyro first (8.9 at 30, 14.3 before and 9.0 after at 320); Sheila is covered by the offline test only, no in-game take yet.

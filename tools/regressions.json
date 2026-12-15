@@ -164,6 +164,14 @@
     { "name": "sheila-braking", "fix": "walking.lua (FIX_BRAKING_30FPS)", "doc": "docs/findings/braking.md", "switch": "FIX_BRAKING_30FPS",
       "script": "tools/tests/game/char_sheila.ps1", "level": "LS306", "scriptArgs": { "Only": "walk", "Passes": 3, "Regression": true },
       "what": "Sheila walks off from rest with W for 1.4 s (full speed 315) and lets go, three times per cap; braking-30fps covers Spyro by replay, this one a sub-character by real keys",
-      "why": "stop distance 10.3 at 30, 16.5 unfixed at 320 (engine braking sub-steps of 1/33 s); stopDist fails beyond 1.5 units of the 30 FPS run" }
+      "why": "stop distance 10.3 at 30, 16.5 unfixed at 320 (engine braking sub-steps of 1/33 s); stopDist fails beyond 1.5 units of the 30 FPS run" },
+    { "name": "subchar-double-jump", "fix": "subjump.lua (FIX_SUBCHAR_HELD_JUMP)", "doc": "docs/findings/char-sheila.md", "switch": "FIX_SUBCHAR_HELD_JUMP",
+      "script": "tools/tests/game/char_sheila.ps1", "level": "LS306", "scriptArgs": { "Only": "double", "Passes": 2, "Regression": true },
+      "what": "Sheila jumps, presses Space again at 0.45 s for her double jump and holds it to 1.2 s, twice per cap. Guards the held-jump fix against boosting a jump the native hold boost does not serve: it is not a fix of its own, so it passes with the switch off",
+      "why": "the second jump adds 56.0 at 30 FPS (no hold boost, held or tapped); with the held-jump fix as merged on 2026-12-14 it added 121.5 at 320 (+117%, peak 173-193 against 127.6). doubleAdds fails beyond 3% of the 30 FPS run" },
+    { "name": "subchar-bounce-jump", "fix": "subjump.lua (FIX_SUBCHAR_HELD_JUMP)", "doc": "docs/findings/char-sheila.md", "switch": "FIX_SUBCHAR_HELD_JUMP",
+      "script": "tools/tests/game/char_sheila.ps1", "level": "LS306", "scriptArgs": { "Only": "bounce82,bouncetap", "Passes": 2, "Regression": true },
+      "what": "Sheila taps jump, then jumps again just after landing (her bounce jump, SP3CharAbilParamsBounceJump), held 1 s and tapped, twice per cap. A guard like subchar-double-jump: it matches 30 FPS with the held-jump fix on and off",
+      "why": "bounce jump peak 392.12 at 30 and at 320, held or tapped, fix on or off (2026-12-14); bouncePeak fails beyond 2% of the 30 FPS run" }
   ]
 }

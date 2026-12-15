@@ -37,7 +37,9 @@ local MAX_RETRIES = 8
 local quest = nil           -- the newest QuestLevelActor (NotifyOnNewObject), checked with IsValid before use
 local navigation = nil      -- NavigationSystem's CDO, for SimpleMoveToLocation
 local moving = false        -- the controller's path following has a requested velocity this frame
-local known = nil           -- the readjust target when the last move started: { x, y, z }
+local known = nil           -- the readjust target when the last move started: { x, y, z }; kept across a
+                            -- reset (loading screens and cutscenes clear the pawn), dropped with its QuestLevelActor
+local knownQuest = nil      -- that QuestLevelActor's address
 local walk = nil            -- the readjust walk being watched: { x, y, z, retries, wait }
 local GOAL = { X = 0, Y = 0, Z = 0 }
 
@@ -70,13 +72,16 @@ function fix.update(ctx)
         moving, known, walk = false, nil, nil
         return
     end
+    local questAddress = quest:GetAddress()
+    if questAddress ~= knownQuest then known, knownQuest = nil, questAddress end
     local request = ctx.cmc.RequestedVelocity
     local nowMoving = request.X ~= 0 or request.Y ~= 0
 
     if nowMoving and not moving then
         -- A path move started. If the readjust target moved, MovementReadjust started it.
         local x, y, z = readjustTarget()
-        if x and not (known and known.x == x and known.y == y and known.z == z) then
+        -- (a zero target is a QuestLevelActor whose readjust never ran)
+        if x and not (x == 0 and y == 0 and z == 0) and not (known and known.x == x and known.y == y and known.z == z) then
             walk = { x = x, y = y, z = z, retries = 0, wait = 0 }
         end
         if x then known = { x = x, y = y, z = z } end
@@ -107,7 +112,7 @@ function fix.update(ctx)
 end
 
 function fix.reset()
-    moving, known, walk = false, nil, nil
+    moving, walk = false, nil -- known stays: a reset is no new quest, and the next path move is no readjust unless its target moved
 end
 
 if fix.enabled then

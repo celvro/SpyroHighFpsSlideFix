@@ -37,6 +37,13 @@ local MOVES = {
     { "jumptap",   2.0, { { 0, "d", "SPACE" }, { 0.05, "u", "SPACE" } } },
     { "jumphold",  2.5, { { 0, "d", "SPACE" }, { 1.0, "u", "SPACE" } } },
     { "double",    3.0, { { 0, "d", "SPACE" }, { 0.15, "u", "SPACE" }, { 0.45, "d", "SPACE" }, { 1.2, "u", "SPACE" } } },
+    -- The bounce jump (SP3CharAbilParamsBounceJump: jump again right after landing, much higher than a double jump):
+    -- a tap jump lands at ~0.87 s at 30 FPS and ~0.78 at 320 (from the key, input latency included), so a press at
+    -- 0.78-0.88 s reaches the game just after landing at both. Held 1 s, and tapped.
+    { "bounce78",  3.5, { { 0, "d", "SPACE" }, { 0.05, "u", "SPACE" }, { 0.78, "d", "SPACE" }, { 1.8, "u", "SPACE" } } },
+    { "bounce82",  3.5, { { 0, "d", "SPACE" }, { 0.05, "u", "SPACE" }, { 0.82, "d", "SPACE" }, { 1.8, "u", "SPACE" } } },
+    { "bounce88",  3.5, { { 0, "d", "SPACE" }, { 0.05, "u", "SPACE" }, { 0.88, "d", "SPACE" }, { 1.8, "u", "SPACE" } } },
+    { "bouncetap", 3.5, { { 0, "d", "SPACE" }, { 0.05, "u", "SPACE" }, { 0.82, "d", "SPACE" }, { 0.87, "u", "SPACE" } } },
     { "stomp",     2.5, { { 0, "d", "SPACE" }, { 0.6, "u", "SPACE" }, { 0.8, "d", "F" }, { 0.9, "u", "F" } } },
     { "kick",      1.5, { { 0, "d", "SHIFT" }, { 0.1, "u", "SHIFT" } } },
     -- Melee is FaceR, the left mouse button (DefaultInput.ini FireAttack; Shift is FaceL, ChargeAttack), sent

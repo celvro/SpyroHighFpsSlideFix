@@ -61,7 +61,9 @@ end
 fix.lengthsFor = lengthsFor
 
 local current = nil -- { comp, address, attacks = { { base = {X,Y,Z,W}, t30 = {...} } }, at = "base"|dt }
-local bases = {}    -- component address -> its attacks' original m_timeMax, read once (never a value we wrote)
+local bases = {}    -- component address -> its attacks' original m_timeMax, read once (never a value we wrote); kept
+                    -- only while that component is current: a later one can reuse a freed one's address (Bentley's
+                    -- landing where Sheila's was would take her kick times), and a restored one holds its originals
 local logged = false
 local TIMES = { X = 0, Y = 0, Z = 0, W = 0 } -- reused for every m_timeMax write
 local nextLook = 0
@@ -90,6 +92,7 @@ local function restore()
             end
         end
     end
+    if current then bases[current.address] = nil end
     current = nil
 end
 
@@ -188,7 +191,7 @@ local function endBraking(ctx, dt)
 end
 
 function fix.update(ctx)
-    if current and not current.comp:IsValid() then current = nil end
+    if current and not current.comp:IsValid() then bases[current.address] = nil current = nil end
     if not current or nextLook <= 0 then
         -- every 60 frames: a new pawn (a level load, another character) has a new component; a pawn without
         -- one (Spyro) costs a property miss every 60 frames, not every frame
@@ -235,6 +238,7 @@ end
 
 function fix.reset()
     restore()
+    bases = {}
     eb.maxWs, eb.armed, eb.hold = nil, 0, false
     nextLook = 0
 end

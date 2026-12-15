@@ -95,7 +95,10 @@ shows them as `<level> script`. First one: `sp3-gun` (`tools/tests/game/char_age
 character's findings doc. Since 2026-12-14 every playable character's fix has one: `sparx-shot` (`char_sparx.ps1``
 -Regression`, LS309), `subchar-held-jump-agent9` (LS333) and `subchar-held-jump-sheila` (LS306) beside Bentley's, and
 `sheila-braking` (`char_sheila.ps1 -Only walk`, `FIX_BRAKING_30FPS` on a sub-character by real keys, measured from her
-last full-speed frame since the release reaches the game a frame or two late at 30 FPS).
+last full-speed frame since the release reaches the game a frame or two late at 30 FPS). And `subchar-double-jump`
+(`char_sheila.ps1 -Only double`): a guard, not a fix's own check, so it passes with its switch off; it failed on the
+held-jump fix as first merged (the held double jump added 121.5 at 320 against 56.0) and passes since its correction
+(`char-bentley.md`, "Double jumps").
 
 ## Proven (2026-12-12, through the coordinator)
 

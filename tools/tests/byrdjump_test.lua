@@ -78,5 +78,24 @@ for _, case in ipairs({ { "tap 0.1 s", 0.1 }, { "tap 0.2 s", 0.2 }, { "hold 1 s"
     end
     print(line)
 end
+-- A harder launch off the ground (a jump pad or knockback, 400 up) is not the flappy jump: the fix leaves its speed alone.
+for _, fps in ipairs({ 120, 320 }) do
+    fix.reset()
+    local vel = vec(0, 0, 0)
+    local cmc = setmetatable({}, {
+        __newindex = function(_, k, v) if k == "Velocity" then vel = vec(v.X, v.Y, v.Z) end end,
+        __index = function(_, k) if k == "Velocity" then return vel end end,
+    })
+    local pawn = {
+        GetAddress = function() return 1 end,
+        GetClass = function() return { GetFName = function() return { ToString = function() return "BP_CPS3341_SgtByrd_C" end } end } end,
+        K2_GetActorLocation = function() return vec(0, 0, 0) end,
+        K2_SetActorLocation = function() end,
+    }
+    fix.update({ pawn = pawn, cmc = cmc, dt = 1 / fps, mode = 1, vel = vel })
+    vel = vec(0, 0, 400 - 238.9 / fps)
+    fix.update({ pawn = pawn, cmc = cmc, dt = 1 / fps, mode = 3, vel = vel })
+    if math.abs(vel.Z - (400 - 238.9 / fps)) > 1e-6 then failed = true print(string.format("FAIL %d FPS: a 400 launch was cut to %.1f", fps, vel.Z)) end
+end
 if failed then print("FAIL: a fixed peak is more than 2% from 30 FPS") os.exit(1) end
 print("ok")

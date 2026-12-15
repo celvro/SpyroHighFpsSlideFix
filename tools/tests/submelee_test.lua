@@ -124,6 +124,23 @@ for _ = 1, 61 do fix.update({ pawn = other, dt = 1 / 320 }) end
 check(reader[1]().Z == 0.25, "a pawn that was left keeps %.4f, not its original 0.25", reader[1]().Z)
 check(math.abs(otherReader[1]().X - fix.lengthsFor({ X = 3 / 30, Y = 3 / 30, Z = 3 / 30, W = 3 / 30 }, 1 / 320, {}).X) < 1e-6, "the new pawn's length %.5f", otherReader[1]().X)
 
+-- A level change frees Sheila's component and Bentley's lands at the same address: he must get his own originals,
+-- at 320 and back at 30 FPS, not her kick's.
+fix.reset()
+local sheila, sheilaReader = newPawn({ { 0.05, 0.2, 0.25, 0.15 } })
+for _ = 1, 5 do fix.update({ pawn = sheila, dt = 1 / 320 }) end
+local reused = sheila.SP3_Character:GetAddress()
+sheila.SP3_Character.IsValid = function() return false end
+fix.update({ pawn = {}, dt = 1 / 320 }) -- the loading frame: her component is gone
+local bentley, bentleyReader = newPawn({ { 0.1, 0.3, 0.2, 0.1 } })
+bentley.SP3_Character.GetAddress = function() return reused end
+for _ = 1, 61 do fix.update({ pawn = bentley, dt = 1 / 320 }) end
+local wantB = fix.lengthsFor({ X = 3 / 30, Y = 9 / 30, Z = 6 / 30, W = 3 / 30 }, 1 / 320, {})
+check(math.abs(bentleyReader[1]().Y - wantB.Y) < 1e-6, "reused address: Bentley's phase 2 %.5f at 320, want %.5f (his own)", bentleyReader[1]().Y, wantB.Y)
+for _ = 1, 3 do fix.update({ pawn = bentley, dt = 1 / 30 }) end
+local b = bentleyReader[1]()
+check(b.X == 0.1 and b.Y == 0.3 and b.Z == 0.2 and b.W == 0.1, "reused address: Bentley at 30 FPS has %.3f %.3f %.3f %.3f, not his 0.1 0.3 0.2 0.1", b.X, b.Y, b.Z, b.W)
+
 -- A pawn without melee attacks (Spyro) is left alone.
 fix.reset()
 local spyro = {}
