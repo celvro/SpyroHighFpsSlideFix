@@ -47,6 +47,10 @@ snaps it to 180 when the timeline stops).
 
   The hook registers on every LS319 load, no `error:` lines. The rocket trip itself (a cutscene and a
   load) has not been watched by a player at high FPS; the timeline is the same one the trip plays.
+  **Rocket re-verified 2026-12-16** on local main 2ad6d9c (requests `20261216_003855_004` on, `_416` off; main game,
+  vsync and shadows off): 15.0 deg/s at 30 FPS in both; 15.1 at 287 FPS with the fix (x1.010, PASS), 155.5 at 311 FPS
+  without (x10.4, FAIL). Why the cap of 320 was not reached in LS319 was not investigated.
+
   Video: not usable yet. Two automated rounds (2026-12-13, requests `20261213_083611_878`/`_014` and `20261213_191653_859`/`_984`) recorded only a fixed view from inside the rocket. Switching to the camera on `SpringArm_0` failed both times (`UObject instance is nullptr` when reading the cameras' attach parents). The `tickwatch` runs inside those requests still repeat the numbers: 15.0 deg/s at 30, 15.1 at 289 FPS with the fix, 148.2 at 297 without. **Clip still to do: a hand recording** of the rocket ride from Evening Lake at 30 and 320.
 - Spyro 3's home world Whirligig (`S3WhirligigTransporter`) runs the same 45 s `Timeline_0` spin
   already scaled by dt: `Yaw += 30 * DeltaSecs * 0.5` (ubergraph 8355). The fix uses the same
