@@ -3,8 +3,7 @@ using System.Text;
 
 namespace AssetDump;
 
-// One disassembled Kismet expression: its text (as --code prints it) plus enough structure for the
-// scanners (Scanner.cs) to follow data flow without re-parsing text.
+// One disassembled Kismet expression: its text plus enough structure for Scanner.cs to follow data flow.
 sealed class Node
 {
     public string Kind = "";        // local, inst, default, outlocal, member, call, let, jump, jumpifnot, push, pop, popifnot,
@@ -22,9 +21,8 @@ sealed class Node
     public static Node Of(string kind, string text, string name = "") => new() { Kind = kind, Text = text, Name = name };
 }
 
-// Disassembles UE 4.19 Blueprint (Kismet) bytecode as serialized in cooked packages.
-// Jump targets in the bytecode are in-memory offsets, where object pointers are 8 bytes and
-// FScriptNames are 12 bytes (vs 4 and 8 on disk); MemPos tracks that so labels line up.
+// Disassembles UE 4.19 Blueprint bytecode from cooked packages. Jump targets are in-memory offsets (object pointers
+// 8 bytes, FScriptNames 12, against 4 and 8 on disk); MemPos tracks them.
 sealed class Kismet
 {
     readonly Package _pkg;

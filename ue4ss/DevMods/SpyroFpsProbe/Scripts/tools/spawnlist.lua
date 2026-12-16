@@ -1,5 +1,4 @@
--- Generated 2026-09-19 from build/npc_movement_survey.csv (docs/findings/npc-stalls.md): every PhasmidCharacter
--- Blueprint with a SeekPlayer or FleeFromPlayer state, bosses last. accel is the resolved MaxAcceleration.
+-- Generated: every PhasmidCharacter Blueprint with a SeekPlayer or FleeFromPlayer state, bosses last. accel: MaxAcceleration.
 return {
     { class = "BP_CFS1159_Rabbits_C", path = "/CFS1159_Rabbits/Blueprints/BP_CFS1159_Rabbits.BP_CFS1159_Rabbits_C", group = "Fodder", accel = 2048, moves = "FleeFromPlayer" },
     { class = "BP_CFS1161_Bats_C", path = "/CFS1161_Bats/Blueprints/BP_CFS1161_Bats.BP_CFS1161_Bats_C", group = "Fodder", accel = 2048, moves = "SeekPlayer" },

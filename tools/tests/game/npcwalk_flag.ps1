@@ -1,9 +1,4 @@
-# Game-test script (npcwalk, exclusive): what a wandering character's CMC shows at the mod's end-of-frame loop
-# while it stands and while it walks: bHasRequestedVelocity (a one-bit field, which this UE4SS build can read as
-# its whole byte), RequestedVelocity and Velocity. Decides whether the flag can tell a live request from a
-# left-over one, for wanderers whose request holds one value through a straight walk.
-#
-# Arguments, one string is fine: <LS###>,<class text>,<seconds per cap>,<cap>[,<cap>...]
+# Samples a wanderer's request flag, request and speed per cap. One string is fine: <LS###>,<class text>,<seconds>,<cap>[,<cap>...]
 #   Request-GameTest.ps1 -Script tools\tests\game\npcwalk_flag.ps1 -Exclusive -Arguments 'LS305,DivingDuck_C,10,30,320'
 param([Parameter(ValueFromRemainingArguments)] [string[]] $Rest)
 $ErrorActionPreference = 'Stop'

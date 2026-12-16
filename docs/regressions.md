@@ -55,6 +55,7 @@ the take), unless marked absolute.
 | `spyroMaxGap` | `from`, `to` (default whole take), `max` | the largest such distance over a window |
 | `spyroMinSpeed` | `from`, `to`, `min`, `charging` | absolute: Spyro's slowest speed in the window (charging frames only with `charging`); a stall |
 | `spyroJumps` | `until`, `maxRiseDiff` | each jump's rise (highest z minus the last grounded frame's), paired in order; also fails when the number of jumps differs |
+| `spyroStops` | `until`, `minTop`, `maxDiff` | each stop on the ground from at least `minTop` to a standstill: its braking distance (from the last frame at 99.5% of the top speed, so input latency is left out), paired in order; also fails when the number of stops differs |
 | `actorT90` | `class`, `maxSlower`, `until` | time from a standstill to 90% of top speed (`Compare-ReplayActors.ps1`'s definition), paired per character whose class (or name) contains `class`: its n-th start (before `until`) at each cap, when they begin within 0.5 s. Value: the worst pair. ERROR when no pair |
 | `actorStarts` | `class`, `until`, `maxT90`, `min` (default 1) | moves from a standstill by characters whose class (or name) contains `class`, starting before `until` and reaching 90% of top speed within `maxT90` s. For characters whose AI picks at random who moves (no pair lines up with 30 FPS). ERROR when the 30 FPS run has none (the take did not exercise it); else FAIL with fewer than `min` in the run |
 | `actorPosition` | `class`, `at` (default the end), `max`, `minRefTravel`, `runMustMove` | where the first such character is; ERROR when it moved less than `minRefTravel` at 30 FPS, or (`runMustMove`) not at all in the other run: nothing sent it off, which is the harness, not the stall |
@@ -83,6 +84,25 @@ Add `"all": true` to a check to judge the 30 FPS run with it too (absolute check
    An entry that cannot fail proves nothing.
 6. A new check kind goes in `Invoke-Check` in `tools/RegressionMeasures.ps1`, returning value, limit and
    pass (`$null` for "could not measure").
+
+### Script entries (2026-12-14)
+
+For what a replay cannot drive (the Spyro 3 sub-characters read native input axes that the probe's replay does
+not feed), an entry can name a game-test script instead of a take: `script` (repo-relative), `level`, and
+`scriptArgs` (an object splatted as named parameters; `Caps` is added from the suite's own `-Caps`). The suite
+runs it and turns each `REGRESSION <cap> <check> <value> <limit> PASS|FAIL|ERROR <note>` line of its output into
+a row. `-NoReplay` skips these entries (there is nothing to read back without running the script), and `-List`
+shows them as `<level> script`. First one: `sp3-gun` (`tools/tests/game/char_agent9.ps1 -Only firehold
+-Regression`, `docs/findings/char-agent9.md`): FAIL unfixed at 144 (-0.026 s) and 320 (-0.032 s), PASS fixed
+(+0.000 s at 314 FPS). Then `subchar-melee` (Sheila's kick, `char_sheila.ps1`), `byrd-jump`
+(`char_byrd_jump.ps1`) and `subchar-held-jump` (Bentley's held jump, `subjump.ps1`), each documented in its
+character's findings doc. Since 2026-12-14 every playable character's fix has one: `sparx-shot` (`char_sparx.ps1``
+-Regression`, LS309), `subchar-held-jump-agent9` (LS333) and `subchar-held-jump-sheila` (LS306) beside Bentley's, and
+`sheila-braking` (`char_sheila.ps1 -Only walk`, `FIX_BRAKING_30FPS` on a sub-character by real keys, measured from her
+last full-speed frame since the release reaches the game a frame or two late at 30 FPS). And `subchar-double-jump`
+(`char_sheila.ps1 -Only double`): a guard, not a fix's own check, so it passes with its switch off; it failed on the
+held-jump fix as first merged (the held double jump added 121.5 at 320 against 56.0) and passes since its correction
+(`char-bentley.md`, "Double jumps").
 
 ## Proven (2026-12-12, through the coordinator)
 

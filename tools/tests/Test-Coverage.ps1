@@ -1,8 +1,6 @@
 <#
 .SYNOPSIS
-    Self-test for tools\Get-Coverage.ps1 on a small made-up fixture: content tree, route seed, two tours,
-    a replay take, an animtest, findings docs, a fix module. Exits 1 on any failure.
-
+    Self-test for tools\Get-Coverage.ps1 on a small made-up fixture. Exits 1 on any failure.
 .EXAMPLE
     powershell -NoProfile -File tools\tests\Test-Coverage.ps1
 #>
@@ -17,7 +15,6 @@ function Put([string] $rel, [string] $text = '') {
     [IO.File]::WriteAllText($p, $text, $utf8)
 }
 
-# ---- content: three levels, a handful of classes (asset names that do and do not carry the id)
 foreach ($l in 'LS101_ArtisansHome', 'LS105_Sunnyflight', 'LS306_SheilasAlp') { Put "content\chunk1\Plugins\Levels\$l\x.umap" }
 Put 'content\chunk1\Plugins\Characters\Enemy\CES1009_Goon\Blueprints\BP_CES1009_Goon.uasset'
 Put 'content\chunk1\Plugins\Characters\Enemy\CES1015_Ram\Blueprints\BP_CES1015_Ram.uasset'
@@ -28,7 +25,6 @@ Put 'content\chunk1\Plugins\Characters\Boss\CBS1000_NameHere\x.uasset'
 Put 'content\chunk1\Plugins\Characters\Boss\CBS1000_Toasty\BP_CBS1000_Toasty.uasset'
 Put 'content\chunk1\Plugins\Characters\Player\CPS3339_Sheila\Content\Blueprints\BP_Sheila_SP3NPC_LS306.uasset'
 
-# ---- route seed (with a BOM, as the real one has)
 Put 'routes.txt' ([string][char]0xFEFF + @"
 # level|x|y|z|yaw|ctrlPitch|ctrlYaw|originX|originY|script|note
 LS101|0|0|0|0|0|0|0|0|walk|BP_CES1009_Goon_C
@@ -37,7 +33,7 @@ LS101|0|0|0|0|0|0|0|0|walk|BP_CFS1166_Sheep_C
 LS306|0|0|0|0|0|0|0|0|enterPlay|BP_Sheila_SP3NPC_LS306_C
 "@)
 
-# ---- tours. The first flags the Goon and the fairy; the second re-measures the Goon without flagging it.
+# The first tour flags the Goon and the fairy; the second re-measures the Goon without flagging it.
 $hdr = "cap,pass,level,stop,script,note,t,tActual,x,y,z,yaw,speed,mode,camYaw,camPitch,camDist,camHeight`n"
 function Row($cap, $script, $note) { "$cap,1,LS101,1,$script,$note,0,0,0,0,0,0,0,1,0,0,0,0`n" }
 Put 'build\tour\20260101_000000\autotest.csv' ($hdr +
@@ -60,7 +56,6 @@ LS101    9 walk      BP_CFS1166_Sheep_C  60      5038.6     0 879.4 879.4      0
 Put 'build\tour\20260102_000000\autotest.csv' ($hdr + (Row 30 walk BP_CES1009_Goon_C) + (Row 320 walk BP_CES1009_Goon_C))
 Put 'build\tour\20260102_000000\compare-autotest.txt' "FINDINGS: 0`n"
 
-# ---- a replay take: recorded at 30 (with a charge), replayed uncapped; the ram is traced in both
 $traceHdr = "t,dt,x,y,z,yaw,vx,vy,vz,speed,mode,custom_mode,charging,pressed_jump,montage`n"
 $trace = $traceHdr
 for ($i = 0; $i -lt 10; $i++) { $c = if ($i -eq 5) { 'true' } else { 'false' }; $trace += "$($i/30),0.03333,0,0,0,0,0,0,0,50.0,1,0,$c,false,`n" }
@@ -72,11 +67,9 @@ $actors = "# actor,BP_CES1015_Ram2,BP_CES1015_Ram_C`nt,name,x,y,z,vx,vy,vz,mode`
 Put 'probe\replay_LS101_20260103_120000_ref_actors.csv' $actors
 Put 'probe\replay_LS101_20260103_120000_run0_20260103_121000_actors.csv' $actors
 
-# ---- animtest: Toasty at 30 and 320 in a test room (class-wide only)
 Put 'probe\animtest_20260104_000000.csv' ("cap,level,class,actor,montage`n" +
     "30,LS213,BP_CBS1000_Toasty_C,a,m`n320,LS213,BP_CBS1000_Toasty_C,a,m`n")
 
-# ---- findings docs, their status table, a fix module
 Put 'docs\findings\thief.md' "# Goon`nLS101: ``BP_CES1009_Goon_C`` runs off at 160; measured, not worth fixing.`n"
 Put 'docs\findings\jump-glide.md' "# Jumps`nMeasured in Artisans Home.`n"
 Put 'docs\findings\cupid.md' "# Cupid`nCES1060 in LS126.`n"
@@ -89,7 +82,6 @@ Put 'CLAUDE.md' @"
 "@
 Put 'fixes\npcwalk.lua' "local CLASSES = { '/Game/BP_CES1015_Ram_C' }`n"
 
-# ---- run
 $failures = 0
 function Check([string] $what, $actual, $expected) {
     if ("$actual" -ne "$expected") { Write-Host "FAIL $what`: got '$actual', expected '$expected'" -ForegroundColor Red; $script:failures++ }

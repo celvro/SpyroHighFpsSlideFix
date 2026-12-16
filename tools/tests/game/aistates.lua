@@ -1,9 +1,4 @@
--- Loaded by tools/tests/game/aistates.ps1 through the probe's eval (dofile): what the AI of one character
--- class exposes for its state machine. Lists, for the first living character of AISTATES_CLASS:
---   * the FalconEnemy component's properties and its functions with "State" in the name (with their params),
---   * every FalconEnemyStateComponent the character owns: name, State.MovementMode, and which is current,
---   * the state component class's own properties.
--- Returns one string (lines joined by "\n").
+-- For aistates.ps1, through the probe's eval: the state machine of the first living AISTATES_CLASS, as one string.
 local class = AISTATES_CLASS or "BP_CFS3339_DivingDuck_C"
 local out = {}
 local function add(fmt, ...) out[#out + 1] = string.format(fmt, ...) end

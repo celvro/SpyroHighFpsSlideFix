@@ -1,27 +1,8 @@
--- The probe's command channel: drive it from outside the game without sending it key presses.
---
--- Write commands into cmd.txt in this mod folder, one per line; the probe takes the file every few
--- frames (renaming it first, so a writer never races the reader), runs each line and appends one or
--- more result lines to cmd_result.txt. tools/Invoke-Probe.ps1 does both halves and waits for the answer.
---
---   cmd.txt line        [@<id>] <verb> [args...]           e.g.  @a1 cap 320
---   cmd_result.txt line <id> TAB <status> TAB <text>       e.g.  a1	ok	t.MaxFPS 320
---
--- A line without an @id gets one ("n<counter>"). Text is one line: newlines in it are written as the
--- two characters \n. Statuses:
---   ok        the command is finished
---   started   it runs over several frames (a replay, a travel, a reload); "done" or "error" follows
---   done      the started command finished
---   error     it could not run, or failed part way
--- Commands that need Spyro (anything touching the pawn) wait for him for up to PAWN_WAIT seconds, so
--- a command written during a restart or a level load runs once he is back. Everything else (ping,
--- cap, key, trigger, swap, eval) runs at once, at the title screen too.
---
--- `help` lists the verbs. Other modules can add their own with cmd.register(verb, handler, options).
--- Every hotkey the probe binds is also a command: `key F5`, `key End` (`keys` lists them), so a tool
--- that only has a key binding is reachable from here without a change to it.
---
--- Costs nothing per frame beyond a counter while idle: the file is looked for every POLL_FRAMES frames.
+-- Commands, one per line in cmd.txt: [@<id>] <verb> [args...]   e.g.  @a1 cap 320   (`help` lists the verbs)
+-- Answers in cmd_result.txt: <id> TAB <status> TAB <text>, newlines written as \n. Statuses:
+--   ok / error   finished / could not run or failed part way
+--   started      runs over several frames; done or error follows
+-- Commands that need Spyro wait up to PAWN_WAIT seconds for him. tools/Invoke-Probe.ps1 does both halves.
 local UEHelpers = require("UEHelpers")
 local log = require("lib.log")
 local paths = require("lib.paths")
@@ -46,8 +27,6 @@ local jobs = {}         -- started commands: { id, verb, poll = fn(ctx) -> statu
 local frame = 0
 local counter = 0
 
--- ---------------------------------------------------------------- results
-
 local function oneLine(text)
     return (tostring(text or ""):gsub("\r?\n", "\\n"):gsub("\t", " "))
 end
@@ -62,9 +41,7 @@ local function reply(id, status, text)
     log("cmd %s %s: %s", id, status, oneLine(text))
 end
 
--- ---------------------------------------------------------------- key binds
-
--- Key.F5 is a number; the name is only in the Key table, so build the reverse map once.
+-- Key.F5 is a number; the name is only in the Key table.
 local function reverse(tbl)
     local map = {}
     if type(tbl) == "table" then
@@ -81,7 +58,6 @@ local function modifierName(value)
     modifierNames = modifierNames or reverse(ModifierKey)
     return modifierNames[value] or tostring(value)
 end
--- What people type for a modifier, against ModifierKey's names.
 local MODIFIER_ALIASES = { CTRL = "CONTROL", CONTROL = "CONTROL", SHIFT = "SHIFT", ALT = "ALT" }
 local function normalizeKey(raw)
     local parts = {}
@@ -90,9 +66,7 @@ local function normalizeKey(raw)
     return table.concat(parts, "+")
 end
 
--- Every RegisterKeyBind the probe makes after this module loads is recorded on the way through, so
--- `key <name>` can call the same function the key would. The modifier form (key, { mods }, fn) is
--- recorded under "<mod>+<key>". The real RegisterKeyBind still runs, so the keys work as before.
+-- Records every RegisterKeyBind made after this module loads, so `key <name>` can press it.
 local function wrapKeyBinds()
     if type(RegisterKeyBind) ~= "function" or cmd.wrapped then return end
     cmd.wrapped = true
@@ -119,8 +93,6 @@ local function wrapKeyBinds()
     end
 end
 
--- ---------------------------------------------------------------- parsing
-
 -- "@a1 replay take=LS102_x cap=320 fast" -> "a1", "replay", { take = "LS102_x", cap = "320", "fast" }, rest
 local function parse(line)
     line = util.stripBom(line):gsub("^%s+", ""):gsub("%s+$", "")
@@ -141,8 +113,6 @@ local function parse(line)
     return { id = id, verb = verb:lower(), args = args, rest = rest }
 end
 
--- ---------------------------------------------------------------- running
-
 local function context(setFpsCap)
     local ctx = { setFpsCap = setFpsCap, r = state.prevRow }
     local pc = UEHelpers.GetPlayerController()
@@ -158,8 +128,7 @@ local function context(setFpsCap)
     return ctx
 end
 
--- A handler returns status, text: "ok"/"error" to finish, or "started", text, poll[, timeout] to keep
--- going, where poll(ctx) returns nil while it runs and "done"/"error", text when it ends.
+-- A handler returns "ok"/"error", text, or "started", text, poll[, timeout]; poll(ctx) returns nil while it runs.
 local function run(c, ctx)
     local entry = verbs[c.verb]
     local ok, status, text, poll, timeout = pcall(entry.handler, ctx, c.args, c)
@@ -201,7 +170,7 @@ local function readFile()
     return text
 end
 
--- Called every frame from main.lua, before the pawn checks (commands also run at the title screen).
+-- Every frame, before the pawn checks: commands also run at the title screen.
 function cmd.update(setFpsCap)
     frame = frame + 1
     local polling = frame % POLL_FRAMES == 0
@@ -250,15 +219,13 @@ function cmd.update(setFpsCap)
     end
 end
 
--- handler(ctx, args, command) -> see run(). options: pawn = true to wait for Spyro, help = "usage - what".
+-- handler(ctx, args, command): see run(). options: pawn = true to wait for Spyro, help = "usage - what".
 function cmd.register(verb, handler, options)
     options = options or {}
     verb = verb:lower()
     if not verbs[verb] then order[#order + 1] = verb end
     verbs[verb] = { handler = handler, pawn = options.pawn, help = options.help or verb }
 end
-
--- ---------------------------------------------------------------- built-in commands
 
 local function fmt(v)
     if type(v) == "number" then
@@ -286,9 +253,7 @@ local function describe(v)
     return table.concat(parts, " ")
 end
 
--- main.lua's setFpsCap runs the console command through ExecuteInGameThread, so state.fpsCap only
--- changes a frame later. A replay started in between reads the old cap and sets it back (seen
--- 2026-11-17: `replay cap=30` ran at 60). Record the new cap at once as well.
+-- setFpsCap takes effect a frame later, and a replay started in between reads state.fpsCap to restore it.
 local function setCap(ctx, cap)
     cap = math.floor(cap)
     state.fpsCap = cap
@@ -312,6 +277,32 @@ cmd.register("cap", function(ctx, args)
     setCap(ctx, cap)
     return "ok", "t.MaxFPS " .. math.floor(cap)
 end, { help = "cap <fps> - set t.MaxFPS (0 uncapped), as F5-F8/F4 do" })
+
+-- console <command>[; ...], or console get <cvar>.
+cmd.register("console", function(ctx, args, c)
+    if not ctx.pc then return "error", "no player controller yet" end
+    local ksl = UEHelpers.GetKismetSystemLibrary()
+    if args[1] == "get" and args[2] then
+        local out = {}
+        for i = 2, #args do
+            local okF, f = pcall(function() return ksl:GetConsoleVariableFloatValue(args[i]) end)
+            local okI, n = pcall(function() return ksl:GetConsoleVariableIntValue(args[i]) end)
+            out[#out + 1] = string.format("%s=%s/%s", args[i], okF and tostring(f) or "n/a", okI and tostring(n) or "n/a")
+        end
+        return "ok", table.concat(out, " ")
+    end
+    local done = {}
+    for one in (c.rest or ""):gmatch("[^;]+") do
+        one = one:match("^%s*(.-)%s*$")
+        if one ~= "" then
+            ksl:ExecuteConsoleCommand(ctx.pc, one, ctx.pc)
+            done[#done + 1] = one
+        end
+    end
+    if #done == 0 then return "error", "console <command>[; <command> ...] | console get <cvar> ..." end
+    log("console: %s", table.concat(done, "; "))
+    return "ok", table.concat(done, "; ")
+end, { help = "console <cmd>[; <cmd>...] - run console commands (cvars); console get <cvar>... reads them if the engine can" })
 
 cmd.register("keys", function()
     local list = {}
@@ -407,79 +398,26 @@ cmd.register("travel", function(ctx, args)
         local arrived = now.pawn and levels.current(now.pawn)
         if arrived == level then return "done", "in " .. level end
         return "error", string.format("travel ended in %s, not %s", tostring(arrived), level)
-    end, 90
+    end, 105 -- quicksave's 90 s load timeout, after up to 11 s pressing through a conversation
 end, { pawn = true, help = "travel <LS###> - load a level of the current game (done once Spyro stands there)" })
 
--- settle: done once the level is really ready for a test, judged in the game frame by frame rather than
--- by the coordinator asking `state` three times 4 s apart (which cost ~15 s a test, docs/gametest.md
--- "Where a test's time goes"). Ready means, continuously for `quiet` seconds: the probe's resume, travel
--- and game swap are all finished, Spyro is in an LS### level (the given one, if any), every sublevel the
--- world wants loaded and shown is (levels.pending: the coordinator's settle exists because a probe reload
--- started while sublevels were still streaming in crashed the game), he is not falling, and no cinematic
--- or text box is up.
---
--- A cinematic that is up is moved along the way a player would (unless skip=0): Enter on a text box
--- (lib/dialogue.lua), or a real Space -- the SkipCutscene binding -- on a cutscene, through the key helper
--- (lib/realkeys.lua), one press every SKIP_EVERY seconds. A first visit to a level plays its intro this
--- way; nothing is ended from Lua.
-local SETTLE_POLL = 0.2
-local SKIP_EVERY = 1.0
 cmd.register("settle", function(_, args)
-    local levels = require("lib.levels")
-    local quicksave = require("tools.quicksave")
-    local gameswap = require("lib.gameswap")
-    local resume = require("lib.resume")
-    local igc = require("lib.igc")
-    local dialogue = require("lib.dialogue")
-    local realkeys = require("lib.realkeys")
     local want = args.level and args.level:upper() or nil
-    local quiet = tonumber(args.quiet) or 1.5
     local limit = tonumber(args.timeout) or 180
-    local skip = args.skip ~= "0"
     local started = os.clock()
-    local nextCheck, stableSince, nextSkip = 0, nil, 0
-    local skips, why = 0, "starting"
-    if skip then realkeys.start() end
+    local checker = require("lib.settle").new({ level = want, quiet = tonumber(args.quiet) or 1.5,
+                                                skip = args.skip ~= "0" })
     return "started", string.format("waiting for %s to settle", want or "the level"), function(now)
-        local clock = os.clock()
-        if clock < nextCheck then return nil end
-        nextCheck = clock + SETTLE_POLL
-        local pawn = now.pawn
-        local level = pawn and levels.current(pawn) or nil
-        local ready = false
-        if resume.busy() then why = "resuming"
-        elseif quicksave.travelling() then why = "travelling"
-        elseif gameswap.running() then why = "swapping games"
-        elseif not pawn then why = "no Spyro"
-        elseif not (level and level:match("^LS%d+$")) then why = "no level"
-        elseif want and level ~= want then why = "in " .. level
-        else
-            local pending = levels.pending(pawn)
-            local cinematic = igc.active(level)
-            local box = dialogue.open()
-            if pending ~= 0 then why = string.format("%s sublevel(s) streaming", tostring(pending))
-            elseif cinematic or box then
-                why = box and "text box" or "cinematic"
-                if skip and clock >= nextSkip and realkeys.ready() then
-                    nextSkip = clock + SKIP_EVERY
-                    skips = skips + 1
-                    if box then dialogue.advance() else realkeys.tap(realkeys.SPACE) end
-                    log("settle: %s up in %s; pressed %s", why, level, box and "Enter" or "Space (skip)")
-                end
-            elseif now.r and now.r.mode == 3 then why = "falling"
-            else ready = true end
+        local level = checker:step(now.pawn, now.r)
+        if checker.failed then return "error", checker.failed end
+        if level then
+            return "done", string.format("settled in %s after %.1f s%s", level, os.clock() - started,
+                checker.skips > 0 and string.format(" (%d skip press(es))", checker.skips) or "")
         end
-        if not ready then
-            stableSince = nil
-            if clock - started > limit then
-                return "error", string.format("not settled after %.0f s: %s", clock - started, why)
-            end
-            return nil
+        if os.clock() - started > limit then
+            return "error", string.format("not settled after %.0f s: %s", os.clock() - started, checker.why)
         end
-        stableSince = stableSince or clock
-        if clock - stableSince < quiet then return nil end
-        return "done", string.format("settled in %s after %.1f s%s", level, clock - started,
-            skips > 0 and string.format(" (%d skip press(es))", skips) or "")
+        return nil
     end, limit + 10
 end, { help = "settle [level=<LS###>] [quiet=<s>] [skip=0] [timeout=<s>] - done once the level is loaded, streamed in and free of cutscenes and text boxes for quiet s (default 1.5); skips cutscenes with a real Space, text boxes with Enter" })
 
@@ -497,16 +435,10 @@ cmd.register("swap", function(_, args)
     end, 120
 end, { help = "swap <1|2|3> - change game through the title screen (as the world tour does)" })
 
--- replay.onFinish only ever adds listeners, so there is one, registered on first use, handing each run's
--- summary to the replay command waiting for it (one replay runs at a time).
+-- replay.onFinish only adds listeners, so there is one, for whichever replay command is waiting.
 local waitingReplay = nil
 
--- `replay ... record=1`: mark the run's start (replay time 0, after the reload and settle) and its end
--- in record_marks.txt, for tools/Record-Clip.ps1, which resumes and stops the OBS recording on them so
--- the clip covers the replayed part only (docs/video.md). One line per mark, written and closed at once:
---   start TAB take=<id> TAB cap=<fps> TAB trace=<path>
---   end   TAB take=<id> TAB cap=<fps> TAB reason=<text> TAB elapsed=<s> TAB frames=<n>
--- The reader empties the file before each replay. Nothing is written for a replay without record=1.
+-- replay ... record=1 marks the run's start and end here for tools/Record-Clip.ps1 (docs/video.md).
 local MARKS = paths.modDir .. "\\record_marks.txt"
 local markRun = false -- the running replay was asked to mark its start and end
 local function mark(fields)
@@ -635,10 +567,7 @@ cmd.register("takes", function(ctx, args)
     return "ok", #list > 0 and table.concat(list, "\n") or ("no takes for " .. level)
 end, { pawn = true, help = "takes [LS###] - replay takes for a level, newest first" })
 
--- Every character in the level by class, with what decides how it gets going from a standstill
--- (.claude/skills/npc-accel-check): MaxAcceleration, MaxWalkSpeed, movement mode, and whether its AI's
--- requested moves accelerate (fixes/npcwalk.lua covers those). With a class filter, each matching
--- character's name, level-relative position and distance from Spyro instead. One FindAllOf walk.
+-- By class; with a class filter, each matching character instead. One FindAllOf walk.
 cmd.register("characters", function(ctx, args)
     local filter = args[1] and args[1]:lower()
     local _, origin = require("lib.levels").current(ctx.pawn)
@@ -677,8 +606,7 @@ cmd.register("characters", function(ctx, args)
     return "ok", table.concat(lines, "\n")
 end, { pawn = true, help = "characters [class text] - every character class (count, acceleration, walk speed, mode); with a filter, each one's position and distance" })
 
--- tools/debugunlock.lua (guidebook levels, Spyro 2/3 abilities and characters) applies everything once
--- and is idempotent. Required here only when asked, so a probe without that module still loads.
+-- Required only when asked, so a probe without that module still loads.
 cmd.register("unlock", function(ctx)
     local ok, debugunlock = pcall(require, "tools.debugunlock")
     if not ok then return "error", "tools/debugunlock.lua is not in this probe: " .. tostring(debugunlock) end
@@ -709,7 +637,6 @@ cmd.register("egg-reset", function(ctx, args)
     return "ok", table.concat(notes, "\n")
 end, { pawn = true, help = "egg-reset <egg> [state=Revealed] [target=boulder targetstate=Idle] [record=Boulder] [save] - put a Spyro 3 egg back as never taken (lib/eggreset.lua)" })
 
--- The trigger files the tools already read, written by the probe itself (so never with a BOM).
 local TRIGGERS = { autotest = true, review = true, animtest = true, scansweep = true, spawntest = true,
                    dumpstate = true, minigame = true, scan = true }
 cmd.register("trigger", function(_, args, c)
@@ -728,8 +655,6 @@ cmd.register("trigger", function(_, args, c)
     return "ok", string.format("%s.txt written (%s)", name, options == "" and "no options" or options)
 end, { help = "trigger <tool> [options] - write that tool's trigger file (autotest, animtest, scansweep, ...)" })
 
--- Lua in the probe's own state, with the frame's objects at hand. A dev tool for a local mod: anything
--- that can write cmd.txt can already rewrite the probe's scripts.
 cmd.register("eval", function(ctx, _, c)
     local env = setmetatable({ pc = ctx.pc, pawn = ctx.pawn, cmc = ctx.cmc, r = ctx.r, ctx = ctx,
                                UEHelpers = UEHelpers, log = log, state = state }, { __index = _G })
@@ -745,7 +670,6 @@ cmd.register("eval", function(ctx, _, c)
     return "ok", results.n > 0 and table.concat(parts, ", ") or "(no value)"
 end, { help = "eval <lua> - run Lua in the probe (pc, pawn, cmc, r = last row, state, UEHelpers); returns the values" })
 
--- Results from an earlier session are of no use to anyone waiting now.
 do
     local file = io.open(RESULT, "w")
     if file then file:close() end

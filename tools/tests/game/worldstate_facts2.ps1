@@ -1,8 +1,5 @@
-# Second fact-finding pass for the replay's world state (Zephyr, LS213): can a cowlek's native wander be
-# paused (its Wander state's MovementMode set to None) and driven by writing its requested move; and does
-# the spirit-particle restore light the superflame gate in a replay of LS213_20261119_151043 (30 FPS, runs
-# through the gate at 12.9 s): one replay with no state file (count 0), one with spirit=2.
-#   .\tools\Request-GameTest.ps1 -Script tools\tests\game\worldstate_facts2.ps1 -Level LS213 -Timeout 1200
+# Fact-finding for the replay's world state, Zephyr: can a cowlek's native wander be paused and driven, and does the spirit-particle
+# restore light the superflame gate in a replay? Queue: -Level LS213 -Timeout 1200
 $ErrorActionPreference = 'Continue'
 $probe = Join-Path $PSScriptRoot '..\..\Invoke-Probe.ps1'
 . (Join-Path $PSScriptRoot '..\..\Config.ps1')

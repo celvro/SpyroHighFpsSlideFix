@@ -1,47 +1,5 @@
--- Characters' random AI, recorded with a take and fed back in its replays (tools/replay.lua; config
--- REPLAY_NPC_MOVES for extra classes, REPLAY_RANDOM_AI for the generated list in lib/randomstates.lua).
---
--- Why: two parts of the enemy AI are random, and a replay parts from its recording at them even at 30 FPS.
--- Both draw from the CRT rand() (the exe imports rand and srand from the UCRT, one state per thread), which
--- nothing reflected can seed, and Lua cannot call srand.
---   * Wander steering. A Wander state (FalconEnemyStateComponent, State.MovementMode 10) is native steering in
---     FalconEnemyComponent: turn and straight phases of random length (WanderMinTurnTime, ...). Each run's
---     cowleks walked elsewhere, and Spyro's flames and charges missed them (docs/probe.md).
---   * Random next state. A state trigger with bChooseRandomNextState picks the next state from its
---     RandomNextState weights when it fires: the Seashell Shore diving duck, after 3.333 s of Idle, goes to
---     Idle 25, Idle_Alt 25 or Wander 50, so in one run it walks off at 1.9 s and in the next at 5.2, 11.4 or
---     not within the take (docs/findings/npc-stalls.md). 141 classes have such a choice
---     (tools/Scan-RandomStates.ps1, which writes lib/randomstates.lua).
---
--- What the AI hands the movement (measured 2026-12-13, tools/worldexp.lua): every frame it walks, a
--- requested move on the character's CMC, RequestedVelocity aimed past one frame's reach (its length is the
--- walk speed divided by the frame time: 1634 for a 55 units/s cowlek at 30 FPS, 13,700-20,100 for a 66.7
--- units/s duck at ~250) with bHasRequestedVelocity set. Both still hold the request at the probe's
--- end-of-frame loop: the AI ticks after the CMC, and the CMC uses the request in the NEXT frame. So the
--- probe's loop comes between the AI and the movement that uses its choice.
---   * While a covered character is in a Wander state, its request is overwritten with what the recording's AI
---     asked for at the same moment, its length rescaled to this frame's time the way the AI's own is (so the
---     request changes from frame to frame at a high cap, as the game's does; npcwalk's live-request test
---     relies on that). The CMC then accelerates, walks, collides and rounds it as the game does.
---   * When a covered character's AI makes a random choice (it changes state within CHOICE_WINDOW of the
---     recording changing from the same state) and lands on a different option of the same random trigger,
---     it is moved to the recording's choice at once (FalconEnemyComponent.BP_ChangeState_StateComponent,
---     forced immediate), as if the AI had drawn it. A state change that is not a random sibling of the
---     recording's (a hit, a flee, the player coming close) is the game's own and is left alone, and so is
---     the time a state is left: only the outcome of a draw is fed, never when the trigger fires.
--- Every other state (a hit, a flee, a launch) is left to the game.
---
--- Files:
---   replay_<take>_npcmoves.csv   written while recording: "t,name,state,h,qx,qy,qz,sn", one row per covered
---                                character per frame (t as in the take's other files; state = the current
---                                state component's name; h = bHasRequestedVelocity; q = RequestedVelocity;
---                                sn = the state's own name, GetStateName, which the triggers choose by)
---   older takes                  no sn column: moves are fed, choices are not. Takes with no file: moves
---                                derived from replay_<take>_ref_actors.csv (the request of frame k is the
---                                velocity of frame k+1, scaled past a frame's reach), fed only in a Wander state.
---
--- Log lines: "replay: npc moves: ..." (what was recorded or read, each fed choice, and at the end how many
--- frames and choices were fed).
+-- Records characters' random AI with a take (wander moves, random next states) and feeds it back in replays:
+-- docs/findings/replay-world-state.md. The AI's request is used in the NEXT frame's movement, so the probe's loop can overwrite it.
 local log = require("lib.log")
 local paths = require("lib.paths")
 local NONE = { random = {}, wander = {} }
@@ -56,7 +14,7 @@ local WALK_LIMIT = 80      -- a derived row faster than this is a launch or a kn
 local REACH = 30           -- derived requests: velocity * this (the AI asks for several frames' reach)
 local CHOICE_WINDOW = 1.5  -- seconds: the farthest apart a replayed and a recorded state change are paired
 local CHOICE_LOG = 20      -- fed choices logged per run
-local GRID_STEP = 1 / 32    -- position step on the 300,000 grid every level streams onto (docs/probe.md)
+local GRID_STEP = 1 / 32   -- position step on the 300,000 grid every level streams onto
 
 local function valid(o)
     if o == nil then return false end
@@ -66,10 +24,7 @@ end
 
 local function nameOf(o) return o:GetFName():ToString() end
 
--- ------------------------------------------------------------------ which characters
-
--- Per class (keyed by the class object's address, reset per run): covered or not, and the random
--- trigger option sets of the class and every class it inherits from ({ [stateName] = true } each).
+-- By class address, reset per run: is it covered, and which states can each of its random triggers choose.
 local classInfo = {}
 
 local function infoFor(actor, extra)
@@ -99,7 +54,7 @@ local function infoFor(actor, extra)
     return info
 end
 
--- Two state names one random trigger of the character chooses between.
+-- Can one random trigger of the character choose either state?
 local function siblings(info, a, b)
     for _, set in ipairs(info.sets) do
         if set[a] and set[b] then return true end
@@ -113,7 +68,7 @@ local function extraSet(classes)
     return set
 end
 
--- Every living covered character: { actor, cmc (or nil), fe, name, info }. One object-array walk.
+-- Every living covered character, from one object-array walk.
 local function collect(classes, useTable)
     classInfo = {}
     local extra = extraSet(classes)
@@ -137,12 +92,8 @@ local function collect(classes, useTable)
     return list
 end
 
--- The character's current state component, its component name, whether it is a Wander state, the state's
--- own name (what random triggers choose by), and whether it entered a state this frame. Cached until the state
--- component changes. A re-entry of the same state (a random trigger drawing the state it is in: the duck's
--- Idle to Idle) changes no component, so in a state holding a random trigger the state's time is read too
--- (FalconEnemyComponent.GetCurrentStateTime, one call): a time that went back is a new entry.
--- e.entries counts the entries.
+-- The state component, its name, is it a Wander state, the state's own name, and was it entered this frame.
+-- A trigger that draws the state it is in changes no component: there the state's time going back shows the entry.
 local function currentState(e)
     local cur = e.fe.CurrentState
     if not valid(cur) then return nil, "", false, "", false end
@@ -168,8 +119,6 @@ local function currentState(e)
     if entered then e.entries = (e.entries or 0) + 1 end
     return cur, e.stateName, e.stateWander, e.stateShort, entered
 end
-
--- ------------------------------------------------------------------ recording
 
 function npcmoves.openRecord(path, classes, useTable)
     local list = collect(classes, useTable)
@@ -202,7 +151,7 @@ local function sampleRecord(st, t)
     end
 end
 
--- A per-frame error turns the module off for the run (logged once) instead of breaking the replay.
+-- A per-frame error turns the module off for the run instead of breaking the replay.
 local function guarded(fn, what)
     return function(st, ...)
         if not st or st.failed then return end
@@ -219,16 +168,13 @@ function npcmoves.closeRecord(st)
     if st then st.file:close() end
 end
 
--- ------------------------------------------------------------------ reading
-
 local function split(line)
     local f = {}
     for v in (line .. ","):gmatch("([^,]*),") do f[#f + 1] = v end
     return f
 end
 
--- The recorded rows per name, and each character's state changes ({ t, from, to } by state name) when the
--- file has the sn column.
+-- Rows per character, and its state changes ({ t, from, to }) when the take recorded them.
 function npcmoves.parseRecorded(lines)
     local data = {}
     for line in lines do
@@ -262,7 +208,7 @@ local function readRecorded(path)
     return data
 end
 
--- Older takes: requests derived from the recorded character trace.
+-- Takes without a npcmoves file: frame k's request is frame k+1's velocity.
 local function readDerived(path, classes)
     local file = io.open(path, "r")
     if not file then return nil end
@@ -309,10 +255,7 @@ function npcmoves.read(takeId, classes)
     return nil
 end
 
--- ------------------------------------------------------------------ replaying
-
--- Every state component of the characters in `list`, by owner and state name: one object-array walk, before
--- the run starts, so a fed choice costs no lookup.
+-- Every state component by owner and state name, looked up once so that feeding a choice costs no search.
 local function mapStates(list)
     local byActor = {}
     for _, e in ipairs(list) do byActor[e.actor:GetAddress()] = e end
@@ -359,15 +302,14 @@ local function choose(st, e, to, from, t)
     end
     if ok then
         e.chosen = e.chosen + 1
-        -- the drawn state's AI already wrote this frame's request (a Wander step), which the movement would
-        -- use next frame: drop it, so the forced state starts clean (the forced state's AI writes its own)
+        -- The drawn state's AI has already asked for its first step: drop it.
         if e.cmc then
             local q = st.request
             q.X, q.Y, q.Z = 0, 0, 0
             e.cmc.RequestedVelocity = q
             e.cmc.bHasRequestedVelocity = false
         end
-        -- absorb the forced entry, so it is not taken for the AI's next draw
+        -- The forced entry is not the AI's next draw.
         local _, _, _, short = currentState(e)
         e.lastShort = short
     end
@@ -377,14 +319,8 @@ local function choose(st, e, to, from, t)
     end
 end
 
--- A random choice the replay made differently from the recording: the replay's state changed from 'from' to
--- 'now' at t. The replay's state changes are paired with the recording's in order (e.cursor): the next
--- recorded change, when it leaves the same state, is the same draw, however far its time has drifted (a
--- replay's AI timers can run a few frames apart from the recording's from the start, and each state can end
--- a frame later at 30 FPS than at a high cap). When it leaves another state (the replay went its own way: a
--- hit, the player coming close), the pairing resyncs on the next recorded change from 'from' within
--- CHOICE_WINDOW, and nothing is fed when there is none. A pair that drew different options of one random
--- trigger is fed the recording's.
+-- Pairs the replay's state changes with the recording's in order, since AI timers drift apart by some frames,
+-- and feeds the recording's choice when one trigger drew another option.
 local function checkChoice(st, e, from, now, t)
     local changes = e.changes
     local k = e.cursor or 1
@@ -406,9 +342,23 @@ local function checkChoice(st, e, from, now, t)
     return false
 end
 
--- At the end of the replayed frame whose trace time is `t` (the probe's loop, after the AI, before the next
--- frame's movement): fed choices first, then each covered character in a Wander state gets the request the
--- recording had at t.
+-- The fix mod's npcwalk runs before this loop and steers for the AI's own request. A walker it tracks for the whole walk
+-- (it never counts as cruising) would be pulled between the two, so its wander is left alone.
+local function steeredByFix(e, dt)
+    if e.slowAccel == nil then
+        local a = e.cmc.MaxAcceleration
+        e.slowAccel = type(a) == "number" and a > 0 and a or false
+    end
+    if not e.slowAccel or e.slowAccel * dt * dt >= GRID_STEP / 2 then return false end
+    if not e.capLogged then
+        e.capLogged = true
+        log("replay: npc moves: %s's wander not fed above %.0f FPS (npcwalk steers it there)", e.name,
+            math.sqrt(2 * e.slowAccel / GRID_STEP))
+    end
+    return true
+end
+
+-- Call at the end of the replayed frame whose trace time is `t`.
 local function feed(st, t, dt)
     local limit = t + dt * 0.5
     local q = st.request
@@ -418,7 +368,7 @@ local function feed(st, t, dt)
                 local _, name, wander, short, entered = currentState(e)
                 if e.lastShort == nil then
                     e.lastShort = short
-                    -- the take starts on one option of a random trigger and the replay on another
+                    -- The take starts on one option of a random trigger and the replay on another.
                     if e.initial and e.initial ~= short and siblings(e.info, e.initial, short) then
                         choose(st, e, e.initial, short, t)
                         _, name, wander = currentState(e)
@@ -431,45 +381,14 @@ local function feed(st, t, dt)
                 local rows = e.rows
                 while e.i < #rows and rows[e.i + 1].t <= limit do e.i = e.i + 1 end
                 local row = rows[e.i]
-                -- Above the framerate where the fix mod's npcwalk corrects this character's walk, its wander is not
-                -- fed: both mods run once a frame from LoopInGameThreadAfterFrames and the fix mod loads first, so
-                -- npcwalk would correct the walk for the AI's own request and this would then swap in another
-                -- direction (the diving duck at ~200 FPS: 20-51 units/s after 0.5 s and top speeds of 49-67, against
-                -- 43-51 and 67 every time without the wander fed, 2026-12-13). The choices are still fed.
-                local feedWander = true
-                if e.cmc and dt > 0 then
-                    if e.walkCap == nil then
-                        local ok, a = pcall(function() return e.cmc.MaxAcceleration end)
-                        e.walkCap = (ok and type(a) == "number" and a > 0) and math.sqrt(2 * GRID_STEP * a) or false
-                    end
-                    -- npcwalk's rule: a frame's move from rest, a dt^2, under two position steps
-                    if e.walkCap and 1 / dt > e.walkCap / (2 * GRID_STEP) then
-                        feedWander = false
-                        if not e.capLogged then
-                            e.capLogged = true
-                            log("replay: npc moves: %s's wander not fed above %.0f FPS (npcwalk corrects it there)", e.name, e.walkCap / (2 * GRID_STEP))
-                        end
-                    end
-                end
                 if e.cmc and row and row.t <= limit + dt then
-                    if feedWander and wander and not row.skip and (row.state == nil or row.state == name) then
-                        -- the AI's request is the walk speed over the frame time: rescale the recorded one
+                    if wander and not row.skip and not steeredByFix(e, dt) and (row.state == nil or row.state == name) then
+                        -- The AI's request is its walk speed over the frame time.
                         local nextRow = rows[e.i + 1]
                         local rowDt = nextRow and (nextRow.t - row.t) or dt
                         local scale = (rowDt > 0 and dt > 0) and rowDt / dt or 1
                         if scale < 0.05 then scale = 0.05 elseif scale > 20 then scale = 20 end
-                        -- between two recorded frames of the same walk, the direction in between (the AI steers
-                        -- every frame; holding one 30 FPS frame's direction for several frames turns in steps,
-                        -- and each step costs the walk speed through the CMC's turning friction)
-                        local x, y, z = row.x, row.y, row.z
-                        if nextRow and nextRow.h and row.h and rowDt > 0 and nextRow.state == row.state then
-                            local a = (t - row.t) / rowDt
-                            if a > 0 then
-                                if a > 1 then a = 1 end
-                                x, y, z = x + (nextRow.x - x) * a, y + (nextRow.y - y) * a, z + (nextRow.z - z) * a
-                            end
-                        end
-                        q.X, q.Y, q.Z = x * scale, y * scale, z * scale
+                        q.X, q.Y, q.Z = row.x * scale, row.y * scale, row.z * scale
                         e.cmc.RequestedVelocity = q
                         e.cmc.bHasRequestedVelocity = row.h
                         e.fed = e.fed + 1

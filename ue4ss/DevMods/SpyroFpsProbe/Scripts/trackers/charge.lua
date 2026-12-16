@@ -1,18 +1,6 @@
--- Charges and the full-lock turns inside them.
---
---   "charge" lines  each charge (while Spyro has the Character.MoveState.Charging tag). t400 is the time
---                   from the last untagged frame to 400 speed (charges that start below 150). mouseDist is
---                   the raw mouse X movement and yawPerMouse the yaw (while not keyboard/stick steering)
---                   per unit of it. dustSpawns counts new Charge_GroundEffects dust effects and dustRate is
---                   per grounded second (the Blueprint respawns it every frame). dustEmitRate only counts
---                   effects with CustomTimeDilation >= 0.5 (all of them unfixed; every 1/30 s with the dust
---                   fix, which nearly stops the rest), and dustDilationMax is the highest.
---   "turn" lines    a grounded full-lock charge turn (|left stick x| >= STEER_FULL for at least TURN_MIN):
---                   yaw rate of Spyro, his velocity and the camera, turn radius, and how far the camera
---                   trails him. Averages skip the first TURN_WARMUP. Signed angles are positive into the
---                   turn (camLag: camera behind Spyro). During a super charge they add the stage and the
---                   slip/camera lag predicted at 30 FPS and at this framerate.
--- The camera measurements taken during a charge are in trackers/camera.lua.
+-- Log lines: Charges and the full-lock turns inside them. Columns: docs/probe.md, and:
+--   "charge"  dustEmitRate counts only effects with CustomTimeDilation >= 0.5; dustDilationMax is the highest
+--   "turn"    signed angles are positive into the turn; slipModel and camLagModel are the steady-state predictions
 local camera = require("trackers.camera")
 local log = require("lib.log")
 local state = require("lib.state")
@@ -26,21 +14,19 @@ local STEER_FULL = 0.9        -- |left stick x| at or above this is a full-lock 
 local TURN_WARMUP = 0.25      -- seconds at the start of a turn left out of its averages
 local TURN_MIN = 0.5          -- shorter turns are not reported
 local CHARGE_T400_MAX_START_SPEED = 150
--- Base GroundFriction by MaxAcceleration (the fix mod may raise the live value): super charge stages 0-3,
--- super charge Alt, normal charge.
+-- Base GroundFriction by MaxAcceleration, since the fix mod may raise the live value.
 local BASE_FRICTION_BY_ACCEL = { [150] = 25, [500] = 12, [1000] = 8 }
 
 local charge = {}
 
--- Degrees velocity trails a facing turning at yawRate: per frame CalcVelocity keeps (1 - friction * dt)
--- of the angle, and MaxAcceleration along the facing keeps 1 / (1 + accel * dt / speed) of the rest.
+-- Degrees velocity trails a facing turning at yawRate: what CalcVelocity's friction and acceleration leave per frame.
 local function slipModel(yawRate, friction, accel, speed, dt)
     if not (speed > 0 and dt > 0) then return 0 / 0 end
     local keep = (1 - math.min(friction * dt, 1)) / (1 + accel * dt / speed)
     return yawRate * dt * keep / (1 - keep)
 end
 
--- Degrees the camera trails a steady turn with FInterpTo centering at ctrInterp (ignores the 180 deg/s cap).
+-- Degrees the camera trails a steady turn with FInterpTo centering (ignores the 180 deg/s cap).
 local function camLagModel(yawRate, ctrInterp, dt)
     local f = math.min(ctrInterp * dt, 1)
     return f > 0 and yawRate * dt * (1 - f) / f or 0 / 0
@@ -66,7 +52,6 @@ local function finishTurn()
         slipModel(yawRate, friction, accel, speed, dt), camLagModel(yawRate, t.ctrInterp, dt))
 end
 
--- A grounded run of full-lock steering while charging.
 local function updateTurn(r, prev)
     local t = state.turn
     if not (isGrounded(r.mode) and math.abs(r.stickX) >= STEER_FULL) then
@@ -99,13 +84,11 @@ local function updateTurn(r, prev)
     t.stick = t.stick + math.abs(r.stickX) * step
     t.accelAngle = t.accelAngle + angleDiff(r.accelYaw, r.yaw) * step
     t.slip = t.slip + angleDiff(r.yaw, r.velYaw) * step
-    -- May be read before or after the fix mod's write this frame; it's steady during a held turn.
     t.friction = t.friction + num(r.groundFriction) * step
     t.camLag = t.camLag + r.camOffset * step
     t.camLagMax = math.max(t.camLagMax, math.abs(r.camOffset))
 end
 
--- One charge, from the first frame with the Charging tag until it clears.
 function charge.update(r, prev)
     local c = state.charge
     if not r.charging then
@@ -131,7 +114,6 @@ function charge.update(r, prev)
         c.speedSum, c.maxSpeed, c.yaw, c.turnCount, c.lockCount = 0, 0, 0, 0, 0
         c.mouseDist, c.mouseYaw = 0, 0
         c.dustSpawns, c.dustEmitting, c.dustGroundTime, c.dustDilationMax, c.lastDust = 0, 0, 0, 0, r.dustAddress
-        -- Speed-up timing starts at the last frame before the tag: this frame already accelerated.
         local start = prev or r
         c.startSpeed, c.speedUpFrom = start.speed, start.time
         state.charge = c

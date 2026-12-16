@@ -1,6 +1,4 @@
-# Game-test script: dumps what one character class's AI exposes for its state machine (aistates.lua).
-# Arguments, one string is fine: <LS###>,<class>
-#   Request-GameTest.ps1 -Script tools\tests\game\aistates.ps1 -Arguments 'LS305,BP_CFS3339_DivingDuck_C'
+# Dumps what one character class's AI exposes for its state machine. One string is fine: <LS###>,<class>
 param([Parameter(ValueFromRemainingArguments)] [string[]] $Rest)
 $ErrorActionPreference = 'Stop'
 $parts = @($Rest | ForEach-Object { $_ -split ',' } | Where-Object { $_ })

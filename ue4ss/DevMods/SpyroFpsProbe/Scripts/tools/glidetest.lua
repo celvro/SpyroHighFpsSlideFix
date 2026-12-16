@@ -1,19 +1,5 @@
--- Scripted glide from a standstill (G): the same glide every time, for comparing framerates.
---
--- Puts Spyro TEST_HEIGHT above the quicksave spot (V), facing the saved way, with zero velocity, and
--- starts a glide by sending Character.Event.Glide.Start (GA_Spyro_Glide's trigger). The glide starts
--- at speed 0 and speeds up at MaxAcceleration 850 along the glide line (forward, GlideDescentMultiplier
--- down); CharacterInputComponent_Spyro pushes forward every frame, so no input is needed (don't steer).
---
---   "glidetest" lines  one per test glide: framerate, time to reach 50/90/99% of the glide's horizontal
---                      speed (367.74), then the distance along the ground and the drop at fixed times
---                      after the start ("t0.5=dist/drop"), and the distance and time where the drop
---                      reaches fixed heights ("d100=dist/time"), both interpolated between frames.
---
--- PhysFlying moves each frame with the velocity after that frame's acceleration, so while speeding up
--- a 30 FPS glide runs ahead of a high-FPS one by about speedGained * (1/30 - dt) / 2 (~5.8 units at
--- 320 FPS), along the glide line. If that is all, the distance at each drop matches and only the
--- times differ.
+-- Scripted glide from a standstill (G), TEST_HEIGHT above the quicksave spot; don't steer. Log: time to 50/90/99% of the glide speed,
+-- then "t0.5=dist/drop" at times after the start and "d100=dist/time" at heights dropped.
 local log = require("lib.log")
 local quicksave = require("tools.quicksave")
 local state = require("lib.state")
@@ -48,7 +34,7 @@ local function begin(pawn, pc, cmc, r)
     local loc = pawn:K2_GetActorLocation()
     startGlide(pawn)
     testCount = testCount + 1
-    -- The glide's first move is the next frame's, so its clock starts at this sample.
+    -- The glide's first move is the next frame's.
     test = {
         id = testCount, t0 = r.time, x0 = loc.X, y0 = loc.Y, z0 = loc.Z, started = false,
         prev = { elapsed = 0, dist = 0, drop = 0 },

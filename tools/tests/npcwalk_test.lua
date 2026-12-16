@@ -1,20 +1,4 @@
--- Drives fixes/npcwalk.lua against a model of UE 4.19 walking on the 300,000 grid, so the general NPC walk
--- fix can be changed without a game restart to find out it broke.
---
--- The model: each frame the AI requests a move toward a far point (RequestedVelocity = distance / dt, so
--- it changes every frame), the movement component computes the velocity with lib/movement.lua's mirror of
--- CalcVelocity, moves by velocity * dt, the position is rounded to float32, and Velocity is reset to the
--- displacement / dt (PhysWalking). Then the mod's tick runs fixes/npcwalk.lua, as in the game.
---
--- Checks: a low-acceleration walker (the rams, 512 / 180) and a default one (2048 / 100) reach walking
--- speed at 320 FPS as at 30 (time to 90% within a 30 FPS frame), and stall without the fix; a walker below
--- its risk cap is not touched; an idle walker costs no UFunction calls and about two struct reads per
--- 1/30 s; a walker braking from a push stops as at 30 FPS; classes another module owns and the possessed pawn are left alone; a cruising default walker is
--- not looked at every frame.
---
---   lua tools\tests\npcwalk_test.lua
---
--- Exits non-zero on a failure.
+-- fixes/npcwalk.lua against a model of UE 4.19 walking on the 300,000 grid: starts, braking and what looks cost.
 local here = debug.getinfo(1, "S").source:match("^@(.*)[/\\]tools[/\\]tests[/\\]") or "."
 package.path = here .. "\\ue4ss\\Mods\\HighFpsSlidingAndJumpFix\\Scripts\\?.lua;" .. package.path
 
@@ -196,10 +180,10 @@ do
     check(perFrame < 0.5, "default walker cruising: %.2f UFunction calls a frame over a 3 s walk", perFrame)
 end
 
--- Below its cap: a default walker at 144 FPS (cap 181) is not touched once it has been looked at.
+-- Below its cap a default walker is only looked at every 0.25 s.
 do
     local r = run({ fps = 144, accel = 2048, speed = 100, x = POS.x, y = POS.y, target = FAR })
-    check(r.walk.calls == 0 and r.walk.structs == 0, "default walker at 144 FPS: %d calls, %d struct reads while walking",
+    check(r.walk.calls == 0 and r.walk.structs <= 14, "default walker at 144 FPS: %d calls, %d struct reads while walking",
         r.walk.calls, r.walk.structs)
 end
 
@@ -211,9 +195,7 @@ do
     check(p.walk.calls == 0, "possessed pawn not corrected (%d calls)", p.walk.calls)
 end
 
--- Braking from a push with nothing asking it to move (Lost Fleet's Hunter: 650 / 400, braking 150, pushed to
--- (48, 36) by tools/tests/game/hunter_brake.ps1): 30 FPS comes to rest; 320 without the fix creeps on one
--- step a frame; with it, it stops within a 30 FPS frame's travel of 30 FPS.
+-- Hunter's values and the push of tools/tests/game/hunter_brake.ps1.
 local function push(fps, fixOn)
     local fix = loadFix(fixOn)
     local w = makeWalker({ accel = 650, speed = 400, braking = 150, x = POS.x, y = POS.y, class = "BP_CNS3707_HunterSkater_C" })

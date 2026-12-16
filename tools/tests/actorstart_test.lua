@@ -1,12 +1,4 @@
--- Drives the probe's lib/actorstart.lua (characters put back the way a take's recording found them)
--- against a written _ref_actors.csv and fake actors: the first row of each character is read (with and
--- without the yaw column), characters missing from the recording are destroyed, the others are teleported
--- to their first row with the level origin added back and their velocity set, Spyro is never touched,
--- freed actors are not touched, and a take without a character trace gives nil.
---
---   lua tools\tests\actorstart_test.lua
---
--- Exits non-zero on a failure.
+-- The probe's lib/actorstart.lua against a written _ref_actors.csv and fake actors.
 local here = debug.getinfo(1, "S").source:match("^@(.*)[/\\]tools[/\\]tests[/\\]") or "."
 package.path = here .. "\\ue4ss\\DevMods\\SpyroFpsProbe\\Scripts\\?.lua;" .. package.path
 
@@ -66,7 +58,6 @@ check(at and at.dead.Cowlek_02, "at=: who was dead is still the take's start")
 local at0 = actorstart.read("TEST_A", 0.0333299)
 check(at0 and at0.first.Cowlek_01.x == 999, "at= a frame's time to within rounding picks that frame")
 
--- Fake actors.
 local touched = {}
 local function fname(text) return { ToString = function() return text end } end
 local nextAddress = 0x100

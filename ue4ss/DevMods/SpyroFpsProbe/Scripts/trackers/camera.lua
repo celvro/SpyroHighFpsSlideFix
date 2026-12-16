@@ -1,26 +1,7 @@
--- The follow camera during charges.
---
---   "camlock" lines        how fast the camera swings in behind Spyro after a charge starts or a turn is
---                          released: t50/t90 are the times to close 50%/90% of the starting yaw offset
---                          (interpolated between frames), k50/k90 the matching exponential interp speeds
---                          (ln 2 / t50, ln 10 / t90). Only offsets >= CAM_MIN_OFFSET. Timing starts at the
---                          first frame with the tag, so up to one frame late.
---   "camstuck" lines       a charge where the camera stops catching up (see updateStuck). A second line
---                          gives the native phase test's terms at the moment of detection.
---   "camphase" lines       each time a charge crosses the native centering phase test (exe 0x141EF670B):
---                          |gap| <= |yawChange this frame * m_ctrDecelAngleTurnModifier| + scale *
---                          m_ctrDecelAngle. Phase A caps the camera at scale * 180 deg/s and is where it
---                          gets stuck; phase B interpolates at m_ctrInterp and recovers. `scale` is
---                          latched once per episode by the game and frozen, so it is reconstructed from
---                          the gap at the charge's start (+0xC20 is not reflected). Edge triggered, so a
---                          charge that stays in one phase logs nothing, and capped per charge.
---   "camtransition" lines  each camera settings transition (FollowCamera:IsTransitioning() true): its
---                          duration and m_ctrInterp at the start, after CAMTRANSITION_SAMPLES seconds and
---                          at the end, to see how the game blends it (the camera fix skips these).
---   camdump_*.txt          every reflected property of Spyro's FollowCameraComponent (to find where the
---                          active camera settings live). Dumped once while idle, once mid-charge after the
---                          camera transition, when a charge camera gets stuck, and on F9. After the charge
---                          and stuck dumps, "camdump diff" lines list what changed.
+-- Log lines: The follow camera during charges; docs/findings/charge-turn-camera.md. "camlock" and camdump_*.txt: docs/probe.md.
+--   "camstuck"       a charge whose camera stops catching up (kind growing or noLock), the phase test's terms, then how it ended
+--   "camphase"       a charge crossing the native centering phase test: A = capped at scale * 180 deg/s, B = interpolating
+--   "camtransition"  a camera settings transition: duration, and m_ctrInterp before, during and after
 local dump = require("lib.dump")
 local levels = require("lib.levels")
 local log = require("lib.log")
@@ -41,34 +22,20 @@ local CAMSTUCK_MAX_RATE = 170     -- deg/s; at the 180 deg/s centering cap the c
 local CAMSTUCK_NOLOCK_OFFSET = 20 -- degrees off Spyro's back, without steering, that should close
 local CAMSTUCK_NOLOCK_KEEP = 0.7  -- "noLock" if more than this fraction of the gap is left after CAMSTUCK_WINDOW
 local CAMSTUCK_NOLOCK_MAX_YAW_RATE = 30 -- deg/s; Spyro turning faster than this counts as steering
-local CAMSTUCK_MAX_DUMPS = 12     -- "stuck" camdumps per session (3 was spent in one world on
-                                  -- 2026-10-10, before the run reached the next game)
+local CAMSTUCK_MAX_DUMPS = 12 -- "stuck" camdumps per session
 local CAMPHASE_MAX_LINES = 20     -- "camphase" lines per charge, in case the phase oscillates
 local CTR_SCALE_DIVISOR = 90      -- the native latch is min(|gap| / 90, 1), exe 0x141EF6647
 
 local camera = {}
 
--- Dumps are lists of { path, value }.
 local camDump = { idle = nil, charge = nil, requested = false, stuckRequested = false, stuckCount = 0 }
 
--- The level Spyro is in (LS101 = Spyro 1, LS2xx = 2, LS3xx = 3), so a `camstuck` line says which game
--- it came from: positions alone can't name a level, several sit near +/-300000. `levels.current` walks
--- every streaming level, so it is read once a second from updateDump (which already has the pawn) and
--- cached here rather than put in the per-frame row. A level change is logged as it happens.
+-- The level Spyro is in, read once a second: levels.current walks every streaming level.
 local LEVEL_INTERVAL = 1.0
 local level = { name = nil, checkedAt = nil }
 
--- The native centering phase test, rebuilt from the disassembly (see docs/findings/charge-turn-camera.md).
--- Each frame the game stays in phase A (camera capped at scale * 180 deg/s) unless
---     |gap| <= |yawChangeThisFrame * m_ctrDecelAngleTurnModifier| + scale * m_ctrDecelAngle
--- (exe 0x141EF670B). `scale` is latched once per centering episode from the gap at its start
--- (0x141EF6654, gated by the byte at +0xAA5) and then frozen, so it is reconstructed here from the
--- gap at the charge's start rather than read: +0xC20 is not a reflected property.
--- The two properties are read per charging frame because the centering switch fix rewrites the
--- modifier every frame from dt, so a cached value would not be the one the game just used.
 local camComp = nil -- Spyro's FollowCameraComponent, cached by updateDump (which has the pawn)
 
--- Built once: a closure per charging frame would be garbage the collector has to sweep up.
 local function readDecelProps()
     return camComp.m_ctrDecelAngle, camComp.m_ctrDecelAngleTurnModifier
 end
@@ -77,7 +44,7 @@ local function phase(r, c)
     if not camComp then return nil end
     local ok, decelAngle, modifier = pcall(readDecelProps)
     if not ok or not decelAngle or not modifier then return nil end
-    -- Frozen at the charge's first frame, the closest proxy we have for the centering episode's start.
+    -- The game latches its scale once per centering episode, in an unreflected field; the charge's first frame stands in for it.
     local scale = math.min(math.abs(c.camOffset0 or 0) / CTR_SCALE_DIVISOR, 1)
     local turnTerm = math.abs(r.yawRate * r.dt) * modifier
     local angleTerm = scale * decelAngle
@@ -85,12 +52,10 @@ local function phase(r, c)
     return {
         threshold = threshold, turnTerm = turnTerm, angleTerm = angleTerm,
         scale = scale, modifier = modifier, decelAngle = decelAngle,
-        -- true = the game should be in phase B (FInterpTo at m_ctrInterp), i.e. not stuck
         phaseB = math.abs(r.camOffset) <= threshold,
     }
 end
 
--- Logs only when the phase flips, so a charge that sits in one phase costs nothing in the log.
 local function updatePhase(r, c)
     local p = phase(r, c)
     if not p then return end
@@ -133,8 +98,7 @@ function camera.finishLock(endedBy)
         speed(math.log(2), l.t50), speed(math.log(10), l.t90), l.camRateMax, l.ctrInterp, endedBy)
 end
 
--- Seconds from the camlock start until the offset first fell to fraction * offset0, interpolated
--- between the previous frame and this one. nil while it is still above.
+-- Seconds from the camlock start until the offset first fell to fraction * offset0, or nil.
 local function crossingTime(l, r, offset, fraction)
     local threshold = l.offset0 * fraction
     if not (offset <= threshold) then return nil end
@@ -142,7 +106,6 @@ local function crossingTime(l, r, offset, fraction)
     return l.lastTime + (r.time - l.lastTime) * math.min(math.max(f, 0), 1) - l.startTime
 end
 
--- The camera swinging in behind Spyro while he isn't steering. Runs during a charge.
 function camera.updateLock(r)
     local c = state.charge
     local l = state.camLock
@@ -174,10 +137,6 @@ function camera.updateLock(r)
     if l.t90 then camera.finishLock("settled") end
 end
 
--- A charge where the camera stops catching up. Seen twice charging up slopes at 144 FPS; once traced:
--- the camera turned at a constant 123.6 deg/s behind a Spyro turning at 130.8 for the rest of the
--- charge. Two detectors (see below): "growing" and "noLock". Detection logs a "camstuck" line and
--- requests a "stuck" camdump (diffed against the normal charge dump); the episode's end logs its duration.
 function camera.updateStuck(r)
     local c = state.charge
     local offset = math.abs(r.camOffset)
@@ -210,7 +169,7 @@ function camera.updateStuck(r)
         camDump.stuckRequested = true
     end
 
-    -- "growing": the gap widens while the camera turns below its cap (the 13 s episode in camera_fix.csv).
+    -- "growing": the gap widens while the camera turns below its cap.
     if not s.refTime or r.time - s.refTime > CAMSTUCK_WINDOW * 2 then
         s.refTime, s.refOffset = r.time, offset -- (re)start the window
     elseif r.time - s.refTime >= CAMSTUCK_WINDOW then
@@ -222,10 +181,7 @@ function camera.updateStuck(r)
         s.refTime, s.refOffset = r.time, offset
     end
 
-    -- "noLock": not steering, yet the camera stays off Spyro's back instead of swinging in (normally
-    -- half the gap closes in ~0.2 s, or the 180 deg/s cap closes large gaps within a second).
-    -- Spyro's own turn rate also counts, in case the input isn't visible (mouse steering at 210 deg/s
-    -- outruns the 180 deg/s camera cap).
+    -- "noLock": not steering, yet the camera stays off Spyro's back. Mouse steering may only show as his yaw rate.
     local steering = math.abs(r.stickX) > STEER_ANY or (r.mouseRaw == r.mouseRaw and r.mouseRaw ~= 0)
         or math.abs(r.yawRate) > CAMSTUCK_NOLOCK_MAX_YAW_RATE
     if steering or offset < CAMSTUCK_NOLOCK_OFFSET or (s.lockTime and r.time - s.lockTime > CAMSTUCK_WINDOW * 2) then
@@ -242,7 +198,6 @@ function camera.updateStuck(r)
     end
 end
 
--- One camera settings transition, from the first frame IsTransitioning() is true until it's false.
 function camera.updateTransition(r, prev)
     local t = state.camTransition
     if r.camTransitioning == true then
@@ -251,7 +206,6 @@ function camera.updateTransition(r, prev)
             t = newStats(r)
             t.id = state.camTransitionCount
             t.chargingAtStart = r.charging
-            -- The previous frame's value is the one before the transition moved it.
             t.before = prev and prev.camCtrInterp or 0 / 0
             t.firstValue, t.samples, t.nextSample = r.camCtrInterp, {}, 1
             state.camTransition = t
@@ -275,12 +229,8 @@ function camera.requestDump()
     camDump.requested = true
 end
 
--- Dumps the FollowCameraComponent once while idle, once mid-charge, when a charge camera gets
--- stuck (updateStuck), and on F9.
 function camera.updateDump(pawn, r)
     updateLevel(pawn, r)
-    -- Cached for phase(): updateStuck runs from the charge tracker and has no pawn. Re-read each
-    -- frame because the component is replaced with the pawn on a level load or respawn.
     local okCam, comp = pcall(function() return pawn.FollowCamera end)
     camComp = (okCam and comp and comp:IsValid()) and comp or nil
     local d = camDump
@@ -310,7 +260,6 @@ function camera.updateDump(pawn, r)
     end
     if label == "manual" then return end
     if label == "stuck" then
-        -- Compare with a normal charge if one was dumped, otherwise with idle.
         local base, baseLabel = d.charge, "charge"
         if not (base and #base > 0) then base, baseLabel = d.idle, "idle" end
         if base and #base > 0 and #entries > 0 then dump.logDiff(base, entries, baseLabel .. " -> stuck") end

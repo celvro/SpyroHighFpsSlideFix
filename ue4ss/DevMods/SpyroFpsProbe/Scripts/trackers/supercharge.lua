@@ -1,11 +1,6 @@
--- Super charges.
---
---   "supercharge" lines  each super charge (Character.MoveState.SuperCharging tag): stage change times,
---                        speed thresholds (t<speed>) next to the ideal MaxAcceleration-per-second ramp and
---                        air time, then one "supercharge N stage S" line per stage with speed, friction,
---                        acceleration and camera averages (distance, height, pitch, FOV, yaw offset,
---                        m_ctrInterp, m_radDefault).
--- The stage also goes on each row (sc_stage), which the airborne "seg" and "turn" lines report.
+-- Log lines: Super charges; docs/findings/super-charge.md. The stage also goes on each row (sc_stage).
+--   "supercharge"            stage change times, t<speed> next to the ideal MaxAcceleration ramp, air time
+--   "supercharge N stage S"  time, speed, friction, acceleration and camera averages of one stage
 local log = require("lib.log")
 local state = require("lib.state")
 local trace = require("lib.trace")
@@ -21,7 +16,7 @@ local SUPERCHARGE_STAGE_TAGS = { -- GA_Spyro_Charge's SuperChargeLevel for each 
     { 1, "Character.MoveState.SuperCharging.StageOne" },
     { -1, "Character.MoveState.SuperCharging.StageAlt" },
 }
--- t<speed> thresholds, just under the stage 0-2 (750) and stage 3 (1025) MaxWalkSpeed so rounding still reaches them.
+-- Just under the stages' MaxWalkSpeed (750, 1025), so rounding still reaches them.
 local SUPERCHARGE_SPEEDS = { 550, 650, 745, 850, 950, 1020 }
 local SUPERCHARGE_BASE_WALK_SPEED = 750   -- GE_Spyro_Movement_SuperCharging_S0-S2 (Alt: 850)
 local SUPERCHARGE_STAGE3_WALK_SPEED = 1025 -- GE_Spyro_Movement_SuperCharging_S3
@@ -39,7 +34,6 @@ local function finish(r)
     for _, thr in ipairs(SUPERCHARGE_SPEEDS) do
         local t = sc.tSpeed[thr]
         if t then
-            -- Ideal: speed grows by MaxAcceleration per second from the start (or from stage 3 above 750).
             local ideal
             if not (sc.accel and sc.accel > 0) then
                 ideal = nil
@@ -62,7 +56,6 @@ local function finish(r)
         local function avg(key) return g > 0 and st[key] / g or 0 / 0 end
         log("supercharge %d stage %d: time=%.3fs grounded=%.3fs speedAvg=%.1f speedMax=%.1f accelObserved=%s groundFriction=%.2f maxAccel=%.0f maxWalkSpeed=%.0f camDist=%.1f camHeight=%.1f camPitch=%.2f camFov=%.2f camOffsetAbs=%.1f ctrInterp=%.3f radDefault=%.1f",
             sc.id, entry.stage, st.time, g, avg("speed"), st.maxSpeed,
-            -- Speed gained per second on grounded frames below MaxWalkSpeed (compare with maxAccel).
             st.accelTime > 0 and string.format("%.1f", st.accelGain / st.accelTime) or "n/a",
             avg("friction"), avg("maxAccel"), avg("maxWalk"), avg("camDist"), avg("camHeight"), avg("camPitch"),
             avg("camFov"), avg("camOffset"), avg("ctrInterp"), avg("radDefault"))
@@ -70,7 +63,6 @@ local function finish(r)
     trace.flush()
 end
 
--- One super charge, from the first frame with a super charge stage until it ends.
 function supercharge.update(r, prev)
     local sc = state.superCharge
     if r.superStage == nil then
@@ -86,7 +78,6 @@ function supercharge.update(r, prev)
         state.superCharge = sc
     end
     local elapsed = r.time - sc.origin
-    -- Speed timing starts at the last frame before the super charge MaxWalkSpeed, which may lag the tag.
     if not sc.accel and num(r.maxWalkSpeed) >= SUPERCHARGE_BASE_WALK_SPEED - 1 then
         local start = (prev and prev.time < r.time) and prev or r
         sc.accel, sc.speedOrigin, sc.startSpeed = num(r.maxAccel), start.time, start.speed
@@ -140,9 +131,7 @@ function supercharge.update(r, prev)
     end
 end
 
--- The super charge stage (-1 Alt, 0-3) or nil when not super charging, and how it was detected.
--- Prefers the gameplay tags GA_Spyro_Charge applies; falls back on the movement attributes of
--- GE_Spyro_Movement_SuperCharging_S0-S3 / _Alt (stages 0-2 share them, so those read as 0).
+-- The stage (-1 Alt, 0-3) or nil, and how it was detected. The movement attributes can't tell stages 0-2 apart (read as 0).
 function supercharge.stage(pawn, r)
     local component = tryCall("GetAbilitySystemComponent", function()
         local address = pawn:GetAddress()

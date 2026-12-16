@@ -3,18 +3,13 @@
     Copies the world tour's stops between the deployed probe folder and this repo.
 
 .DESCRIPTION
-    routes.txt lives in the deployed probe folder, because that is where the game writes it: M records
-    a stop, H scans the level and a scansweep.txt run scans every level (tools/scansweep.lua). It is
-    hours of recording and it used to exist nowhere else, so a reinstall or a new machine lost the lot.
+    routes.txt lives in the deployed probe folder, where the game writes it: hours of recording.
 
-    -Pull (the default) copies the deployed file into the repo, to be committed. -Push copies the repo
-    copy out to the game, for a machine that has no stops yet. Install-UE4SS.ps1 already seeds the file
-    when the probe folder has none, so -Push is for replacing one that is there.
+    -Pull (the default) copies it into the repo, to be committed. -Push copies the repo copy over the one
+    in the game (Install-UE4SS.ps1 already seeds a missing one).
 
-    Both directions refuse to overwrite a file that has more stops than the one being copied, since
-    that is how a route gets thrown away; pass -Force when that is really what you want. Comment and
-    blank lines are not counted. A backup of whatever was overwritten goes next to it as
-    routes.backup.txt.
+    Both directions refuse to overwrite a file that has more stops than the one being copied, unless
+    -Force. A backup of whatever was overwritten goes next to it as routes.backup.txt.
 
 .PARAMETER Pull
     Deployed -> repo. The default when neither direction is given.
@@ -50,8 +45,6 @@ if ($Push) {
     $source, $destination, $what = $gameFile, $repoFile, 'game -> repo'
 }
 
-# Stops, not lines: the seed copy is all comments, and a file of comments must not look like a route
-# worth keeping.
 function Get-StopCount($path) {
     if (-not (Test-Path $path)) { return $null }
     @(Get-Content $path | Where-Object { $_ -match '\S' -and $_ -notmatch '^\s*#' }).Count

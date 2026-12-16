@@ -1,10 +1,4 @@
--- lib/actortrace.lua's sample(): rows keep their format, a character standing still reuses its row
--- (no location or rotation read) until IDLE_REFRESH (1/30 s) of take time has passed, and anything that
--- changes (velocity, movement mode) is read and written at once.
---
---   lua tools\tests\actortrace_test.lua
---
--- Exits non-zero on a failure.
+-- lib/actortrace.lua's sample(): row format, idle rows reused until IDLE_REFRESH, changes written at once.
 local here = debug.getinfo(1, "S").source:match("^@(.*)[/\\]tools[/\\]tests[/\\]") or "."
 package.path = here .. "\\ue4ss\\DevMods\\SpyroFpsProbe\\Scripts\\?.lua;" .. package.path
 package.preload["lib.log"] = function() return function() end end

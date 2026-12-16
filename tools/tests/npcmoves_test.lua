@@ -1,14 +1,4 @@
--- Drives lib/npcmoves.lua's random-AI feed against a model of a fodder AI (the Seashell Shore diving duck):
--- states Idle and Idle_Alt (3.333 s) and Wander (1.701 s), each ending in a random draw of Idle 25, Idle_Alt 25,
--- Wander 50 (re-entering the same state included), Wander writing a request of walk speed / frame time.
--- A recording at 30 FPS with one random seed is fed back to replays at 30 and ~320 FPS (jittered frames) with
--- other seeds: every entry of the replay (its state and when) must match the recording's, and a Wander
--- request must change from frame to frame at the high cap (npcwalk's live-request test).
--- Also: a recorded change that is not a random sibling (Alert, the player coming close) is never forced.
---
---   lua tools\tests\npcmoves_test.lua
---
--- Exits non-zero on a failure.
+-- Feeds a recorded random AI back to replays with other seeds (lib/npcmoves.lua): every state entry must match.
 local here = debug.getinfo(1, "S").source:match("^@(.*)[/\\]tools[/\\]tests[/\\]") or "."
 package.path = here .. "\\ue4ss\\DevMods\\SpyroFpsProbe\\Scripts\\?.lua;" .. package.path
 

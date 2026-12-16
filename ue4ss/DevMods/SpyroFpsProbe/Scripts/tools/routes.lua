@@ -1,16 +1,6 @@
--- The tour's stops: places to stand, with the input script to play there (tools/scripts.lua).
---
--- Stops are recorded in game with M (stand where the test should start, facing the way it should run,
--- then press M) and kept in routes.txt in this mod folder, one per line:
---
---   level|x|y|z|yaw|ctrlPitch|ctrlYaw|originX|originY|script|note
---
--- M records the spot with the "walk" script; open routes.txt and change that word to any script name in
--- tools/scripts.lua ("jump", "glide", "charge", "enterPlay", ...), and the note to whatever the stop is
--- ("in front of Hunter"). One place can have several lines with different scripts.
---
--- Positions are stored relative to the level's own LevelTransform, like the quicksave spot, because a
--- level streams in at a different offset each load (see tools/quicksave.lua).
+-- Usage: the tour's stops. M records where the character stands into routes.txt, one per line:
+--   level,x,y,z,yaw,ctrlPitch,ctrlYaw,originX,originY,script,note (separated by a vertical bar)
+-- with the "walk" script; change it there to any name in tools/worldtour/scripts.lua. Positions are relative to the level's LevelTransform.
 local levels = require("lib.levels")
 local log = require("lib.log")
 local paths = require("lib.paths")

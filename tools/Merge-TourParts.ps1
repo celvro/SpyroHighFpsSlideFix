@@ -42,7 +42,6 @@ $null = New-Item -ItemType Directory -Force $out
 $dirs = Get-ChildItem $Parts -Directory | Where-Object { Test-Path (Join-Path $_.FullName 'autotest.csv') }
 if (-not $dirs) { throw "No pieces with an autotest.csv under $Parts" }
 
-# Every (cap, pass) pair seen, for the global numbering.
 $pairs = @{}
 foreach ($d in $dirs) {
     $lines = [IO.File]::ReadAllLines((Join-Path $d.FullName 'autotest.csv'))

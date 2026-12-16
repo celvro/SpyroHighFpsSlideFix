@@ -1,11 +1,4 @@
-# Game-test script (npcwalk generalization): records a short 30 FPS take next to one character, so its
-# moves from rest can be replayed at 30 and at a high cap (tools\Compare-ReplayActors.ps1).
-#
-# Spyro is teleported -Distance units from the character (on the side of the level start, where he stood),
-# facing it, the cap set to 30, then the take records -Seconds: optionally holding W (real key events, as
-# a player) for the first -Walk seconds. With -Replay, it replays the new take at each cap listed and prints
-# the actor comparison for -Target.
-#
+# Records a 30 FPS take -Distance from a character, facing it, holding W for -Walk seconds; -Replay replays it.
 #   Request-GameTest.ps1 -Script tools\tests\game\npcwalk_take.ps1 -Exclusive -Arguments 'LS302,Spearmen,1200,15,1.5'
 param(
     [Parameter(Mandatory)] [string] $Target,   # character name or class text (probe `characters <text>`)

@@ -25,8 +25,7 @@ function New-ZipFromEntries {
     try {
         foreach ($name in $Entries.Keys) {
             $source = $Entries[$name]
-            # Literal text can hold newlines and other characters Test-Path rejects outright, so only
-            # single-line values are even tried as paths, and a failing test means "this is text".
+            # Test-Path rejects newlines and some characters outright: a failing test means "this is text".
             $isFile = $false
             if ($source -and $source -notmatch '[\r\n]') {
                 try { $isFile = Test-Path -LiteralPath $source -PathType Leaf } catch { $isFile = $false }

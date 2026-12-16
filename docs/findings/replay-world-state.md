@@ -178,3 +178,137 @@ still went their own way (Duck_02 at 1.92 / 5.32 / 8.72 / 13.88 / 19.02 and at 5
 - Feeding the flee/return states (`FleeFromPlayer` 3, `ReturnToOrigin` 8) would make hit cowleks repeat
   if their flee direction is random too; not measured.
 - Other wanderers: done 2026-12-13, every class with a Wander state or a random state choice is fed (section above).
+
+## Cloud Temples (LS224): a vase sunk into the ramp, invisible whirlwinds (2026-12-13)
+
+Two problems the user saw watching `LS224_20261212_210309`, the ramp-beam take of the regression suite.
+Both were measured with `tools/tests/game/ls224_world_facts.ps1`, using `tools/worldexp.lua`'s `props`.
+`props` lists the chests near the vase relative to its placement, and each whirlwind's particle state.
+
+**The vase: the chest reset's spawn mode.**
+- The vase is `BP_S2_TreasureChest_MetalVase3_10482` in `LS224_design`, about 240 units ahead of the take's start.
+- The save already has it broken, so `lib/chestreset.lua` spawns a fresh one at the broken actor's transform after
+  every reload, the first replay after a restart included.
+- That spawn used `AdjustIfPossibleButAlwaysSpawn`. The vase overlaps the ramp, so the engine moved it **17.6 units
+  down** into the ramp, the same on every respawn. The vase beside it (`MetalVase4_11454`) moved 0.3.
+- The spawn now uses `AlwaysSpawn` (1), which puts the fresh vase exactly where the level places its own.
+- Measured over three reload rounds (tests `20261213_215739_053`, then `20261213_220114_931` with the fix):
+
+  | Vase | Placed z | Respawned z, before | Respawned z, with the fix |
+  |---|---|---|---|
+  | MetalVase3 | -0.0 | -17.6 | -0.0 |
+  | MetalVase4 | -0.0 | +0.3 | -0.0 |
+
+**The whirlwinds: a level-start handler the reload never calls.**
+- `BP_Whirlwind`'s `ReceiveBeginPlay` binds `Begin` to the game state's `OnPlayerReady`.
+- `Begin` (bytecode at 11396 → 7802 → 7636) clears `Inactive` for a saved whirlwind, sets the spin, and, when not
+  `Inactive`, calls `ParticleSystem.Activate(true)`. That is the only place the particles are activated.
+- A sublevel reload never broadcasts `OnPlayerReady`. So the reloaded whirlwind's capsule still lifted Spyro, but
+  its particles stayed off.
+- Fix: `lib/playerready.lua` calls the reloaded whirlwinds' `Begin` (`playerready.STARTERS`). The unit test is
+  `tools/tests/playerready_test.lua`.
+- In game, every reload logs "4 other level-start actor(s) started". All three active whirlwinds have their
+  particles active after each reload. `BP_Whirlwind_542` stays `Inactive`, as on a fresh level.
+
+**Clip (30 FPS, both fixes, test `20261214_002551_261`).** The files are in
+`build\gametest\done\20261214_002551_261_nifty-cori-af75ca\`: `LS224_20261212_210309_cap30.mp4` and its sheets
+`.sheet.jpg`, `.vase_whirlwind.jpg` and `.whirlwind.jpg`.
+- 0.2–0.8 s: both vases stand upright on the ramp.
+- 4.9–6.1 s: the whirlwind lifts Spyro with its blue particles around him.
+- There is no clip with the fixes off to set beside it. The whirlwind's particle state is proven by the
+  measurement above, not by the picture.
+
+**Other level-start handlers.** 179 Blueprints bind a handler to `OnPlayerReady`, 22 of them in LS224's reloaded
+sublevels (list in `onplayerready-handlers.md`). Calling them all blindly started a cinematic
+before (see `docs/probe.md`), so each has to be added to `STARTERS` deliberately, once a replay shows it matters.
+
+## The reset before a recording in Spyro 3 hubs and boss arenas (logged 2026-12-13, fixed 2026-12-14)
+
+Both were hit by hand at 30 FPS on 2026-12-13 with `REPLAY_RESET_BEFORE_RECORD` (Home →
+`startRecordAfterReset` in `tools/replay.lua`). The main game's `UE4SS.log` covers both, from 18:31:07 to 18:31:54.
+The video is `build\video\scorch_30fps_hand.mp4` (trimmed copy `.trim.mp4`, contact sheet `.sheet.jpg`) in the
+main checkout.
+
+**1. LS319 Evening Lake hub: Spyro dropped into a black void, "never settled on the start spot".**
+- The reset streamed out `LS319_Enemy` and `LS319_design` (level offset 300000,-300000) and streamed them back in.
+- It took **12.1 s** instead of the usual ~1 s.
+- While it ran, the game loaded Scorch's Pit:
+  - the hooks on Sheila (`BP_Sheila_SP3NPC_Buzz`) and Buzz (`BP_CBS3002_Buzz2`, `_LS326`) registered at 18:31:19.5;
+  - the probe's `camlevel` went LS319 → LS326 at 18:31:19.7.
+- Spyro was meanwhile in the air, held in `Flying` mode for 1.2 s, then falling (`seg 3`: 7.4 s in the air, 3312 units
+  sideways).
+- The settle phase teleported him to the LS319 spot, but there was no floor there. After `SETTLE_MAX` it ended the reset
+  with "aborted: never settled on the start spot", at 18:31:25.9.
+- The contact sheet at 33.5 s shows Spyro falling against black. At 46.9 s he is in Scorch's Pit with Bentley's
+  intro text box.
+- Likely cause, not checked: the hub's `LS319_design` holds the actors that keep the hub's own streaming in step (level
+  streaming volumes, the transport/portal logic). With it streamed out, the game began loading the boss level and
+  dropped the hub's art under Spyro.
+- To check next:
+  - which of the hub's streaming volumes and portal actors live in `design` (`AssetDump` on `LS319_design.umap`);
+  - whether the art sublevels (`LS319_Art01`–`03`, `ART_MASTER`) were still loaded after the reload
+    (`levels`/`dumpstate`).
+- Spyro 1 and 2 hubs have never shown this. Their reloads take about 1 s.
+
+**2. LS326 Scorch's Pit, in the middle of the boss fight: the reset broke the scripted fight.**
+- The reload itself worked: `LS326_Enemy` and `LS326_design` (offset 0,300000) took 1.0 s, settled, "done". Recording
+  started at 18:31:44.7.
+- It reset the arena to its level-start state, which is not the state the fight was in. The sheet shows Scorch and
+  Bentley in the arena at 60.3 s and an empty arena at 73.7 s.
+- The take `LS326_20261213_183144` (10.0 s, 302 frames) is useless.
+- Neither the PlayerReady pass nor the chest pass found anything: 0 selectors, 0 dialogue actors, 0 chests. So nothing
+  restarted the boss's scripted sequence. Its start is driven by the level entry (intro IGC, then the fight's mission
+  actor), and a sublevel reload never replays that entry.
+- A boss arena probably cannot be reset by reloading its sublevels. Options:
+  - for boss levels, start the take from the level entry (travel to the level, record from the end of the intro);
+  - or record without the reset there (a `REPLAY_RESET_BEFORE_RECORD` exception list, or a key that records without it).
+  Either way, a replay of such a take has to start the same way.
+- The full list of boss levels comes from `levels.lua`. Gulp and Buzz takes exist already (`npc-stalls.md`,
+  `buzz-charge-run.md`), so check how those were recorded.
+
+**Fixed 2026-12-14 (`lib/levelreset.lua`; tests `lua tools\tests\levelreset_test.lua` and, in game,
+`tools/tests/game/s3_reset_fix.ps1`).**
+
+What the 2026-12-14 fact-finding showed:
+- **LS319:** from the same spot, in a copy whose airship was not active, the reset worked: the sublevels
+  were back in 1.7 s and it recorded a 27.5 s take (`s3_reset_streams.ps1`). No art sublevel unloaded, and
+  no other level loaded.
+- **The hub's two airship controllers** (`BP_AirshipController_C`, trigger sphere radius 100) are in
+  `LS319_Transport`. `BP_AirshipController1` is at (-1813, 731, 242), 190 units from the spot Home was
+  pressed on. `BP_AirshipController2_178` (`Destination` LS326, with the Scorch intro movie) is at
+  (-1114, 805, 203).
+- **The cause in the hand run, most likely:** the clip shows Spyro beside the airship's sparkle, and the game
+  travelled to LS326 during the reload. So the reset set off the airship trip. This was not reproduced:
+  that copy's airship took nobody anywhere.
+- **LS326:** travelling into the arena Spyro already stands in re-enters it in full: the intro cutscene,
+  Bentley's five text boxes, then Zoe and the stand-in `BP_CPS1999_Playable_C` back
+  (`s3_boss_reentry.ps1`).
+
+What changed:
+- **Boss arenas** (`levelreset.BOSS_ARENAS`: the 13 boss levels above, without the LS338 throne room) are
+  reset by travel into the same level and `lib/settle.lua`. The settle is the check behind the `settle`
+  command, moved into a module. It skips the intro and the text boxes the way a player does.
+  - This applies to Home, PgUp and replays alike.
+  - After such a re-entry, the player-ready call, the chest respawn and actorstart's removal of characters
+    "absent at the take's start" are all skipped: the level ran its own start.
+  - The removal is skipped because the first proof run's replay matched characters by instance name.
+    `BP_CPS1999_Playable_C_3` did not match, so it was removed, and Spyro's pawn went with it.
+- **A sublevel reload that ends in another level** aborts the run at once with "the game left X for Y
+  during the reset", instead of "never settled on the start spot".
+- **Home is refused while Spyro overlaps a portal or airship trigger** (`levelreset.transportOverlap`: one
+  `FindAllOf` per transport class, on the key press only).
+
+Proof:
+- **LS326, `20261214_051140_561`:**
+  - Home 15 s into the fight re-entered the arena in 16.4 s (10 skip presses). Scorch, Bentley, Zoe and the
+    stand-in were back, and it recorded `LS326_20261214_060618` (8.5 s).
+  - Its 30 FPS replay re-entered the same way (17.5 s), put 3 of 4 characters where the recording started
+    them, and completed at 30.0 FPS.
+- **LS319, `20261214_051140_662`:**
+  - On `BP_AirshipController1`, `transportOverlap` named `LS319_BalloonPoint`, and Home logged "Spyro is
+    inside LS319_BalloonPoint's trigger ... Not recording" with no reset started.
+  - At the 2026-12-13 spot nothing overlaps, and the reset runs as usual.
+
+Still open: a boss take's fight starts about 16–18 s after the re-entry. The settle's skip presses are 1 s
+apart, so the fight's script may not stand at exactly the same point in every run. Compare the actor
+traces of a longer take before trusting a boss replay to the frame.

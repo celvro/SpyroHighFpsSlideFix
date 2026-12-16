@@ -1,8 +1,5 @@
-# Measurements for tools/Test-Regressions.ps1, on the files a level replay writes in the probe folder:
-#   replay_<take>_ref.csv / _run<cap>_<stamp>.csv                  Spyro, one row per frame
-#   replay_<take>_ref_actors.csv / _run<cap>_<stamp>_actors.csv    every other character (lib/actortrace.lua)
-# Dot-source after Config.ps1. Every check returns @{ value; limit; pass; note } (pass $null = could not
-# measure, which the suite reports as ERROR, never as a pass).
+# Usage: dot-source after Config.ps1. Measures the files a level replay writes, for tools/Test-Regressions.ps1.
+# A check returns @{ value; limit; pass; note }; pass $null = could not measure: reported as ERROR, never a pass.
 
 $script:inv = [Globalization.CultureInfo]::InvariantCulture
 
@@ -11,7 +8,7 @@ function Open-Shared([string] $path) {
     New-Object IO.StreamReader($fs)
 }
 
-# Spyro's trace: parallel lists, positions level-relative (as the probe writes them).
+# Positions are level-relative, as the probe writes them.
 function Import-SpyroTrace([string] $path) {
     $tr = @{ path = $path; t = [Collections.Generic.List[double]]::new(); x = [Collections.Generic.List[double]]::new()
              y = [Collections.Generic.List[double]]::new(); z = [Collections.Generic.List[double]]::new()
@@ -67,7 +64,6 @@ function Import-ActorTrace([string] $path) {
     $actors
 }
 
-# Index of the last sample at or before t (binary search), -1 before the first.
 function Find-TimeIndex($list, [double] $t) {
     $lo = 0; $hi = $list.Count - 1
     if ($hi -lt 0 -or $t -lt $list[0]) { return -1 }
@@ -75,7 +71,6 @@ function Find-TimeIndex($list, [double] $t) {
     $lo
 }
 
-# Position at time t, interpolated between samples; $null outside the trace.
 function Get-PositionAt($tr, [double] $t) {
     $i = Find-TimeIndex $tr.t $t
     if ($i -lt 0) { return $null }
@@ -89,7 +84,6 @@ function Get-PositionAt($tr, [double] $t) {
 }
 function Get-Distance($a, $b) { [Math]::Sqrt(($a[0] - $b[0]) * ($a[0] - $b[0]) + ($a[1] - $b[1]) * ($a[1] - $b[1]) + ($a[2] - $b[2]) * ($a[2] - $b[2])) }
 
-# The largest distance between two traces over [from, to], sampled at the reference's frames.
 function Get-MaxGap($ref, $run, [double] $from, [double] $to) {
     $max = 0.0; $at = $null; $n = 0
     for ($i = 0; $i -lt $ref.t.Count; $i++) {
@@ -107,9 +101,6 @@ function Get-MaxGap($ref, $run, [double] $from, [double] $to) {
 
 function Get-TraceEnd($tr) { if ($tr.t.Count) { $tr.t[$tr.t.Count - 1] } else { 0 } }
 
-# Jumps: a grounded frame (Walking, 1) followed by Falling (3) going up. Rise = highest z of the airborne
-# stretch minus z of the last grounded frame (the probe's own convention since 2026-09-13), duration =
-# time from that frame to the next grounded one.
 function Get-Jumps($tr) {
     $jumps = @()
     $n = $tr.t.Count
@@ -123,9 +114,24 @@ function Get-Jumps($tr) {
     $jumps
 }
 
-# Moves from a standstill (Compare-ReplayActors.ps1's definition): horizontal speed rising through 1 after
-# at least 0.1 s below it; the move ends at its first change of movement mode or after 2 s; t90 = time to
-# 90% of its top speed. Twitches (top under 20) are skipped.
+function Get-Stops($tr, [double] $minTop) {
+    $stops = @()
+    for ($i = 1; $i -lt $tr.t.Count; $i++) {
+        if ($tr.speed[$i] -ne 0 -or $tr.speed[$i - 1] -le 0 -or $tr.mode[$i] -ne 1) { continue }
+        $k = $i - 1; $peak = 0.0
+        while ($k -ge 0 -and $tr.speed[$k] -gt 0) { if ($tr.speed[$k] -gt $peak) { $peak = $tr.speed[$k] }; $k-- }
+        if ($peak -lt $minTop) { continue }
+        $top = $i - 1
+        while ($top -gt $k + 1 -and $tr.speed[$top] -lt 0.995 * $peak) { $top-- }
+        $grounded = $true
+        for ($j = $top; $j -le $i; $j++) { if ($tr.mode[$j] -ne 1) { $grounded = $false; break } }
+        if (-not $grounded) { continue }
+        $dx = $tr.x[$i] - $tr.x[$top]; $dy = $tr.y[$i] - $tr.y[$top]
+        $stops += [pscustomobject]@{ t = $tr.t[$top]; top = $peak; distance = [Math]::Sqrt($dx * $dx + $dy * $dy); time = $tr.t[$i] - $tr.t[$top] }
+    }
+    $stops
+}
+
 function Get-Starts($a) {
     $starts = @()
     $n = $a.t.Count; $stillSince = $null
@@ -160,25 +166,22 @@ function Get-Prop($o, [string] $name, $default = $null) {
     $default
 }
 
-# One check of a manifest entry. $ctx: @{ ref; run; refActors; runActors; recording } with the 30 FPS run
-# of this suite as ref (Spyro), the run at the other cap as run, and the actors loaded on demand.
+# $ctx: @{ ref; run; refActors; runActors; recording }, ref being this suite's 30 FPS run.
 function Invoke-Check($check, $ctx) {
     switch ($check.kind) {
-        # Spyro's distance from the 30 FPS run at one moment.
         'spyroGap' {
             $a = Get-PositionAt $ctx.ref ([double]$check.at); $b = Get-PositionAt $ctx.run ([double]$check.at)
             if (-not $a -or -not $b) { return New-CheckResult $null $check.max $null "a run ended before $($check.at) s" }
             $d = Get-Distance $a $b
             return New-CheckResult (Format-Num $d '0.0') "<= $($check.max)" ($d -le $check.max) "at $($check.at) s"
         }
-        # The largest distance from the 30 FPS run over a window.
         'spyroMaxGap' {
             $to = [double](Get-Prop $check 'to' (Get-TraceEnd $ctx.ref))
             $g = Get-MaxGap $ctx.ref $ctx.run ([double](Get-Prop $check 'from' 0)) $to
             if (-not $g) { return New-CheckResult $null $check.max $null 'no overlap' }
             return New-CheckResult (Format-Num $g.gap '0.0') "<= $($check.max)" ($g.gap -le $check.max) "max at $(Format-Num $g.at) s"
         }
-        # Spyro's slowest speed over a window (only charging frames with charging=true): a stall.
+        # Only charging frames with charging=true.
         'spyroMinSpeed' {
             $tr = $ctx.run; $min = $null; $at = $null
             $onlyCharging = [bool](Get-Prop $check 'charging' $false)
@@ -190,7 +193,16 @@ function Invoke-Check($check, $ctx) {
             if ($null -eq $min) { return New-CheckResult $null $check.min $null "no frames in $($check.from)-$($check.to) s" }
             return New-CheckResult (Format-Num $min '0') ">= $($check.min)" ($min -ge $check.min) "min at $(Format-Num $at) s"
         }
-        # Jump rises against the 30 FPS run's, in order (path-independent: the height of each jump).
+        # Stops up to 'until', paired in order: how far each slides, whatever the path.
+        'spyroStops' {
+            $until = [double](Get-Prop $check 'until' 1e9); $minTop = [double](Get-Prop $check 'minTop' 150)
+            $rs = @(Get-Stops $ctx.ref $minTop | Where-Object { $_.t -le $until }); $us = @(Get-Stops $ctx.run $minTop | Where-Object { $_.t -le $until })
+            if ($rs.Count -eq 0) { return New-CheckResult $null $check.maxDiff $null 'no stop in the 30 FPS run' }
+            if ($us.Count -ne $rs.Count) { return New-CheckResult "$($us.Count) stops" "$($rs.Count) stops" $false 'stop count differs (the runs drifted?)' }
+            $worst = 0.0; $wi = 0
+            for ($i = 0; $i -lt $rs.Count; $i++) { $d = [Math]::Abs($us[$i].distance - $rs[$i].distance); if ($d -gt $worst) { $worst = $d; $wi = $i } }
+            return New-CheckResult (Format-Num $worst) "<= $($check.maxDiff)" ($worst -le $check.maxDiff) ("{0} stops; worst #{1}: {2} vs {3}" -f $rs.Count, ($wi + 1), (Format-Num $us[$wi].distance), (Format-Num $rs[$wi].distance))
+        }
         'spyroJumps' {
             $until = [double](Get-Prop $check 'until' 1e9)
             $rj = @(Get-Jumps $ctx.ref | Where-Object { $_.t -le $until }); $uj = @(Get-Jumps $ctx.run | Where-Object { $_.t -le $until })
@@ -200,10 +212,6 @@ function Invoke-Check($check, $ctx) {
             for ($i = 0; $i -lt $rj.Count; $i++) { $d = [Math]::Abs($uj[$i].rise - $rj[$i].rise); if ($d -gt $worst) { $worst = $d; $wi = $i } }
             return New-CheckResult (Format-Num $worst) "<= $($check.maxRiseDiff)" ($worst -le $check.maxRiseDiff) ("{0} jumps; worst #{1}: {2} vs {3}" -f $rj.Count, ($wi + 1), (Format-Num $uj[$wi].rise), (Format-Num $rj[$wi].rise))
         }
-        # Time to 90% of top speed from a standstill, for a class (or one actor): slow starts. Paired per
-        # character: each one's starts (before 'until') in order, the n-th at the other cap against the n-th
-        # at 30 when they begin within 0.5 s of each other. A character that moved in only one run (its AI
-        # reacted to something else) is left out. The value is the worst pair: how much slower it got going.
         'actorT90' {
             $until = [double](Get-Prop $check 'until' 1e9)
             $pairs = @()
@@ -223,12 +231,7 @@ function Invoke-Check($check, $ctx) {
             $w = $pairs | Sort-Object d -Descending | Select-Object -First 1
             return New-CheckResult (Format-Num $w.d '+0.000;-0.000') "<= +$($check.maxSlower)" ($w.d -le $check.maxSlower) ("{0} moves paired; worst {1} at {2} s: t90 {3} vs {4} at 30" -f $pairs.Count, $w.name, (Format-Num $w.t), (Format-Num $w.run '0.000'), (Format-Num $w.ref '0.000'))
         }
-       # How many moves from a standstill, by any character of a class (or name), reach 90% of their top
-        # speed within maxT90 s and start before 'until'. For characters whose AI picks at random who
-        # moves, so no pair lines up with 30 FPS: Seashell Shore's diving ducks start one duck, two or none
-        # from one run to the next, even at 30 FPS. Judged against the 30 FPS run of the same request: when
-        # it sent none off the take did not exercise the fix (ERROR); when it did, the run must start at
-        # least 'min'. Without the fix no walking duck ever got going at ~245 FPS (2026-12-13).
+        # Moves from rest reaching 90% of their top speed within maxT90, at least 'min' of them; ERROR when the 30 FPS run has none.
         'actorStarts' {
             $until = [double](Get-Prop $check 'until' 1e9)
             $maxT90 = [double](Get-Prop $check 'maxT90' 1e9)
@@ -251,7 +254,6 @@ function Invoke-Check($check, $ctx) {
             $note = if ($who.Count) { $who -join '; ' } else { "no $($check.class) got to speed from a standstill" }
             return New-CheckResult $who.Count ">= $min" ($who.Count -ge $min) ("{0} (30 FPS: {1})" -f $note, $refWho.Count)
         }
-        # Where a character is at a moment (default: the end of the shorter run), against the 30 FPS run.
         'actorPosition' {
             $find = {
                 param($actors)
@@ -269,9 +271,7 @@ function Invoke-Check($check, $ctx) {
             if ($travel -lt $minTravel) {
                 return New-CheckResult $null $check.max $null ("{0} moved only {1} units by {2} s at 30 FPS (needs {3}): the take does not exercise it" -f $rn, (Format-Num $travel '0'), (Format-Num $at '0.0'), $minTravel)
             }
-            # Not moving at all is not the stall (unfixed Tub still creeps ~16 units): nothing asked it to
-            # move, e.g. the replay's reset failed to restart the level's dialogue (2026-12-12: "game state
-            # 3 ... failed on Zoe_GlowFX_C_0", so Tub's intro never played and he was never sent off).
+            # Not moving at all is not the stall: the replay never set him off.
             if ([bool](Get-Prop $check 'runMustMove' $false)) {
                 $moved = 0.0
                 for ($i = 0; $i -lt $ua.t.Count; $i++) { $moved = [Math]::Max($moved, (Get-Distance @($ua.x[0], $ua.y[0], $ua.z[0]) @($ua.x[$i], $ua.y[$i], $ua.z[$i]))) }

@@ -1,6 +1,6 @@
-﻿# Static reference search in an exe with decrypted .text (see tools/Read-GameVtables.ps1 -OutExe):
-#  -WideString finds a UTF-16 string in .rdata and reports its RVA; all -TargetRvas (and those strings)
-#  get every rip-relative displacement in .text that points at them (VA = 0x140000000 + RVA).
+﻿# Usage: static reference search in an exe with decrypted .text (tools/Read-GameVtables.ps1 -OutExe).
+# -WideString finds a UTF-16 string in .rdata and reports its RVA; -TargetRvas (and those strings) list every
+# rip-relative displacement in .text that points at them (VA = 0x140000000 + RVA).
 # UE class names: IMPLEMENT_CLASS passes TEXT("AClassName") + 1, so the referenced RVA is the string's RVA - 2.
 param([string]$Exe, [string]$WideString, [long[]]$TargetRvas)
 Add-Type @"
@@ -30,7 +30,6 @@ public static class XRef {
 }
 "@
 $data = [IO.File]::ReadAllBytes($Exe)
-# section table
 $pe = [BitConverter]::ToInt32($data, 0x3C); $n = [BitConverter]::ToUInt16($data, $pe + 6); $opt = [BitConverter]::ToUInt16($data, $pe + 20)
 $secs = for ($i = 0; $i -lt $n; $i++) { $o = $pe + 24 + $opt + 40 * $i; [pscustomobject]@{ name = [Text.Encoding]::ASCII.GetString($data, $o, 8).TrimEnd([char]0); va = [BitConverter]::ToUInt32($data, $o + 12); raw = [BitConverter]::ToUInt32($data, $o + 20); size = [BitConverter]::ToUInt32($data, $o + 16) } }
 $text = $secs | ? name -eq '.text'

@@ -1,16 +1,5 @@
--- Chasing thieves (the Gnorc egg thieves and their S2/S3 counterparts: anything with a ChaseSpeedManager).
---
---   "thief" lines            once a second per chasing or moving thief: speed (from position) and velocity
---                            next to the MaxWalkSpeed the manager sets, % of time at it, observed acceleration
---                            vs MaxAcceleration, distance to Spyro vs the desired distance, chase time, enemy
---                            state and predicted laughs.
---   thieves_<stamp>.csv      one row per frame per active thief.
---
--- The manager's tick: DesiredDistance lerps 300 -> 120 over 40 s of ChaseTime, DesiredSpeed =
--- MapRangeClamped(DesiredDistance - distance to Spyro, -50..50 -> 290..700), MaxWalkSpeed =
--- Lerp(MaxWalkSpeed, DesiredSpeed, dt * 0.7). It laughs (sound only, 3 s cooldown) when Spyro's
--- horizontal speed dropped by more than 150 since its last tick, which is per frame, so "laughs" counts
--- those drops. Sampled before the world tick, like the dragons.
+-- Chasing thieves: anything with a ChaseSpeedManager; docs/findings/thief-chase.md. "thief" lines and thieves_<stamp>.csv: docs/probe.md.
+-- "laughs" counts per-frame drops of Spyro's speed by more than 150, the manager's own test.
 local log = require("lib.log")
 local paths = require("lib.paths")
 local state = require("lib.state")
@@ -23,7 +12,6 @@ local THIEF_MOVING_SPEED = 1      -- thieves slower than this that aren't chasin
 local THIEF_LAUGH_DROP = 150      -- ChaseSpeedManager laughs when Spyro's horizontal speed drops more than this in one tick
 local THIEF_LAUGH_COOLDOWN = 3    -- seconds (the laugh's Delay)
 
--- Chasing thieves get their MaxWalkSpeed from this component.
 local thieves = { CLASSES = { ChaseSpeedManager_C = true, ChaseSpeedManager_S3_C = true } }
 
 local managers = {}  -- ChaseSpeedManager components
@@ -51,7 +39,6 @@ local function logThief(name, s)
         name, tostring(state.fpsCap or "?"), s.frames / s.dtSum, t, s.chasingTime, s.chaseTime, topState,
         avg("speedSum"), avg("velSpeedSum"), s.speedMax, avg("maxWalkSum"), s.maxWalkMin, s.maxWalkMax,
         100 * s.atMaxTime / t, avg("desiredSpeedSum"),
-        -- Speed gained per second on grounded frames that sped up below MaxWalkSpeed (compare with maxAccel).
         s.accelTime > 0 and string.format("%.1f", s.accelGain / s.accelTime) or "n/a",
         s.maxAccel, avg("distSum"), avg("desiredDistSum"), avg("spyroSpeedSum"), s.laughs)
 end
@@ -149,12 +136,10 @@ function thieves.update(r, prev)
     end
 end
 
--- A ChaseSpeedManager class was created: its level is loading, so look for the managers for a while.
 function thieves.classLoaded()
     lookup.lookups, lookup.nextLookup, classSeen = util.NEW_OBJECT_LOOKUPS, 0, true
 end
 
--- A new pawn (level load, respawn) may come with new thieves; look again if their class has loaded.
 function thieves.pawnChanged()
     if classSeen then lookup.lookups, lookup.nextLookup = util.NEW_OBJECT_LOOKUPS, 0 end
 end

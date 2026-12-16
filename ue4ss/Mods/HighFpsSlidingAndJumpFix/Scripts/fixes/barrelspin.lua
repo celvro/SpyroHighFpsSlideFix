@@ -1,25 +1,5 @@
--- Bamboo Terrace rolling boulders and barrels (Spyro 3, LS314: Bentley's section)
---
--- BP_LS314_DestructibleBarrel_C's ReceiveTick spins a rolling barrel by adding its RotationAxis (10 deg
--- of yaw by default) to the capsule's local rotation once per tick:
---   ExecuteUbergraph_BP_LS314_DestructibleBarrel(629): if Rolling then
---       Capsule.K2_AddLocalRotation(RotationAxis)
--- a fixed step per frame with no DeltaSeconds in it. BP_LS314_PandaRock_C (the panda boulders) is a
--- subclass and does not override ReceiveTick, so it spins the same way. Its own parent, the Spyro 1
--- Dockworkers' BP_Barrel_Base, scales its spin by DeltaSeconds; only this level's subclass replaced
--- that with the per-tick step.
---
--- Measured 2026-11-19 on PandaRock1 with Spyro beside it (a far actor ticks every 0.1 s instead, which
--- hides it): 30 FPS 300 deg/s (10.0 deg a frame), ~318 FPS 3184 deg/s (10.0 deg a frame).
---
--- The hook runs after the body (a Blueprint hook in this UE4SS build runs only as pre, after the body),
--- so it adds RotationAxis * (dt * 30 - 1) more: the tick's total becomes RotationAxis * dt * 30, the 30
--- FPS rate. RotationAxis is a single-axis rotator on every instance, so scaling it is exact. Ticks of
--- 1/30 s or longer, which includes the 0.1 s ticks of far actors, are left alone.
---
--- Not changed: the facing turn toward the next path point (Rotate: RLerp 0.5 per tick) is also per
--- frame, but the path itself is walked with DeltaSeconds * 300, so only the barrel's visual heading
--- settles faster.
+-- Bamboo Terrace's barrels and boulders spin RotationAxis per tick: turned into 30 of them a second
+-- (docs/findings/bamboo-barrels.md).
 
 local config = require("config")
 local engine = require("lib.engine")

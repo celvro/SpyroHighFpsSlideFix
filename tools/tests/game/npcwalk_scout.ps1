@@ -1,7 +1,4 @@
-# Game-test script (npcwalk generalization): lists where the low-acceleration walkers stand in each level,
-# so a take can be scripted next to them. Arguments, one game per request: LS###:filter[,filter...] groups,
-# as separate arguments or all in one comma list (the coordinator hands a bash-quoted list over as one
-# string): LS302:Spearmen,Coward,LS305:DivingDuck
+# Where characters stand in each level, to script takes next to them. One string is fine: LS302:Spearmen,Coward,LS305:DivingDuck
 param([Parameter(ValueFromRemainingArguments)] [string[]] $Pairs)
 $probe = "$PSScriptRoot\..\..\Invoke-Probe.ps1"
 $groups = [ordered]@{}

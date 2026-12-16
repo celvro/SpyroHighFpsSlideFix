@@ -1,13 +1,5 @@
-# In-game check for the faster restart loop (docs/gametest.md, "Where a test's time goes"; roadmap item 12).
-# Queue with tools\Request-GameTest.ps1 -Level LS102. Prints, from this launch's UE4SS.log, how long the probe's
-# resume took per step, then:
-#   1. `settle` right away (the coordinator already settled the level, so this is its floor), then a travel
-#      to -Other and back, each followed by `settle`, timed: the event-driven settle against the coordinator's
-#      old three-state-answers-4-s-apart check (at least 12 s by construction).
-#   2. The take played in full twice at 30 FPS (the replay's own noise), then trimmed (from= to=) twice, each
-#      trimmed run compared with the first full run over the trimmed window (tools\Compare-ReplayTraces.ps1).
-# Exit 0 when the trimmed runs stay within -Tolerance units of the full run (or of the full-vs-full noise
-# plus -Tolerance, whichever is larger).
+# In-game check of the restart loop (docs/restart-loop.md). Queue: -Level LS102. Times the resume's steps, `settle` and travels, then
+# compares trimmed replays (from= to=) with a full one. Exit 0 when they stay within -Tolerance units of it (or of full-vs-full noise).
 param(
     [string] $Take = 'LS102_20261116_230304',
     [double] $From = 8,

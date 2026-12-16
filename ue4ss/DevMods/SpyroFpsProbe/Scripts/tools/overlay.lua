@@ -1,12 +1,5 @@
--- A UMG text overlay for the replay tool (tools/replay.lua). The game is a Shipping build, where
--- KismetSystemLibrary:PrintString and the on-screen debug text are compiled out, so the only way to
--- draw in the viewport is a real widget. This builds one UserWidget by hand -- a CanvasPanel root with
--- one TextBlock -- and adds it to the viewport, then overlay.set() changes its text and overlay.hide()
--- collapses it.
---
--- Every construction step is logged (overlay: ...) and guarded, because a hand-built widget has several
--- ways to render nothing (no font, no WidgetTree root, a UserWidget that AddToViewport ignores), and
--- the screenshots are the only way to tell which. If the build fails it is not retried.
+-- A UMG text overlay for tools/replay.lua: a Shipping build compiles PrintString out, so this builds a real widget.
+-- A failed build is logged step by step and not retried.
 local log = require("lib.log")
 
 local overlay = {}
@@ -51,9 +44,7 @@ local function build(pc)
         tree.RootWidget = canvas
         textBlock = StaticConstructObject(TextBlock, tree)
 
-        -- A dark, auto-sizing Border behind the text (it is unreadable over the bright sky otherwise).
-        -- Border is a UPanelWidget, so AddChild gives it the text as its content. If any of this is not
-        -- available in this build, fall back to the text straight on the canvas, which is known to draw.
+        -- A dark Border behind the text; without it the text goes straight on the canvas.
         local placed = false
         pcall(function()
             local border = StaticConstructObject(findClass("/Script/UMG.Border"), tree)
@@ -72,7 +63,7 @@ local function build(pc)
             pcall(function() slot:SetPosition({ X = 48.0, Y = 140.0 }) end)
         end
 
-        -- A hand-built TextBlock has no font set, so give it the engine's Roboto or it draws nothing.
+        -- A hand-built TextBlock has no font set and draws nothing without one.
         pcall(function()
             local font = StaticFindObject("/Engine/EngineFonts/Roboto.Roboto")
             if font and font:IsValid() then

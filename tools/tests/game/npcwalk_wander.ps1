@@ -1,11 +1,4 @@
-# Game-test script (npcwalk generalization, exclusive): how far characters that wander on their own walk
-# while Spyro stands still, at each cap in turn. For classes whose AI picks at random who moves (Seashell
-# Shore's diving ducks), where a replay starts one, two or none: over many seconds the distance evens out.
-# Spyro stands -Distance from the nearest one (far actors tick only every 0.1 s). Positions come from the
-# probe's `characters` list every second; each character's path is summed (moves under 1 unit
-# between samples are left out: a standing character's position jitters).
-#
-# Arguments, one string is fine: <LS###>,<class text>,<seconds per cap>,<cap>[,<cap>...]
+# How far random wanderers walk per cap while Spyro stands still. One string is fine: <LS###>,<class text>,<seconds>,<cap>[,<cap>...]
 #   Request-GameTest.ps1 -Script tools\tests\game\npcwalk_wander.ps1 -Exclusive -Arguments 'LS305,DivingDuck_C,20,30,320,30,320'
 param([Parameter(ValueFromRemainingArguments)] [string[]] $Rest)
 $ErrorActionPreference = 'Stop'

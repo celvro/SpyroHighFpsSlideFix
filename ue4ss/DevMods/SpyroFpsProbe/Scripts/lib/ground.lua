@@ -1,6 +1,3 @@
--- Is there ground at a spot? A downward line trace, shared by tools/scan.lua (placing a tour stop where
--- the character won't be dropped into the void) and the world tour (tools/worldtour/drive.lua,
--- stopping a walk before it goes over an edge into the water).
 local UEHelpers = require("UEHelpers")
 local log = require("lib.log")
 
@@ -8,9 +5,7 @@ local ground = {}
 
 local failed = false
 
--- The Z of the ground at (x, y), looking from `up` above z down to `down` below it. Returns nil for thin
--- air. When the trace itself isn't available, it returns `z` (so callers carry on unchecked) and says so
--- once.
+-- Ground Z under (x, y), from `up` above z to `down` below; nil for thin air, `z` itself when traces are unavailable.
 function ground.zAt(worldContext, x, y, z, up, down)
     local hit = {}
     local ok, blocked = pcall(function()

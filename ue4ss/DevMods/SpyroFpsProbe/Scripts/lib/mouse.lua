@@ -8,7 +8,6 @@ local HOOK_RETRY_FRAMES = 60
 local mouse = { raw = 0 / 0 } -- raw: the last InputAxis_RightStick_X argument
 local registered, failed, retryIn = false, false, 0
 
--- The input Blueprint loads after the mods, so keep looking for it.
 function mouse.register()
     if registered or failed then return end
     if retryIn > 0 then

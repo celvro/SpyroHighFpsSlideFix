@@ -18,8 +18,6 @@ param(
 )
 begin {
     if (-not (Test-Path $Map)) { throw "No linker map at $Map (build UE4SS with /MAP)." }
-    # Every map entry is "<section>:<offset> <name> <address> ...", and the RVA is the address minus
-    # the image's preferred load address. Entries below it are imports and absolutes: skip them.
     $base = 0x180000000
     $syms = New-Object System.Collections.Generic.List[object]
     foreach ($l in [System.IO.File]::ReadLines($Map)) {

@@ -1,10 +1,7 @@
--- Cached engine handles, plus the frame counters the hooks need (they run outside the tick, so they
--- can't be passed the tick's values).
+-- Cached engine handles, and the frame counters for hooks, which run outside the tick.
 local UEHelpers = require("UEHelpers")
 
--- UEHelpers.GetPlayerController() runs FindAllOf("PlayerController") on every call, which is too
--- expensive to do every frame, so keep the controller until it becomes invalid (level change)
--- and only search again every CONTROLLER_RETRY_FRAMES frames while there is none.
+-- UEHelpers.GetPlayerController searches every object.
 local CONTROLLER_RETRY_FRAMES = 30
 
 local engine = {
@@ -32,10 +29,6 @@ function engine.getPlayerController()
     return cachedController
 end
 
--- The CharacterMovement of the pawn asked about last. A pawn keeps the same component for its
--- lifetime, and the property read costs ~235 B of Lua garbage a frame, so it is kept until either
--- the component goes invalid or a different pawn is asked about (a level change, or Spyro 3
--- switching to Sheila or Sgt. Byrd).
 local cachedMovementPawn, cachedMovement = nil, nil
 
 function engine.characterMovement(pawn)

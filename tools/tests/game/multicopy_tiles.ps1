@@ -1,8 +1,7 @@
 <#
 .SYNOPSIS
-    Game-test script: refreshes game copies a and b, starts both next to the coordinator's game, and saves a
-    screenshot of the whole desktop plus every game window's position (build\multicopy\tiles_<time>.png),
-    so the tiling can be checked. Closes the copies afterwards.
+    Game-test script: starts copies a and b next to the coordinator's game and saves a desktop screenshot and every
+    window's position (build\multicopy\tiles_<time>.png), to check the tiling.
 #>
 param([string[]] $Copies = @('a', 'b'), [int] $Settle = 20)
 $ErrorActionPreference = 'Stop'
