@@ -300,7 +300,15 @@ frame can stall it:
   (6.1-6.5). Without the braking part the general rule missed him entirely: the offline model's push
   (`npcwalk_test.lua`, "braking") goes 116.8 units in 2 s, as unfixed. Details in
   `s3-reports-2026-11.md`, "Lost Fleet skateboard and Hunter".
-- **Cost** (`PROFILE` and `GC_PROFILE`, `tools\tests\game\npcwalk_cost.ps1`, Zephyr uncapped, 2026-12-13).
+- **Giving up** (2026-12-16): portions stop after 1 s without one that moved the walker, and it is tried again when its
+  AI stops asking or turns more than 30 deg. Zephyr's cowleks (`MaxStepHeight` 0, 20 deg floor limit) push against edges
+  they cannot cross at 30 FPS either, and spent up to 3 s at a time being stepped. Everything the portions really freed
+  (Tub, the imps, the duck) cleared within 0.61 s.
+- **Cost after merging main** (2026-12-16, uncapped Zephyr, same take; the whole fix mod, 10 s averages): class list
+  0.217-0.230 ms a frame standing and 0.208-0.261 replaying; the rule 0.250-0.265 standing and 0.336-0.387 replaying
+  (0.284-0.430 before giving up after 1 s). NPC walk 0.5 KB a frame against 1.9-4.9. The replayed take reached
+  258.6 FPS on the class list and 245.1 on the rule (one run each). The rest of the replay cost is the cowleks.
+- **Cost** before that (`PROFILE` and `GC_PROFILE`, `tools\tests\game\npcwalk_cost.ps1`, Zephyr uncapped, 2026-12-13).
   The whole fix mod with the class list: 0.17-0.20 ms a frame, NPC walk 0.24-0.50 KB a frame. The general
   rule before braking: 0.22-0.25 ms, 1.2-1.4 KB. With braking (request `20261213_084057_445`), standing
   0.231-0.234 ms and replaying `LS213_20261119_151147` 0.229-0.313 ms (frames 3.2-4.6 ms), NPC walk
@@ -327,6 +335,42 @@ Swimming); at 320, 564 (509 covered, 52 Flying, 1 Swimming, 2 owned by another f
 | `tub` | `CNS2140_SergeantTub_C` (2048) | at the cannon's foot | 3.7 and 16.2 units off (PASS, limit 30) | never leaves the cannon |
 | `diving-duck` | `BP_CFS3339_DivingDuck_C` (100) | take `LS305_20261213_194518` (random choices fed): Duck_02 off at 8.7 / 13.9 / 22.4 s, t90 0.60-0.87 | off at 8.54 / 13.62 / 21.98 s, t90 0.64 / 0.63 / 0.97 (PASS) | never gets going (FAIL) |
 | (`hunter_brake.ps1`) | `BP_CNS3707_HunterSkater_C` (650), braking | at rest in 4.7 units | at rest in 6.3 | 20.0 units at 0.5 s, still moving |
+
+**After merging main** (2026-12-16, main game, exclusive): no replay frame over 50 ms in the runs on the final code.
+
+| entry | runs on the rule | framerate at cap 320 |
+|---|---|---|
+| `rams` | 4 PASS (t90 0.325-0.329 s against 0.333), 1 harness ERROR (a 400 ms frame in its 30 FPS run, as another session committed) | 281-288 |
+| `tub` | 5 PASS (3.0-5.2 units off, limit 30) | 227-231 |
+| `diving-duck` | 2 PASS (2 starts, 3 at 30 FPS; one needed the suite's own repeat) | 190-193 |
+| `diving-duck`, class list | FAIL, as it should (0 starts) | 202 |
+
+**Harm check** (2026-12-16, `npcwalk_harm.ps1` and `npcwalk_speeds.lua`): eight takes with many characters (LS101, LS102,
+LS213, LS224, LS302, LS303, LS304, LS306) replayed at 30 and 320 on the rule and on main's class list. At 30 FPS both
+walk alike. At 320 (210-316 FPS) no class the list never touched walks faster than on the list: top speeds (p99) are
+within a few units/s of 30 FPS on both, e.g. ducklings 25.5 / 29.6 / 28.4 (30 FPS / rule / list), slugs 50.4 / 53.1 / 54.0,
+imps 299.8 / 303.1 / 300.5, boobies 85.4 / 89.1 / 89.0, warthogs 350.4 / 352.4 / 353.4. Cowleks Spyro does not hit
+walk as far and stand as long as at 30 FPS (c01 642 units against 659). Two differences were looked into and are not the
+rule's: a caterpillar that comes loose at 14.1 s also did in a 30 FPS run from 2026-11-19, and the warthogs' chase has
+two courses that both show at 30 FPS on either version.
+
+**Spyro's deaths in 30 FPS replays are not the rule's** (2026-12-16). The harm check had him die on the rule in LS303 and
+LS304 and not on the class list, one run each. Six more 30 FPS replays of each take per version, to 45 s, alternating,
+with only `npcwalk.lua` different (the rule's copy logging every stretch it steers or steps):
+
+| take | rule | class list | how |
+|---|---|---|---|
+| `LS303_20261214_214635` | 0 of 6 | 1 of 6 (37.6 s) | falls past the same edge as in the harm run, at no health, with no damage animation |
+| `LS304_20261214_215539` | 5 of 6 (39.3-41.5 s) | 5 of 6 (39.3-41.5 s) | off the recorded course he falls into the lava twice or takes hits first, and drowns |
+
+Both versions leave the recording alike: LS304 by 25 units at 1.50 s in all 12 runs; LS303 at 10.4-11.2 s, or 9.6 s in
+one run of each version. The rule logged no steering and no portions in any of its 12 replays, and 4 portion stretches
+and 51 steered ones outside them, at higher framerates.
+
+**Cowlek 03 standing still is not the rule's** (2026-12-16): in some 320 replays of `LS213_20261119_151043` it skips its
+last walks (203 units walked against 363 at 30 FPS). Ten replays each, alternating: 6 of 10 on the class list, 3 of 10
+on the rule. In all 20 it happens exactly when the replay takes its other course (2 knockbacks instead of 4-6), mostly
+in runs over 230 FPS. Why the replay has two courses there is not known.
 
 The diving ducks are a new class for this fix (Seashell Shore). Their AI (a wander) picks at random which
 duck walks off, so the hand take recorded as Sheila (`LS305_20261120_010846`) started Duck_03 and/or Duck_06

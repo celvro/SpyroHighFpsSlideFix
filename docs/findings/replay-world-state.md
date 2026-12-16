@@ -82,6 +82,9 @@ The recording knocks cowleks back 5 times (c04 3, c05 2).
 | 30 FPS #2 | on | unhit about the same; c04 565 | | 1 | lit |
 | uncapped | on | unhit 8–16, c07 27; hit c04 188, c05 226 | | 5 (c04 3, c05 2) | granted |
 
+- **After merging main, with the general NPC rule** (2026-12-16, feed on): two 30 FPS runs, unhit 9-16 (c07 28-30), 6 and 5
+  knockbacks; ten runs at 218-236 FPS, the unhit ones walk as far as at 30 FPS, except c03 in the runs that take another
+  course (`npc-stalls.md`, "Cowlek 03").
 - **Unhit wanderers now repeat** to about 10–15 units (before: 137–575, parting within 2 s), at 30 FPS
   and uncapped. Their gaps still grow slowly after 2–3 s (the request is fed, not the position, so frame
   pacing noise accumulates); that is the replay's noise, not a wander choice.
