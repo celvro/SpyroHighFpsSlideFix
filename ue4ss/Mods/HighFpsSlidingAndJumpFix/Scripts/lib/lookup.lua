@@ -1,5 +1,6 @@
 -- Finds and hooks Blueprints and assets that load with a level. A search that finds nothing hitches (~10 ms), so none polls.
 local log = require("lib.log")
+local profiler = require("profiler")
 
 local lookup = {}
 
@@ -25,7 +26,8 @@ end
 function lookup.registerBlueprintHook(state, path, pre, post, name)
     if state.registered or state.failed then return end
     if not lookup.find(state, path) then return end
-    local ok, err = pcall(RegisterHook, path, pre, post)
+    local timed = profiler.wrapHook(name, pre)
+    local ok, err = pcall(RegisterHook, path, timed, post == pre and timed or post)
     if ok then
         state.registered = true
         log("%s hook registered", name)
