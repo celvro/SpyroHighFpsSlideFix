@@ -9,3 +9,12 @@ Reported for 1.2.0: periodic hitches at high FPS, very visible even when idle an
 - Verification log: no errors; druid notify patched at 12:48:31, 12:48:46 and 12:49:09 (the montage is recreated on each druid level load, and each load was caught); mouse and dust hooks registered 12:48:32; dragon hook registered 12:50:07 in Fireworks Factory. Druids and dragons worked, including Alpine Ridge after its slow load.
 - Rule: never poll `StaticFindObject` for something that may not exist.
 
+## Level hooks are registered once
+
+**UE4SS keeps a Blueprint hook under the function's path, not its function object.** Its `ProcessInternal` callback matches every Blueprint call by name and outers. So a hook outlives a level load although the level's function object is replaced, and each further `RegisterHook` on the path adds another callback. UE4SS never drops the old one.
+
+Until 2026-12-14 `lookup.hookLevelFunction`, `fixes/balloon.lua` and `fixes/dragon.lua` registered again on every load. After N loads the callback ran N times per call. The result was unchanged, because each callback acts once per frame and actor, but the cost grew with every visit.
+
+Now `lookup.registerOnce` keeps the (path, callback) pairs registered this session. A load still changes the function's address, and the fixes still reset their per-level state on it, but `RegisterHook` runs only the first time it succeeds. The log says `hook registered` once and `hook kept` for each later load. `UnregisterHook` is not used.
+
+`tools/tests/props/mod_lib_props.lua` checks all seven level fixes against a model of UE4SS's behaviour: exactly one callback per path after every load.

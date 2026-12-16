@@ -64,17 +64,17 @@ local function hookTarget(target)
     local address = fn:GetAddress()
     if address == target.hooked then target.lookups = 0 return end
     target.lookups = math.max(target.lookups, 1)
-    local ok, err = pcall(RegisterHook, target.path, onSpinUpdateGuarded)
+    local ok, result = pcall(lookup.registerOnce, target.path, onSpinUpdateGuarded)
     if ok then
         target.hooked = address
         target.lookups = 0
         target.failures = 0
-        log("balloon camera spin hook registered (%s)", target.class)
+        log("balloon camera spin hook %s (%s)", result, target.class)
     else
         target.failures = target.failures + 1
         if target.failures >= lookup.MAX_FAILURES then
             fix.failed = true
-            log("balloon camera spin fix disabled: RegisterHook failed: %s", tostring(err))
+            log("balloon camera spin fix disabled: RegisterHook failed: %s", tostring(result))
         end
     end
 end

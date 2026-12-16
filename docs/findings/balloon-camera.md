@@ -36,5 +36,5 @@ snaps it to 180 when the timeline stops).
 
 **Status**: fixed, verified (2026-09-18, high FPS, Spyro 1 balloon): only a slow drift during
 the fade in, no whirl. UE4SS.log: `balloon camera spin hook registered` for both classes, with no
-hook errors. `S3BalloonTransporter_C` is hooked again on each level load, because its class is
-recreated each time; that's expected.
+hook errors. The hooks are registered once and outlive a level load
+(`docs/findings/frame-spikes.md`).
