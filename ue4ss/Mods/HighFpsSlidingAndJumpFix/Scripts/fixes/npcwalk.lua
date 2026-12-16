@@ -30,6 +30,8 @@ local MOVED_SHARE = 0.25       -- share of a 30 FPS move a portion must cover to
 local GOOD_PORTIONS = 2        -- moving portions in a row that give normal time back
 local JUDGE_FRAMES = 2         -- frames a portion is given to show up as displacement
 local MAX_STEPPING = 3         -- seconds of portions before giving its time back anyway
+local MAX_STUCK = 1            -- seconds without a moving portion: 30 FPS would not get past this either
+local SAME_WAY = 0.87          -- cosine of the turn (30 deg) after which a walker given up on is tried again
 
 local fix = { name = "NPC walk fix", enabled = config.FIX_NPC_WALK, failed = false }
 
@@ -106,10 +108,21 @@ local function logRisk(e, cmc)
     end
 end
 
+-- Already given up on, and still asked to go the same way.
+local function refused(e, request)
+    local way = e.noStep
+    if not way then return false end
+    if request then
+        local x, y = request.X, request.Y
+        if way.X * x + way.Y * y > SAME_WAY * math.sqrt((way.X * way.X + way.Y * way.Y) * (x * x + y * y)) then return true end
+    end
+    e.noStep = nil
+    return false
+end
+
 -- Asked to walk and hardly moving. Rounding can't do that below the cap, but an edge can.
 local function held(e, cmc, request)
-    if not request then e.noStep = nil end
-    if not request or e.noStep then return false end
+    if refused(e, request) or not request then return false end
     local vel = cmc.Velocity
     return math.sqrt(vel.X * vel.X + vel.Y * vel.Y) < MOVED_SHARE * requestedSpeed(cmc, request)
 end
@@ -120,7 +133,7 @@ local function release(e)
     if not s then return end
     e.stepping = nil
     local cleared = s.good >= GOOD_PORTIONS
-    if not cleared then e.noStep = true end -- not again until its AI stops asking
+    if not cleared then e.noStep = s.way end -- not again until its AI stops asking or turns
     if e.actor:IsValid() and e.actor.CustomTimeDilation == s.written then e.actor.CustomTimeDilation = 1 end
     log("%s: %s stepped for %.3fs, %d portions (%d moved), %s", fix.name, e.cls.name, s.time, s.portions,
         s.moved, cleared and "cleared" or "given up")
@@ -133,18 +146,19 @@ local function step(e, actor, cmc, moved, dt)
         s.written = nil -- someone else's now: leave it to them
         return release(e)
     end
-    s.time = s.time + dt
+    s.time, s.stuck = s.time + dt, s.stuck + dt
     -- The tick after a portion was written spends it.
     if s.judge > 0 then
         if moved >= MOVED_SHARE * util.REFERENCE_DT * cmc.MaxWalkSpeed then
             s.judge, s.good, s.moved = 0, s.good + 1, s.moved + 1
+            s.stuck, s.way.X, s.way.Y = 0, e.last.X, e.last.Y
             if s.good >= GOOD_PORTIONS then return release(e) end
         else
             s.judge = s.judge - 1
             if s.judge == 0 then s.good = 0 end
         end
     end
-    if s.time > MAX_STEPPING then return release(e) end
+    if s.time > MAX_STEPPING or s.stuck > MAX_STUCK then return release(e) end
     s.owed = s.owed + dt
     local scale = SILENT_DILATION
     if s.owed >= util.REFERENCE_DT - 1e-4 then
@@ -269,13 +283,13 @@ local function correct(e, realDt, elapsed)
     e.x, e.y = loc.X, loc.Y
     if not requestRead then request = liveRequest(e, cmc) end
     e.asked = request and e.asked + realDt or 0
-    if not request then e.noStep = nil end
+    local noStep = refused(e, request)
 
     if e.stepping then
         step(e, actor, cmc, moved or 0, realDt)
         if e.stepping then return end
         e.tracked = nil -- carry on from whatever velocity the engine has now
-    elseif request and not e.noStep and actor.CustomTimeDilation == 1 and moved
+    elseif request and not noStep and actor.CustomTimeDilation == 1 and moved
         and e.asked > ASKED_BEFORE_JUDGING and moved < MOVED_SHARE * expectedSpeed(e.asked, cmc, requestedSpeed(cmc, request)) * realDt then
         -- It may creep along the edge, so any slow frame counts, not only still ones.
         e.blocked = e.blocked + 1
@@ -283,8 +297,8 @@ local function correct(e, realDt, elapsed)
             e.blocked = 0
             endStint(e)
             -- It has already lost BLOCKED_FRAMES frames: the first portion is due now.
-            e.stepping = { owed = util.REFERENCE_DT, judge = 0, good = 0, portions = 0, moved = 0, time = 0, written = 1,
-                asked = e.asked }
+            e.stepping = { owed = util.REFERENCE_DT, judge = 0, good = 0, portions = 0, moved = 0, time = 0, stuck = 0, written = 1,
+                asked = e.asked, way = { X = request.X, Y = request.Y } }
             step(e, actor, cmc, 0, realDt)
             return
         end

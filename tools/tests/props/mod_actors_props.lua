@@ -122,6 +122,34 @@ H.property {
 }
 
 H.property {
+    name = "an NPC walking into a wall gets its normal time back after a second, and an edge it meets after turning away still lets it by",
+    world = "mod", cases = 30,
+    gen = function(r) return { fps = r:int(200, 500) } end,
+    check = function(w, c)
+        local p, dt = npc(w, WALKERS[1]), 1 / c.fps
+        local edge = M.FAR + 5
+        p.body.blocks = function(body, dx, dy)
+            return dx > 0.5 * math.abs(dy) and dx > 0 or body.pos.Y >= edge and body.pos.Y < edge + 1 and dy < 2.5
+        end
+        local stepped = 0
+        for _ = 1, 4 * c.fps do
+            request(p.body, p.cmc, 0, dt)
+            p.frame(dt)
+            if p.body.CustomTimeDilation ~= 1 then stepped = stepped + dt end
+        end
+        assert(stepped > 0.5 and stepped < 1.2, string.format("stepped for %.2f s of 4 against a wall", stepped))
+        p.body.goal = nil
+        for _ = 1, 3 * c.fps do request(p.body, p.cmc, math.pi / 2, dt) p.frame(dt) end
+        assert(p.body.pos.Y > edge + 50, "held at the edge")
+        assert(p.body.CustomTimeDilation == 1, "left on a changed time scale")
+    end,
+    breaks = {
+        { file = NPC, old = " or s.stuck > MAX_STUCK then", new = " then" },
+        { file = NPC, old = "    e.noStep = nil\n    return false", new = "    if not request then e.noStep = nil end\n    return e.noStep ~= nil" },
+    },
+}
+
+H.property {
     name = "at 30 FPS and below no NPC is written to, and neither is the possessed one or one another fix corrects at any framerate",
     world = "mod", cases = 60,
     gen = function(r)
