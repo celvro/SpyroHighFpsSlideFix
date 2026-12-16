@@ -1,5 +1,6 @@
 -- Finds and hooks Blueprints and assets that load with a level. A search that finds nothing hitches (~10 ms), so none polls.
 local log = require("lib.log")
+local profiler = require("profiler")
 
 local lookup = {}
 
@@ -25,7 +26,8 @@ end
 function lookup.registerBlueprintHook(state, path, pre, post, name)
     if state.registered or state.failed then return end
     if not lookup.find(state, path) then return end
-    local ok, err = pcall(RegisterHook, path, pre, post)
+    local timed = profiler.wrapHook(name, pre)
+    local ok, err = pcall(RegisterHook, path, timed, post == pre and timed or post)
     if ok then
         state.registered = true
         log("%s hook registered", name)
@@ -35,22 +37,35 @@ function lookup.registerBlueprintHook(state, path, pre, post, name)
     end
 end
 
--- For a Blueprint that loads with a level, whose function object changes each time. Returns "hooked", "failed" or nil.
+local registered = {} -- function path -> { [callback] = true }
+
+-- UE4SS keeps a Blueprint hook by the function's path, so it outlives a level load; registering it again adds a second
+-- callback. Throws when RegisterHook fails. Returns "registered", or "kept" when it already was.
+function lookup.registerOnce(path, callback, post)
+    local callbacks = registered[path] or {}
+    if callbacks[callback] then return "kept" end
+    RegisterHook(path, callback, post)
+    callbacks[callback] = true
+    registered[path] = callbacks
+    return "registered"
+end
+
+-- For a Blueprint that loads with a level, whose function object changes each time. Returns "hooked" once per load, "failed" or nil.
 function lookup.hookLevelFunction(target, callback, name)
     local fn = lookup.find(target, target.path)
     if not fn then return nil end
     local address = fn:GetAddress()
     if address == target.hooked then target.lookups = 0 return nil end
     target.lookups = math.max(target.lookups, 1)
-    local ok, err = pcall(RegisterHook, target.path, callback, callback)
+    local ok, result = pcall(lookup.registerOnce, target.path, callback, callback)
     if ok then
         target.hooked, target.lookups, target.failures = address, 0, 0
-        log("%s hook registered (%s)", name, target.class)
+        log("%s hook %s (%s)", name, result, target.class)
         return "hooked"
     end
     target.failures = (target.failures or 0) + 1
     if target.failures < lookup.MAX_FAILURES then return nil end
-    log("%s disabled: RegisterHook failed: %s", name, tostring(err))
+    log("%s disabled: RegisterHook failed: %s", name, tostring(result))
     return "failed"
 end
 

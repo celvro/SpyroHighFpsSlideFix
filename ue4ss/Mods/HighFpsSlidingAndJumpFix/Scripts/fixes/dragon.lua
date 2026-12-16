@@ -97,17 +97,17 @@ function fix.update()
     if address == fix.hooked then fix.lookups = 0 return end
     -- Found but not hooked: keep trying while the level finishes loading (failures are capped).
     fix.lookups = math.max(fix.lookups, 1)
-    local ok, err = pcall(RegisterHook, DRAGON_UPDATE_FUNCTION, onDragonUpdateGuarded)
+    local ok, result = pcall(lookup.registerOnce, DRAGON_UPDATE_FUNCTION, onDragonUpdateGuarded)
     if ok then
         fix.hooked = address
         fix.lookups = 0
         fix.failures = 0
-        log("fire dragon segment hook registered")
+        log("fire dragon segment hook %s", result)
     else
         fix.failures = fix.failures + 1
         if fix.failures >= lookup.MAX_FAILURES then
             fix.failed = true
-            log("fire dragon segment fix disabled: RegisterHook failed: %s", tostring(err))
+            log("fire dragon segment fix disabled: RegisterHook failed: %s", tostring(result))
         end
     end
 end

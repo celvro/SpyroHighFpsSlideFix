@@ -41,7 +41,7 @@ H.property {
     gen = function(r) return { loads = r:int(1, 4), failures = r:int(0, 5) } end,
     check = function(w, c)
         M.mod(w)
-        local lookup, hooks, failing, fn = w.require("lib.lookup"), 0, 0, nil
+        local lookup, hooks, reported, failing, fn = w.require("lib.lookup"), 0, 0, 0, nil
         w.env.StaticFindObject = function() return fn end
         w.env.RegisterHook = function()
             if failing > 0 then failing = failing - 1 error("UFunction::Func 0x0") end
@@ -54,15 +54,60 @@ H.property {
             fn, failing = M.object {}, c.failures
             for _ = 1, 2 do -- a second object of that name loads with it
                 w.created["/Script/X"](M.object({}, "A_C"))
-                for _ = 1, 1000 do lookup.hookLevelFunction(target, print, "x") end
+                for _ = 1, 1000 do
+                    if lookup.hookLevelFunction(target, print, "x") == "hooked" then reported = reported + 1 end
+                end
             end
         end
-        H.near(hooks, c.loads, 0, "hooks")
+        H.near(hooks, 1, 0, "hooks")
+        H.near(reported, c.loads, 0, "loads reported")
     end,
     breaks = {
         { file = LOOKUP, old = "    target.lookups = math.max(target.lookups, 1)\n", new = "    target.lookups = 0\n" },
         { file = LOOKUP, old = "if address == target.hooked then target.lookups = 0 return nil end", new = "" },
         { file = LOOKUP, old = "    local address = fn:GetAddress()\n", new = "    local address = 1\n" },
+    },
+}
+
+-- UE4SS keeps Blueprint callbacks by path: they outlive the function object, and every RegisterHook adds one.
+H.property {
+    name = "a level hook runs its callback exactly once per call after every further load of its level",
+    world = "mod", cases = 40,
+    gen = function(r)
+        return { fix = r:pick { "balloon", "barrelspin", "buzz", "dragon", "lizard", "sandblock", "sheila" }, loads = r:int(2, 5), failures = r:int(0, 3) }
+    end,
+    check = function(w, c)
+        M.mod(w)
+        local callbacks, functions, failing, loaded = {}, {}, {}, false
+        w.env.StaticFindObject = function(path)
+            if not loaded then return nil end
+            functions[path] = functions[path] or M.object {}
+            return functions[path]
+        end
+        w.env.RegisterHook = function(path)
+            failing[path] = (failing[path] or c.failures) - 1
+            if failing[path] >= 0 then error("UFunction::Func 0x0") end
+            callbacks[path] = (callbacks[path] or 0) + 1
+        end
+        local fix = w.require("fixes." .. c.fix)
+        local watched = H.upvalue(w.require("lib.lookup").watch, "watched")
+        w.require("lib.lookup").start()
+        for load = 1, c.loads do
+            functions, failing, loaded = {}, {}, true
+            for class, names in pairs(watched) do
+                for name in pairs(names) do w.created[class](M.object({}, name)) end
+            end
+            for _ = 1, 1000 do w.frame() fix.update() end
+            assert(next(functions), "never looked for its function")
+            for path in pairs(functions) do H.near(callbacks[path] or 0, 1, 0, "callbacks of " .. path .. " after load " .. load) end
+        end
+    end,
+    breaks = {
+        { file = LOOKUP, old = "    if callbacks[callback] then return \"kept\" end\n", new = "" },
+        { file = LOOKUP, old = "    RegisterHook(path, callback, post)\n    callbacks[callback] = true\n    registered[path] = callbacks\n",
+            new = "    callbacks[callback] = true\n    registered[path] = callbacks\n    RegisterHook(path, callback, post)\n" },
+        { file = "mod:fixes/balloon.lua", old = "pcall(lookup.registerOnce, ", new = "pcall(RegisterHook, " },
+        { file = "mod:fixes/dragon.lua", old = "pcall(lookup.registerOnce, ", new = "pcall(RegisterHook, " },
     },
 }
 

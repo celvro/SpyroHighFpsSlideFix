@@ -10,7 +10,8 @@ local profile = { frames = 0, cost = 0, maxCost = 0, timerCost = 0, frameTime = 
 local gcProfile = { collections = 0, minDelta = nil, maxCostGcDelta = nil, totalDelta = 0 }
 -- `lost` counts frames where a collection ran inside a measured section.
 local allocProfile = { kb = {}, names = {}, total = 0, lost = 0 }
--- Hook callbacks run outside the tick: name -> { calls, cost, maxCall }.
+-- Hook callbacks run outside the tick: name -> { calls, cost, maxCall, repeats }. A repeat is a second call for an object
+-- in one frame: a hook registered twice.
 local hookProfile = {}
 
 local function describeTable(t)
@@ -145,10 +146,10 @@ function profiler.wrap(runTick)
             end
             for name, h in pairs(hookProfile) do
                 if h.calls > 0 then
-                    log("profile hook %s: %d calls, avg %.3f ms/frame (%.2f%% of frame), avg %.3f ms/call, max %.3f ms",
-                        name, h.calls, h.cost / n * 1000, h.cost / profile.frameTime * 100, h.cost / h.calls * 1000, h.maxCall * 1000)
+                    log("profile hook %s: %d calls, %d repeats, avg %.3f ms/frame (%.2f%% of frame), avg %.3f ms/call, max %.3f ms",
+                        name, h.calls, h.repeats, h.cost / n * 1000, h.cost / profile.frameTime * 100, h.cost / h.calls * 1000, h.maxCall * 1000)
                 end
-                h.calls, h.cost, h.maxCall = 0, 0, 0
+                h.calls, h.cost, h.maxCall, h.repeats = 0, 0, 0, 0
             end
             profile.frames, profile.cost, profile.maxCost, profile.timerCost, profile.frameTime = 0, 0, 0, 0, 0
             profile.windowStart = t2
@@ -169,7 +170,7 @@ end
 -- The callback with its cost as a line of its own in the profile.
 function profiler.wrapHook(name, callback)
     if not config.PROFILE then return callback end
-    local h = { calls = 0, cost = 0, maxCall = 0 }
+    local h = { calls = 0, cost = 0, maxCall = 0, repeats = 0, seenFrame = -1, seen = {} }
     hookProfile[name] = h
     local allocName = "hook " .. name
     local failed = false
@@ -182,6 +183,13 @@ function profiler.wrapHook(name, callback)
             failed = true
             log("hook profiling disabled for %s after error: %s", name, tostring(t0))
             return callback(...)
+        end
+        local self = (...)
+        local okAddress, address = pcall(function() return self:get():GetAddress() end)
+        if okAddress then
+            if h.seenFrame ~= engine.frame then h.seenFrame, h.seen = engine.frame, {} end
+            if h.seen[address] then h.repeats = h.repeats + 1 end
+            h.seen[address] = true
         end
         local t1 = accurateSeconds(statics, pc)
         -- Hooks run outside the tick, so their allocation is charged here rather than to "other".
