@@ -1,13 +1,6 @@
-# Game-test script: plays the world tour's stops of one level (or one slice of them) at the given caps,
-# then copies the tour's CSVs out of the probe folder. One short coordinator request per level and cap,
-# instead of Tour-Unattended.ps1 holding the game for hours.
-#
-#   .\tools\Request-GameTest.ps1 -Script tools\tests\game\tour_part.ps1 -Level LS305 -Exclusive `
-#       -Arguments '-Level','LS305','-Caps','320','-Part','1/2'
-#
-# Output: build\s3tour\<Level>_<caps>[_p<K>of<N>]\autotest.csv, autotest_anims.csv, autotest.log (the
-# tour's log lines). Stops after -Budget seconds (autotest.stop), keeping whatever was played; exit 0 when
-# the tour said "done", 1 when it was cut short or failed.
+# Usage: plays the world tour's stops of one level (or a slice, -Part 1/2) at the given caps; exit 0 when the tour said "done".
+#   -Level LS305 -Exclusive -Arguments '-Level','LS305','-Caps','320','-Part','1/2'
+# Output: build\s3tour\<Level>_<caps>[_p<K>of<N>]\autotest.csv, autotest_anims.csv, autotest.log. Stops after -Budget seconds.
 param(
     [Parameter(Mandatory)] [string] $Level,
     [string] $Caps = '30',
@@ -24,8 +17,7 @@ $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path "$PSScriptRoot\..\..\..").Path
 . "$root\tools\Config.ps1"
 
-# The coordinator stops a script at 420 s (exclusive) or 600 s; keep a margin for the copy-out.
-if ($Budget -le 0) { $Budget = 320 }   # the coordinator's 420 s (600 shared) includes the ~60 s restart; pass -Budget 480 when not -Exclusive
+if ($Budget -le 0) { $Budget = 320 } # the coordinator stops a script at 420 s (600 not -Exclusive: pass -Budget 480)
 if (-not $OutRoot) { $OutRoot = Join-Path $root $(if ($Kill) { 'build\kills' } else { 'build\s3tour' }) }
 $tag = "{0}_{1}" -f ($Level -replace ",", "+"), ($Caps -replace ',', '-')
 if ($Part) { $tag += '_p' + ($Part -replace '/', 'of') }
@@ -39,8 +31,7 @@ $offset = if (Test-Path $log) { (Get-Item $log).Length } else { 0 }
 Remove-Item (Join-Path $ProbeDir 'autotest.stop') -Force -ErrorAction SilentlyContinue
 
 $options = "restart caps=$Caps level=$Level"
-# Lead stops (Spyro's own flame, charge, hop, glide) are added per level after slicing: keep them in
-# the first slice only, so two slices never write the same stop twice at one cap.
+# Lead stops are added per level after slicing: keep them in the first slice only, or two slices write the same stop twice.
 if ($Part) {
     $options += " part=$Part"
     if ($Part -notmatch '^1/') { $options += ' nolead' }

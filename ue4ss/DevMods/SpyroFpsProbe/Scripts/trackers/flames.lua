@@ -1,18 +1,7 @@
--- Spyro's flame breath, and the K experiment on its muzzle emitter.
---
---   "flame" lines          each flame breath (PS_VFX_Flame_Breath or _Rage component active): the particle
---                          system's world bounds measured along Spyro's facing: reach (farthest forward from
---                          the component), halfWidth (half the extent across, and its sideways centre),
---                          halfHeight, and the SP_Flames_* trace parameters the native flame actor sets.
---                          Bounds are a world axis-aligned box, so the across extent also picks up some of
---                          the flame's length unless Spyro faces along a world axis; "aligned" repeats the
---                          numbers for frames within FLAME_ALIGNED_DEG of one. Compare breaths with the same
---                          heading. "tail" is the widest the lingering particles got in FLAME_TAIL after
---                          deactivation. The world bounds turned out unusable (empty emitters stretch them to
---                          the world origin, and otherwise particle size padding dominates), so judge the
---                          K experiment by eye.
---   flames_<stamp>.csv     one row per frame per active (or lingering) flame.
---   "flame component found ... at 0x..."  lets tools/Capture-FlameParticles.ps1 read the particles.
+-- Log lines: Spyro's flame breath, and the K experiment on its muzzle emitter; docs/findings/flame-breath.md.
+--   "flame"  one per breath: world bounds along his facing (unreliable: judge K by eye), "aligned" = frames facing a world axis, SP_Flames_* parameters
+--   flames_<stamp>.csv  a row per frame per active or lingering flame
+--   "flame component found ... at 0x..."  the address tools/Capture-FlameParticles.ps1 needs
 local UEHelpers = require("UEHelpers")
 local log = require("lib.log")
 local paths = require("lib.paths")
@@ -21,7 +10,6 @@ local util = require("lib.util")
 
 local num, tryCall, outVector, describeOut = util.num, util.tryCall, util.outVector, util.describeOut
 
--- Flame breath effects SpyroFlameBreathActor (FireAttackActorTrace_C) spawns.
 local FLAME_TEMPLATES = { PS_VFX_Flame_Breath = "flame", PS_VFX_Flame_Breath_Rage = "rage" }
 local FLAME_PARAMETERS = { "SP_Flames_C", "SP_Flames_L1", "SP_Flames_R1", "SP_Flames_L2", "SP_Flames_R2" }
 local FLAME_PENDING_FRAMES = 30 -- frames a new ParticleSystemComponent may take to get its template
@@ -31,30 +19,22 @@ local FLAME_TEMPLATE_PATHS = {
     "/VFX_Spryo/Shared/Particles/Characters/Spyro/FlameThrower/PS_VFX_Flame_Breath.PS_VFX_Flame_Breath",
     "/VFX_Spryo/Shared/Particles/Characters/Spyro/FlameThrower/PS_VFX_Flame_Breath_Rage.PS_VFX_Flame_Breath_Rage",
 }
--- K experiment modes. Cause (particle capture and experiments 2026-09-16): hard_flames_velocity_muzzle is a
--- local-space, velocity-aligned (PSA_Velocity) sprite emitter moving only ~9 units/s, so at high FPS a frame
--- moves its particles ~0.02 units. The sprite direction comes from that per-frame move, which becomes
--- unstable, and the long thin sprites point straight up or sideways. Switching the emitter off removes them.
---   noHardMuzzle: the emitter's LOD bEnabled off
---   velocity30:   its StartVelocity scaled by (1/30)/dt so a frame moves it as far as at 30 FPS (candidate fix;
---                 the particles drift ~k times farther forward than the ~2 units they drift at 30 FPS)
--- Don't use it with the fix mod's flame fix on: both rewrite the same StartVelocity table.
+-- K modes: noHardMuzzle turns the emitter off; velocity30 scales its StartVelocity by (1/30)/dt.
+-- Not with the fix mod's flame fix on: both rewrite the same StartVelocity table.
 local FLAME_EXPERIMENTS = { "normal", "noHardMuzzle", "velocity30" }
 local FLAME_HARD_MUZZLE_EMITTER = "hard_flames_velocity_muzzle"
 local FLAME_VELOCITY_RESCALE = 0.05 -- velocity30 re-applies when the scale for the current FPS differs this much
--- Particle module classes whose default object address (and so vtable) is logged at startup, for disassembly.
+-- Their default objects' addresses (and so vtables) are logged at startup, for disassembly.
 local PARTICLE_MODULE_CDOS = { "ParticleModule", "ParticleModuleAttractorPoint", "ParticleModuleAccelerationDrag",
                                "ParticleModuleAccelerationConstant", "ParticleModuleVelocityInheritParent",
                                "ParticleModuleVelocity", "ParticleModuleSize", "ParticleModuleLifetime" }
 
 local flames = {}
 
--- pending: new ParticleSystemComponents whose template isn't known yet ({ component, frames });
--- tracked: component address -> { component, kind, breath }; scan: FindAllOf rescan requested (startup, F10)
+-- pending: { component, frames } with no template yet; tracked: address -> { component, kind, breath }; scan: rescan requested
 local f = { pending = {}, tracked = {}, count = 0, scan = true, errorLogged = false }
 local file = nil
 
--- A component's world bounds (origin, extent, sphere radius) from KismetSystemLibrary:GetComponentBounds.
 local function componentBounds(ksl, component)
     local o, e, sr = {}, {}, {}
     local ret = ksl:GetComponentBounds(component, o, e, sr)
@@ -76,13 +56,11 @@ local function trackFlameComponent(component)
     local address = component:GetAddress()
     if kind and not f.tracked[address] then
         f.tracked[address] = { component = component, kind = kind }
-        -- The address lets tools/Capture-FlameParticles.ps1 read the component's particles from memory.
         log("flame component found: %s (%s) at 0x%X", component:GetFullName(), kind, address)
     end
     return true
 end
 
--- SP_Flames_* parameter values (name -> value) from the component's InstanceParameters.
 local function flameParameters(component)
     local values = {}
     local params = component.InstanceParameters
@@ -123,7 +101,6 @@ local function logFlameBreath(b)
     if file then file:flush() end
 end
 
--- One tracked component's frame: starts, samples and ends its breath, and writes its CSV row.
 local function updateComponent(address, t, r, dt, ksl, c, s, aligned)
     local component = t.component
     if not component:IsValid() then
@@ -145,7 +122,6 @@ local function updateComponent(address, t, r, dt, ksl, c, s, aligned)
     end
     if not (b and dt > 0) then return end
     local loc = component:K2_GetComponentLocation()
-    -- Without bounds (logged once as unavailable) the parameters are still recorded; sizes read 0.
     local bounds = tryCall("GetComponentBounds", function() return { componentBounds(ksl, component) } end)
         or { loc, { X = 0, Y = 0, Z = 0 }, 0 / 0 }
     local origin, extent, radius = bounds[1], bounds[2], bounds[3]
@@ -171,7 +147,6 @@ local function updateComponent(address, t, r, dt, ksl, c, s, aligned)
         if values.SP_Flames_C then
             b.paramFrames = b.paramFrames + 1
             for _, name in ipairs(FLAME_PARAMETERS) do
-                -- A parameter can be missing on some frames; count it at its default of 1.
                 local v = type(values[name]) == "number" and values[name] or 1
                 b.paramSum[name] = b.paramSum[name] + v
                 b.paramMin[name] = math.min(b.paramMin[name], v)
@@ -197,8 +172,6 @@ local function updateComponent(address, t, r, dt, ksl, c, s, aligned)
     end
 end
 
--- Spyro's flame breath: the particle system component's world bounds, measured along his facing, and the
--- trace parameters that set its emitters' lifetimes. One "flame" line per activation.
 local function update(r, dt)
     if dt > 0 then f.dtAvg = f.dtAvg and (f.dtAvg * 0.95 + dt * 0.05) or dt end
     for i = #f.pending, 1, -1 do
@@ -232,9 +205,7 @@ function flames.update(r, dt)
     end
 end
 
--- Applies the K experiment to hard_flames_velocity_muzzle in the loaded flame templates (see FLAME_EXPERIMENTS);
--- other modes restore the asset's own values. New flame components pick the settings up when created, so
--- judge the next breath after switching.
+-- New flame components copy these settings when created, so judge the next breath after switching.
 local function applyExperiment(quiet)
     local mode = FLAME_EXPERIMENTS[f.experiment or 1]
     f.original = f.original or {} -- "address.property[index]" -> original value
@@ -302,8 +273,7 @@ local function logParticleModuleAddresses()
     end
 end
 
--- Runs at the start of every sample, before the pawn checks: the one-time CDO log, a pending K switch,
--- and velocity30 following the framerate (e.g. after F5/F8).
+-- Runs before the pawn checks.
 function flames.beforeSample()
     if not f.cdosLogged then
         f.cdosLogged = true
@@ -332,7 +302,6 @@ function flames.cycleExperiment()
     f.experimentRequested = true
 end
 
--- Flame breath components may be created at any time; their template is checked from the tick.
 function flames.onNewComponent(object)
     if #f.pending < 1000 then table.insert(f.pending, { component = object, frames = 0 }) end
 end

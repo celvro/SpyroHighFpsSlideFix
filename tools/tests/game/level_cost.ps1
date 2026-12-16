@@ -1,36 +1,14 @@
 <#
 .SYNOPSIS
-    Game-test script (queue -Exclusive -Main -Level <level>): what a level's frame costs, by graphics feature,
-    standing still. The player's settings alternate with each scalability group lowered, -Rounds times.
-
+    Game-test script (queue -Exclusive -Main -Level <level>): what a level's frame costs, by graphics feature, standing
+    still. Each step sits between two baseline windows and is judged against them, -Rounds times.
 .DESCRIPTION
-    level_fps.ps1 ranks the levels; this says where a slow one's time goes. Standing at the level's start (the
-    coordinator settles it), probe `mode off`, `cap 0` and r.VSync 0, it measures a window of -Seconds for each
-    step in turn, with a baseline window (the player's own settings) before every step:
-        base, view, base, shadow, base, effects, ... , base   (and again, -Rounds times)
-    so each step is judged against the baselines either side of it, which cancels most of the ±5% drift between
-    windows. A step is "name=cvar value[+cvar value...]" (console commands, live only); after its window every cvar
-    it touched is set back to the value read before the run (KismetSystemLibrary GetConsoleVariableFloatValue).
-
-    Per window: the game's own FPS (the probe's frame counter), and CPU ms per frame of the game thread (the
-    process's first thread), the render thread (the busiest other thread started in the exe, picked in the first
-    baseline) and the NVIDIA driver's busiest thread (started in nvwgf2umx.dll), from the threads' CPU times.
-    Also what every other process used over the run (a decode or a copy beside it shows here).
-
-    The default steps lower one scalability group at a time to 0 (the game's own ini sections for each level):
-    view distance, shadows, effects (particles), foliage, post-processing. Nothing is saved: the coordinator's
-    GameUserSettings.ini check covers that, and the next test restarts the game anyway.
-
-    Shadows are off in every game since 2026-12-14 (sg.ShadowQuality 0 in the ini and, from the coordinator, at
-    runtime: SPYRO_GAMETEST_SHADOWS=off), so the default shadow step measures nothing: step shadows up instead
-    ('sq3=sg.ShadowQuality 3,sq1=sg.ShadowQuality 1'). The start values are checked against GameUserSettings.ini,
-    except sg.ShadowQuality under the coordinator's shadows off, which must read 0.
-
-    -Levels LS###,LS### measures several levels of the game the coordinator loaded, in one launch: each is reached
-    by travel and the probe's `settle`, and measured only if the game state reads 3 (in play; lib/gamestate.lua) before
-    its first window and after its last. A level that would not finish inside -Budget s is not started.
-    Example (ShadowQuality at each level, player's 3 against 2, 1, 0):
-        -Levels LS224,LS204 -Steps 'sq2=sg.ShadowQuality 2,sq1=sg.ShadowQuality 1,sq0=sg.ShadowQuality 0'
+    A step is "name=cvar value[+cvar value...]" (console commands, live only, put back after its window). The default
+    steps lower one scalability group at a time. Shadows are off in every game, so step them up instead of down.
+    -Levels LS###,LS### measures several levels of the loaded game in one launch; none is started that would not finish
+    inside -Budget s.
+.EXAMPLE
+    -Levels LS224,LS204 -Steps 'sq3=sg.ShadowQuality 3,sq1=sg.ShadowQuality 1'
 #>
 param([string] $Steps = 'view=sg.ViewDistanceQuality 0,shadow=sg.ShadowQuality 0,effects=sg.EffectsQuality 0,foliage=sg.FoliageQuality 0,post=sg.PostProcessQuality 0',
       [string[]] $Levels, [int] $Rounds = 3, [double] $Seconds = 4, [double] $Settle = 1.5, [switch] $NoTopmost, [int] $Budget = 380,
@@ -52,8 +30,7 @@ $qpcFreq = [Diagnostics.Stopwatch]::Frequency
 function Get-QpcMs { [Diagnostics.Stopwatch]::GetTimestamp() * 1000.0 / $qpcFreq }
 function Get-Frame { $p = Probe 'ping' 5; if ($p.Text -match 'frame=(\d+)') { [int64]$Matches[1] } else { $null } }
 function Get-CvarValue([string] $name) {
-    # KismetSystemLibrary's getters only find a cvar of their own type (GetConsoleVariableFloatValue returns 0 for an
-    # int cvar such as sg.ShadowQuality, with no error), so ask both and take the one that found it.
+    # GetConsoleVariableFloatValue returns 0 for an int cvar, with no error, so ask both getters and take the one that found it.
     $r = Probe "eval local k = require('UEHelpers').GetKismetSystemLibrary(); local oi, i = pcall(function() return k:GetConsoleVariableIntValue(pc, '$name') end) local of, f = pcall(function() return k:GetConsoleVariableFloatValue(pc, '$name') end) return tostring(oi and i or '?') .. ' ' .. tostring(of and f or '?')"
     $iv, $fv = @(($r.Text -replace '^ok:\s*', '') -split '\s+')
     $num = { param($s) if ($s -match '^-?[\d.]+(e-?\d+)?$') { [double]$s } else { $null } }
@@ -106,7 +83,6 @@ function Format-Others($before, [double] $secs) {
     '{0:N1}% (top: {1})' -f ($use | Measure-Object pct -Sum).Sum, (($use | Sort-Object pct -Descending | Select-Object -First 5 | ForEach-Object { '{0} {1:N1}' -f $_.n, $_.pct }) -join ', ')
 }
 
-# Steps, and the cvars they touch with the values to put back.
 $stepList = [ordered]@{}
 foreach ($s in @($Steps -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })) {
     $n, $acts = $s -split '=', 2
@@ -114,7 +90,7 @@ foreach ($s in @($Steps -split ',' | ForEach-Object { $_.Trim() } | Where-Object
 }
 function Get-Level { ((Probe 'state').Text | Select-String -Pattern 'level=(LS\d+)' | ForEach-Object { $_.Matches[0].Groups[1].Value }) | Select-Object -First 1 }
 function Get-GameState {
-    # lib/gamestate.lua: 3 in play, 5 a cutscene or intro movie, nil when it can't be read (a lookup is retried at most once a second).
+    # lib/gamestate.lua: 3 in play, 5 a cutscene or intro movie, nil when it can't be read.
     for ($i = 0; $i -lt 3; $i++) { $v = ((Probe "eval require('lib.gamestate').current(pawn)").Text -replace '^ok:\s*', '').Trim(); if ($v -match '^\d+$') { return $v }; Start-Sleep -Milliseconds 1100 }
     "unreadable ($v)"
 }
@@ -131,8 +107,7 @@ Out-Line ("values at the start: {0}{1}" -f (($orig.Keys | Sort-Object | ForEach-
 if ($shadowsOff -and $orig.ContainsKey('sg.ShadowQuality') -and [double]$orig['sg.ShadowQuality'] -ne 0) {
     Out-Line "FAILED: the coordinator set shadows off but sg.ShadowQuality reads $($orig['sg.ShadowQuality']); not measured"; exit 1
 }
-# The scalability groups the game read at launch, from this game's GameUserSettings.ini: a read that disagrees
-# means the getter is wrong, and putting its value back would change the player's graphics for the rest of the run.
+# A getter that disagrees with this ini is wrong, and putting its value back would change the player's graphics for the run.
 $userIni = Join-Path $SavedDir 'Config\WindowsNoEditor\GameUserSettings.ini'
 if (Test-Path $userIni) {
     foreach ($line in [IO.File]::ReadAllLines($userIni)) {

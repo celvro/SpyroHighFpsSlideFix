@@ -4,13 +4,9 @@
     mods into the main game while it is down.
 
 .DESCRIPTION
-    Run from the main checkout after every merge into main (CLAUDE.md rule).
-
-    The coordinator only needs a restart when a file it loads at start changed on main after it started:
-    tools\Coordinate-GameTests.ps1, tools\GameTest.ps1 and tools\Config.ps1 (diffed between the commit the
-    coordinator recorded in coordinator.json at start, "code", and main). Everything
-    else it uses (Restart-Game, Install-UE4SS, Invoke-Probe, the mods) is read fresh for every test, and
-    it deploys main's mods itself when the queue drains. So with no such change this script does nothing.
+    Run from the main checkout after every merge into main. The coordinator only needs a restart when a file
+    it loads at start changed on main since: tools\Coordinate-GameTests.ps1, tools\GameTest.ps1 or
+    tools\Config.ps1. Everything else is read fresh for every test, so otherwise this does nothing.
 
     With a change (or -Force):
       1. Creates build\gametest\stop and waits for the coordinator to exit (it finishes the tests it is
@@ -46,8 +42,7 @@ $CoordinatorFiles = 'tools/Coordinate-GameTests.ps1', 'tools/GameTest.ps1', 'too
 $hb = Get-GameTestCoordinator
 if (-not $hb) { Write-Output 'no coordinator running: nothing to restart'; return }
 
-# The heartbeat's "code" is the commit the running coordinator loaded its scripts from (written since
-# 2026-12-13); a coordinator older than that is treated as changed.
+# A coordinator that doesn't say is treated as changed.
 $changed = $true; $what = 'the running coordinator does not say which commit it loaded'
 if ($hb.PSObject.Properties['code'] -and $hb.code) {
     $diff = @(git -C $RepoRoot diff --name-only $hb.code main -- @CoordinatorFiles)
@@ -63,8 +58,7 @@ Write-Output "coordinator code differs from main ($what): restarting it"
 $copies = @($hb.slots | Where-Object { $_.name -ne 'main' } | ForEach-Object { $_.name })
 Write-Output "stopping the coordinator (pid $($hb.pid)) after its current tests..."
 New-Item -ItemType File -Force (Get-GameTestPath 'stop') | Out-Null
-# The pid is the shell hosting the coordinator, which stays open after it stops; the coordinator removes
-# coordinator.json when it exits, so wait for that.
+# The pid is the hosting shell's, which stays open; wait for coordinator.json to go.
 $t0 = Get-Date
 while (Get-GameTestCoordinator) {
     if (((Get-Date) - $t0).TotalSeconds -gt $Timeout) { throw "the coordinator is still running after $Timeout s; the stop file is left in place" }

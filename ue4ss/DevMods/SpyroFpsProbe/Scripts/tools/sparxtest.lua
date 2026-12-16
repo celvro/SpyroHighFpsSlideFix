@@ -1,20 +1,7 @@
--- Sparx's top-down shooter levels (Spyro 3: LS309 Crawdad Farm, LS318 Spider Town, LS327 Starfish Reef,
--- LS336 Bugbot Factory) at 30 FPS against a high cap: a fixed input script played on game time, with the
--- same moves at every cap, measured per frame. docs/findings/char-sparx.md.
---
--- Not loaded by main.lua (kept apart so the per-character test sessions don't collide in shared files):
--- `eval require("tools.sparxtest")` registers the `sparx` command, after which
+-- Usage: Sparx's shooter levels by a fixed script on game time (docs/findings/char-sparx.md); `eval require("tools.sparxtest")`, then
 --   sparx info              pawn class, input component, and a dump of SP3_SparxComponent (sparxdump_*.txt)
 --   sparx home              remember where Sparx is now as the start of every run
---   sparx run [label=x]     teleport to the start, play the script, answer with the summary
--- tools/tests/game/char_sparx.ps1 drives it through tools/Invoke-Probe.ps1.
---
--- Movement and the shot are native (SP3_SparxComponent: m_moveSpeed 285, m_dashSpeed 428, default shot
--- m_cycleDelay 0.12 s, automatic; the projectile is an SP3_Projectile with m_lifetime 1.8), so nothing
--- here hooks Blueprint code: input goes in as real keys (below) and everything is measured from positions.
---
---   "sparx" log lines   the summary of each run, one line per measurement; per-frame rows go to
---                       sparx_<label>_<cap>_<stamp>.csv in the probe folder.
+--   sparx run [label=x]     play the script from the start; rows go to sparx_<label>_<cap>_<stamp>.csv
 local UEHelpers = require("UEHelpers")
 local log = require("lib.log")
 local cmd = require("lib.cmd")
@@ -24,11 +11,8 @@ local dump = require("lib.dump")
 
 local sparx = {}
 
--- The script: { seconds, label, keys = {...} }, phases one after the other on game time. Sparx reads his
--- controls natively as input axes (DefaultInput.ini: SP3_Char_JoyL_X/Y = WASD, SP3_Char_FaceR = left mouse,
--- SP3_Char_FaceL = Left Shift, SP3_Char_FaceD = Space), not through lib/input.lua's component events, which
--- moved nothing (2026-12-13). So keys go out as real posted keys through tools/tests/game/sparx_keys.ps1, with
--- the window focused. Keyboard only: the stick is digital here, no half-stick moves.
+-- { seconds, label, keys = {...} } in turn. Sparx reads native input axes, not lib/input.lua's events: real posted keys,
+-- which need the window focused.
 local VK = { W = 0x57, A = 0x41, S = 0x53, D = 0x44, SHIFT = 0xA0, SPACE = 0x20, F = 0x46, E = 0x45, Q = 0x51, X = 0x58 }
 local HOLD, COAST = 0.8, 0.6
 local SCRIPT = {
@@ -42,7 +26,7 @@ local SCRIPT = {
     { 0.6, "rev_right", keys = { "D" } },       { 0.6, "rev_left", keys = { "A" } }, { COAST, "stop_rev" },
     { 2.0, "fire_hold", keys = { "MOUSE" } },   { 1.0, "fire_off" },
 }
--- Taps: press 0.05 s, release 0.45 s (slower than the 0.12 s cycle), then fast taps every 0.1 s.
+-- Taps slower than the shot's cycle, then faster.
 for i = 1, 6 do
     SCRIPT[#SCRIPT + 1] = { 0.05, "tap_" .. i, keys = { "MOUSE" } }
     SCRIPT[#SCRIPT + 1] = { 0.45, "tapgap_" .. i }
@@ -62,16 +46,14 @@ SCRIPT[#SCRIPT + 1] = { 0.1, "dash2_space", keys = { "A", "SPACE" } }
 SCRIPT[#SCRIPT + 1] = { 0.9, "dash2_after", keys = { "A" } }
 SCRIPT[#SCRIPT + 1] = { 1.5, "end" }
 
--- Only the shot, held (for a power-up's weapon: `sparx powerup <Name>` first). Long enough to empty a 9-shot weapon.
+-- Only the shot, held long enough to empty a 9-shot weapon (`sparx powerup <Name>` first).
 local FIRE_SCRIPT = {
     { 0.7, "pickup", keys = { "A" } }, -- walk into the power-up, spawned 120 to the left of the start (-Y, A): open ground
     { 0.8, "idle" },
     { 5.0, "fire_hold", keys = { "MOUSE" } }, { 1.0, "fire_off" },
     { 2.0, "fire2_hold", keys = { "MOUSE" } }, { 1.5, "end" },
 }
--- Which button fires a power-up weapon: after the pickup, each Sparx button the main shot is not bound to
--- (DefaultInput.ini: Space FaceD, F FaceU, E Trig1R, Q Trig1L, X Trig2R), held 1.5 s in turn. The projectile
--- classes in the summary show which one launched it.
+-- Which button fires a power-up weapon: each one the main shot is not bound to, in turn.
 local SPECIAL_SCRIPT = {
     { 0.7, "pickup", keys = { "A" } }, { 0.8, "idle" },
     { 1.5, "try_space", keys = { "SPACE" } }, { 0.7, "gap1" },
@@ -236,7 +218,6 @@ local function summarize(r)
     add("sparx run %s: window focused %s", r.label, tostring(r.focused))
     add("sparx run %s: cap %s, %d frames in %.2f s game time, avg %.0f FPS, dt min %.4f max %.4f",
         r.label, tostring(r.cap), #rows, r.t, #rows / math.max(r.realT, 1e-6), r.dtMin, r.dtMax)
-    -- Moves: per move_* step and the stop_* step after it.
     local byStep = {}
     for _, row in ipairs(rows) do
         local list = byStep[row.step]
@@ -257,7 +238,7 @@ local function summarize(r)
                 end
                 local a, b = list[1].prevLoc, list[#list].loc
                 local d = math.sqrt((b.X - a.X) ^ 2 + (b.Y - a.Y) ^ 2)
-                -- Facing is the mesh's (the actor keeps its yaw): when it is last more than 1 / 10 deg off its end value.
+                -- Facing is the mesh's (the actor keeps its yaw).
                 local final, turn1, turn10 = list[#list].meshYaw, 0, 0
                 for _, row in ipairs(list) do
                     local off = math.abs((row.meshYaw - final + 540) % 360 - 180)
@@ -286,7 +267,6 @@ local function summarize(r)
             end
         end
     end
-    -- Shots per step group.
     local groups = { fire_hold = 0, fire_off = 0, tap = 0, tapgap = 0, fast = 0, fastgap = 0, other = 0 }
     local perTap, perFast = {}, {}
     local holdTimes = {}
@@ -353,7 +333,6 @@ local function summarize(r)
     for i = 1, 6 do tapText[i] = tostring(perTap[i] or 0) end
     for i = 1, 10 do fastText[i] = tostring(perFast[i] or 0) end
     add("sparx shots per tap: slow [%s], fast [%s]", table.concat(tapText, " "), table.concat(fastText, " "))
-    -- Projectile flight.
     local speeds, lives, reaches, paths, classes, whys = {}, {}, {}, {}, {}, {}
     for _, p in ipairs(projectiles) do
         classes[p.class] = (classes[p.class] or 0) + 1
@@ -410,8 +389,7 @@ local function tick()
     local statics = UEHelpers.GetGameplayStatics()
     local dt = statics:GetWorldDeltaSeconds(pawn)
     if r.phase == "place" then
-        -- Teleported last frame; wait for the frames to settle before the clock starts.
-        -- Focus the window (posted keys need it), wait until the helper says so or 3 s have gone, then 3 frames.
+        -- Posted keys need the window focused: wait for the helper to say so, then 3 frames.
         setKeys({})
         r.placeClock = r.placeClock or os.clock()
         local focused = keyState()
@@ -433,7 +411,6 @@ local function tick()
         end
         return
     end
-    -- Inputs for this frame were set at the step change; send them every frame (axes are re-sent).
     r.t = r.t + dt
     local loc = vec(pawn:K2_GetActorLocation())
     local vel = { X = 0, Y = 0, Z = 0 }
@@ -443,14 +420,14 @@ local function tick()
     local okMesh, meshYaw = pcall(function() return pawn.Mesh:K2_GetComponentRotation().Yaw end)
     if not okMesh then meshYaw = 0 end
     local alive = trackProjectiles(r, loc)
-    -- Speed from position (what the player sees), not the CMC's velocity.
+    -- What the player sees, not the CMC's velocity.
     local sp = dt > 0 and math.sqrt((loc.X - r.prevLoc.X) ^ 2 + (loc.Y - r.prevLoc.Y) ^ 2) / dt or 0
     r.rows[#r.rows + 1] = { t = r.t, dt = dt, step = r.stepLabel, loc = loc, prevLoc = r.prevLoc, prevSpeed = r.prevSpeed,
         vel = vel, speed = sp, yaw = yaw, meshYaw = meshYaw, alive = alive, spawned = spawnedThisFrame }
     spawnedThisFrame = 0
     r.dtMin, r.dtMax = math.min(r.dtMin, dt), math.max(r.dtMax, dt)
     r.prevLoc, r.prevSpeed = loc, sp
-    -- Next step once this one's time is up (half a frame early, so a step of n frames at 30 is n frames).
+    -- Half a frame early, so a step of n frames at 30 is n frames.
     while r.step <= #r.script and r.t >= r.stepEnd - dt / 2 do
         setStep(r, r.step + 1)
     end
@@ -528,9 +505,7 @@ cmd.register("sparx", function(ctx, args)
         return "ok", string.format("home %.1f %.1f %.1f yaw %.1f", home.loc.X, home.loc.Y, home.loc.Z, home.rot.Yaw)
     end
     if verb == "powerup" then
-        -- Spawned 120 units left of the run start (-Y, the A key; the arena edge is to the right): he walks into it,
-        -- as into one dropped by a crate.
-        -- (Spawned on top of him it is never picked up: no overlap begins.)
+        -- He walks into it: spawned on top of him it is never picked up, as no overlap begins.
         local name = args[2] or "Sweeper"
         local path = string.format("/CPS3344_Sparx/Blueprints/Powerups/BP_CPS3344_SparxPowerup%s.BP_CPS3344_SparxPowerup%s_C", name, name)
         local cls = StaticFindObject(path)

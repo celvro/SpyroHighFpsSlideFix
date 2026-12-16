@@ -1,9 +1,7 @@
 <#
 .SYNOPSIS
-    Game-test script: does a game started through Spyro.exe with Steam's environment need steam_appid.txt?
-    (The install has none.) Makes a copy without it, starts it the way Restart-Game.ps1 starts the install,
-    in a window, and checks after -Watch seconds that it is alive, that UE4SS's scan succeeded and where its
-    window is. Saves a desktop screenshot to build\multicopy\. Removes the copy afterwards.
+    Game-test script: does a game copy started through Spyro.exe with Steam's environment need steam_appid.txt? Checks
+    it after -Watch seconds and saves a desktop screenshot to build\multicopy\.
 #>
 param([string] $CopyName = 'g', [int] $Watch = 100)
 $ErrorActionPreference = 'Stop'

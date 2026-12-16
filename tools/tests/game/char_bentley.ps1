@@ -1,11 +1,6 @@
-# Game-test script (queue with -Level LS324): Bentley's basic moves in Bentley's Outpost at several caps, played
-# with real keys by the probe's charseq command (tools/charbentley.lua in the probe) and written as one CSV per
-# move and cap. docs/findings/char-bentley.md.
-#
-# -Phase explore: who is playing after the level loads, the switch to Bentley, a dump of his SP3_CharacterComponent,
-#                 and each key tapped once at 30 FPS (what does it do?).
-# -Phase moves:   each move in $Moves at each cap in -Caps.
-# The CSVs are copied to build\charbentley\<stamp>\ in this checkout.
+# Usage: -Level LS324. Bentley's basic moves at several caps by real keys (probe charseq). docs/findings/char-bentley.md
+# -Phase explore: who is playing, his component dump, each key tapped once. -Phase moves: each move at each cap.
+# CSVs go to build\charbentley\<stamp>\.
 param(
     [ValidateSet('explore', 'moves', 'input')] [string] $Phase = 'moves',
     [string] $Caps = '30,320',
@@ -27,7 +22,6 @@ function Invoke-Eval([string] $lua) { return Invoke-P "eval $lua" 20 }
 
 function Get-PawnClass { return (Invoke-Eval 'pawn:GetClass():GetFName():ToString()') -replace '^ok:\s*', '' }
 
-# ---------------------------------------------------------------- get Bentley holding the controller
 Write-Host (Invoke-P 'settle level=LS324 quiet=2 timeout=150' 170)
 Write-Host "pawn after settle: $(Get-PawnClass)"
 Write-Host (Invoke-Eval "require('tools.charbentley') and 'charseq loaded'")
@@ -67,7 +61,6 @@ function Invoke-Seq([string] $name, [string] $keys, [string] $extra = '') {
     Copy-Csv $text
 }
 
-# The SP3 component's own state, sampled per frame: m_moveState-like fields are found by the explore phase.
 $sample = "sample=pawn.SP3_Character.m_curAbil"
 
 if ($Phase -eq 'explore') {
@@ -89,9 +82,7 @@ if ($Phase -eq 'explore') {
     Write-Host "csv: $outDir"
     exit 0
 }
-# ---------------------------------------------------------------- input: can a Lua fix read the jump button?
-# fixes/subjump.lua needs the button state at the 30 FPS kick times: the pawn's SP3_Char_FaceD axis, the controller's
-# key state, and the keys PlayerInput maps to that axis, sampled through a held and a tapped jump.
+# The button state as a Lua fix can read it, sampled through a held and a tapped jump.
 if ($Phase -eq 'input') {
     $mapLua = "local m = pc.PlayerInput.AxisMappings; local out = {}; for i = 1, #m do if m[i].AxisName:ToString() == 'SP3_Char_FaceD' then out[#out + 1] = m[i].Key.KeyName:ToString() .. '*' .. tostring(m[i].Scale) end end; return #m .. ' mappings; FaceD: ' .. table.concat(out, ' ')"
     Write-Host "mappings: $(Invoke-Eval $mapLua)"
@@ -101,19 +92,12 @@ if ($Phase -eq 'input') {
     Write-Host "csv: $outDir"
     exit 0
 }
-# ---------------------------------------------------------------- moves
-# Every move starts from the same spot, standing, facing the same way: the spot Bentley stood on after the load,
-# put back before each move (a teleport plus zeroed velocity; the diag phase showed it leaves input working). He
-# starts at about (302756, -298199): both axes are ~300,000 from the origin, where positions step by 1/32
-# (docs/findings/sliding-walking.md). W is camera-forward, about yaw -104 there. Every move stays within ~200 units of
-# the start: a 2 s walk (~360 units) on 2026-12-13 ran into something that turned him on his own and took input away
-# for the rest of the run.
+# Every move starts from the spot he stood on after the load and stays within ~200 units: further on something turns him and takes
+# input away. W is camera-forward.
 $startLua = "local l = pawn:K2_GetActorLocation(); local a = pawn:K2_GetActorRotation(); local c = pc:GetControlRotation(); local cy = pawn.FollowCamera:GetCameraYaw(); rawset(_G, 'CHARB_START', {X=l.X, Y=l.Y, Z=l.Z, yaw=a.Yaw, cp=c.Pitch, cy=c.Yaw, camYaw=cy}); return string.format('start %.2f %.2f %.2f yaw %.1f ctrl %.1f/%.1f cam %.1f', l.X, l.Y, l.Z, a.Yaw, c.Pitch, c.Yaw, cy)"
 Write-Host (Invoke-Eval $startLua)
-# Put him back as the replay tool does (tools/replay.lua place): position and facing, zero velocity, the camera
-# snapped behind and then turned to the start's heading, and the control rotation the stick is relative to. Without
-# the camera the moves drift: it follows his turns, so W pointed ~45 deg apart at 30 and 320 (2026-12-14). After an
-# outside SetCameraPitchYaw the walking camera stays put, so the camera's own follow is not part of these moves.
+# As tools/replay.lua's place: position, zero velocity, the camera snapped behind and turned, then the control rotation.
+# Without the camera W points elsewhere at each cap.
 $resetLua = "local s = rawget(_G, 'CHARB_START'); pawn:K2_TeleportTo({X=s.X, Y=s.Y, Z=s.Z+5}, {Pitch=0, Yaw=s.yaw, Roll=0}); local m = pawn.CharacterMovement; m.Velocity = {X=0, Y=0, Z=0}; pcall(function() pawn.FollowCamera:ResetBehind(true) end); pc:SetControlRotation({Pitch=s.cp, Yaw=s.cy, Roll=0}); pcall(function() pawn.FollowCamera:SetCameraPitchYaw(s.cp, s.camYaw) end); return string.format('reset cam %.1f', pawn.FollowCamera:GetCameraYaw())"
 
 $Moves = [ordered]@{
@@ -136,13 +120,11 @@ $Moves = [ordered]@{
     'club_run'  = '0:dW,0.5:dSHIFT,0.56:uSHIFT,1.2:uW,2.2:end'
     'spin_run'  = '0:dW,0.5:dSHIFT,1.7:uSHIFT,1.9:uW,2.9:end'
     'club_air'  = '0:dSPACE,0.25:dSHIFT,0.31:uSHIFT,0.4:uSPACE,2:end'
-    # F (FaceU) toggles free look, where he cannot move: tap it again to leave, or every later move stands still
-    # (2026-12-14: an f_tap at 30 left all of cap 320 in FreeLook)
+    # F toggles free look, where he cannot move: tap it again to leave
     'f_tap'     = '0:dF,0.06:uF,1:dF,1.06:uF,1.8:end'
 }
 $capList = $Caps -split ','
-# Both caps in the probe's light mode (~40 FPS cheaper than full, CLAUDE.md 2026-12-13), so they differ only in the
-# cap; charseq is a command-channel job and runs in every mode. Each CSV's fps column says what a run reached.
+# Both caps in the probe's light mode, so they differ only in the cap.
 Write-Host (Invoke-P 'mode replay actors=off')
 foreach ($cap in $capList) {
     Write-Host "== cap $cap"
@@ -152,7 +134,7 @@ foreach ($cap in $capList) {
         if ($Only -and ($Only -split ',') -notcontains $name) { continue }
         Write-Host "  $(Invoke-Eval $resetLua)"
         Invoke-Seq $name $Moves[$name] 'wait=1 sample=anim'
-        # still Bentley, and free to move? (free look, or a hand-over back to Spyro, spoils every later move)
+        # still Bentley, and free to move? (free look or a hand-over back to Spyro spoils every later move)
         $st = Invoke-Eval "return pawn:GetClass():GetFName():ToString() .. ' ' .. pawn.Mesh:GetAnimInstance().BaseState:ToString()"
         if ($st -notmatch 'Bentley\S* (Locomotion|TimeoutIdle|Idle)') { Write-Host "  stopping cap ${cap}: after $name the pawn is '$st'"; break }
     }

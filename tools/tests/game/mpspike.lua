@@ -1,26 +1,5 @@
--- Multiplayer spike (docs/findings/multiplayer-spike.md), loaded into the probe's Lua state by
--- mpspike.ps1 through `eval` (read with io.open and load, kept in the global MPSPIKE). Each function is
--- called by its own `eval` line and returns one text line for the script to print.
---
---   info()                    game mode, default pawn, local players and their viewport sizes
---   create(id)                UGameplayStatics::CreatePlayer(world, id, true): controller, pawn, where
---   remove(id)                UGameplayStatics::RemovePlayer(pc, true)
---   move(on)                  extra pawns walk in circles (AddMovementInput every frame) or stop
---   where()                   every extra pawn's position and speed
---   pause(on)                 SetGamePaused: what is left on the game thread with the world stopped
---   mark()                    frames and real seconds since the last mark (the probe's own framerate)
---   loadInstances(dx, skip)   LoadLevelInstance of the current level's loaded sublevels, moved dx in X
---   instancesReady(k)         loaded/visible counts of instance k
---   ticks(k)                  characters near instance k's origin and their GetActorTickInterval
---   remember()                player 0's start, the reference for the copies
---   findBosses(class), bosses()  the boss of the original (region 0) and of each copy: state, place, tick
---   approach(id, k, dist)     put pawn id (0 = player 0) dist from region k's boss and walk it at him
---   distances()               each pawn's distance to each boss
---   unloadInstances()         bShouldBeLoaded/bShouldBeVisible off for every instance loaded here
---
--- Kept across frames: controllers, pawns and streaming objects, each IsValid-checked before every use.
--- One per-frame loop (LoopInGameThreadAfterFrames does not stop on `return true` in this build, so it
--- stays and does almost nothing while nothing moves).
+-- Multiplayer spike (docs/findings/multiplayer-spike.md), loaded by mpspike.ps1 into the global MPSPIKE; each function is one `eval`
+-- and returns one text line. Pawn id 0 = player 0; region / instance k = 0 is the original level.
 local UEHelpers = require("UEHelpers")
 local levels = require("lib.levels")
 local util = require("lib.util")
@@ -42,7 +21,6 @@ local function v3(v) return string.format("%.0f,%.0f,%.0f", v.X, v.Y, v.Z) end
 local function world() return UEHelpers.GetWorld() end
 local function statics() return UEHelpers.GetGameplayStatics() end
 
--- The frame counter and the extras' walking, once per frame.
 local run = (_G.__mpspikeRun or 0) + 1
 _G.__mpspikeRun = run
 local loopError = false
@@ -227,9 +205,7 @@ function M.instancesReady(k)
     return string.format("loaded=%d visible=%d total=%d", loaded, visible, #inst.streams)
 end
 
--- Characters (not players) in the original level (k = 0) or instance k, by X offset, with their tick
--- interval: the game slows far actors to a 0.1 s tick (docs/findings/bamboo-barrels.md). One FindAllOf
--- per call (a test step, never per frame).
+-- Characters (not players) in region k, by X offset, with their tick interval: the game slows far actors to a 0.1 s tick.
 function M.ticks(k)
     local dx = k == 0 and 0 or (M.instances[k] and M.instances[k].dx or 0)
     local p0 = statics():GetPlayerPawn(world(), 0)
@@ -261,8 +237,7 @@ function M.ticks(k)
         table.concat(iv, " "), table.concat(cl, " "))
 end
 
--- The boss in the original level (region 0) and in each copy: one FindAllOf when asked to look (never per
--- frame), kept and IsValid-checked after. Region from the X offset of each copy.
+-- The boss in region 0 and in each copy: one FindAllOf when asked, kept and IsValid-checked after.
 local function regionOf(x, baseX)
     local best, bestD = 0, math.abs(x - baseX)
     for k, inst in ipairs(M.instances) do
@@ -303,8 +278,7 @@ function M.bosses()
     return table.concat(parts, "; ")
 end
 
--- Puts a pawn (id 0 = player 0, else an extra) `dist` units from the boss of region k, on the side toward
--- where player 0 started, then walks it at the boss (the per-frame loop) until within 150 units.
+-- Puts a pawn `dist` units from the boss of region k, on the side toward player 0's start, then walks it at the boss.
 function M.approach(id, k, dist)
     local b = M.bossList[k]
     if not valid(b) then return "approach: no boss in region " .. k end

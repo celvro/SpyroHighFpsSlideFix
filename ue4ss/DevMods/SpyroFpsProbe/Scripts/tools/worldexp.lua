@@ -1,6 +1,5 @@
--- Fact-finding for lib/replaystate.lua and lib/npcmoves.lua (2026-12-13). Called through
--- `Invoke-Probe.ps1 eval require('tools.worldexp').<fn>(...)`; every answer also goes to worldexp.txt in the
--- probe folder. Dev only: nothing requires it.
+-- Fact-finding for lib/replaystate.lua and lib/npcmoves.lua: `Invoke-Probe.ps1 eval require('tools.worldexp').<fn>(...)`.
+-- Every answer also goes to worldexp.txt in the probe folder.
 local UEHelpers = require("UEHelpers")
 local paths = require("lib.paths")
 
@@ -128,9 +127,7 @@ local function stateName(c)
     return ok and name or "err"
 end
 
--- Per-frame rows for every cowlek for `frames` frames: position, velocity, request, flag, acceleration.
--- mode: nil = watch, "suppress" = Wander state's MovementMode set to `none` first for cowlek 1,
--- "drive" = suppress and request (55,0) every frame for cowlek 1.
+-- mode: nil = watch, "suppress" = cowlek 1's Wander MovementMode set to `none` first, "drive" = suppress and request (55,0).
 function exp.sample(frames, mode, noneValue)
     local list = {}
     for _, c in ipairs(FindAllOf("BP_Cowlek_C") or {}) do
@@ -184,13 +181,9 @@ local function v3(v)
     return string.format("(%.1f %.1f %.1f)", v.X, v.Y, v.Z)
 end
 
--- Cloud Temples (2026-12-13): the treasure chests near (x, y, z) within r, and every whirlwind. For each chest:
--- level, actor location, root and mesh world locations, mesh scale, physics, state. For each whirlwind: its
--- particle system active/visible, and its Inactive/Saved/InUse flags.
+-- The treasure chests within r of (x, y, z), and every whirlwind.
 function exp.props(x, y, z, r)
-    -- Default: around the metal vase in front of the start of LS224_20261212_210309, found from
-    -- BP_Whirlwind2_592 in the same sublevel (placed at -3477.7,163,413.3; the vase at -2576,188,350), since
-    -- the level's world position moves (its streaming offset; the world origin was also seen shifted).
+    -- Default: the metal vase near BP_Whirlwind2_592, found from it, since the level's world position moves.
     if not x then
         x, y, z = 0, 0, 0
         for _, w in ipairs(FindAllOf("BP_Whirlwind_C") or {}) do
@@ -211,8 +204,7 @@ function exp.props(x, y, z, r)
                 local lvl = c:GetFullName():match("Maps/([%w_]+)%.") or "?"
                 local state = "?"
                 pcall(function() state = c.FalconLevelActorStateMachine.CurrentState:GetFName():ToString() end)
-                -- Positions relative to the centre (the vase's placement when found from the whirlwind), so
-                -- runs with a different world origin compare directly.
+                -- Relative to the centre, so runs with a different world origin compare.
                 local function rel(v) return v and { X = v.X - x, Y = v.Y - y, Z = v.Z - z } end
                 local function comp(name, f)
                     local o = c[name]
@@ -247,9 +239,7 @@ function exp.props(x, y, z, r)
     return out("props: %s", #parts > 0 and table.concat(parts, "\n  ") or "none")
 end
 
--- One line for the reset-before-record failures (2026-12-14): Spyro's position (relative to the current
--- level's origin), movement mode, and the streamed sublevels grouped by level, each marked L (loaded),
--- V (visible), and w when wanted (bShouldBeLoaded) but not loaded yet.
+-- Spyro's position and mode, and the streamed sublevels per level: L loaded, V visible, w wanted but not loaded.
 function exp.streams()
     local levels = require("lib.levels")
     local pc = UEHelpers.GetPlayerController()

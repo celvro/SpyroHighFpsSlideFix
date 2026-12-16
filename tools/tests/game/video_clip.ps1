@@ -1,8 +1,5 @@
-# One video clip of a level replay take, for any fix (docs\video.md, "Video-verifying a fix"). Queue it, always
-# exclusive (OBS cannot tell game copies' windows apart, and the encoder must not share the machine):
-#   .\tools\Request-GameTest.ps1 -Script tools\tests\game\video_clip.ps1 -Arguments '-Take','LS224_20261212_210309','-Cap','320','-Label','FIX_STEP_UP on' -Level LS224 -Exclusive -Timeout 240
-# The clip (<take>_cap<cap>.mp4, its .json and .sheet.jpg) goes in the test's done folder. Fixes are set in
-# the requesting checkout's config.lua before queueing; one request per clip keeps the game's hold short.
+# One video clip of a replay take (docs\video.md), into the test's done folder. Set the fixes in this checkout's config.lua before queueing:
+#   .\tools\Request-GameTest.ps1 -Script tools\tests\game\video_clip.ps1 -Arguments '-Take','<id>','-Cap','320','-Label','FIX_STEP_UP on' -Level <its level> -Exclusive -Timeout 240
 param([Parameter(Mandatory)] [string] $Take, [int] $Cap = 320, [string] $Label = '', [string] $Name, [switch] $Baseline)
 $ErrorActionPreference = 'Stop'
 if (-not $Name) { $Name = "${Take}_cap$Cap.mp4" }

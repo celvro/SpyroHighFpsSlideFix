@@ -1,12 +1,5 @@
--- One-shot diagnostic for a text box that settle cannot close (LS229 Dragon Shores, 2026-12-14): every
--- dialogue widget the object system holds, what it says, its state flags, and whether it is drawn at all:
--- its parent chain up through each enclosing UserWidget (UI_Dialogue_C -> UI_DialogueFrame_C -> the HUD's
--- container), each step's visibility and render opacity, and whether the top one is in the viewport.
---
+-- Read-only: logs every dialogue widget, its text, flags and parent chain up to the viewport.
 --   .\tools\Invoke-Probe.ps1 "eval require('tools.dialoguediag').dump('tag')"
---
---   "dialoguediag" lines  one per widget, one per step of its chain
--- Read-only: only getters are called (IsVisible, GetParent, IsInViewport, GetText).
 local UEHelpers = require("UEHelpers")
 local log = require("lib.log")
 
@@ -57,8 +50,7 @@ local function widgetLine(w)
     return table.concat(parts, " ")
 end
 
--- The widget's chain: GetParent while there is one; at a tree's root, out through its WidgetTree to the
--- UserWidget that owns it; at the top, whether that is in the viewport and what its outer is.
+-- GetParent while there is one, then out through the WidgetTree to the UserWidget that owns it.
 local function chain(w)
     local steps, drawn = {}, true
     for _ = 1, 30 do
@@ -111,7 +103,6 @@ local function describe(w, tag, i)
         if type(v) == "number" then fields[#fields + 1] = string.format("%s=%.2f", f, v) end
     end
     if #fields > 0 then log("dialoguediag %s:   %s", tag, table.concat(fields, " ")) end
-    -- The frame's name plate: who is speaking.
     for _, f in ipairs({ "NameLeftSide", "NameRightSide" }) do
         local tb = try(function() return w[f] end)
         if alive(tb) then log("dialoguediag %s:   %s text=%s", tag, f, text(try(function() return tb:GetText() end))) end

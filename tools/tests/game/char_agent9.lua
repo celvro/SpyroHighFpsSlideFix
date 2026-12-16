@@ -1,14 +1,5 @@
--- Agent 9 per-frame recorder for tools/tests/game/char_agent9.ps1, loaded into the probe with
--- `eval return dofile([[<this file>]])`. Defines the global A9:
---   A9.start(name)  opens a9_<name>.csv in the probe folder and records one row per unpaused frame
---   A9.mark(text)   writes a "# mark" line (the host script labels each input phase this way)
---   A9.stop()       closes the file, returns its path
--- Rows: t, dt, x, y, z, vx, vy, vz, mode, yaw (actor), cyaw/cpitch (control rotation), camyaw/campitch
--- (the camera manager's), shots (projectiles spawned so far), then the newest live projectile's id, x, y, z.
--- Shots come from a hook on the gun's OnSpawnProj handler (BP_CPS3342_Agent9Gun_C), registered once per
--- launch; it runs after the Blueprint body (CLAUDE.md), which is fine: it only counts and keeps the actor.
--- Agent 9 reads his controls natively (SP3_Char_* axes), so nothing here presses anything: the host posts
--- real keys and mouse buttons to the game window.
+-- Agent 9 per-frame recorder for char_agent9.ps1, loaded into the probe with `eval return dofile([[<this file>]])` as global A9.
+-- A9.start(name) records a9_<name>.csv, A9.mark(text) writes a "# mark" line, A9.stop() returns the path.
 local UEHelpers = require("UEHelpers")
 local controller = require("lib.controller")
 local paths = require("lib.paths")
@@ -37,7 +28,7 @@ local function onSpawn(context, proj)
     local ok, actor = pcall(function() return proj:get() end)
     if not (ok and actor and actor:IsValid()) then return end
     local addr = actor:GetAddress()
-    -- the hook is registered as pre and post (Blueprint hooks fire once, after the body): count once
+    -- the hook is registered as pre and post: count once
     if A9.lastShotAddr == addr then return end
     A9.lastShotAddr = addr
     A9.shots = A9.shots + 1
@@ -63,8 +54,7 @@ local function row()
     local pawn = pc.Pawn
     if not (pawn and pawn:IsValid()) then return end
     local t = now(pawn)
-    -- Paused (a conversation may pause the world): skipped, except in the professor test, which wants to see
-    -- what the anim instance holds while it is (those rows have dt 0).
+    -- Paused frames are skipped, except in the professor test (those rows have dt 0).
     if A9.lastTime == t and not A9.watchTalk then return end
     local dt = A9.lastTime and (t - A9.lastTime) or 0
     A9.lastTime = t
@@ -89,8 +79,7 @@ local function row()
             pid, px, py, pz = p.id, pl.X, pl.Y, pl.Z
         end
     end
-    -- The anim instance's own inputs (native SP3_AnimInstance: BaseState/BaseSubState names and the
-    -- BaseInput blend-space vector the locomotion reads), for the "runs while talking" report.
+    -- Native SP3_AnimInstance: BaseState/BaseSubState names and the BaseInput blend-space vector.
     local bstate, bsub, bx, by = "", "", 0, 0
     local okAnim = pcall(function()
         local anim = pawn.Mesh:GetAnimInstance()
@@ -102,8 +91,7 @@ local function row()
         end
     end)
     if not okAnim then bstate = "?" end
-    -- The pose itself: the gap between the two foot bones swings while a run or walk cycle plays and stays still
-    -- while he stands (A9.findFeet picks the bones; -1 until it has).
+    -- The gap between the foot bones swings while a run or walk cycle plays and stays still while he stands (-1: not known).
     local feet = -1
     if A9.feet then
         pcall(function()
@@ -117,12 +105,7 @@ local function row()
         A9.shots, pid, px, py, pz, bstate, bsub, bx, by, A9.talking() and 1 or 0, feet))
 end
 
--- Is a conversation's text box up? Only when A9.watchTalk is set (the professor test): the box is looked up
--- with FindAllOf, a whole object-array walk, at most once a second until found, then the widget is reused
--- while it stays valid (CLAUDE.md: never poll a lookup that can miss).
--- Each new text box is reported by NotifyOnNewObject (registered once per load of this file); talking() only
--- reads the newest one. 2026-12-14: a FindAllOf("UI_Dialogue_C") once a second while no box was up walked the whole
--- object array (~10 ms) and cost the cap-320 walk-in 7 frames over 8 ms.
+-- Is a conversation's text box up? Only when A9.watchTalk is set. NotifyOnNewObject reports new boxes: polling FindAllOf costs ~10 ms a miss.
 if not A9.boxWatched then
     A9.boxWatched = true
     pcall(NotifyOnNewObject, "/UserInterface/MenuScreens/UI_Dialogue.UI_Dialogue_C", function(box)
@@ -211,7 +194,7 @@ function A9.start(name)
     A9.recording = true
     if not A9.loopStarted then
         A9.loopStarted = true
-        -- LoopInGameThreadAfterFrames never stops in this UE4SS build (docs/probe.md), so it idles on the flag.
+        -- LoopInGameThreadAfterFrames never stops in this UE4SS build, so it idles on the flag.
         LoopInGameThreadAfterFrames(1, function()
             if not A9.recording then return false end
             local ok, err = pcall(row)
@@ -258,9 +241,8 @@ function A9.info()
     return table.concat(out, " ")
 end
 
--- A height map around (cx, cy, cz): one character per `step` units, rows north (+Y) first, columns +X to the
--- right. '.' within 10 of cz, '+'/'-' within 60 above/below, '^'/'v' further, ' ' no ground within 1500 below,
--- '~' inside a BP_SwimTriggerVolume's bounds (water: Agent 9 cannot swim). Returns the rows joined by '|'.
+-- Height map around (cx, cy, cz), one character per `step` units, rows north (+Y) first, joined by '|': '.' within 10 of cz, '+'/'-'
+-- within 60, '^'/'v' further, ' ' no ground within 1500 below, '~' water.
 function A9.groundMap(cx, cy, cz, radius, step)
     local pc = controller.get()
     local pawn = pc.Pawn
@@ -299,13 +281,11 @@ function A9.groundMap(cx, cy, cz, radius, step)
     return table.concat(rows, "|")
 end
 
--- Agent 9 walks along the camera's forward, not his own yaw (setting actor or control rotation does not turn the
--- camera), so the Professor test puts him `dist` behind the Professor on the camera's line, when that line is dry
--- ground at the Professor's feet level. Returns "at spot ..." or "turn <deg> ..." (the camera turn, in yaw degrees,
--- that would bring the line onto the nearest dry ray) or an error text.
+-- Agent 9 walks along the camera's forward, so this puts him `dist` behind the Professor on the camera's line if that is dry ground.
+-- Returns "at spot ...", "turn <deg> ..." (the camera turn to the nearest dry ray) or an error text.
 function A9.profSpot(dist)
     local ground = require("lib.ground")
-    -- pc and pawn are the eval environment's, not this file's globals (2026-12-14: nil here, so every trace missed)
+    -- pc and pawn are the eval environment's, not this file's globals
     local pc = controller.get()
     local pawn = pc and pc:IsValid() and pc.Pawn
     if not (pawn and pawn:IsValid()) then return "no pawn" end

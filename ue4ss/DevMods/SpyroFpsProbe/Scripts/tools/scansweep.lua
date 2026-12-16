@@ -1,47 +1,15 @@
--- Scan sweep (a scansweep.txt file in this mod folder): travels to every level in the game's own level
--- table and records a tour stop in front of every kind of character in each one (tools/scan.lua), so
--- the route the world tour plays is built without visiting all three games level by level by hand.
---
--- It is the step before a tour: the tour can only compare framerates at stops that exist, and recording
--- them was the part still done with a controller. There is no key for it, because a sweep takes hours
--- and every letter is already bound (main.lua): it is started by dropping the trigger file in, which is
--- also how a script can start one.
---
--- **One run covers one game.** Nothing in a running level can move Spyro into another one -- see
--- startLevel -- so Spyro 2 and 3 are swept by restarting into them:
---
---   close the game, put "LS201 1 0" in resume.txt (level, game index, save slot), run
---   tools\Restart-Game.ps1, then drop a scansweep.txt holding "restart game=2"
---
--- Spyro is never teleported, only travelled: each level is scanned from its own entry checkpoint, so the
--- characters it finds are the ones loaded within scan's RANGE of there. That misses the far side of a
--- big level; raise it with range= (levels sit on a 300000 grid, so up to about 150000 is still this
--- level, and past that a stop would be recorded against a neighbour the tour will not have streamed in).
---
--- A first visit plays the level's intro cutscene, which is pressed through before the scan, as the tour
--- does (lib/igc.lua).
---
---   scansweep.txt            starts a run; may hold options, one per line or space separated:
---                              restart     start from the first level instead of resuming the progress file
---                              game=2      only that game's levels (1 = LS1xx, 2 = LS2xx, 3 = LS3xx)
---                              level=LS205 only these levels (a comma list is allowed)
---                              new         skip levels that already have stops in routes.txt
---                              all         include the flight levels and speedways (SKIP below); a
---                                          level= list always includes what it names
---                              settle=8    seconds in the level before it is scanned
---                              range=60000 how far from the checkpoint characters are taken from
---                              switch      try "start game" to reach another game's levels. It does
---                                          nothing from inside a level (see startLevel), so without
---                                          this a run skips the other games and says how to sweep them
---   scansweep.stop           an empty file that stops a run that is already going
---   scansweep_progress.txt   the next level to scan and the options it was scanned with, so a crash or
---                            tools/Restart-Game.ps1 picks the run up where it stopped (drop the trigger
---                            file in again, without "restart"). A run with other filters starts over.
---   scansweep_<stamp>.txt    one line per level: the characters found, the stops written, the outcome
---   "scansweep" lines        the start and end of a run, and each level as it is done or skipped
---
--- Stops go to routes.txt in this mod folder. Copy them into the repo with tools\Sync-Routes.ps1 and
--- commit them: a reinstall seeds that file but never overwrites it, and nothing else keeps them.
+-- Usage: a scansweep.txt in the mod folder travels to every level of one game and scans each (tools/scan.lua) into routes.txt;
+-- copy the stops into the repo with tools\Sync-Routes.ps1. A run covers the game Spyro is in: for another, put "LS201 1 0"
+-- (level, game index, save slot) in resume.txt and run tools\Restart-Game.ps1. Options, one per line or space separated:
+--   restart     start from the first level instead of resuming the progress file
+--   game=2      only that game's levels (1 = LS1xx, 2 = LS2xx, 3 = LS3xx)
+--   level=LS205 only these levels (a comma list is allowed)
+--   new         skip levels that already have stops in routes.txt
+--   all         include the flight levels and speedways (SKIP)
+--   settle=8    seconds in the level before it is scanned
+--   range=60000 how far from the checkpoint characters are taken from (under 150000: levels sit on a 300000 grid)
+--   switch      try "start game" to reach another game's levels
+-- scansweep.stop stops a run; scansweep_progress.txt resumes one with the same options; scansweep_<stamp>.txt has a line per level.
 local igc = require("lib.igc")
 local levels = require("lib.levels")
 local log = require("lib.log")
@@ -63,10 +31,7 @@ local SWITCH_TIMEOUT = 180  -- seconds for "start game" to land in the next game
 local CLEAR_SECONDS = 30.0  -- waiting for an intro cutscene to be pressed through before the scan
 local CLEAR_RETRY = 0.1     -- seconds between presses (lib/dialogue.lua spaces its own out)
 
--- Flight levels and speedways, from the level tour that built the first route file (tools/tour.lua,
--- removed in 18de4c4): Spyro never walks in them, so a travel there never counts as arrived and costs
--- the whole 90 s timeout, and a crash ends on a Retry/Quit screen that nothing here can answer. There
--- is nothing to scan in them either -- they have no walking characters. "all" takes them anyway.
+-- Flight levels and speedways: nothing walks there, a travel never counts as arrived, and a crash screen stops the run.
 local SKIP = { LS105 = true, LS111 = true, LS117 = true, LS123 = true, LS129 = true,
                LS209 = true, LS220 = true, LS221 = true, LS228 = true,
                LS307 = true, LS316 = true, LS325 = true, LS334 = true }
@@ -89,8 +54,6 @@ local function readOptions()
     return options
 end
 
--- The trigger file between runs, the stop file during one: a sweep of a hundred levels has to be
--- stoppable from outside the game, and reading the trigger while one is going would restart it.
 local function poll()
     if os.clock() < nextPoll then return end
     nextPoll = os.clock() + 1
@@ -107,9 +70,7 @@ local function poll()
     if options then run = { options = options, phase = "begin" } end
 end
 
--- The progress index counts the levels this run covers, not the whole table, so it only means anything
--- to a run with the same filters: the options that pick the levels go in the file with it, and a run
--- with different ones starts over rather than landing somewhere arbitrary.
+-- The progress index counts this run's levels, so it only holds for a run with the same filters.
 local function signature(options)
     return string.format("game=%s level=%s all=%s new=%s",
         tostring(options.game), tostring(options.level),
@@ -123,7 +84,6 @@ local function saveIndex(index)
     file:close()
 end
 
--- The saved index, or nil when the file is for a run with different filters (or there is no file).
 local function savedIndex(sig)
     local file = io.open(PROGRESS, "r")
     if not file then return nil end
@@ -146,8 +106,7 @@ local function report(line)
     file:close()
 end
 
--- Which levels this run covers, from the game's own stream data table (LS101 ... LS337) in its order,
--- or lib/levels.lua's fixed list when the table cannot be read (as the old level tour did).
+-- In the game's own table's order.
 local function levelList(options)
     local names = quicksave.levelNames()
     if not names or #names == 0 then
@@ -173,7 +132,6 @@ local function levelList(options)
     return picked
 end
 
--- The levels routes.txt already has stops in, for "new".
 local function coveredLevels()
     local covered = {}
     for _, level in ipairs(routes.levelNames()) do covered[level] = true end
@@ -195,7 +153,7 @@ end
 
 local startLevel, scanLevel
 
--- On to the next level, writing the progress first: a crash between levels resumes on this one.
+-- The progress first: a crash between levels resumes on this one.
 local function nextLevel(pawn, pc)
     run.index = run.index + 1
     saveIndex(run.index)
@@ -213,8 +171,7 @@ local function skip(pawn, pc, level, why)
     nextLevel(pawn, pc)
 end
 
--- Gets into the level this run is on: another game first if it belongs to one, then the travel, then
--- the settle. Called again after each of those, and works out what is left from where Spyro is.
+-- Called again after each step; works out what is left from where Spyro is.
 startLevel = function(pawn, pc)
     local level = run.levels[run.index]
     if not level then
@@ -234,12 +191,7 @@ startLevel = function(pawn, pc)
             skip(pawn, pc, level, string.format("Spyro %d could not be reached", want))
             return
         end
-        -- **"start game" from inside a level does nothing** (measured 2026-11-04: a game=2 sweep from
-        -- LS135 sat in LS135 for the whole 180 s timeout and skipped all 25 levels). The call goes
-        -- through and Spyro stays where he is. What actually gets into another game is the menu the
-        -- title screen offers, which lib/resume.lua drives after a restart -- it only falls back to
-        -- this call when the game select never appears. So a sweep covers one game, and the next game
-        -- is swept by restarting into it. "switch" tries the call anyway, for anyone investigating it.
+        -- "start game" does nothing from inside a level; "switch" tries it anyway.
         if not run.options.switch then
             run.skipGame = want
             skip(pawn, pc, level, string.format(
@@ -268,7 +220,6 @@ startLevel = function(pawn, pc)
     wait(run.settle, "scan")
 end
 
--- In the level and settled: press any intro cutscene through, then scan it.
 scanLevel = function(pawn, pc)
     local level = run.levels[run.index]
     if igc.active(level) then
@@ -330,12 +281,7 @@ local function begin(pawn, pc)
     startLevel(pawn, pc)
 end
 
--- Called once per frame from main.lua's sample(), with a pawn in a level. `touring` is whether the
--- world tour is running: the two both travel Spyro around and must not run at once. On 2026-11-04 a
--- tour started in the middle of a sweep, the two fought over where he was, and the game died of an
--- access violation inside UE4SS.dll -- the tour had hit the cross-game "start game" no-op, skipped
--- every remaining stop as fast as it could step, and called setFpsCap (an ExecuteInGameThread each)
--- for all 2296 of them.
+-- `touring`: the world tour is running; both travel Spyro, so they never run at once.
 function scansweep.update(pawn, pc, r, touring)
     poll()
     if not run then
@@ -351,8 +297,7 @@ function scansweep.update(pawn, pc, r, touring)
         return
     end
     local phase = run.phase
-    -- A stop asked for mid-travel is taken when the level arrives (nextLevel), not here: giving up on
-    -- a travel that is already going leaves the run's idea of where Spyro is behind the game's.
+    -- Mid-travel a stop waits for the arrival, or the run's idea of where Spyro is falls behind the game's.
     if run.stopping and phase ~= "begin" and phase ~= "travel" and phase ~= "switch" then
         finish("stopped")
         return

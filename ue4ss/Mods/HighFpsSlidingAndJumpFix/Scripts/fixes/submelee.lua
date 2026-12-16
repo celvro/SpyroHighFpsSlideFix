@@ -1,26 +1,4 @@
--- Spyro 3 sub-character melee (Sheila's kick, Bentley's club): the attack's phases end up to a frame early above 30 FPS.
--- docs/findings/char-sheila.md, "Kick" (measured 2026-12-14, LS306, 30 and 320).
---
--- Their melee is the native Melee ability of the SP3_CharacterComponent (pawn.SP3_Character, params m_melee.m_attacks:
--- one entry per attack, its m_timeMax a Vector4 of four phase lengths). Each phase ends on the first frame its
--- elapsed time reaches its length, so it lasts ceil(T / dt) frames. At 30 FPS that rounds every phase up to whole
--- 1/30 s frames: Sheila's kick (0.05, 0.2, 0.25, 0.15 s) is 2 + 6 + 8 + 5 = 21 frames, 0.700 s (measured 0.700),
--- while at 320 it is about 0.65 s and its hit phase starts at 0.05 s instead of 0.067. Bentley's club Spin runs
--- on the same code (0.633 s at 30, 0.604 at 320; docs/findings/char-bentley.md).
---
--- Fix, the way fixes/sp3gun.lua does the gun: while frames are shorter than 1/30 s, every phase length is set each
--- frame to the length that ends it within half a frame of its 30 FPS time at this frame time (lengthsFor). At 30 FPS or slower, and for a pawn that is
--- left, the original lengths are put back.
---
--- The braking frame at an attack's end (docs/findings/char-sheila.md, "Kick"): while a walking attack runs, MaxWalkSpeed is
--- m_moveScalar x her walk speed (Sheila 0.65 x 315 = 204.75); the frame it ends puts MaxWalkSpeed back, and the frame
--- after that has no acceleration, so the engine brakes for one frame. At 30 FPS that frame is 1/30 s of braking
--- (two 1/60 s steps: 204.4 -> 105.6), at 320 it is 1/320 s (206.8 -> 196.0), so she walks on from ~90 faster: over the next 0.5 s the braking frame costs ~30 units at 30 FPS and
--- 2.3 at 320 (tools\tests\submelee_test.lua's model).
--- Above 30 FPS, from that braking frame on, the velocity is the engine's 1/30 s braking of the velocity before it
--- (movement.brake), held for 1/30 s from the braking frame's start: each frame, after the engine accelerated, the
--- velocity is put back to it, then she accelerates from it as at 30 FPS. The frame's distance is not corrected: the
--- braking frame moves (v - v30) x dt too far, 0.28 units at 320 and 0.6 at 120.
+-- Sheila's kick and Bentley's club end each phase, and brake at the end, as at 30 FPS (docs/findings/char-sheila.md).
 local config = require("config")
 local log = require("lib.log")
 local util = require("lib.util")
@@ -39,10 +17,7 @@ local function length30(t)
 end
 fix.length30 = length30
 
--- The four phase lengths (into `out`) that end each phase within half a frame of its 30 FPS end when frames are `dt`
--- long: phase i gets round(C_i / dt) - round(C_(i-1) / dt) frames (at least one), C_i being the 30 FPS end of phase i
--- counted from the attack's start, and the length (n - 0.5) * dt makes ceil(T / dt) = n. Rounding each phase on
--- its own instead would let four half-frame errors add up to two frames near 30 FPS.
+-- Rounds each phase's end from the attack's start: rounding phases on their own would add up to two frames.
 local function lengthsFor(t30, dt, out)
     local c, before = 0, 0
     for _, k in ipairs(KEYS) do
@@ -61,9 +36,7 @@ end
 fix.lengthsFor = lengthsFor
 
 local current = nil -- { comp, address, attacks = { { base = {X,Y,Z,W}, t30 = {...} } }, at = "base"|dt }
-local bases = {}    -- component address -> its attacks' original m_timeMax, read once (never a value we wrote); kept
-                    -- only while that component is current: a later one can reuse a freed one's address (Bentley's
-                    -- landing where Sheila's was would take her kick times), and a restored one holds its originals
+local bases = {} -- component address -> the original m_timeMax; dropped with it, since addresses are reused
 local logged = false
 local TIMES = { X = 0, Y = 0, Z = 0, W = 0 } -- reused for every m_timeMax write
 local nextLook = 0
@@ -193,8 +166,7 @@ end
 function fix.update(ctx)
     if current and not current.comp:IsValid() then bases[current.address] = nil current = nil end
     if not current or nextLook <= 0 then
-        -- every 60 frames: a new pawn (a level load, another character) has a new component; a pawn without
-        -- one (Spyro) costs a property miss every 60 frames, not every frame
+        -- Not every frame: a pawn without melee costs a property miss.
         nextLook = 60
         local found = find(ctx.pawn)
         if not found then

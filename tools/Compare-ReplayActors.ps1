@@ -6,9 +6,9 @@
 .DESCRIPTION
     Reads the actors files the probe writes (lib/actortrace.lua, config REPLAY_ACTORS):
     replay_<take>_ref_actors.csv while the take was recorded, replay_<take>_run<cap>_<stamp>_actors.csv
-    during each replay. The reference is the recording when it has one (takes from 2026-11-19 on), else the
-    newest 30 FPS run; it is compared with the newest run at another cap, or with every run (-All, one
-    column per run). -Reference / -Run pick files.
+    during each replay. The reference is the recording when it has one, else the newest 30 FPS run; it is
+    compared with the newest run at another cap, or with every run (-All, one column per run).
+    -Reference / -Run pick files.
 
     Both start their clock when the take starts, so samples are matched by time (the other run
     interpolated at each reference sample), which works across framerates.
@@ -18,9 +18,7 @@
       starts   moves from a standstill: horizontal speed rising through 1 after at least 0.1 s below it
       t50/t90  seconds from a start to 50% / 90% of the top speed of that move (its peak in the next 2 s,
                or up to its first change of movement mode, so a ram's leap is not taken for its walk)
-      d0.5     distance covered in the first 0.5 s of a move. Coarse: where a move starts is only known to
-               the reference's frame, so a 30 FPS reference moves it by up to a frame's distance (two 30 FPS
-               runs of one ram, identical to 0.2 units, gave 54.8 and 60.8). Trust t90 for acceleration.
+        d0.5     distance covered in the first 0.5 s of a move. Coarse (up to a frame's distance): trust t90.
     Per class, the medians of those over every start in each run, and how many characters parted by more
     than 5 units. A slow-accelerating character shows as a longer t90 and a shorter d0.5 in the run at the
     higher framerate.
@@ -29,9 +27,9 @@
     only comparable up to that moment, and its gap says when that was.
 
 .EXAMPLE
-    tools\Compare-ReplayActors.ps1 -Take LS102_20261116_233040
+    tools\Compare-ReplayActors.ps1 -Take <id>
 .EXAMPLE
-    tools\Compare-ReplayActors.ps1 -Take LS102_20261116_233040 -Class Ram
+    tools\Compare-ReplayActors.ps1 -Take <id> -Class Ram
 #>
 param(
     [Parameter(Mandatory)] [string] $Take,
@@ -39,8 +37,8 @@ param(
     [string] $Run,
     [string] $Class,          # only characters whose class contains this text
     [int] $Top = 40,          # characters listed (largest gap first)
-    [string] $Out,            # also write the report here (default: build\replay\<take>_actors.txt)
-    [switch] $All             # every run of the take against the reference, one column per run
+    [string] $Out,            # default: build\replay\<take>_actors.txt
+    [switch] $All             # one column per run of the take
 )
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\Config.ps1"
@@ -56,8 +54,6 @@ function Resolve-Run([string] $given, [string] $pattern, [string] $what) {
     if (-not $f) { throw "no $what actors file for $Take in $ProbeDir" }
     $f
 }
-# The reference: the recording itself when it traced the characters (takes from 2026-11-19 on), else the
-# newest 30 FPS run.
 $recording = Join-Path $ProbeDir "replay_${Take}_ref_actors.csv"
 $refFile = if ($Reference) { Resolve-Run $Reference '' '' } elseif (Test-Path $recording) { Get-Item $recording } else { Resolve-Run '' '_run30_' '30 FPS' }
 $runFiles = if ($All) {
@@ -67,7 +63,7 @@ $runFiles = if ($All) {
 }
 if ($runFiles.Count -eq 0) { throw "no runs of $Take to compare" }
 
-# name -> @{ class; t = List[double]; x; y; z; s (horizontal speed) }
+# name -> @{ class; t; x; y; z; s (horizontal speed); m (movement mode) }
 function Load-Actors($file) {
     $actors = @{}
     $fs = [IO.File]::Open($file.FullName, 'Open', 'Read', 'ReadWrite')
@@ -94,7 +90,6 @@ function Load-Actors($file) {
     $actors
 }
 
-# Index of the last sample at or before time t (binary search), -1 when t is before the first.
 function Find-Index($list, [double] $t) {
     $lo = 0; $hi = $list.Count - 1
     if ($hi -lt 0 -or $t -lt $list[0]) { return -1 }
@@ -111,8 +106,6 @@ function Get-Starts($a) {
         if ($a.s[$i] -ge 1 -and $a.s[$i - 1] -lt 1 -and $null -ne $stillSince -and ($a.t[$i - 1] - $stillSince) -ge 0.1 - 1e-6) {
             $t0 = $a.t[$i - 1]
             $end = Find-Index $a.t ($t0 + 2)
-            # A move ends at a change of movement mode: a ram's walk turns into a leap (Falling, ~457 units/s),
-            # whose speed is not the walk's top speed.
             for ($k = $i; $k -le $end; $k++) { if ($a.m[$k] -ne $a.m[$i - 1]) { $end = $k - 1; break } }
             $peak = 0; for ($k = $i; $k -le $end; $k++) { if ($a.s[$k] -gt $peak) { $peak = $a.s[$k] } }
             if ($peak -lt 20) { continue } # a twitch, not a move
@@ -146,7 +139,6 @@ function Rate($actors) {
     [Math]::Round(($a.t.Count - 1) / ($a.t[$a.t.Count - 1] - $a.t[0]))
 }
 
-# One row per character in both: the largest gap, when it passed 5 units, and the starts in each.
 function Compare-Pair($refActors, $runActors) {
     $rows = @()
     foreach ($name in $refActors.Keys) {
@@ -181,7 +173,6 @@ $lines.Add("  reference $($refFile.Name)  (~$(Rate $refActors) FPS)")
 $lines.Add("  starts = moves from a standstill; t50/t90 = seconds to 50/90% of that move's top speed; d0.5 = units covered in its first 0.5 s")
 
 if ($All) {
-    # Every run against the reference: t90 per class and per character, one column per run.
     $runs = @()
     $k = 0
     foreach ($f in $runFiles) {

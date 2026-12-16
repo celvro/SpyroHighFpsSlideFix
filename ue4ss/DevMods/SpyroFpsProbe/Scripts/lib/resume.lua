@@ -1,17 +1,4 @@
--- Getting back into the game by itself after a restart, so a long test run can be driven from outside
--- the game (tools/Restart-Game.ps1 kills it, arms the resume and starts it again).
---
--- The game only writes its own save at an autosave or when it is quit from the menus, so closing it with
--- Alt+F4 (or killing the process) loses which level was loaded. This keeps its own note instead:
--- resume.txt in this mod folder, rewritten every WRITE_INTERVAL seconds with the level, the game index
--- and the save slot the player is in.
---
--- If resume.go exists at startup, the probe drives the title screen itself: it waits for the menu, picks
--- Continue and then the game (lib/frontend.lua; "start game" directly only if the menu never gets
--- there), waits for a pawn, then travels to the noted level. resume.go is deleted as soon as the resume
--- starts, so a crash in the middle doesn't loop.
---
---   "resume" lines  what was noted, and each step of getting back in (or why it gave up)
+-- Notes the level in resume.txt and, when resume.go exists at startup, drives the title screen back to it.
 local UEHelpers = require("UEHelpers")
 local controller = require("lib.controller")
 local frontend = require("lib.frontend")
@@ -26,10 +13,6 @@ local resume = {}
 local NOTE = paths.modDir .. "\\resume.txt"
 local FLAG = paths.modDir .. "\\resume.go"
 local WRITE_INTERVAL = 5 -- seconds between notes
--- The menu is pressed through as soon as each screen says it is ready (UI_Title's and UI_Main's own
--- `active` flag, lib/frontend.lua), checked every MENU_POLL seconds. This used to wait a fixed 8 s at the
--- title first, which was most of the menu's time on every restart (docs/gametest.md, "Where a test's
--- time goes"). FindAllOf walks the object array, so the checks are spaced out, but only while the menu is up.
 local MENU_POLL = 0.1
 local MENU_PICK_TIMEOUT = 30 -- seconds of menu before falling back to calling "start game" directly
 local LOAD_NOTE_EVERY = 5    -- seconds between "still loading" lines while the level loads
@@ -52,9 +35,6 @@ local function readNote()
     if not file then return nil end
     local line = file:read("l") or ""
     file:close()
-    -- A note written by hand rather than by writeNote can carry a UTF-8 BOM (PowerShell's -Encoding utf8
-    -- writes one), and "\239\187\191LS301" is not a level name: the resume then gets as far as starting
-    -- the game, fails the travel, and leaves the title screen sitting over the level it did load.
     line = line:gsub("^\239\187\191", "")
     local level, game, slot = line:match("^(%S+)%s+(%-?%d+)%s+(%-?%d+)")
     if not level then return nil end
@@ -75,7 +55,6 @@ local function writeNote(pawn)
     file:close()
 end
 
--- Runs every frame, before the pawn checks: most of a resume happens with no pawn at all.
 function resume.update()
     if not checked then
         checked = true
@@ -112,10 +91,7 @@ function resume.update()
         return
     end
     if state.phase == "menu" then
-        -- Through the menu the way a player goes: Continue on the title, then the game on the game
-        -- select screen (lib/frontend.lua). Calling "start game" on its own also loads the game but skips
-        -- what the menu does around it, and closing what it left behind by hand took the HUD down with it.
-        -- The title takes a while to be ready; the world has no pawn yet.
+        -- "start game" on its own skips what the menu does around it.
         if not pc:IsValid() or os.clock() < (state.nextMenu or 0) then return end
         state.nextMenu = os.clock() + MENU_POLL
         state.menuStarted = state.menuStarted or os.clock()
@@ -124,10 +100,6 @@ function resume.update()
                 state.titleSeen = os.clock()
                 log("resume: title screen up after %.1f s", os.clock() - state.started)
             end
-            -- Pressed as soon as the title took it (1 s after it is drawn, 4.1 s after arming), one quick
-            -- Spyro 1 load in ten ended with a front-end screen still drawn over the level, which then broke
-            -- the next game swap; at the old fixed 8 s that never happened (2026-12-13, docs/restart-loop.md).
-            -- So the title is given TITLE_HOLD after it is first drawn.
             if os.clock() - state.titleSeen < TITLE_HOLD then return end
             state.continued = frontend.continue()
             if state.continued then log("resume: Continue after %.1f s", os.clock() - state.started) end
@@ -155,19 +127,20 @@ function resume.update()
         return
     end
     if state.phase == "loading" then
+        -- A pad session playing back (tools/padtake.lua) owns everything after the menu: no skips, no travel, no closing.
+        local okPad, pad = pcall(require, "tools.padtake")
+        if okPad and pad.playing() then
+            log("resume: a pad session is playing back; leaving the rest of the way in to it")
+            state = nil
+            return
+        end
         if os.clock() >= (state.nextLoadNote or 0) then
-            -- What a long load is doing (Spyro 2's take ~31 s against Spyro 1's ~4 s): whether there is a
-            -- pawn yet and how many sublevels the world still wants loaded or shown.
             state.nextLoadNote = os.clock() + LOAD_NOTE_EVERY
             local pending, total = levels.pending(pc)
             log("resume: loading %.0f s: pawn=%s sublevels pending %s of %s; shown: %s", os.clock() - state.startedLoad,
                 tostring(hasPawn == true), tostring(pending), tostring(total), frontend.describe())
         end
         if not hasPawn then
-            -- A Spyro 2 level plays its entry cutscene before the pawn exists (Zephyr: ~30 s of the ~31 s
-            -- "load", 2026-12-13), so `settle`, which waits for the pawn, never sees it. Skip it the way a
-            -- player does: a real Space (SkipCutscene) every INTRO_SKIP_EVERY s once the menu is gone.
-            -- Nothing is ended from Lua. A plain loading screen ignores Space.
             local elapsed = os.clock() - state.startedLoad
             if elapsed >= INTRO_SKIP_AFTER and os.clock() >= (state.nextSkip or 0) then
                 state.nextSkip = os.clock() + INTRO_SKIP_EVERY
@@ -187,7 +160,6 @@ function resume.update()
             state.phase, state.closeTries, state.nextClose = "closing", 0, 0
             return
         end
-        -- In the game but in the wrong level (the save's own level): travel the rest of the way.
         if os.clock() - state.startedLoad < 10 then return end
         if quicksave.travel(pawn, state.level) then
             log("resume: travelling from %s to %s", tostring(here), state.level)
@@ -208,8 +180,6 @@ function resume.update()
         state.phase, state.closeTries, state.nextClose = "closing", 0, 0
         return
     end
-    -- The menu goes away by itself once the level is in. Nothing is removed by hand (lib/frontend.lua):
-    -- this only waits, and says so if it is still up.
     if state.phase == "closing" then
         if os.clock() < state.nextClose then return end
         state.nextClose = os.clock() + 0.5
@@ -225,7 +195,6 @@ function resume.update()
     end
 end
 
--- True while the probe is still finding its way back in, so a test tool can wait.
 function resume.busy()
     return state ~= nil
 end

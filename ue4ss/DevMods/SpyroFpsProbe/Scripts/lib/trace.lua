@@ -1,6 +1,5 @@
--- trace_<stamp>.csv: one row per sampled frame. "air" is the airborne segment id (0 on the ground),
--- "drift" the drift event id (0 when not drifting); "charge", "turn", "camlock", "sc" and "glide" are
--- the ids of the charge, turn, camera lock, super charge and glide measurements in progress (0 outside them).
+-- trace_<stamp>.csv: a row per sampled frame. The air, drift, charge, turn, camlock, sc and glide columns are the ids
+-- of the measurements in progress, 0 outside them.
 local config = require("config")
 local paths = require("lib.paths")
 local state = require("lib.state")
@@ -10,7 +9,6 @@ local num, csvValue = util.num, util.csvValue
 
 local trace = {}
 
--- config.TRACE off: no file, and writeRow below returns on the first line.
 local file = config.TRACE and io.open(paths.trace, "w") or nil
 if file then
     file:write("time,dt,fps_cap,sim_step,air,drift,x,y,z,yaw,vx,vy,vz,input_x,input_y,accel_x,accel_y,move_mode,custom_mode,gravity_scale,floor_walkable,floor_dist,floor_nz,root_motion,pressed_jump,jump_hold_time,jump_max_hold_time,jump_force_remaining,"
@@ -24,7 +22,6 @@ function trace.writeRow(r)
         "%.5f,%.5f,%s,%.5f,%d,%d,%.3f,%.3f,%.3f,%.2f,%.3f,%.3f,%.3f,%.3f,%.3f,%.2f,%.2f,%d,%d,%.4f,%s,%.3f,%.4f,%s,%s,%.4f,%.4f,%.4f,",
         r.time, r.dt, tostring(state.fpsCap or ""), num(r.simStep),
         state.segment and state.segment.id or 0, state.drift and state.drift.id or 0,
-        -- num(): a property read during a pawn change once came back as light userdata.
         num(r.x), num(r.y), num(r.z), num(r.yaw), num(r.vx), num(r.vy), num(r.vz), num(r.inputX), num(r.inputY),
         num(r.accelX), num(r.accelY), num(r.mode), num(r.customMode), num(r.gravityScale), tostring(r.floorWalkable),
         num(r.floorDist), num(r.floorNz),

@@ -1,27 +1,5 @@
--- Settle: is the level really ready for a test? Judged frame by frame in the game. Used by the command channel's
--- `settle` (lib/cmd.lua) and by lib/levelreset.lua's re-entry into a boss arena.
---
--- Ready means all of the following, continuously for `quiet` seconds:
---   - the probe's resume, travel and game swap are all finished;
---   - Spyro is in an LS### level (the given one, if any);
---   - every sublevel the world wants loaded and shown is (levels.pending). The coordinator's settle exists
---     because a probe reload started while sublevels were still streaming in crashed the game;
---   - he is not falling;
---   - no cinematic or text box is up.
---
--- A cinematic that is up is moved along the way a player would (unless skip is false), one press every
--- SKIP_EVERY seconds:
---   - Enter on a text box (lib/dialogue.lua);
---   - on a cutscene, a real Space (the SkipCutscene binding) through the key helper (lib/realkeys.lua).
--- A first visit to a level plays its intro this way. Nothing is ended from Lua. A text box whose speaker is
--- gone never closes, so checker.failed is set at once and the caller ends with that error.
---
--- What counts as a cutscene is the game's own state first (lib/gamestate.lua: 5 is a cutscene or an intro
--- movie). Space is also Jump, so it is pressed only in state 5. When the state can't be read, lib/igc.lua
--- decides and Space is pressed on its word, as before. When the state can be read and is not 5 but igc
--- still reports a cinematic, settle waits without pressing anything for at most IGC_TRUST seconds, then
--- believes the game. igc once reported a cinematic for 30 s in LS204 while Spyro was in play, and settle's
--- 29 presses were 29 jumps (2026-12-13).
+-- Whether the level is ready for a test: nothing streaming, travelling, falling or playing for `quiet` seconds.
+-- Cutscenes get Space only in the game's cutscene state, because Space is also Jump: docs/restart-loop.md.
 local log = require("lib.log")
 
 local settle = {}
@@ -30,10 +8,8 @@ local SETTLE_POLL = 0.2
 local SKIP_EVERY = 1.0
 local IGC_TRUST = 20
 
--- settle.new{ level = "LS###" or nil, quiet = s (1.5), skip = bool (true) } returns a checker. Call
--- checker:step(pawn, r) every frame (pawn may be nil). It returns the level once the level has been ready
--- for `quiet` s, nil until then. checker.why says what it is waiting for, and checker.skips counts the
--- keys it pressed. checker.failed is set when the level can never settle (a text box whose speaker is gone).
+-- opts: level, quiet (1.5), skip (true). step(pawn, r) every frame returns the level once settled;
+-- why says what it waits for, failed that it never will.
 function settle.new(opts)
     opts = opts or {}
     local levels = require("lib.levels")
@@ -75,8 +51,6 @@ function settle.new(opts)
             local state = gamestate.current(pawn)
             local box = dialogue.open()
             local cinematic = igc.active(level)
-            -- The game says it is not in a cutscene but igc says otherwise: wait without pressing (Space
-            -- would be a jump), and after IGC_TRUST s believe the game.
             if cinematic and state ~= nil and state ~= gamestate.CUTSCENE then
                 igcSince = igcSince or clock
                 if clock - igcSince > IGC_TRUST then
@@ -92,7 +66,6 @@ function settle.new(opts)
             end
             if pending ~= 0 then self.why = string.format("%s sublevel(s) streaming", tostring(pending))
             elseif box then
-                -- Its speaker is gone (a travel left it up): no key will ever close it (lib/dialogue.lua).
                 if dialogue.speakerGone(box) then
                     self.failed = string.format("text box in %s will never close, its speaker is gone: %s", level,
                         dialogue.describe(box))

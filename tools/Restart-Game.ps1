@@ -4,11 +4,9 @@
 
 .DESCRIPTION
     Closes the game (the window first, then the process if it doesn't go), arms the probe's resume
-    (resume.go next to its resume.txt note) and starts the game again. The game only saves which level
-    was loaded at an autosave or a menu quit, so closing it this way loses that; the probe writes its
-    own note every few seconds instead and, with resume.go set, drives the title screen itself:
-    "start game"(game index, save slot), then travel to the noted level (ue4ss/DevMods/SpyroFpsProbe/
-    Scripts/lib/resume.lua).
+    (resume.go next to its resume.txt note) and starts the game again. Closing it loses the loaded level,
+    so the probe notes it every few seconds and, with resume.go set, goes back there through the title
+    screen (ue4ss/DevMods/SpyroFpsProbe/Scripts/lib/resume.lua).
 
     A test run in progress (the world tour in tools/worldtour/, tools/spawntest.lua) picks itself up from its own
     progress file once the level is back, so restarting is all that is needed to carry on.
@@ -19,8 +17,8 @@
     Just restart: don't arm the resume, so the game sits at the title screen.
 
 .PARAMETER ViaSteam
-    Launch through the Steam store entry instead of running the shipping exe directly. The direct launch
-    is the default so a restart does not wait for Steam to finish with the last run.
+    Launch through the Steam store entry. The default starts the game without waiting for Steam to
+    finish with the last run.
 
 .PARAMETER SteamSettle
     Seconds to wait after the game is gone before starting it again (default 15). Steam keeps the game
@@ -40,8 +38,7 @@ param(
     [switch] $ViaSteam,
     [int] $SteamSettle = 15,
     [int] $Wait = 180,
-    # Runs once the game is closed and Steam has let go, before it starts again: the game test coordinator
-    # deploys a checkout here (never deploy into a running game, CLAUDE.md).
+    # Runs while the game is closed: the only safe time to deploy.
     [scriptblock] $WhileClosed
 )
 
@@ -50,28 +47,18 @@ $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\GameTest.ps1"
 Assert-GameFree 'Restart-Game.ps1'
 
-# The Steam entry starts "Spyro.exe", which launches the game itself as "Spyro-Win64-Shipping.exe";
-# both have to go, or Steam thinks the game is still running and the relaunch does nothing. Only this
-# game folder's processes: a game copy (tools\New-GameCopy.ps1) runs under the same names.
+# Spyro.exe starts the shipping exe; both have to go, or Steam thinks the game still runs.
 $probeDir = Join-Path $GameDir "Falcon\Binaries\Win64\ue4ss\Mods\$ModName"
 if (-not (Test-Path $probeDir)) { throw "Probe not deployed: $probeDir (run tools\Install-UE4SS.ps1 -Probe)" }
-# Steam's store entry starts the install, never a copy.
 if ($GameCopy -and $ViaSteam) { throw "-ViaSteam starts the Steam install, not the game copy in $GameDir." }
-# A copy starts directly with steam_appid.txt and never waits on Steam's session (it started 5 s after a
-# failed launch while the install ran, 2026-12-12, docs/multicopy.md), so it needs no long settle.
+# A copy never waits on Steam's session.
 if ($GameCopy -and -not $PSBoundParameters.ContainsKey('SteamSettle')) { $SteamSettle = 3 }
 
-# Steam logs in logs\gameprocess_log.txt when it stops tracking each of the game's processes, "AppID 996580 no
-# longer tracking PID <pid>", about 9 s after the process has gone; a launch before that lands in Steam's "Game
-# already running" window and one after it works (seen 5-6 s after, 2026-12-13, docs/restart-loop.md). Game
-# copies are tracked under the same app id, so the line to wait for is the closed processes' own, not "Remove
-# 996580 from running list", which only comes once every copy is gone. The fixed -SteamSettle is the fallback
-# when the log cannot be read (at most -SteamSettle + 10 s either way). A copy keeps its short fixed settle.
-# Only the Steam install has a Steam folder three levels up; a copy (C:\SpyroCopies\<name>) runs out of path.
+# A launch before Steam logs that it let go of the game fails ("Game already running"). -SteamSettle is the
+# fallback when the log can't be read. A copy has no Steam folder above it.
 $steamRoot = if (-not $GameCopy) { Split-Path (Split-Path (Split-Path $GameDir)) }
 $steamLog = if ($steamRoot) { Join-Path $steamRoot 'logs\gameprocess_log.txt' }
 $STEAM_MARGIN = 1.0
-# How many of $pids Steam has not yet logged as no longer tracked, or -1 if the log is unreadable.
 function Get-SteamStillTracked([int[]] $pids) {
     if (-not $steamLog -or -not (Test-Path -LiteralPath $steamLog)) { return -1 }
     try {
@@ -83,11 +70,6 @@ function Get-SteamStillTracked([int[]] $pids) {
     } catch { return -1 }
     return @($pids | Where-Object { $tail -notmatch "AppID $AppId no longer tracking PID $_\b" }).Count
 }
-# While a game copy runs under the same app id, Steam logs the launcher's (Spyro.exe) exit about 5 s after the
-# close but the shipping exe's only at its next process change, which is the next launch: every main restart
-# then waited out the timeout below, 25 s, and the launch after it always worked with the old shipping exe
-# still tracked (2026-12-13, 11 main restarts in a row in batch mode). So the launcher's line is enough: it
-# comes with the shipping exe's when no copy runs, and on its own when one does.
 function Wait-SteamRelease([int[]] $pids, [int[]] $launcherPids) {
     $sw = [Diagnostics.Stopwatch]::StartNew()
     if ($GameCopy -or -not $pids -or (Get-SteamStillTracked $pids) -lt 0) {
@@ -112,8 +94,7 @@ function Wait-SteamRelease([int[]] $pids, [int[]] $launcherPids) {
     Write-Host ("Steam let go after {0:N1} s." -f $sw.Elapsed.TotalSeconds)
 }
 
-# Closing the game sometimes faults in Steam's crashhandler64.dll on the way out, which looks like a crash
-# to tools\Watch-Game.ps1; this stamp tells it the restart was meant.
+# Closing can fault in Steam's crash handler; the stamp tells tools\Watch-Game.ps1 it was meant.
 $stamp = Join-Path $probeDir 'restart.stamp'
 Set-Content -Path $stamp -Value (Get-Date -Format o) -Encoding ascii
 
@@ -123,8 +104,7 @@ $closedLaunchers = @($running | Where-Object ProcessName -eq 'Spyro' | ForEach-O
 if ($running) {
     foreach ($p in $running) {
         Write-Host "Closing $($p.ProcessName) (pid $($p.Id))..."
-        # CloseMainWindow is the same as clicking the X: the game still does not save the loaded level,
-        # but it shuts down cleanly, which keeps the save file itself intact.
+        # Like clicking the X: a clean shutdown keeps the save file intact.
         $null = $p.CloseMainWindow()
     }
     foreach ($p in $running) {
@@ -137,11 +117,7 @@ if ($running) {
 } else {
     Write-Host 'The game is not running.'
 }
-# The exe asks Steam to launch it, and Steam keeps the game marked as running for a while after the
-# process is gone; launching in that window fails with "Game already running" and nothing starts. So wait
-# for the processes to disappear and then give Steam time to let go.
 while (@(Get-GameProcesses).Count) { Start-Sleep -Milliseconds 250 }
-# The deploy goes first: the processes are gone, and the wait for Steam usually covers it.
 if ($WhileClosed) { & $WhileClosed }
 Wait-SteamRelease $closedPids $closedLaunchers
 
@@ -157,15 +133,8 @@ if ($NoResume) { Set-ResumeArmed }
 elseif (Test-Path $note) { Write-Host "Resuming: $(Get-Content $note -TotalCount 1)"; Set-ResumeArmed }
 else { Write-Warning "No $note yet, so the game will stop at the title screen." }
 
-# The shipping exe directly, so a restart doesn't wait on Steam finishing with the last run (Steam itself
-# stays running, and Steam's own overlay and cloud sync are skipped). -ViaSteam goes through the store
-# entry instead, which is what a player does.
-#
-# A game copy passes its own arguments ($GameArgs: its own Saved folder) and is started through its own
-# Spyro.exe (the bootstrap launcher the Steam entry runs) with the environment Steam gives a game: started
-# as the shipping exe itself it dies 75 s in, every time, with an access violation at
-# Spyro-Win64-Shipping.exe+0x2623 inside a SHA-1 routine (a DRM check), with or without that environment or
-# -nosteam; through the launcher it keeps running (docs/multicopy.md, 2026-12-12).
+# A copy is started through its own Spyro.exe with Steam's environment: the shipping exe started directly
+# dies in a DRM check (docs/multicopy.md).
 $exe = $GameExe
 $direct = -not $ViaSteam -and (Test-Path $exe)
 $steamEnv = @{ SteamAppId = "$AppId"; SteamGameId = "$AppId"; SteamClientLaunch = '1'; SteamEnv = '1'; SteamOverlayGameId = "$AppId" }
@@ -173,7 +142,6 @@ function Start-GameDirect {
     if ($GameCopy) {
         $launcher = Join-Path $GameDir 'Spyro.exe'
         if (-not (Test-Path $launcher)) { throw "No Spyro.exe in the copy $GameDir (make it again: tools\New-GameCopy.ps1 -Name $($GameCopy.name) -Refresh)" }
-        # Copies draw as little as they can (Config.ps1 Set-LowGraphics), unless made with -Graphics keep.
         if ("$($GameCopy.graphics)" -ne 'keep') { Set-LowGraphics (Join-Path $SavedDir 'Config\WindowsNoEditor') }
         Write-Host "Starting $launcher $($GameArgs -join ' ')..."
         foreach ($k in $steamEnv.Keys) { Set-Item "Env:\$k" $steamEnv[$k] }
@@ -181,23 +149,16 @@ function Start-GameDirect {
         finally { foreach ($k in $steamEnv.Keys) { Remove-Item "Env:\$k" -ErrorAction SilentlyContinue } }
         return
     }
-    # The install the same way: its own Spyro.exe with Steam's environment, in a window. Its shipping exe
-    # started directly quits at once (exit 53, as a copy without steam_appid.txt does) and only the Steam
-    # fallback below ever brought it up, a minute later and fullscreen. SPYRO_MAIN_WINDOW is the game area
-    # as x,y,width,height (default 8,31,640,480: the top-left corner, 640x480 inside its frame); "none" leaves
-    # the window to the game's own settings.
+    # The install the same way. SPYRO_MAIN_WINDOW: the game area as x,y,width,height, or "none" for the game's own.
     $launcher = Join-Path $GameDir 'Spyro.exe'
     if (Test-Path $launcher) {
-        # -nohmd: Steam adds it from the game's launch options, so the game starts the same either way. (It is not
-        # what kept the window: tools\tests\Test-WindowMode.ps1 showed the ini below is.)
+        # Steam adds -nohmd from the game's launch options.
         $mainArgs = @('-nohmd')
         $spec = if ($env:SPYRO_MAIN_WINDOW) { $env:SPYRO_MAIN_WINDOW } else { '8,31,640,480' }
         if ($spec -ne 'none') {
             $w = @($spec -split ',' | ForEach-Object { [int]$_.Trim() })
             $mainArgs += @('-windowed', "-ResX=$($w[2])", "-ResY=$($w[3])", "-WinX=$($w[0])", "-WinY=$($w[1])")
-            # The arguments alone are not enough: the game applies its saved display settings once it is up,
-            # and an ini without FullscreenMode (as it rewrites it) puts it back to fullscreen. Copies keep
-            # FullscreenMode=2 in theirs (New-GameCopy.ps1), so the install's gets the same before each launch.
+            # The game applies its saved display settings over the arguments, and without FullscreenMode goes fullscreen.
             Set-WindowedUserSettings (Join-Path $SavedDir 'Config\WindowsNoEditor\GameUserSettings.ini') $w[2] $w[3]
         }
         Write-Host "Starting $launcher $($mainArgs -join ' ')..."
@@ -211,7 +172,7 @@ function Start-GameDirect {
     Write-Host "Starting $exe..."
     Start-Process -FilePath $exe -WorkingDirectory (Split-Path -Parent $exe)
 }
-# FullscreenMode 2 (windowed) at width x height in a GameUserSettings.ini, other lines kept.
+# FullscreenMode 2 is windowed; the file's other lines are kept.
 function Set-WindowedUserSettings([string] $path, [int] $width, [int] $height) {
     New-Item -ItemType Directory -Force (Split-Path -Parent $path) | Out-Null
     $lines = New-Object System.Collections.Generic.List[string]
@@ -237,11 +198,9 @@ function Wait-GameUp([int] $seconds = 30) {
     }
     return $false
 }
-# Shadows off in every game, the install's included (Config.ps1 Set-ShadowsOff), written while it is closed.
 foreach ($c in @(Set-ShadowsOff (Join-Path $SavedDir 'Config\WindowsNoEditor'))) { Write-Host "Shadows off: $c" }
 
-# The launch can still land in Steam's "Game already running" window and do nothing at all, so this checks
-# that the process actually came up and tries again if it didn't.
+# The launch can land in Steam's "Game already running" window and do nothing.
 for ($try = 1; $try -le 3; $try++) {
     if ($direct) {
         Start-GameDirect
@@ -257,7 +216,7 @@ if (-not @(Get-GameProcesses -Names 'Spyro-Win64-Shipping').Count) {
     throw 'The game would not start. Close any Steam "Game already running" dialog and try again.'
 }
 Set-Content -Path $stamp -Value (Get-Date -Format o) -Encoding ascii
-# The launcher has to hand the copy's arguments on, or the copy would write into the install's Saved folder.
+# Without its arguments the copy would write into the install's Saved folder.
 foreach ($a in $GameArgs) {
     $game = Get-GameProcesses -Names 'Spyro-Win64-Shipping' | Select-Object -First 1
     $cmd = if ($game) { (Get-CimInstance Win32_Process -Filter "ProcessId = $($game.Id)").CommandLine }
@@ -269,11 +228,8 @@ foreach ($a in $GameArgs) {
 
 $log = Join-Path $GameDir 'Falcon\Binaries\Win64\ue4ss\UE4SS.log'
 
-# Steam's DRM wrapper is what decrypts the game's code, and a direct launch sometimes gets going before
-# that has happened: every UE4SS pattern scan then fails ("[PS] Scan failed" with nothing found) and the
-# game sits there with no mods and no level. Watch for the scan result and, if it never succeeds, start
-# over through Steam, which always decrypts first. A copy can't go through Steam: it is started directly
-# again, up to twice more.
+# A direct launch can start before Steam's DRM has decrypted the code: every UE4SS pattern scan fails then.
+# Start over through Steam, which decrypts first; a copy can only try again directly.
 if ($direct) {
     $attempts = if ($GameCopy) { 3 } else { 1 }
     for ($scanTry = 1; $scanTry -le $attempts; $scanTry++) {
@@ -305,8 +261,7 @@ if ($direct) {
 
 if ($NoResume -or $Wait -le 0) { return }
 
-# Only lines written after this point count: UE4SS appends to the same log, so an older run's resume
-# lines are still in there. A shorter file than before means the log was started over.
+# UE4SS appends to the log: only lines after this count, unless it got shorter (started over).
 $before = if (Test-Path $log) { (Get-Content $log | Measure-Object -Line).Lines } else { 0 }
 $deadline = (Get-Date).AddSeconds($Wait)
 Write-Host "Waiting up to $Wait s for the level..."

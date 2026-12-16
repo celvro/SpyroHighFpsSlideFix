@@ -1,5 +1,4 @@
-// Window, CPU and power state of a game process, for the frame-rate tests (tools\tests\game\fps_limits.ps1,
-// present_mode.ps1) and Restart-Game.ps1's window placement. docs/findings/frame-rate-ceiling.md.
+// Window, CPU and power state of a game process, for the frame-rate tests and Restart-Game.ps1.
 // C# 5 (Windows PowerShell's Add-Type): no string interpolation, no out _.
 using System;
 using System.Diagnostics;
@@ -9,7 +8,6 @@ using System.Windows.Forms;
 
 public static class GameWindow
 {
-    // ---- CPU topology and per-CPU busy time ----
     [DllImport("kernel32.dll", SetLastError = true)] static extern bool GetLogicalProcessorInformationEx(int rel, IntPtr buf, ref int len);
     // Efficiency class per logical CPU of group 0 (higher = faster cores; all equal on a non-hybrid CPU).
     public static int[] EfficiencyClasses()
@@ -60,14 +58,12 @@ public static class GameWindow
     [DllImport("ntdll.dll")] static extern int NtQueryTimerResolution(out uint min, out uint max, out uint cur);
     public static string TimerResolution() { uint a, b, c; NtQueryTimerResolution(out a, out b, out c); return string.Format("{0:N3} ms (coarsest {1:N3}, finest {2:N3})", c / 10000.0, a / 10000.0, b / 10000.0); }
 
-    // ---- Windows power throttling (EcoQoS) for another process ----
     [StructLayout(LayoutKind.Sequential)] struct PPTS { public uint Version; public uint ControlMask; public uint StateMask; }
     [DllImport("kernel32.dll", SetLastError = true)] static extern bool SetProcessInformation(IntPtr h, int cls, ref PPTS info, int size);
     [DllImport("kernel32.dll", SetLastError = true)] static extern bool GetProcessInformation(IntPtr h, int cls, ref PPTS info, int size);
     [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
     [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
-    // ProcessPowerThrottling (4): ControlMask says which policies the process decides itself, StateMask which of
-    // those are on. 0x1 execution speed (EcoQoS), 0x4 ignore timer resolution. Control 0 = let Windows decide.
+    // ProcessPowerThrottling (4): 0x1 execution speed (EcoQoS), 0x4 ignore timer resolution. Control 0 = let Windows decide.
     public static string SetThrottle(int pid, uint control, uint state)
     {
         IntPtr h = OpenProcess(0x0200 | 0x0400, false, pid);
@@ -91,7 +87,6 @@ public static class GameWindow
         finally { CloseHandle(h); }
     }
 
-    // ---- Windows ----
     delegate bool EnumProc(IntPtr h, IntPtr l);
     [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc f, IntPtr l);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);

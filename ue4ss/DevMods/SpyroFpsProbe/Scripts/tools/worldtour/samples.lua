@@ -1,17 +1,6 @@
--- The run's two CSVs, a row every SAMPLE seconds of game time while a stop plays:
---
---   autotest_<stamp>.csv        one row per sample: cap, pass, level, stop, script, t, position (from
---                               where the script started) and camera. Compared with
---                               tools/Compare-Autotest.ps1. `pass` is which run through the caps it
---                               belongs to: caps=30,30,60,160 gives two passes that both say cap 30,
---                               and only the pass tells them apart (plan.lua says why).
---   autotest_anims_<stamp>.csv  two rows per sample: what the played character and the character the stop
---                               was recorded in front of are animating (montage, how far into it, section,
---                               enemy state, where they have moved to). Compared with tools/Compare-Anims.ps1.
---
--- The scripted walk into an enemy is what starts its chase or attack, so this is where the animations the
--- player actually sees are compared between framerates. Each stop starts from the same teleport, facing
--- the same way, at a standstill, so the passes line up, and the tools join them on (level, stop, script, t).
+-- Columns are in HEADER and ANIM_HEADER below; rows every SAMPLE seconds of game time, joined between passes on (level, stop, script, t):
+--   autotest_<stamp>.csv        position from where the script started, and camera (tools/Compare-Autotest.ps1)
+--   autotest_anims_<stamp>.csv  what the player and the stop's target are animating (tools/Compare-Anims.ps1)
 local anim = require("lib.anim")
 local log = require("lib.log")
 local paths = require("lib.paths")
@@ -38,9 +27,6 @@ local function open(path, header)
     return file
 end
 
--- One animation row for a character: what it is playing, which state it is in and where it has moved to
--- since the script started. Positions are relative to where that character was then, so the two
--- framerates line up whatever offset the level streamed in at.
 local function writeAnim(step, slot, who, actor, origin)
     if not (actor and pcall(function() return actor:IsValid() end) and actor:IsValid()) then return end
     local entry = step.entry
@@ -62,9 +48,7 @@ local function writeAnim(step, slot, who, actor, origin)
         yaw, speed, mode))
 end
 
--- A row of each file for the sample slot `slot` (0, 0.1, 0.2 ...), the same in every pass so the passes
--- join; tActual is the game time it was really taken at, a fraction of a frame later. The rows are for
--- the player and the character the stop was recorded in front of (run.target).
+-- `slot` (0, 0.1, ...) is the same in every pass; tActual is the game time the row was really taken at.
 function samples.take(run, pawn, r, slot)
     local step = run.step
     local entry = step.entry
@@ -86,7 +70,6 @@ function samples.take(run, pawn, r, slot)
     end
 end
 
--- The rows for the next slot, once the stop's elapsed time has reached it.
 function samples.due(run, pawn, r)
     if run.elapsed < run.nextSample then return end
     samples.take(run, pawn, r, run.nextSample)

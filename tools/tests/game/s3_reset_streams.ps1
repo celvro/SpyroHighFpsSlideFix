@@ -1,8 +1,4 @@
-# Fact-finding for the reset before a recording in a Spyro 3 hub (2026-12-14): on 2026-12-13 Home in the
-# Evening Lake hub (LS319) took 12 s to reload LS319_Enemy/design, loaded Scorch's Pit meanwhile and left
-# Spyro falling in a void. This puts Spyro where that happened, presses Home (replay-record start, which
-# resets first) and logs the streamed sublevels and Spyro's position every second until the reset ends.
-#   .\tools\Request-GameTest.ps1 -Script tools\tests\game\s3_reset_streams.ps1 -Level LS319 -Timeout 240
+# Fact-finding: the streamed sublevels and Spyro's position each second while Home resets a Spyro 3 hub. Queue: -Level LS319 -Timeout 240
 param([string] $Spot = '-1810.7 541.5 260', [double] $Yaw = -90, [int] $Seconds = 30)
 $ErrorActionPreference = 'Continue'
 $root = Join-Path $PSScriptRoot '..\..'

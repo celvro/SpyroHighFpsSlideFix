@@ -1,15 +1,10 @@
 <#
 .SYNOPSIS
-    Game-test script (queue it -Exclusive -Main): what a runtime cut saves, measured in one launch by switching it
-    on and off in interleaved windows while Spyro stands still.
-
+    Game-test script (queue -Exclusive -Main): what a runtime cut saves, switched on and off in interleaved windows
+    while Spyro stands still in -Level.
 .DESCRIPTION
-    In the level given (travel and settle when not already there; game state 3 required), probe `mode off`, cap 0,
-    r.VSync 0. For each cut in -Cuts, -Pairs pairs of windows in alternating order (off,on then on,off, ...), each
-    -WindowSec s after a 0.7 s settle: FPS from the probe's frame counter and the game thread's CPU ms a frame.
-    Prints per cut the mean of each and the paired difference with its standard error.
-    A cut is either a name from the probe's tools/cuttest.lua (skel, particles, ak: upper bounds on cosmetic-only
-    changes) or a console variable as name=value (the value it had is read first and put back).
+    Per cut in -Cuts, -Pairs pairs of -WindowSec s windows; prints each mean and the paired difference with its error.
+    A cut is a name from the probe's tools/cuttest.lua (skel, particles, ak) or a console variable as name=value.
 #>
 param([string] $Level, [string[]] $Cuts = @('skel', 'particles', 'ak'), [int] $Pairs = 8, [double] $WindowSec = 2.5,
       [int] $Budget = 390, [int] $TravelTimeout = 90, [int] $SettleTimeout = 60)

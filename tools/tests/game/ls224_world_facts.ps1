@@ -1,9 +1,5 @@
-# Fact-finding for two Cloud Temples replay bugs (2026-12-13): the metal vase in front of the ramp-beam take's
-# start comes back sunk into the ramp after a replay's reload, and the whirlwinds are invisible after it.
-# Dumps the vases near the start and every whirlwind (tools/worldexp.lua props) on the fresh level, after one
-# full replay (which breaks the vase), after a short replay (reload + chest respawn), and after calling the
-# whirlwinds' own Begin (their OnPlayerReady handler, which activates the particles).
-#   .\tools\Request-GameTest.ps1 -Script tools\tests\game\ls224_world_facts.ps1 -Level LS224 -Timeout 300
+# Fact-finding: the Cloud Temples vases and whirlwinds on a fresh level, after a full and a short replay, and after the
+# whirlwinds' own Begin. Queue: -Level LS224 -Timeout 300
 $ErrorActionPreference = 'Continue'
 $root = Join-Path $PSScriptRoot '..\..'
 $probe = Join-Path $root 'Invoke-Probe.ps1'

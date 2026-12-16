@@ -1,26 +1,5 @@
--- Held jump of the Spyro 3 sub-characters (Bentley, Agent 9, Sheila): the hold boost lands earlier above 30 FPS, so a
--- held jump goes higher. docs/findings/char-bentley.md, "Held jump" (measured 2026-12-14, LS324, 30/60/144/240/320).
---
--- Their jump is the native Jump ability of the SP3_CharacterComponent (pawn.SP3_Character, params m_jump:
--- m_heightMin, m_holdRange, m_holdForce). Measured per frame on Bentley (holdRange 0.1-0.175, holdForce 35):
---   * the launch frame leaves the ground at sqrt(2 g heightMin), the same at every framerate (tap apex 20.00);
---   * with the button held, the boost totals 3 x holdForce (105), split over n = ceil(0.075/dt) frames of 105/n each,
---     starting ceil(0.1/dt) + 1 frames after the launch frame: at 30 FPS three kicks of 35 at 4/30, 5/30 and 6/30 s,
---     at 320 FPS 24 of 4.38 from 0.103 s. Each kick is added at the start of its frame (that frame moves with it);
---   * the earlier, smoother boost lifts him while he is still faster, so the held apex goes 34.46 (30), 36.23 (60),
---     36.68 (144), 37.34 (240), 37.39 (320). Agent 9 (heightMin 40) and Sheila (heightMin 53.5, holdForce 62.25)
---     run the same code.
---
--- The fix, above 30 FPS only, after each frame's native tick (the velocity read is the one that frame ended with):
---   * from the launch it estimates gravity on the frames before the window, where nothing else acts;
---   * every frame in the window that rose by more than gravity allows is a native boost: it is taken back from the
---     velocity, and the height it gained that frame (boost x dt) is taken back with a swept move;
---   * at the 30 FPS kick times (frame starts (ceil(holdRange.X x 30) + 1 ...) / 30 after the launch frame's start) it
---     adds holdForce if the jump button (any key mapped to SP3_Char_FaceD, through the controller's key state) is still down and was not let go since the
---     launch, plus the height the kick would have gained since its time. If the axis cannot be read, the native boost
---     tells instead: held while it runs, and held for kicks after a boost that ran its whole window.
--- Anything else changing the vertical speed (a ceiling, a double jump, landing) ends the tracking. Nothing is touched
--- at 30 FPS or lower, or for characters without an enabled Jump ability (Sgt. Byrd's flappy jump has its own fix).
+-- Bentley's, Agent 9's and Sheila's held-jump boost, moved to the times and sizes it has at 30 FPS
+-- (docs/findings/char-bentley.md).
 local config = require("config")
 local util = require("lib.util")
 local log = require("lib.log")
@@ -33,14 +12,14 @@ local MIN_DZ = 0.01       -- smallest height correction worth a swept move
 local BOOST_TOLERANCE = 0.3 -- of the native per-frame boost: a frame within this of gravity alone had no boost
 
 local pawnAddress = nil
-local params = nil   -- { hold = holdForce, x = holdRange.X, y = holdRange.Y, heightMin } for an eligible pawn, else false
+local params = nil -- { hold, x, y, heightMin } for an eligible pawn, else false
 local lastMode = nil
 local lastVz = nil
 local j = nil        -- the jump being tracked
 local VELOCITY = { X = 0, Y = 0, Z = 0 }
 local SPOT = { X = 0, Y = 0, Z = 0 }
 local HIT = {}
-local JUMP_AXIS = "SP3_Char_FaceD" -- the sub-characters' jump button (DefaultInput.ini: SpaceBar, Gamepad_FaceButton_Bottom)
+local JUMP_AXIS = "SP3_Char_FaceD" -- the sub-characters' jump button
 local DEFAULT_JUMP_KEYS = { "SpaceBar", "Gamepad_FaceButton_Bottom" }
 local jumpKeys = nil -- FKey tables for the keys mapped to JUMP_AXIS, read once per pawn
 local buttonReadable = true -- false once reading the keys failed: then only the native boost tells a release
@@ -95,8 +74,6 @@ local function finish(pawn)
     j = nil
 end
 
--- The keys the player's input maps to the jump axis, as FKey tables for IsInputKeyDown: read from PlayerInput's axis
--- mappings (so a rebound key counts), or the game's defaults when they cannot be read.
 local function readJumpKeys(pc)
     local keys = {}
     pcall(function()
@@ -118,9 +95,7 @@ local function readJumpKeys(pc)
     return keys
 end
 
--- The jump button as the engine's input sees it (the native ability reads the same state): true, false, or nil when
--- it cannot be read. The pawn's own GetInputAxisValue reads 0 for these characters (measured 2026-12-14), so it
--- asks the controller for each mapped key.
+-- The controller's key state: the pawn's GetInputAxisValue reads 0 for these characters.
 local function buttonDown(pc)
     if not buttonReadable then return nil end
     local ok, down = pcall(function()
@@ -139,10 +114,7 @@ end
 local function heldAt(t)
     if j.button and j.letGo then return false end -- the button itself, read at or within a frame after t
     if j.releasedAt then return j.releasedAt > t + EPS end
-    -- The button says held, but only a jump the native boost serves gets kicks: a double jump or any other launch
-    -- caught as a late jump has none (Sheila's double jump, 286.9 up, adds the same 56 units held or tapped at 30 FPS,
-    -- docs/findings/char-sheila.md). Above 30 FPS the native boost starts by 0.1 s + 2 frames, so waiting for it only
-    -- defers a kick below ~45 FPS, and the kick's height is made up for (dz).
+    -- Only a jump that the native boost serves gets kicks, so a double jump gets none.
     if j.button then
         if j.boosting or j.completed then return true end
         return nil
@@ -152,8 +124,7 @@ local function heldAt(t)
     return nil
 end
 
--- keysSeen: a mapped key read down at the launch. A jump starts with the button down, so when none is (the player
--- rebound jump to another key), the keys say nothing about this jump and the native boost alone tells a release.
+-- keysSeen: a mapped key was down at the launch; otherwise only the native boost tells a release.
 local function startJump(p, dt, vz, keysSeen)
     local first = math.ceil(p.x * REF_FPS - EPS) + 1
     local count = math.ceil((p.y - p.x) * REF_FPS - EPS)

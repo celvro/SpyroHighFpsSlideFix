@@ -1,11 +1,8 @@
--- command channel: `eval return require('tools.cuttest').apply('<cut>')` and `.revert('<cut>')`, for
--- tools/tests/game/cut_test.ps1. Each cut is an upper bound on what a cosmetic-only change could save, measured
--- by switching it on and off in the running game; none of them is meant to ship as is:
---   skel       off-screen skeletal meshes but the player's tick only their montages (MeshComponentUpdateFlag 2,
---              OnlyTickMontagesWhenNotRendered; 0 is AlwaysTickPoseAndRefreshBones, 1 AlwaysTickPose, 3 OnlyTickPoseWhenRendered)
+-- Usage: `eval return require('tools.cuttest').apply('<cut>')` and `.revert('<cut>')`, for tools/tests/game/cut_test.ps1.
+-- Upper bounds on what cosmetic-only changes could save; none is meant to ship:
+--   skel       off-screen skeletal meshes but the player's tick only their montages (MeshComponentUpdateFlag 2)
 --   particles  particle systems whose owner was not rendered in the last 0.2 s stop ticking
 --   ak         Wwise components stop ticking (they move sounds with their owner)
--- apply() remembers each object's old value and revert() puts it back (objects freed in between are skipped).
 local cuttest = {}
 local saved = {}
 
@@ -115,7 +112,6 @@ function cuttest.apply(name)
     local list = {}
     cut.apply(list)
     saved[name] = list
-    -- Which owner classes it changed, most first (the run's log keeps the whole list).
     local byClass, order = {}, {}
     for _, e in ipairs(list) do
         local owner = try(function() return e[1]:GetOwner() end)

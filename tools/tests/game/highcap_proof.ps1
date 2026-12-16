@@ -1,14 +1,7 @@
 <#
 .SYNOPSIS
-    Game-test script (queue it -Exclusive with tools\Request-GameTest.ps1): one -HighCap request beside two
-    ordinary 30 FPS tests, through a private coordinator from this checkout; prints the FPS the high-cap one reached.
-
-.DESCRIPTION
-    Like multicopy_bench.ps1, the run uses game copies only, so the queueing coordinator's games are never
-    touched (its main game is capped at 30 meanwhile). The private coordinator's "main" slot is copy -MainCopy
-    with its own settings kept (it stands in for the player's install), and its copies are -Copies (low
-    graphics). The queue: the high-cap request (highcap_replay.ps1: replays at 320, printing fps=) first, then
-    one replay30.ps1 per -Takes, so the copies restart, travel and replay while the high-cap test runs.
+    Game-test script (queue -Exclusive): the FPS a -HighCap request reaches beside two ordinary 30 FPS tests, through a
+    private coordinator over game copies only (-MainCopy stands in for the install). -Alone: the baseline.
 #>
 param(
     [string] $MainCopy = 'h',

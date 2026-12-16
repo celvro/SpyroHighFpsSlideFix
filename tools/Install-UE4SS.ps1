@@ -6,7 +6,7 @@
     Copies dwmapi.dll + ue4ss\ next to Spyro-Win64-Shipping.exe, applies the settings this project
     needs, then copies each folder in ue4ss\Mods\ (the fixes) into the game's ue4ss\Mods\ with an
     enabled.txt. Development mods in ue4ss\DevMods\ (the probe) are only deployed with -Probe;
-    without it, any previously deployed dev mod is disabled (its enabled.txt is removed, logs kept).
+    without it, any dev mod already deployed is disabled (its enabled.txt is removed, logs kept).
     Re-run after editing a Lua mod, then restart the game. Use -ModsOnly to skip reinstalling UE4SS.
 
     Files in $SeedOnly (routes.txt) are only copied when the deployed mod has none: the game writes to
@@ -51,10 +51,7 @@ if (-not $ModsOnly) {
     $settings = Join-Path $gameUe4ss 'UE4SS-settings.ini'
     $ini = Get-Content $settings -Raw
     $ini = $ini -replace '(?m)^ConsoleEnabled = .*$', 'ConsoleEnabled = 1'
-    # Hot reload: Ctrl+R, and saving a file in a mod's Scripts folder reloads that mod on its own, so
-    # a probe change can be tried without restarting the game. Both need the patched UE4SS.dll in
-    # bin\ue4ss-dist (tools\ue4ss-patches\luamod-hot-reload-actions-mutex.patch); the stock build
-    # crashes the game on a reload.
+    # Reloading a mod crashes the stock UE4SS.dll; bin\ue4ss-dist has the patched one (tools\ue4ss-patches).
     $ini = $ini -replace '(?m)^EnableHotReloadSystem = .*$', 'EnableHotReloadSystem = 1'
     $ini = $ini -replace '(?m)^EnableAutoReloadingLuaMods = .*$', 'EnableAutoReloadingLuaMods = 1'
     $ini = $ini -replace '(?m)^MajorVersion = .*$', 'MajorVersion = 4'
@@ -63,19 +60,13 @@ if (-not $ModsOnly) {
     Write-Host "Installed UE4SS to $win64"
 }
 
-# Files a mod owns but the game writes to: deployed when they are missing and never overwritten, so a
-# redeploy doesn't throw away what was recorded in game. routes.txt is the world tour's stops
-# (tools/routes.lua, tools/scansweep.lua) — hours of recording, and the repo copy is only ever a seed.
-# Move recordings the other way with tools\Sync-Routes.ps1.
+# Deployed when missing and never overwritten: the game writes to them. Move recordings with tools\Sync-Routes.ps1.
 $SeedOnly = @('routes.txt')
 
 function Deploy-LuaMod($mod) {
     $target = Join-Path $gameUe4ss "Mods\$($mod.Name)"
     New-Item -ItemType Directory -Force $target | Out-Null
-    # Only files that actually differ, because UE4SS reloads a mod as soon as anything under its
-    # Scripts folder is written: copying everything every time reloads mods that didn't change, and
-    # reloading is the risky moment (see docs/ue4ss.md). Sizes and contents, not timestamps: a copy
-    # keeps the source's write time.
+    # Only files that differ: UE4SS reloads a mod as soon as anything under its Scripts folder is written.
     $copied = 0
     $seeded = 0
     foreach ($source in Get-ChildItem $mod.FullName -Recurse -File) {
@@ -114,6 +105,13 @@ foreach ($mod in Get-ChildItem (Join-Path $RepoRoot 'ue4ss\Mods') -Directory) {
 foreach ($mod in Get-ChildItem (Join-Path $RepoRoot 'ue4ss\DevMods') -Directory) {
     if ($Probe) {
         Deploy-LuaMod $mod
+        # Optional: the virtual-pad helper, from dotnet build tools\PadPipe -c Release -o build\PadPipe.
+        $padBuild = Join-Path $RepoRoot 'build\PadPipe'
+        if ($mod.Name -eq 'SpyroFpsProbe' -and (Test-Path (Join-Path $padBuild 'PadPipe.exe'))) {
+            $padDest = Join-Path $gameUe4ss "Mods\$($mod.Name)\PadPipe"
+            New-Item -ItemType Directory -Force $padDest | Out-Null
+            Copy-Item (Join-Path $padBuild '*') $padDest -Recurse -Force
+        }
         continue
     }
     $enabled = Join-Path $gameUe4ss "Mods\$($mod.Name)\enabled.txt"

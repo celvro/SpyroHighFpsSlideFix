@@ -1,22 +1,15 @@
 <#
 .SYNOPSIS
-    Game-test script: Sheila's basic moves at each cap (docs/findings/char-sheila.md).
+    Game-test script: Sheila's basic moves at each cap by real keys (docs/findings/char-sheila.md).
     Queue: .\tools\Request-GameTest.ps1 -Script tools\tests\game\char_sheila.ps1 -Level LS306 -Exclusive
-
 .DESCRIPTION
-    Sheila's Alp (LS306) starts as Spyro with a short conversation; control switches to Sheila once it is
-    over. This presses Continue the way a player does (settle's Enter on a text box, a real Space otherwise)
-    until a Sheila pawn holds the controller, brings the game window to the front (posted keys need focus,
-    docs/probe.md), then per cap runs the probe's tools/chartest_sheila.lua: each move from the same
-    standstill, real keys, one CSV row per frame. The CSVs are copied to build\chartest\<stamp>\ and
-    tools\tests\game\char_sheila_measure.ps1 prints the comparison.
+    Presses through the opening conversation until Sheila holds the controller, then runs the probe's
+    tools/chartest_sheila.lua per cap. The CSVs go to build\chartest\<stamp>\; char_sheila_measure.ps1 compares them.
 #>
 param([string] $Caps = '30,320', [int] $Passes = 2, [string] $Only = '', [double] $Yaw = 0, [double] $Dx = 0, [double] $Dy = -150, [double] $Dz = 15, [switch] $Map, [string] $Out = '', [switch] $Regression,
       [Alias('Video')] [switch] $Clip, [string] $ClipLabel = '')
-# -Regression: the measure's REGRESSION lines (kick length, walkkick3) go to the output for tools\Test-Regressions.ps1
-# (entry subchar-melee: -Only walkkick3 -Passes 3 -Regression); everything else goes to the host.
-# -Video (-Clip): an OBS clip of each cap's moves (tools\Record-Clip.ps1 -Start/-Stop); queue -Exclusive -Main, since
-# OBS cannot tell game copies apart (the coordinator closes them for a test with "video" in its arguments).
+# -Regression: only the measure's REGRESSION lines go to the output.
+# -Video (-Clip): an OBS clip of each cap's moves; queue -Exclusive -Main.
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path
 $probe = Join-Path $root 'tools\Invoke-Probe.ps1'
@@ -92,7 +85,7 @@ Write-Host (Set-GameFocus)
 Write-Host (Invoke-P 'state')
 if ($Map) { Write-Host (Invoke-Eval "return require('tools.chartest_sheila').map(100, 1500)") }
 
-# The probe's trackers cost ~40 FPS (full mode); the moves need none of them, only this tool's own loop.
+# The probe's trackers cost framerate; only this tool's own loop is needed.
 Write-Host (Invoke-P 'mode replay actors=off')
 $onlyLua = if ($Only) { ", only = '$Only'" } else { '' }
 $mouse = (Resolve-Path (Join-Path $PSScriptRoot 'sparx_keys.ps1')).Path -replace '\\', '/'

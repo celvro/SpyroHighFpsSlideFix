@@ -6,13 +6,11 @@
     Uses the PresentMon 2.x that CapFrameX installs (or -PresentMon). PresentMon needs admin or membership of the
     "Performance Log Users" group. CPUBusy close to the frame time with GPUBusy well below it means the game is
     CPU-bound; frames bunching at one value with CPUWait rising means a cap outside the game (the driver's).
-    docs/findings/frame-rate-ceiling.md has the method and the 2026-11-19 numbers.
+    docs/findings/frame-rate-ceiling.md has the method.
 
-    PresentMon counts presents, not game frames, and in "Composed: Flip" (the main game's window covered by
-    another window, or on a virtual desktop not shown) it misses half or more of them, so its FPS there is far
-    too low while the game runs as fast as ever (2026-12-13). When the probe answers, the game's own frames over
-    the same window (its frame counter, `ping`) are printed too, and a composed capture is flagged. A running
-    NVENC session (NVIDIA Instant Replay recording the game costs ~4%) is flagged as well.
+    PresentMon counts presents, not game frames, and misses many of them in "Composed: Flip" (the window
+    covered, or on a virtual desktop not shown). So the game's own frames over the same window are printed
+    too when the probe answers, and a composed capture or a running NVENC session is flagged.
 
 .EXAMPLE
     .\tools\Measure-FrameTime.ps1 -Seconds 8 -Label probe-on

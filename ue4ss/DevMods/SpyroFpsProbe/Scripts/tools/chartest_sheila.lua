@@ -1,17 +1,5 @@
--- Sheila's basic moves at the current FPS cap, with real keys (docs/findings/char-sheila.md).
---
--- Started from tools/tests/game/char_sheila.ps1 through `eval require("tools.chartest_sheila").start(...)`.
--- Each move starts from the same spot: Sheila is put back where she stood when the run started, with the
--- same yaw and control rotation and no velocity, left standing SETTLE seconds, and then the move's keys go
--- out as posted key events (lib/realkeys.lua: W/A/S/D are her stick, Space jump, F stomp, Left Shift kick;
--- DefaultInput.ini's SP3_Char_* axes). Every frame of a move is one CSV row: time since the move started,
--- frame dt, position relative to the start, velocity, movement mode, yaw and which keys are down.
--- tools/tests/game/char_sheila_measure.ps1 turns the CSV into heights, distances, speeds and times.
---
--- Its own LoopInGameThreadAfterFrames (registered once): that loop never stops in this UE4SS build
--- (docs/probe.md), so it returns at once when no run is going.
---
---   "chartest" lines  the run starting, each move, the end and the CSV path
+-- Sheila's basic moves at the current cap, with real keys (docs/findings/char-sheila.md); run by tools/tests/game/char_sheila.ps1.
+-- One CSV row per frame: position from the start, velocity, mode, yaw, keys down.
 local controller = require("lib.controller")
 local log = require("lib.log")
 local paths = require("lib.paths")
@@ -27,35 +15,29 @@ local SETTLE_AFTER_DEATH = 7 -- a respawn takes her input away for a few seconds
 
 -- { name, length, { time, "d"|"u", key }... [, { dx, dy } start offset from home] }.
 local MOVES = {
-    -- Sheila's Alp's start: flat ground about X -300..+500, Y -200..+400 around the spawn (M.map), and a
-    -- trigger at about X -340..-150, Y +40..+110 that hands the player back to Spyro. Home is the spawn
-    -- + (0, -150) (char_sheila.ps1's -Dx/-Dy); the 4th field moves a move's start from there so its path
-    -- stays clear of both. A fall costs a respawn that blocks her input for 20 s or more.
+    -- The spawn's flat ground is X -300..500, Y -200..400; a trigger at X -340..-150, Y 40..110 hands the player back to Spyro.
+    -- The 4th field keeps a move's path clear of both: a fall blocks her input for a long respawn.
     { "walk",      3.0, { { 0, "d", "W" }, { 1.4, "u", "W" } }, { -250, 0 } },
     { "turn",      3.0, { { 0, "d", "W" }, { 0.6, "u", "W" }, { 0.6, "d", "D" }, { 1.4, "u", "D" } }, { 100, 0 } },
     { "sidestart", 2.5, { { 0, "d", "D" }, { 1.0, "u", "D" } }, { 100, 0 } },
     { "jumptap",   2.0, { { 0, "d", "SPACE" }, { 0.05, "u", "SPACE" } } },
     { "jumphold",  2.5, { { 0, "d", "SPACE" }, { 1.0, "u", "SPACE" } } },
     { "double",    3.0, { { 0, "d", "SPACE" }, { 0.15, "u", "SPACE" }, { 0.45, "d", "SPACE" }, { 1.2, "u", "SPACE" } } },
-    -- The bounce jump (SP3CharAbilParamsBounceJump: jump again right after landing, much higher than a double jump):
-    -- a tap jump lands at ~0.87 s at 30 FPS and ~0.78 at 320 (from the key, input latency included), so a press at
-    -- 0.78-0.88 s reaches the game just after landing at both. Held 1 s, and tapped.
+    -- The bounce jump: jump again right after landing.
     { "bounce78",  3.5, { { 0, "d", "SPACE" }, { 0.05, "u", "SPACE" }, { 0.78, "d", "SPACE" }, { 1.8, "u", "SPACE" } } },
     { "bounce82",  3.5, { { 0, "d", "SPACE" }, { 0.05, "u", "SPACE" }, { 0.82, "d", "SPACE" }, { 1.8, "u", "SPACE" } } },
     { "bounce88",  3.5, { { 0, "d", "SPACE" }, { 0.05, "u", "SPACE" }, { 0.88, "d", "SPACE" }, { 1.8, "u", "SPACE" } } },
     { "bouncetap", 3.5, { { 0, "d", "SPACE" }, { 0.05, "u", "SPACE" }, { 0.82, "d", "SPACE" }, { 0.87, "u", "SPACE" } } },
     { "stomp",     2.5, { { 0, "d", "SPACE" }, { 0.6, "u", "SPACE" }, { 0.8, "d", "F" }, { 0.9, "u", "F" } } },
     { "kick",      1.5, { { 0, "d", "SHIFT" }, { 0.1, "u", "SHIFT" } } },
-    -- Melee is FaceR, the left mouse button (DefaultInput.ini FireAttack; Shift is FaceL, ChargeAttack), sent
-    -- through Sparx's helper (tools/tests/game/sparx_keys.ps1), since lib/realkeys.lua has no mouse.
+    -- Melee is the left mouse button; lib/realkeys.lua has no mouse, so it goes through tools/tests/game/sparx_keys.ps1.
     { "kicklmb",   1.5, { { 0, "d", "LMB" }, { 0.1, "u", "LMB" } } },
-    -- Standing, the kick shows in nothing this tool reads; walking, m_melee's m_moveScalar 0.65 slows her to ~205 while it lasts.
+    -- Standing, the kick shows in nothing this tool reads; walking, it slows her.
     { "walkkick",  3.0, { { 0, "d", "W" }, { 0.8, "d", "SHIFT" }, { 0.9, "u", "SHIFT" }, { 2.0, "u", "W" } }, { -300, 0 } },
     { "walkkicklmb", 3.0, { { 0, "d", "W" }, { 0.8, "d", "LMB" }, { 0.9, "u", "LMB" }, { 2.0, "u", "W" } }, { -300, 0 } },
-    -- Kicked at 0.5 s so the kick ends before whatever stops her near home x = 0 (about 1.35 s in).
+    -- The kick has to end before the stop near home x = 0.
     { "walkkick2", 3.0, { { 0, "d", "W" }, { 0.5, "d", "SHIFT" }, { 0.6, "u", "SHIFT" }, { 2.0, "u", "W" } }, { -300, 0 } },
     { "walkkicklmb2", 3.0, { { 0, "d", "W" }, { 0.5, "d", "LMB" }, { 0.6, "u", "LMB" }, { 2.0, "u", "W" } }, { -300, 0 } },
-    -- Kicked at 0.4 s: even the 30 FPS kick (0.700 s) ends before the stop near x = 0 (FIX_SUBCHAR_MELEE checks).
     { "walkkick3", 3.0, { { 0, "d", "W" }, { 0.4, "d", "SHIFT" }, { 0.5, "u", "SHIFT" }, { 2.0, "u", "W" } }, { -300, 0 } },
     { "walkkicklmb3", 3.0, { { 0, "d", "W" }, { 0.4, "d", "LMB" }, { 0.5, "u", "LMB" }, { 2.0, "u", "W" } }, { -300, 0 } },
     { "kickdump", 3.0, { { 0, "d", "W" }, { 0.4, "d", "SHIFT" }, { 0.5, "u", "SHIFT" }, { 2.0, "u", "W" } }, { -300, 0 } },
@@ -176,7 +158,7 @@ local function tick()
     if not (pc and pc:IsValid()) then return end
     local pawn = pc.Pawn
     if not pawn:IsValid() then return end
-    -- The trigger beside the start hands the player back to Spyro; nothing after that is hers.
+    -- The trigger beside the start hands the player back to Spyro.
     if run.pawnAddr ~= pawn:GetAddress() then
         run.pawnAddr = pawn:GetAddress()
         local cls = pawn:GetClass():GetFName():ToString()
@@ -254,8 +236,7 @@ local function tick()
     end
 end
 
--- start{ cap = n, passes = n, only = "walk,jumptap", yaw = degrees added to every move's facing,
---        dx/dy/dz = where to start, relative to where she stands } -> text
+-- start{ cap, passes, only = "walk,jumptap", yaw = degrees added to every move, dx/dy/dz = start from where she stands }
 function M.start(opts)
     opts = opts or {}
     if run then return "error: a run is going" end
@@ -268,8 +249,7 @@ function M.start(opts)
         if picked or (not opts.only and not m[1]:match("^ex")) then order[#order + 1] = i end
     end
     if #order == 0 then return "error: no moves picked" end
-    -- Home is fixed on the first start of a game run: a later start (the next cap) would otherwise
-    -- add the offset to wherever the last move left her, which put the cap-320 run over the void.
+    -- Home is fixed on the first start of a game run, or a later start would add the offset again.
     local saved = rawget(_G, "CHARTEST_SHEILA_HOME")
     local l, r
     if saved and not opts.rehome then
@@ -304,10 +284,8 @@ function M.start(opts)
     return string.format("started %s", path)
 end
 
--- A floor map around Sheila: downward traces on a grid (`step` apart, `radius` each way), one character a
--- point, rows from +Y down to -Y and columns from -X to +X (W walks her +X from the level start): '.' floor
--- within 20 units of hers, '+'/'-' higher/lower by up to 100, '^'/'v' more than that, ' ' nothing within
--- 1500 below, 'S' her spot.
+-- A floor map around Sheila, rows +Y to -Y, columns -X to +X: '.' her floor, '+'/'-' up to 100 off, '^'/'v' more,
+-- ' ' nothing within 1500 below, 'S' her spot.
 function M.map(step, radius)
     step, radius = step or 100, radius or 1200
     local ground = require("lib.ground")

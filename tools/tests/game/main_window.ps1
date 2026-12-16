@@ -1,9 +1,7 @@
 <#
 .SYNOPSIS
-    Game-test script (queue with -Exclusive, so it runs in the install): is the coordinator's game in a window?
-    Prints the game window's position, size and style and the user settings' FullscreenMode, waits -Wait
-    seconds, checking every 5 s (the game applies its saved settings after start), and saves a desktop
-    screenshot (build\multicopy\main_window_<time>.png). Fails if the window is not a captioned window.
+    Game-test script (queue -Exclusive): is the coordinator's game in a captioned window, and does it stay there for
+    -Wait seconds? Saves a desktop screenshot in build\multicopy\.
 #>
 param([int] $Wait = 60, [string] $Expect = $(if ($env:SPYRO_MAIN_WINDOW) { $env:SPYRO_MAIN_WINDOW } else { '8,31,640,480' }))
 $ErrorActionPreference = 'Stop'

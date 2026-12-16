@@ -6,9 +6,7 @@
 
 .DESCRIPTION
     Per run: the copy's process is the one with the most frames in the CSV (the main game sits at 30). Frames
-    from 1.5 s into the capture on are the replay (the harness starts PresentMon 1.5 s before it). The replay's
-    first 6 s are the level entry (it reloads the gameplay sublevels: two ~1 s frames of its own, then the
-    actors starting up); the rest is in-level play.
+    from 1.5 s into the capture on are the replay. Its first 6 s are the level entry; the rest is in-level play.
 
       avg FPS         over the whole replay
       1% low          1000 / 99th percentile frame time, whole replay
@@ -29,8 +27,7 @@ function Measure-Csv([string] $path) {
     $m = @($groups[0].Group)
     if ($m.Count -lt 1000) { return $null }
     $t0 = [double]$m[0].CPUStartTime + 1500
-    # The main game waits at 30 FPS during every run: a stall it shows at the same moment is the machine's
-    # (other processes, the compositor), not the tweak's. Its frames over 50 ms, as [start, end] in ms.
+    # The main game idles beside every run: a stall it shows at the same moment is the machine's. [start, end] in ms.
     $canary = @(if ($groups.Count -gt 1) { $groups[1].Group | Where-Object { [double]$_.FrameTime -gt 50 } | ForEach-Object { , @(([double]$_.CPUStartTime), ([double]$_.CPUStartTime + [double]$_.FrameTime)) } })
     $shared = { param($start, $len) foreach ($c in $canary) { if ($start -lt $c[1] + 20 -and $start + $len -gt $c[0] - 20) { return $true } }; $false }
     $own50 = 0; $own100 = 0; $ownMax = 0.0; $machine = 0
@@ -91,7 +88,7 @@ foreach ($t in $runs | Group-Object tweak) {
     }
 }
 
-# -Workload travel runs: from results.jsonl (their CSVs hold two travels each, not a replay).
+# -Workload travel CSVs hold two travels each, not a replay.
 $jsonl = Join-Path $Root 'results.jsonl'
 $travel = @(if (Test-Path $jsonl) { Get-Content $jsonl | Where-Object { $_ -match '"workload":"travel"' } | ForEach-Object { $_ | ConvertFrom-Json } })
 if ($Tweak) { $travel = @($travel | Where-Object { $Tweak -contains $_.tweak }) }

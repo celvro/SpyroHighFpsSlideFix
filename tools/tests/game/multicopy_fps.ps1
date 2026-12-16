@@ -1,14 +1,8 @@
 <#
 .SYNOPSIS
-    Game-test script (queue it -Exclusive): can several games hold a high framerate at once? Brings up game
-    copies that are not coordinator slots (default e, f, g, h; created if missing, removed afterwards unless kept)
-    next to the coordinator's game, puts every game in the same level, then for each settings set (the games'
-    current settings, then every graphics setting at its lowest, applied live through the probe's `console`)
-    runs N = 1..all games uncapped (the rest at cap 30) and measures each game's framerate over the same window,
-    from the probe's frame counter and from PresentMon (CPUBusy/GPUBusy per process).
-
-    The coordinator's own copies (its slots) cannot be started from a test, hence copies outside the slots.
-    docs/multicopy.md, "Copies at a high framerate", has the results.
+    Game-test script (queue -Exclusive): can several games hold a high framerate at once? Runs N = 1..all games uncapped
+    (the rest at 30) at their own graphics, then at the lowest. docs/multicopy.md, "Copies at a high framerate".
+    -Copies must not be coordinator slots: a test cannot start those.
 #>
 param([string[]] $Copies = @('e', 'f', 'g', 'h'), [int] $Window = 8, [string] $Level = 'LS102',
       [string[]] $Keep = @('h'), [string[]] $Sets = @('current', 'low'), [switch] $Background)
@@ -22,8 +16,7 @@ $presentMon = 'C:\Program Files (x86)\CapFrameX\PresentMon\PresentMon-2.2.0-x64.
 $outDir = Join-Path $RepoRoot ("build\multicopy\fps_{0}" -f (Get-Date -Format yyyyMMdd_HHmmss))
 New-Item -ItemType Directory -Force $outDir | Out-Null
 
-# Lowest graphics: every scalability group at 0 (sg.ResolutionQuality 50 is UE's low render scale), plus the
-# r.* the game's own graphics menu writes into [SystemSettings] (Engine.ini), each at its lowest.
+# Lowest graphics: every scalability group at 0, plus the r.* the game's own graphics menu writes into [SystemSettings].
 $LowCommands = 'sg.ResolutionQuality 50; sg.ViewDistanceQuality 0; sg.AntiAliasingQuality 0; sg.ShadowQuality 0; ' +
     'sg.PostProcessQuality 0; sg.TextureQuality 0; sg.EffectsQuality 0; sg.FoliageQuality 0; r.MotionBlurQuality 0; ' +
     'r.BloomQuality 0; r.SSR.Quality 0; r.AmbientOcclusionLevels 0; r.Tonemapper.Quality 0; r.PostProcessAAQuality 0; ' +
@@ -45,9 +38,7 @@ function Get-Frame([string] $dir) {
 function Get-Shipping([string] $dir) { @(Get-GameProcesses -Dir $dir -Names 'Spyro-Win64-Shipping') }
 function Get-Name([string] $dir) { if ($dir -eq $install) { 'main' } else { Split-Path $dir -Leaf } }
 
-# The [ScalabilityGroups] and [SystemSettings] values a game started with, as console commands, to put the
-# coordinator's game back afterwards (console changes are not written to the ini, but the next test should
-# not inherit them either way).
+# The values a game started with, as console commands, to put the coordinator's game back afterwards.
 function Get-RestoreCommands([string] $savedDir) {
     $cfg = Join-Path $savedDir 'Config\WindowsNoEditor'
     $cmds = @()
@@ -107,7 +98,6 @@ try {
     $mainState = (Invoke-In $install 'state' 10).Text
     Say "main: $mainState"
 
-    # Start every copy, then wait for them together.
     foreach ($c in $Copies) {
         $dir = Join-Path $copyRoot $c
         $exists = Test-Path (Join-Path $dir 'gamecopy.json')
@@ -143,9 +133,7 @@ try {
     if ($pending.Count) { Say "never reached a level: $(($pending | ForEach-Object { Get-Name $_ }) -join ', ')" }
     Start-Sleep -Seconds 3   # let the last travel's loading settle
 
-    # -Background: only the main game uncapped (its own settings), the copies at 30 as a 30 FPS test would run
-    # them: all copies at their current settings, then at the lowest, then closed one at a time down to none;
-    # last, the main game alone at the lowest.
+    # -Background: only the main game uncapped, the copies at 30, then closed one at a time.
     if ($Background) {
         $null = Invoke-In $install 'cap 0' 10
         $steps = @(@{ label = 'copies current'; act = $null }, @{ label = 'copies low'; act = 'low' })

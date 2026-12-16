@@ -1,20 +1,10 @@
--- Scripted real-key sequences for Spyro 3's sub-characters (written for Bentley, docs/findings/char-bentley.md),
--- with a per-frame CSV of the pawn's movement, so the same inputs can be played at 30 and at a high cap.
---
--- The sub-characters read their buttons natively as input axes (SP3_Char_*: WASD, Space, LeftShift, F, X, ...;
--- docs/probe.md "Playing as another character"), so lib/input.lua cannot move them; this posts real keys through
--- lib/realkeys.lua instead, timed by game time measured here (the sum of world delta seconds), not by the pipe.
---
--- Registered as a command when required, so a test script does:
+-- Usage: real-key sequences for Spyro 3's sub-characters, who read native input axes (docs/findings/char-bentley.md).
 --   Invoke-Probe "eval require('tools.charbentley') and 'loaded'"
 --   Invoke-Probe "charseq name=walk keys=0:dW,2:uW,3.5:end" -Timeout 60
--- keys: comma-separated <seconds>:<d|u><KEY> (down/up), and <seconds>:end. KEY is one of the names in VK.
--- Optional: wait=<s> standing still before t=0 (default 0.5), yaw=<deg> turns the pawn and the camera to that
--- yaw first, sample=anim appends the SP3_AnimInstance BaseState/BaseSubState, sample=abil the abilities flagged Active, and
--- sample=<lua expression> any value (pawn and cmc in scope; no spaces or quotes: the command line splits on spaces).
--- Writes charseq_<name>_cap<cap>.csv in the probe folder and answers with its path and a one-line summary.
---
---   "charseq" lines  a sequence starting and ending
+-- keys: <seconds>:<d or u><KEY> (down/up; KEY from VK), and <seconds>:end, in game time.
+-- wait=<s> standing still before t=0 (default 0.5); yaw=<deg> turns the pawn and the camera first;
+-- sample=anim (BaseState/BaseSubState), sample=abil (active abilities) or sample=<lua expression> of pawn and cmc, without spaces.
+-- Writes charseq_<name>_cap<cap>.csv in the probe folder.
 local cmd = require("lib.cmd")
 local log = require("lib.log")
 local paths = require("lib.paths")

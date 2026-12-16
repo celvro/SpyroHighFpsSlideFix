@@ -21,11 +21,11 @@
 [CmdletBinding(SupportsShouldProcess)]
 param(
     [string[]] $Levels,
-    [int] $StopsPerPart = 16,      # ~20 s a stop (walk-in, up to three attacks, the enemies put back)
+    [int] $StopsPerPart = 16,      # ~20 s a stop
     [int] $HuntStops = 6,          # what a level's hunt usually adds (kill.lua HUNT_MAX is 12)
     [int] $Budget = 480,
     [int] $Priority = 0,
-    [string] $Suffix = '',         # output folder suffix (tour_part.ps1 -Suffix): a second pass keeps the first one's results
+    [string] $Suffix = '',         # output folder suffix: a second pass keeps the first one's results
     [switch] $Wait
 )
 $ErrorActionPreference = 'Stop'
@@ -38,8 +38,7 @@ if (-not $Levels) {
 }
 $Levels = @($Levels | ForEach-Object { $_ -split ',' } | Where-Object { $_ } | ForEach-Object { $_.Trim().ToUpper() })
 
-# Kill stops per level, as plan.lua's killStops picks them: one per enemy/fodder class with a flame or
-# charge stop on the route.
+# One stop per enemy/fodder class with a flame or charge stop, as plan.lua's killStops picks them.
 $perLevel = @{}
 foreach ($line in [IO.File]::ReadAllLines((Join-Path $root 'ue4ss\DevMods\SpyroFpsProbe\routes.txt'))) {
     if ($line -match '^\s*#' -or -not $line.Trim()) { continue }

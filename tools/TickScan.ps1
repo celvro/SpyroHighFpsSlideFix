@@ -1,8 +1,5 @@
-# Shared by Scan-TickSteps.ps1 and Scan-TickEvents.ps1 (docs/scanners.md). Dot-source it.
-#
-# Invoke-TickScan runs AssetDump's scan mode over the unpacked chunks, writes the ranked rows to
-# <OutDir>\<Name>.csv and a readable report to <OutDir>\<Name>.txt, and checks the known cases: each must
-# appear, and its rank is the recall measure for the scanner.
+# Usage: dot-sourced by Scan-TickSteps.ps1 and Scan-TickEvents.ps1 (docs/scanners.md).
+# Ranks AssetDump's scan rows into <OutDir>\<Name>.csv and .txt and checks that every known case is found.
 
 . "$PSScriptRoot\Config.ps1"
 
@@ -59,14 +56,12 @@ function Invoke-TickScan {
     $csv = Join-Path $OutDir "$Name.csv"
     $ranked | Export-Csv $csv -NoTypeInformation -Encoding UTF8
 
-    # Known cases: the best rank of any row on the asset (and kind, when given). One asset counts once.
     $knownRows = foreach ($k in $Known) {
         $hit = $ranked | Where-Object { $_.asset -match $k.Asset -and (-not $k.Kind -or $_.kind -match $k.Kind) -and (-not $k.Evidence -or $_.evidence -match $k.Evidence) } | Select-Object -First 1
         [pscustomobject]@{ Label = $k.Label; Rank = if ($hit) { $hit.rank } else { $null }; Hit = $hit }
     }
     $isKnown = { param($row) foreach ($k in $Known) { if ($row.asset -match $k.Asset) { return $true } }; $false }
 
-    # One line per asset for the "new candidates" list: an asset's best row, the others counted.
     $byAsset = $ranked | Group-Object asset | ForEach-Object { [pscustomobject]@{ Best = $_.Group[0]; Count = $_.Count } } |
         Sort-Object { $_.Best.rank }
     $new = @($byAsset | Where-Object { -not (& $isKnown $_.Best) })

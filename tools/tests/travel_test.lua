@@ -1,14 +1,5 @@
--- Drives tools/quicksave.lua's travel against stubbed modules: a conversation that is up when a travel
--- starts is pressed through with Enter (dialogue.advance) before the level loads, since the load streams the
--- speaker out and leaves its box drawn in the next level for good (LS227's speech in LS229, 2026-12-14,
--- docs/restart-loop.md). Checks: no box loads at once; a box that closes loads after the quiet second; a box
--- that never closes loads after 10 s; a box whose speaker is already gone loads at once; a next line that
--- comes up in the quiet second is pressed too; no Space is ever pressed while closing, whatever the game
--- state; quicksave.travelling() holds throughout.
---
---   lua tools\tests\travel_test.lua
---
--- Exits non-zero on a failure.
+-- tools/quicksave.lua's travel against stubbed modules: a conversation that is up is pressed through before the load, which would
+-- stream its speaker out and leave the box in the next level for good.
 local here = debug.getinfo(1, "S").source:match("^@(.*)[/\\]tools[/\\]tests[/\\]") or "."
 package.path = here .. "\\ue4ss\\DevMods\\SpyroFpsProbe\\Scripts\\?.lua;" .. package.path
 
@@ -92,12 +83,10 @@ local function start(setup)
     return ok, t0
 end
 
--- 1. Nothing up: the load starts in the call.
 local ok = start(function() end)
 check(ok and #loads == 1 and loads[1].level == "LS229" and scene.presses == 0, "no box: loads at once")
 frames(0.1)
 
--- 2. Zoe's box, speaker alive, closes on the 5th press, the game state reading 5: Enter only, then the load.
 local t0
 ok, t0 = start(function() scene.box, scene.closeAfter, scene.state = {}, 5, 5 end)
 check(ok and #loads == 0 and quicksave.travelling(), "a box with its speaker: travel started, no load yet")
@@ -109,20 +98,17 @@ check(scene.every[1] == 1, "presses at the travel's pace (every 1 s): " .. tostr
 check(loads[1] and loads[1].at - t0 >= 1.0, "the load waits a quiet second after the box closes")
 check(logged("conversation over after") and logged("loading LS229"), "the log says the conversation is over")
 
--- 3. A box that never closes: loads after 10 s anyway, says so, still no Space (state 3).
 ok, t0 = start(function() scene.box = {} end)
 held = frames(15)
 check(#loads == 1 and loads[1].at - t0 >= 10 and loads[1].at - t0 < 10.5, string.format("a box that stays: loads after 10 s (%.1f)", loads[1] and loads[1].at - t0 or -1))
 check(held and spaces == 0, "travelling() held and no Space")
 check(logged("still up after 10 s %(speaker Zoe%); loading LS229 anyway"), "the log says it travelled anyway")
 
--- 4. The speaker is already gone: no press can close it, so it loads at once and logs one line.
 ok = start(function() scene.box, scene.gone = {}, true end)
 check(ok and #loads == 1 and scene.presses == 0, "speaker already gone: loads at once, no press")
 check(logged("speaker gone %(speaker gone%); loading LS229 anyway, it stays drawn"), "the log says it stays drawn")
 frames(0.1)
 
--- 5. The next line comes up in the quiet second: pressed too, the load waits for it.
 ok, t0 = start(function() scene.box, scene.closeAfter = {}, 2 end)
 frames(0.5)
 check(#loads == 0 and scene.box == nil, "first line closed, still waiting")

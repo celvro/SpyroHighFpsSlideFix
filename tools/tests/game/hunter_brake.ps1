@@ -1,18 +1,9 @@
-# Game-test script (queue with -Level LS320 -Exclusive): does Lost Fleet's Hunter (the skater,
-# BP_CNS3707_HunterSkater_C: MaxAcceleration 650, BrakingDecelerationWalking 150, on the 1/32 grid) brake to
-# a stop at high FPS? Report 2026-11-20: "slowly sliding to the right while talking to me".
-#
-# Per cap: Spyro is put 250 units from Hunter, Hunter is given a small walking velocity with no move
-# requested, and his position and speed are read over the next 5 s. At 30 FPS braking takes him to rest;
-# where one frame's braking is under half a position step it cannot, and he creeps on.
-# -Clip records each cap from just before the push to 6 s after it (tools\Record-Clip.ps1 -Start/-Stop; queue
-# -Exclusive), into hunter_cap<cap>.mp4 with a contact sheet; -Label tags the clip (e.g. "FIX_NPC_WALK off").
+# Game-test script: does Lost Fleet's Hunter brake to a stop at high FPS after a small push? Queue: -Level LS320 -Exclusive.
+# -Clip records each cap (queue -Exclusive); -Label tags the clip. docs/findings/s3-reports-2026-11.md
 param([string] $Caps = '30,320', [string] $Class = 'BP_CNS3707_HunterSkater_C', [double] $Push = 60, [switch] $Clip, [string] $Label = '')
 $ErrorActionPreference = 'Stop'
-# Outside the race the skater is hidden with its actor and movement tick off; it ticks only for a moment after the
-# level loads, which is when the push lands (a push a few seconds later, as -Clip's OBS start makes it, moves nothing,
-# and SetActorHiddenInGame/tick enables did not stick, so -Clip films nothing useful outside the race). Hunter is
-# found again for every read: a wrapper kept across evals was reused by another object ~2 s in (2026-12-13).
+# Outside the race the skater only ticks for a moment after the level loads: the push must land then, and -Clip films nothing useful.
+# Hunter is found again for every read: a wrapper kept across evals gets reused by another object.
 $probe = Join-Path $PSScriptRoot '..\..\Invoke-Probe.ps1'
 
 function Invoke-Eval([string] $lua) {

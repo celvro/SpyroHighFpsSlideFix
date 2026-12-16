@@ -1,14 +1,9 @@
 <#
 .SYNOPSIS
-    Fast check (~22 s a variant, no coordinator): does a game launched with given arguments stay in its window?
-    Launches spare copy -Name (default h: not a coordinator slot, covered by the firewall rules) through its
-    Spyro.exe with Steam's environment, as Restart-Game.ps1 does, records the game window every 0.5 s for
-    -Seconds and prints each change (position, size, captioned or popup), then closes it.
-
+    Does a game launched with given arguments stay in its window? (~22 s a variant, no coordinator.) Launches spare
+    copy -Name (made if missing), prints each change of its window for -Seconds, then closes it.
     Each -Variants entry is extra arguments plus, after '|', 'ini' to first make the copy's GameUserSettings.ini
-    look like the install's (no FullscreenMode lines, as the game leaves it). Creates the copy if missing
-    (without deploying mods: they don't touch the window).
-
+    look like the install's (no FullscreenMode lines).
 .EXAMPLE
     .\tools\tests\Test-WindowMode.ps1 -Variants '-nohmd','','-nohmd|ini','|ini'
 #>

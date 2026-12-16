@@ -1,11 +1,7 @@
-# Compares the runs tools\tests\game\char_agent9.ps1 wrote into one folder (a9_run<n>_cap<cap>.csv + phases.csv):
-# per input phase, Agent 9's walking, turning, jumping and shooting numbers, one column per run.
-#   .\tools\tests\game\char_agent9_compare.ps1 -Dir build\char_agent9\<stamp>
-# Phase windows come from the host's schedule (phases.csv); the recording starts up to ~0.4 s before the host
-# clock (the eval round trip), so every measure finds its own onset inside the window instead of trusting it.
+# Compares the runs char_agent9.ps1 wrote into -Dir, per input phase, one column per run.
+# The recording starts up to ~0.4 s before the host clock, so every measure finds its own onset inside the phase window.
 param([Parameter(Mandatory)] [string] $Dir, [switch] $Regression)
-# -Regression: also writes "REGRESSION <cap> <check> <value> <limit> PASS|FAIL <note>" lines to the output for
-# tools\Test-Regressions.ps1 (a script entry), judging each run against the 30 FPS run (the first a9_*cap30.csv).
+# -Regression: also writes "REGRESSION <cap> <check> <value> <limit> PASS|FAIL <note>" lines against the 30 FPS run.
 $ErrorActionPreference = 'Stop'
 $inv = [Globalization.CultureInfo]::InvariantCulture
 
@@ -46,7 +42,7 @@ function Measure-Phase($run, $phase, $nextStart) {
     $m['fps'] = $fps
     $peak = ($w | Measure-Object hs -Maximum).Maximum
     $m['top speed'] = $peak
-    # the stop and t50/t90 use the third-highest speed: a landing frame at 320 read 293 for one frame (0.003 s)
+    # the third-highest speed: a landing frame can spike for one frame
     $sortedHs = @($w | ForEach-Object { $_.hs } | Sort-Object -Descending)
     if ($sortedHs.Count -ge 3) { $peak = $sortedHs[2] }
     $onset = $w | Where-Object { $_.hs -gt 5 } | Select-Object -First 1
@@ -71,7 +67,6 @@ function Measure-Phase($run, $phase, $nextStart) {
     $m['yaw change'] = AngleDiff $w[0].yaw $w[-1].yaw
     $m['cam yaw change'] = AngleDiff $w[0].camyaw $w[-1].camyaw
     $m['ctrl yaw change'] = AngleDiff $w[0].cyaw $w[-1].cyaw
-    # peak turn rates over 0.1 s
     $best = 0; $bestCam = 0; $j = 0
     for ($i = 0; $i -lt $w.Count; $i++) {
         while ($j -lt $w.Count -and $w[$j].t - $w[$i].t -lt 0.1) { $j++ }
@@ -82,7 +77,6 @@ function Measure-Phase($run, $phase, $nextStart) {
     }
     $m['peak turn deg/s'] = $best
     $m['peak cam turn deg/s'] = $bestCam
-    # air time and rise: the first stretch in MOVE_Falling (3)
     $air = @($w | Where-Object { $_.mode -eq 3 })
     if ($air.Count -gt 0) {
         $a0 = [array]::IndexOf($w, $air[0])
@@ -94,7 +88,6 @@ function Measure-Phase($run, $phase, $nextStart) {
         $m['air dist'] = [math]::Sqrt(($land.x - $take.x) * ($land.x - $take.x) + ($land.y - $take.y) * ($land.y - $take.y))
         $m['takeoff speed'] = $take.hs
     }
-    # shots
     $s = @($run.shots | Where-Object { $_ -ge $from -and $_ -lt $to })
     $m['shots'] = $s.Count
     if ($s.Count -ge 2) {
@@ -123,7 +116,6 @@ if (-not $files) { Write-Host "no a9_*.csv in $Dir"; exit 1 }
 $runs = foreach ($f in $files) { [pscustomobject]@{ name = $f.BaseName -replace '^a9_', ''; data = Read-Run $f.FullName } }
 
 $out = [System.Collections.Generic.List[string]]::new()
-# The framerate each run reached (CLAUDE.md: a cap-320 run below 320 must say so and why).
 foreach ($r in $runs) {
     $dts = @($r.data.rows | Where-Object { $_.dt -gt 0 } | ForEach-Object { $_.dt } | Sort-Object)
     if ($dts.Count) {

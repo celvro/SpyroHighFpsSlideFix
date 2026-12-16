@@ -1,24 +1,14 @@
 <#
 .SYNOPSIS
-    Game-test script (queue it -Exclusive -Main): records where the game thread spends its time, function by
-    function, in the level(s) given, for tools\Analyze-FuncProfile.ps1.
-
+    Game-test script (queue -Exclusive -Main): records where the game thread spends its time, function by function, in
+    -Levels, for tools\Analyze-FuncProfile.ps1.
 .DESCRIPTION
-    In the main game (the coordinator's slot), per level in -Levels (travel and the probe's `settle` when not
-    already there; measured only while lib/gamestate reads 3, in play), with the probe in `mode off`, cap 0 and
-    r.VSync 0, standing at the level's start:
-      1. census: what ticks (tools/profdump.lua census: every actor and component, tick enabled and interval,
-         skeletal meshes' update flag and URO, particle systems active and rendered), census_<level>.tsv
-      2. -Unsampled s with nothing attached: FPS (the probe's frame counter) and game/render thread CPU ms a frame
-      3. -Seconds s of stack samples of the game and render threads (tools\CpuSampler.cs, every 2-4 ms, up to
-         -MaxFrames frames deep), samples_<level>.txt: one line per sample, thread index then hex addresses
-    Once per run (-NoNames skips): names for the exe's code from the running game, names.tsv and vtables.tsv:
-      - every UFunction's native thunk (UFunction::Func, 0xB0 in 4.19) with the function's full name
-      - every native class default object's vtable (UClass::ClassDefaultObject 0xF8), with the super class
-      - GNatives (the Blueprint VM's opcode table) and the functions UE4SS's log names
-    and -Stats: screenshots of the game window before and after each `stat <name>` (shipping builds compile
-    most stats out; the pictures show which draw anything).
-    Writes build\funcprofile\<stamp>\ (modules.tsv, info.json, the files above).
+    Per level, standing at its start uncapped with the probe in `mode off`:
+      census_<level>.tsv    what ticks (tools/profdump.lua census)
+      -Unsampled s          FPS and game/render thread CPU ms a frame, nothing attached
+      samples_<level>.txt   -Seconds s of stack samples, one per line: thread index, then hex addresses
+    Once per run (-NoNames skips): names.tsv and vtables.tsv, the exe's code as the running game names it.
+    -Stats: screenshots before and after each `stat <name>`. Writes build\funcprofile\<stamp>\.
 #>
 param([string[]] $Levels, [int] $Seconds = 20, [double] $Unsampled = 5, [int] $MaxFrames = 220, [int] $Budget = 380,
       [int] $TravelTimeout = 90, [int] $SettleTimeout = 60, [switch] $NoNames, [switch] $NoCensus,
@@ -78,7 +68,6 @@ $exeMod = $game.MainModule
 $base = $exeMod.BaseAddress.ToInt64(); $exeEnd = $base + $exeMod.ModuleMemorySize
 $modules = @($game.Modules | ForEach-Object { [pscustomobject]@{ Name = $_.ModuleName; Base = $_.BaseAddress.ToInt64(); Size = $_.ModuleMemorySize } })
 [IO.File]::WriteAllLines((Join-Path $outDir 'modules.tsv'), [string[]]@($modules | ForEach-Object { "{0}`t{1:X}`t{2:X}" -f $_.Name, $_.Base, $_.Size }))
-# .text bounds from the in-memory header.
 $hdr = [GameMem]::Read($h, $base, 0x1000)
 $pe = [BitConverter]::ToInt32($hdr, 0x3C); $nsec = [BitConverter]::ToUInt16($hdr, $pe + 6); $optSize = [BitConverter]::ToUInt16($hdr, $pe + 20)
 $textLo = 0; $textHi = 0
@@ -103,7 +92,6 @@ $wasTopmost = [GameWindow]::IsTopmost($hwnd)
 $null = [GameWindow]::SetTopmost($hwnd, $true)
 $failed = $null; $bad = 0
 try {
-    # Names, once.
     if (-not $NoNames) {
         $t0 = Get-Date
         $namesLua = (Join-Path $outDir 'names_lua.tsv') -replace '\\', '/'
@@ -134,8 +122,7 @@ try {
             $super = $classes[$c[3]]
             $vt.Add(("{0}`t{1}`t{2:X}`t{3}" -f ($c[4] -replace '^Class ', ''), $(if ($super) { $super[4] -replace '^Class ', '' } else { '' }), ($vtab - $base), ($slots -join ',')))
         }
-        # GNatives and UE4SS's own anchors, from this launch's UE4SS.log.
-        # The game holds the log open for writing: read it with sharing allowed.
+        # GNatives and UE4SS's anchors, from this launch's UE4SS.log. The game holds it open for writing: read with sharing allowed.
         $fs = [IO.File]::Open((Join-Path $GameDir 'Falcon\Binaries\Win64\ue4ss\UE4SS.log'), 'Open', 'Read', 'ReadWrite')
         try { $log = (New-Object IO.StreamReader($fs)).ReadToEnd() } finally { $fs.Dispose() }
         $gn = [regex]::Matches($log, 'Found GNatives: 0x([0-9a-fA-F]+)') | Select-Object -Last 1

@@ -1,9 +1,6 @@
 <#
 .SYNOPSIS
-    Self-test for tools\Get-DefeatMatrix.ps1 on a small made-up fixture: content tree, placements TSV, route
-    seed, a tour's anim CSV, replay actor traces with and without the death log, a manual entry. Checks each
-    defeat rule and the record-next method. Exits 1 on any failure.
-
+    Self-test for tools\Get-DefeatMatrix.ps1 on a small made-up fixture. Exits 1 on any failure.
 .EXAMPLE
     powershell -NoProfile -File tools\tests\Test-DefeatMatrix.ps1
 #>
@@ -18,7 +15,6 @@ function Put([string] $rel, [string] $text = '') {
     [IO.File]::WriteAllText($p, $text, $utf8)
 }
 
-# ---- content: levels and classes
 foreach ($l in 'LS102_StoneHill', 'LS124_MetalHead', 'LS206_SunnyBeach', 'LS306_SheilasAlp') { Put "content\chunk1\Plugins\Levels\$l\Content\Maps\x.umap" }
 Put 'content\chunk1\Plugins\Characters\Enemy\CES1015_Ram\Blueprints\BP_CES1015_Ram.uasset'
 Put 'content\chunk1\Plugins\Characters\Enemy\CES1016_Shepherd\Blueprints\BP_CES1016_Shepherd.uasset'
@@ -29,7 +25,6 @@ Put 'content\chunk1\Plugins\Characters\Fodder\CFS1166_Sheep\BP_CFS1166_Sheep.uas
 Put 'content\chunk1\Plugins\Characters\Boss\CBS1003_Metalhead\BP_CBS1003_Metalhead.uasset'
 Put 'content\chunk1\Plugins\Characters\Boss\CBS1003_Metalhead\BP_CBS1003_TeslaCoil.uasset'
 
-# ---- placements (as AssetDump --placements writes them)
 $lv = Join-Path $root 'content\chunk1\Plugins\Levels'
 Put 'placements.tsv' (@(
     "$lv\LS102_StoneHill\Content\Maps\LS102_Enemy.umap`tplaced`tBP_CES1015_Ram_C`tBP_CES1015_Ram1"
@@ -44,7 +39,6 @@ Put 'placements.tsv' (@(
     "$lv\LS306_SheilasAlp\Content\Maps\LS306_Enemy.umap`tplaced`tBP_CES3010_Hopper_C`tHop"
 ) -join "`r`n")
 
-# ---- route: the ram and the shepherd have attack stops; the sheep only a walk
 Put 'routes.txt' ([string][char]0xFEFF + @"
 # level|x|y|z|yaw|ctrlPitch|ctrlYaw|originX|originY|script|note
 LS102|0|0|0|0|0|0|0|0|flame|BP_CES1015_Ram_C
@@ -54,8 +48,8 @@ LS102|0|0|0|0|0|0|0|0|walk|BP_CFS1166_Sheep_C
 LS124|0|0|0|0|0|0|0|0|charge|BP_CBS1003_TeslaCoil_C
 "@)
 
-# ---- a tour: the ram dies at 30 and at 320; the shepherd is a corpse from the start at 30 (no defeat) and
-# dies at 160; the bomber explodes (not a defeat); a tesla coil dies (a boss helper, not the boss).
+# The shepherd is a corpse from the start at 30 (no defeat) and dies at 160; the bomber explodes (not a defeat); the tesla
+# coil is a boss helper, not the boss.
 $hdr = "cap,pass,level,stop,script,note,t,who,class,montage,montagePos,section,rate,rootMotion,state,stateTime,x,y,z,yaw,speed,mode`n"
 function A($cap, $pass, $level, $stop, $script, $who, $class, $state) { "$cap,$pass,$level,$stop,$script,$class,0.0,$who,$class,,0,,0,false,$state,0,0,0,0,0,0,1`n" }
 Put 'build\tour\20260101_000000\autotest_anims.csv' ($hdr +
@@ -67,8 +61,6 @@ Put 'build\tour\20260101_000000\autotest_anims.csv' ($hdr +
     (A 30 1 LS102 3 charge target BP_CES1017_Bomber_C Idle) + (A 30 1 LS102 3 charge target BP_CES1017_Bomber_C Explode) +
     (A 30 1 LS124 4 charge target BP_CBS1003_TeslaCoil_C Idle) + (A 30 1 LS124 4 charge target BP_CBS1003_TeslaCoil_C Death))
 
-# ---- replay traces: Sheila's level, the recording at 30 (dt 1/30) and a run at 320; a death far away does
-# not count; a trace from before the death log is read as nothing.
 $probe = Join-Path $root 'probe'
 $actorsHead = "# actor,Hop,BP_CES3010_Hopper_C,alive`n# deaths,on`nt,name,x,y,z,vx,vy,vz,mode,yaw`n"
 Put 'probe\replay_LS306_20260101_000000_ref_actors.csv' ($actorsHead + "0.0,Hop,0,0,0,0,0,0,1,0`n" +
@@ -82,11 +74,10 @@ Put 'probe\replay_LS102_20260101_000000_ref_actors.csv' ("# actor,Shep,BP_CES101
 Put 'probe\replay_LS102_20260101_000000_run30_20260101_020000_actors.csv' ("# actor,Bomb,BP_CES1017_Bomber_C,alive`nt,name,x,y,z,vx,vy,vz,mode,yaw`n" +
     "# death,1.00000,Bomb,BP_CES1017_Bomber_C,0,0,0,10.0,BP_CPS1999_Playable_C,true,,Death,0.03333`n")
 
-# ---- manual: turtle soup finished at 30 and uncapped
 Put 'defeats-manual.json' '{ "entries": [ { "level": "LS206", "minigame": "Turtle soup I", "cap": 30, "take": "LS206_x" },
                                            { "level": "LS206", "minigame": "Turtle soup I", "cap": 0, "take": "LS206_x run0" } ] }'
 
-# ---- random AI: the ram wanders, the shepherd has idle variants and a route draw (the stronger wins)
+# Random AI: the ram wanders, the shepherd has idle variants and a route draw (the stronger wins).
 Put 'weakness.lua' "return {`n    [`"BP_CES1015_Ram_C`"] = `"flame`",`n    [`"BP_CES1017_Bomber_C`"] = `"charge`",`n    [`"BP_CES1018_Knight_C`"] = `"powerup`",`n    [`"BP_CFS1166_Sheep_C`"] = `"flame`",`n}`n"
 Put 'random-ai.txt' "# class|kind`nBP_CES1015_Ram_C|wander`nBP_CES1016_Shepherd_C|idle`nBP_CES1016_Shepherd_C|moves`nBP_Base_Fodder_C|wander`n"
 

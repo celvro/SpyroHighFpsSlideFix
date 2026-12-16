@@ -1,17 +1,7 @@
--- Dumps for tools\tests\game\func_profile.ps1 (the game's own code, function by function), called through the
--- command channel: `eval return require('tools.profdump').names(path)` and `.census(path)`. One-shot, with the
--- game standing still: each walks every object or every actor, which takes a second or more.
---
---   names(path)   one line per UFunction ("F <address> <full name>") and per UClass ("C <address> <cdo address>
---                 <super class address> <full name>"), so the script can read each function's native thunk
---                 (UFunction::Func, 0xB0 in 4.19) and each class default object's vtable from the game's memory
---                 and name the code it samples. ForEachUObject, since FindAllOf skips classes and functions.
---   census(path)  what ticks in the level: one line per actor and per actor component, tab-separated:
---                 kind, class, owner's class, tick enabled, tick interval, then for skeletal meshes the
---                 update flag (MeshComponentUpdateFlag: 0 always tick pose and refresh bones, 1 always tick
---                 pose, 2 only montages when not rendered, 3 only when rendered), update rate optimizations (URO) and whether the owner was
---                 rendered in the last 0.2 s; for particle systems, active, rendered and the template.
---                 Returns counts as text.
+-- Usage: `eval return require('tools.profdump').names(path)` and `.census(path)`, for tools\tests\game\func_profile.ps1. Takes a second or more.
+--   names(path)   "F <address> <full name>" per UFunction, "C <address> <cdo address> <super class address> <full name>" per UClass
+--   census(path)  per actor and component, tab-separated: kind, class, owner's class, tick enabled, tick interval, then for skeletal
+--                 meshes the update flag, URO and rendered in the last 0.2 s; for particle systems active, rendered and the template
 local profdump = {}
 
 local function try(f, ...)
@@ -46,8 +36,7 @@ function profdump.names(path)
     return string.format("%d functions, %d classes", functions, classes)
 end
 
--- Tick state of an actor or a component: enabled (a UFunction both have) and the interval (a property of
--- their tick function struct).
+-- Enabled is a UFunction actors and components both have; the interval sits in their tick function struct.
 local function tickState(obj, isActor)
     local enabled = try(function()
         if isActor then return obj:IsActorTickEnabled() end
@@ -72,7 +61,7 @@ function profdump.census(path)
             if enabled == "1" then counts.actorTick = counts.actorTick + 1 end
         end
     end
-    -- Both native classes always exist, so these lookups hit (a miss would scan the whole object array).
+    -- Both native classes always exist, so these lookups hit.
     local skelClass = StaticFindObject("/Script/Engine.SkeletalMeshComponent")
     local particleClass = StaticFindObject("/Script/Engine.ParticleSystemComponent")
     for _, comp in ipairs(FindAllOf("ActorComponent") or {}) do

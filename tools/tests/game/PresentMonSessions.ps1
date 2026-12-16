@@ -1,8 +1,5 @@
-# Dot-sourced by the game-test scripts that run PresentMon (level_fps, vsync_check, vsync_replay, frame_limit,
-# fps_limits). Each names its ETW session Spyro<Name><pid>. A script the coordinator kills at its timeout never
-# stops its session, and a leaked session kept new PresentMon captures from getting any rows until it was stopped
-# (2026-12-13: two vsync_check runs got none while SpyroLevelFps45316/61500 were alive; rows came the moment they
-# were stopped). So each script clears the stale ones first: sessions of that pattern whose process is gone.
+# Dot-sourced by the scripts that run PresentMon, each in an ETW session Spyro<Name><pid>. A session leaked by a killed script
+# keeps new captures from getting any rows, so clear those whose process is gone first.
 function Clear-StalePresentMonSessions([string] $presentMon) {
     $names = @(& logman query -ets 2>$null | ForEach-Object { ($_ -split '\s{2,}')[0] } | Where-Object { $_ -match '^Spyro[A-Za-z]+(\d+)$' })
     $cleared = @()

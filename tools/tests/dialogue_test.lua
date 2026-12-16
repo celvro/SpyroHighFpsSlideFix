@@ -1,12 +1,4 @@
--- Drives the probe's lib/dialogue.lua against fake text boxes: open() skips closed, hidden and template
--- boxes; advance() presses Enter at most every PRESS_EVERY s, logs each box once when it opens and when it
--- closes, and once, after STUCK_PRESSES presses, says why a box is not closing -- whose reply it hands to
--- (the "callback actor") and whether that speaker is still alive. A box whose speaker a travel streamed out
--- never closes (LS227's speech left drawn in LS229, 2026-12-14, docs/restart-loop.md).
---
---   lua tools\tests\dialogue_test.lua
---
--- Exits non-zero on a failure.
+-- The probe's lib/dialogue.lua against fake text boxes. A box whose speaker a travel streamed out never closes.
 local here = debug.getinfo(1, "S").source:match("^@(.*)[/\\]tools[/\\]tests[/\\]") or "."
 package.path = here .. "\\ue4ss\\DevMods\\SpyroFpsProbe\\Scripts\\?.lua;" .. package.path
 
@@ -58,21 +50,18 @@ local function run(seconds)
     for _ = 1, seconds do dialogue.advance() now = now + 1 end
 end
 
--- open(): only a drawn, open, real box.
 boxes = { box({ name = "Default__UI_Dialogue_C" }), box({ closed = true }), box({ visible = false }) }
 check(dialogue.open() == nil, "open() skips the template, a closed box and a hidden one")
 local live = box({ speaker = actor("Spyro_IGC_Dialogue_C /LS213/x", true), text = "Welcome   to\nZephyr" })
 boxes[#boxes + 1] = live
 check(dialogue.open() == live, "open() finds the drawn box")
 
--- describe(): the speaker, the reply and the text, whitespace folded.
 check(dialogue.describe(live) == 'speaker Spyro_IGC_Dialogue_C /LS213/x, reply returned false, text "Welcome to Zephyr"',
     "describe() names a live speaker: " .. dialogue.describe(live))
 local orphan = box({ speaker = actor("gone", false), replied = true, text = "Spyro, we want to help you fight Ripto!" })
 check(dialogue.describe(orphan):find("^speaker gone, reply returned true"), "describe() says a speaker is gone")
 check(dialogue.describe(box({})):find("^speaker gone"), "describe() with no speaker at all")
 
--- advance(): presses every 2 s, the "still up" line once, at the 4th press.
 boxes = { orphan }
 run(20)
 check(presses == 10, "Enter every PRESS_EVERY (2 s) s: " .. presses .. " presses in 20 s")
@@ -109,7 +98,6 @@ setmetatable(unreadable, { __index = function(_, k) if k == "callback actor" the
 unreadable["callback actor"] = nil
 check(dialogue.speakerGone(unreadable) == false, "speakerGone() false when the speaker can't be read")
 
--- advance(every): a faster pace for the travel's close (every 1 s).
 logLines, presses = {}, 0
 boxes = { box({ speaker = actor("x", true) }) }
 run(10)
@@ -127,7 +115,6 @@ check(stuckAt == "8", "at 1 s a box is called stuck after 8 presses, not 4 (LS22
 boxes = {}
 run(1)
 
--- A box that closes before the 4th press says nothing about being stuck.
 logLines = {}
 boxes = { live }
 run(4)

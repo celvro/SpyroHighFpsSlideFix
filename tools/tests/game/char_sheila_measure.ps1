@@ -1,11 +1,10 @@
 <#
 .SYNOPSIS
-    Offline: Sheila's moves from tools\tests\game\char_sheila.ps1's CSVs (cap<N>.csv, one per cap) as a table of
-    heights, distances, speeds and times, one column per cap and pass (docs/findings/char-sheila.md).
+    Offline: Sheila's moves from char_sheila.ps1's CSVs (cap<N>.csv in -Dir) as a table of heights, distances,
+    speeds and times, one column per cap and pass (docs/findings/char-sheila.md).
 #>
 param([Parameter(Mandatory)] [string] $Dir, [switch] $Regression)
-# -Regression: also one "REGRESSION <cap> kickLength <diff> <limit> PASS|FAIL|ERROR <note>" line per cap for the kick
-# (walkkick3) against the 30 FPS run, for tools\Test-Regressions.ps1's script entry subchar-melee.
+# -Regression: also "REGRESSION <cap> <check> <diff> <limit> PASS|FAIL|ERROR <note>" lines against the 30 FPS run.
 $ErrorActionPreference = 'Stop'
 $inv = [Globalization.CultureInfo]::InvariantCulture
 
@@ -16,7 +15,6 @@ function Get-Moves([string] $path) {
         $r.mode = [int]$r.mode
         $r.pass = [int]$r.pass
     }
-    # Heights from where she stood when the move started (a start off the level's spawn is a few units off its floor).
     foreach ($g in ($rows | Group-Object move, pass)) { $z0 = $g.Group[0].z; foreach ($r in $g.Group) { $r.z -= $z0 } }
     return $rows | Group-Object move, pass
 }
@@ -25,10 +23,7 @@ function Hs($r) { [math]::Sqrt($r.vx * $r.vx + $r.vy * $r.vy) }
 function Hd($a, $b) { [math]::Sqrt(($a.x - $b.x) * ($a.x - $b.x) + ($a.y - $b.y) * ($a.y - $b.y)) }
 function AngDiff([double] $a, [double] $b) { $d = ($a - $b) % 360; if ($d -gt 180) { $d -= 360 }; if ($d -lt -180) { $d += 360 }; $d }
 
-# The kick of a walkkick*3 move (kicked at 0.4 s while walking): from the first frame her speed drops (the kick holds
-# her at 0.65 x 315 = 204.75) to the frame it ends. That frame is one engine braking frame with no acceleration, at every
-# cap: the first frame, at least 0.2 s after the start, whose speed drops by more than 0.5 from the frame before
-# (30 FPS: 204.4 -> 105.6, two 1/60 s braking steps; 320: 206.8 -> 196.0). $null when either is missing.
+# The kick of a walkkick*3 move, from the first frame her speed drops to the braking frame it ends with. $null when either is missing.
 function Get-Kick($rows) {
     $start = $null; $prev = $null; $prevRow = $null
     foreach ($r in $rows) {
@@ -36,10 +31,8 @@ function Get-Kick($rows) {
         $s = Hs $r
         if (-not $start) { if ($null -ne $prev -and $s -lt $prev - 1) { $start = $r } }
         elseif ($r.t -gt $start.t + 0.2 -and $s -lt $prev - 0.5) {
-            # after the kick: the braking frame's speed, the speed 1/30 s after it began, and the distance covered in the
-            # 0.2 s from its start (the row before it; 0.5 s reaches a bump near home x = 0 that deflects her)
+            # dist stops at 0.2 s: 0.5 s reaches a bump that deflects her
             $later = $rows | Where-Object { $_.t -ge $prevRow.t + 1 / 30 - 1e-4 } | Select-Object -First 1
-            # the position 0.2 s (six 30 FPS frames) after the braking frame began, interpolated between rows
             $at = $prevRow.t + 0.2
             $i2 = [array]::IndexOf($rows, ($rows | Where-Object { $_.t -ge $at - 1e-4 } | Select-Object -First 1))
             $dist = $null
@@ -57,7 +50,7 @@ function Get-Kick($rows) {
     return $null
 }
 
-# Walking (1) after a frame in the air: the landing. Air = any other mode (3 falling).
+# Air = any mode but walking (1); the landing is the first walking frame after it.
 function Get-Air($rows) {
     $first = $null; $land = $null; $peak = $rows[0]
     foreach ($r in $rows) {
@@ -119,7 +112,6 @@ function Measure-Move([string] $name, $rows) {
             $m['lowest z'] = ($rows | Measure-Object z -Minimum).Minimum
         }
         '^walkkick.*3$' {
-            # Kicked at 0.4 s: Get-Kick
             $k = Get-Kick $rows
             $m['kick from (s)'] = if ($k) { $k.start } else { $null }
             $m['kick to (s)'] = if ($k) { $k.end } else { $null }
@@ -130,7 +122,7 @@ function Measure-Move([string] $name, $rows) {
             $m['dist 0.2 s from it'] = if ($k) { $k.dist } else { $null }
         }
         '^walkkick.*2$' {
-            # Kicked at 0.5 s: the kick holds her at 0.65 x 315 = 204.75 while it lasts.
+            # The kick holds her at 0.65 x 315 = 204.75.
             $k = @($rows | Where-Object { $_.t -ge 0.5 -and [math]::Abs((Hs $_) - 204.75) -lt 0.5 })
             $m['kick speed from (s)'] = if ($k) { $k[0].t } else { $null }
             $m['kick speed to (s)'] = if ($k) { $k[-1].t } else { $null }
@@ -140,7 +132,6 @@ function Measure-Move([string] $name, $rows) {
             $m['dist 0.5 to 1.25 s'] = Hd $e ($rows | Where-Object { $_.t -ge 0.5 } | Select-Object -First 1)
         }
         '^walkkick$|^walkkicklmb$' {
-            # The kick at 0.8 s while walking at 315: m_moveScalar 0.65 slows her while it lasts.
             $press = $rows | Where-Object { $_.t -ge 0.8 } | Select-Object -First 1
             $after = @($rows | Where-Object { $_.t -ge 0.8 -and $_.t -lt 2.0 })
             $slow = $after | Where-Object { (Hs $_) -lt 300 } | Select-Object -First 1
@@ -176,14 +167,12 @@ function Measure-Move([string] $name, $rows) {
                 $m['speed at takeoff'] = if ($air.Takeoff) { Hs $air.Takeoff } else { $null }
             }
             if ($name -eq 'double') {
-                # The second press at 0.45 s: the highest point after it, and the rise it added.
                 $p2 = $rows | Where-Object { $_.t -ge 0.45 } | Select-Object -First 1
                 $peak2 = ($rows | Where-Object { $_.t -ge 0.45 } | Measure-Object z -Maximum).Maximum
                 $m['z at 2nd press'] = $p2.z
                 $m['peak after 2nd press'] = $peak2
             }
             if ($name -like 'bounce*') {
-                # The jump off the first landing: the first air frame after she walked again.
                 $land = $air.Land
                 $second = if ($land) { $rows | Where-Object { $_.t -gt $land.t -and $_.mode -ne 1 } | Select-Object -First 1 } else { $null }
                 $m['ground time before 2nd (s)'] = if ($second) { $second.t - $land.t } else { $null }
@@ -215,9 +204,7 @@ foreach ($file in $files) {
         $fps = 1 / (($rows | Where-Object { $_.dt -gt 0 } | Measure-Object dt -Average).Average)
         $metrics = Measure-Move $name $rows
         $metrics['fps'] = $fps
-        # A fall out of the level (mode 0, or 500 below home) spoils this move and her input for ~20 s after.
         $metrics['DIED'] = if (@($rows | Where-Object { $_.mode -eq 0 -or $_.z -lt -500 }).Count) { 1 } else { 0 }
-        # Anim montages (the kick does not move her): when each started and how long it played.
         if ($rows[0].PSObject.Properties['anim']) {
             $names = $rows | ForEach-Object { if ($_.anim -and $_.anim -ne '?') { $_.anim } } | Sort-Object -Unique
             foreach ($n in $names) {
@@ -226,7 +213,6 @@ foreach ($file in $files) {
                 $metrics["montage $n for (s)"] = ($on | Measure-Object dt -Sum).Sum
             }
         }
-        # Abilities (SP3_CharacterComponent's active flags): when each first came on and how long it stayed on.
         if ($rows[0].PSObject.Properties['abil']) {
             $names = $rows | ForEach-Object { if ($_.abil -and $_.abil -ne '?') { $_.abil -split '\+' } } | Sort-Object -Unique
             foreach ($n in $names) {
@@ -259,8 +245,6 @@ $lines | Set-Content -Encoding utf8 (Join-Path $Dir 'moves.md')
 $lines | ForEach-Object { Write-Host $_ }
 
 if ($Regression) {
-    # Every pass of walkkick3 at each cap, the mean against the 30 FPS run's: within a frame at that cap plus 0.001 s (0.0041 at 320, 0.0093 at 120;
-    # unfixed, 0.050 s short at 120 and 320).
     $caps = @{}
     foreach ($f in Get-ChildItem $Dir -Filter 'cap*.csv') {
         $cap = [int]($f.BaseName -replace '^cap', '')
@@ -272,16 +256,13 @@ if ($Regression) {
         $dts = @($rows | Where-Object { $_.dt -gt 0 } | ForEach-Object { $_.dt })
         $caps[$cap] = @{ lengths = $lengths; dists = $dists; fps = $(if ($dts.Count) { $dts.Count / ($dts | Measure-Object -Sum).Sum } else { 0 }) }
     }
-    # Her stop from full walk speed (the walk move, W released at 1.4 s), for entry sheila-braking (-Only walk):
-    # FIX_BRAKING_30FPS, within 1.5 units of the 30 FPS run (unfixed 16.5 at 320 against 10.3; docs/findings/braking.md).
     $stops = @{}
     foreach ($file in $files) {
         $cap = [int]($file.BaseName -replace '^cap', '')
         foreach ($g in Get-Moves $file.FullName) {
             $rows = @($g.Group)
             if ($rows[0].move -ne 'walk') { continue }
-            # From her last frame at full speed (the release reaches the game a frame or two after 1.4 s, more at 30 FPS:
-            # counting from 1.4 s adds ~20 units of walking at 30) to the end.
+            # the release reaches the game some frames after 1.4 s, so count from her last frame at full speed
             $full = $rows | Where-Object { $_.t -ge 1.0 -and (Hs $_) -ge 314 } | Select-Object -Last 1
             if (-not $full) { continue }
             if (-not $stops.ContainsKey($cap)) { $stops[$cap] = @{ d = @(); fps = @() } }
@@ -303,10 +284,6 @@ if ($Regression) {
             }
         }
     }
-    # Her double jump with Space held (the double move: second press at 0.45 s, held to 1.2 s), for entry
-    # subchar-double-jump: the height the second jump adds, from the frame before its vz jump to the peak after it.
-    # The native double jump has no hold boost (56.0 at 30), and FIX_SUBCHAR_HELD_JUMP must not give it one
-    # (before 2026-12-14's correction it added three: peak 173-193 at 320 against 127.6). Within 3% of 30 FPS.
     $doubles = @{}
     foreach ($file in $files) {
         $cap = [int]($file.BaseName -replace '^cap', '')
@@ -336,8 +313,6 @@ if ($Regression) {
             }
         }
     }
-    # Her bounce jump (jump again right after landing; moves bounce*), for entry subchar-bounce-jump: the peak after
-    # the second takeoff. 392.12 at 30 and 320, held or tapped, held-jump fix on or off (2026-12-14). Within 2% of 30 FPS.
     $bounces = @{}
     foreach ($file in $files) {
         $cap = [int]($file.BaseName -replace '^cap', '')
@@ -378,9 +353,6 @@ if ($Regression) {
         $ok = if ([math]::Abs($d) -le $limit) { 'PASS' } else { 'FAIL' }
         Write-Output ('REGRESSION {0} kickLength {1} {2} {3} kick {4} s vs {5} at 30 ({6} kicks); run at {7:F0} FPS' -f $cap,
             $d.ToString('+0.0000;-0.0000', $inv), ('+-' + $limit.ToString('0.0000', $inv)), $ok, $mean.ToString('0.000', $inv), $ref.ToString('0.000', $inv), $c.lengths.Count, $c.fps)
-        # The braking frame at the kick's end: the distance covered in the 0.2 s from its start, within 2.5 units of 30 FPS
-        # (fixed, 1.4-1.75 short in tools\tests\submelee_test.lua's model, walking acceleration over a longer ramp;
-        # unfixed, 16 over at 120 and 20 at 320).
         if (-not $caps[30].dists.Count -or -not $c.dists.Count) { Write-Output "REGRESSION $cap kickEndDist - - ERROR no distance after the kick"; continue }
         $refD = ($caps[30].dists | Measure-Object -Average).Average
         $meanD = ($c.dists | Measure-Object -Average).Average

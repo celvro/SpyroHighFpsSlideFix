@@ -1,7 +1,4 @@
--- Offline test of fixes/readjust.lua (the Spyro 3 quest walk retry, docs/findings/s3-reports-2026-11.md): which path
--- moves it takes for a readjust walk. A walk is one whose SpyroReadjust target moved since the last path move; a reset
--- (loading screen or cutscene) must not make the next ordinary path move one, and a fresh QuestLevelActor's zero
--- target is none. Run: lua tools\tests\readjust_test.lua (exit 1 on a failure).
+-- fixes/readjust.lua (the Spyro 3 quest walk retry): which path moves it takes for a readjust walk.
 local root = (arg[0]:gsub("[^/\\]+$", "")) .. "../../ue4ss/Mods/HighFpsSlidingAndJumpFix/Scripts/"
 package.path = root .. "?.lua;" .. package.path
 package.preload["config"] = function() return { FIX_READJUST_WALK = true } end
@@ -57,21 +54,17 @@ local q = newQuest()
 frames(2)
 check(pathMove(0, 0, 100) == 0, "a fresh QuestLevelActor (zero target): an ordinary path move was taken for a readjust walk")
 
--- The egg hatches: MovementReadjust sets a target and starts the walk, which stops short.
 q.SpyroReadjust.ReadjustTargetX, q.SpyroReadjust.ReadjustTargetY = 5000, 200
 check(pathMove(5000, 200, 100) > 0, "a readjust walk that stopped 100 units short was not re-requested")
 
--- A cutscene (no pawn: main.lua resets every fix), then a scripted walk near the old target.
 fix.reset()
 frames(2)
 check(pathMove(5000, 200, 300) == 0, "after a reset, an ordinary path move near the old target was taken for a readjust walk")
 
--- A second readjust in the same level, after a reset, is still one.
 fix.reset()
 q.SpyroReadjust.ReadjustTargetX = 6000
 check(pathMove(6000, 200, 100) > 0, "a new readjust target after a reset was not taken for a walk")
 
--- A level load: a new QuestLevelActor whose target is still zero.
 q.valid = false
 frames(2)
 newQuest()

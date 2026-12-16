@@ -1,7 +1,4 @@
-# In-game check of the replay death log (lib/actortrace.lua, docs/defeat-matrix.md): replays each take and
-# prints the run's "# deaths,on" header line, every "# death" line, the replay log lines and any error.
-# LS213_20261119_150914 and _145814 kill birds: the takes recorded right after them start with more dead.
-#   .\tools\Request-GameTest.ps1 -Script tools\tests\game\deathlog_check.ps1 -Level LS213 -Timeout 300
+# In-game check of the replay death log (docs/defeat-matrix.md): replays each take and prints its death lines. Queue: -Level LS213 -Timeout 300
 param([string] $Takes = 'LS213_20261119_150914,LS213_20261119_145814', [int] $Cap = 30)
 $ErrorActionPreference = 'Continue'
 $root = Join-Path $PSScriptRoot '..\..'

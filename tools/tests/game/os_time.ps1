@@ -1,28 +1,13 @@
 <#
 .SYNOPSIS
-    Game-test script (queue -Exclusive, -Level <a level>): what the game's busiest threads do inside Windows and
-    the graphics driver, by function, standing uncapped with the probe in `mode off`; optionally once per
-    console setting (-Variants).
-
+    Game-test script (queue -Exclusive, -Level <a level>): what the game's busiest threads do inside Windows and the
+    graphics driver, by function, standing uncapped. Writes build\ostime\<stamp>\summary.txt.
 .DESCRIPTION
-    cpu_profile.ps1 files every sample whose innermost frame is in ntdll/kernel32/kernelbase/win32u/user32/gdi32
-    under "os", and it samples a thread whether it runs or waits, so its "os" share mixes Windows work with
-    waiting. This splits it. Per variant:
-      1. -Seconds unsampled: CPU per game frame (user and kernel) of the game thread (the process's first thread)
-         and the next -Threads busiest, frames from the probe's frame counter (`ping`).
-      2. -Seconds sampled (tools\CpuSampler.cs): each sample's innermost frame names a module. A sample in a
-         Windows module (under %windir%, graphics driver DLLs apart) whose innermost function is a wait
-         (NtWaitFor*, NtDelayExecution, the vblank wait, ...) counts as waiting and is left out of the CPU shares.
-      3. Per thread: the share of its running samples by module kind (game, windows, driver, ue4ss, other), scaled
-         to ms per frame by step 1; the Windows functions it was in (innermost, from export names, since no PDBs
-         are fetched); the Windows API the thread called to get there (the outermost Windows frame), the module
-         that called it, and the first frame outside Windows and the driver (module+offset: who asked).
-    Writes build\ostime\<stamp>\summary.txt.
-
+    An unsampled window gives CPU per frame; a window sampled by tools\CpuSampler.cs splits it by module and Windows
+    function. A sample whose innermost function is a wait counts as waiting, not as CPU.
 .PARAMETER Variants
     Comma-separated "label=console command[;command...]" run in order after an as-is pass, each keeping the
-    ones before (e.g. 'vsync0=r.VSync 0,vsync1=r.VSync 1'). The coordinator restarts the game per test, so
-    nothing outlives the run.
+    ones before (e.g. 'vsync0=r.VSync 0,vsync1=r.VSync 1').
 #>
 param([int] $Seconds = 8, [double] $Settle = 2.5, [int] $Threads = 3, [int] $Top = 12, [string] $Variants = '')
 $ErrorActionPreference = 'Stop'
@@ -58,7 +43,6 @@ function Measure-Variant([string] $label) {
     $busy = @($b.Keys | Where-Object { $a.ContainsKey($_) } | ForEach-Object { [pscustomobject]@{ Id = $_; Ms = $b[$_][0] - $a[$_][0] } } | Sort-Object Ms -Descending)
     $tids = @($mainThread) + @($busy | Where-Object { $_.Id -ne $mainThread } | Select-Object -First ($Threads - 1) | ForEach-Object { $_.Id })
 
-    # 1. Unsampled window.
     $t0 = Get-ThreadTimes; $f0 = Get-Frame; $sw = [Diagnostics.Stopwatch]::StartNew()
     Start-Sleep -Seconds $Seconds
     $t1 = Get-ThreadTimes; $f1 = Get-Frame; $wall = $sw.Elapsed.TotalMilliseconds
@@ -75,7 +59,6 @@ function Measure-Variant([string] $label) {
     $procMs = ($t1.Keys | Where-Object { $t0.ContainsKey($_) } | ForEach-Object { $t1[$_][0] - $t0[$_][0] } | Measure-Object -Sum).Sum
     Out-Line ("  whole process {0:N3} ms/frame" -f ($procMs / $frames))
 
-    # 2. Sampled window.
     $game.Refresh()
     $mods = @($game.Modules | ForEach-Object {
         $base = [uint64]$_.BaseAddress.ToInt64()

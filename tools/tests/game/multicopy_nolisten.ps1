@@ -1,9 +1,7 @@
 <#
 .SYNOPSIS
-    Game-test script: which socket makes Windows Firewall ask about every new game copy, and can a launch
-    switch stop the copy opening it? Starts copy h (covered by Add-GameCopyFirewallRules.ps1, so no prompt) once per
-    variant of extra launch arguments, waits past the 75 s DRM check, and reports whether it is alive, whether
-    UE4SS's scan worked, and every TCP listener and UDP endpoint the game process holds. Removes h at the end.
+    Game-test script: which socket makes Windows Firewall ask about a new game copy, and can a launch switch stop it?
+    Starts copy -Name once per variant of extra arguments and lists its TCP listeners and UDP endpoints.
 #>
 param([string] $Name = 'h', [string[]] $Variants = @('', '-nosteam', '-nomessaging -nosteam'), [int] $Watch = 90)
 $ErrorActionPreference = 'Stop'

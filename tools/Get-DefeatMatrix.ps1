@@ -5,32 +5,21 @@
 
 .DESCRIPTION
     Rows (docs/defeat-matrix.md):
-      enemy / fodder  one per character class x level, from the level maps: an actor of that class placed
-                      in the map's PersistentLevel ("placed"), or its Blueprint class imported by the map
-                      ("spawned": spawners, level scripts). Read with AssetDump --placements over every
-                      .umap under Plugins\Levels (about a second; cached in build\coverage\placements.tsv).
-      boss            one per boss class (Characters\Boss) x level it is placed in.
-      minigame        one per minigame x level: the named side activities of the list in $MinigameTable
-                      (docs/defeat-matrix.md cites it), each checked against the game Blueprint that runs it.
-    The character who fights it is the level's: Spyro, or Sheila / Sgt Byrd / Bentley / Agent 9 / Sparx in
-    their own levels (a sub-character section is a level of its own).
+      enemy / fodder  one per character class x level, from the level maps: placed in the map, or its class
+                      imported by it ("spawned"). Read with AssetDump --placements, cached in
+                      build\coverage\placements.tsv.
+      boss            one per boss class x level it is placed in
+      minigame        one per minigame x level, from $MinigameTable
+    The character who fights it is the level's.
 
-    What counts as a defeat, per cap (the rule is in docs/defeat-matrix.md, decided from the data):
-      tour     a world-tour stop whose target (autotest_anims.csv, who=target) is seen in a living state
-               and then in a death state (Death, Dead, InstantDeath, DeathByFire, LaunchToDeath,
-               Death_*, BeastKilled, Shell_Destroy) during the same stop and pass. build\tour\*\ and the
-               probe folder's autotest_anims_*.csv / minigame_anims_*.csv.
-      replay   a "# death,..." line in a replay's *_actors.csv (lib/actortrace.lua, from 2026-12-13): the
-               character turned IsDead during the recording or a run, within DefeatRadius of the player.
-               Older actor traces cannot show a defeat: a killed enemy stays in the level with its rows,
-               and the actors that do vanish went with a sublevel streaming out.
-      manual   tools\defeats-manual.json: a hand-checked entry (a minigame finished in a take, a boss
-               beaten), with its take and cap.
+    What counts as a defeat, per cap:
+      tour     a world-tour stop whose target is seen in a living state and then in a death state during
+               the same stop and pass
+      replay   a "# death,..." line in a replay's *_actors.csv, within DefeatRadius of the player
+      manual   tools\defeats-manual.json: a hand-checked entry with its take and cap
     "High" is a cap >= HighCap, or uncapped.
 
-    Record next, per gap: "tour" when the route has a stop for that class in that level (Spyro's levels;
-    Tour-Unattended.ps1 -Levels ...), "hand take" otherwise (bosses, fodder, sub-character levels, classes
-    the route has no stop for), "minigame take" for a minigame.
+    Record next, per gap: a kill run, "hand take" (with the reason) or "minigame take".
 
 .EXAMPLE
     tools\Get-DefeatMatrix.ps1
@@ -62,22 +51,14 @@ $BuildDir = $givenBuild; $ProbeDir = $givenProbe
 $inv = [Globalization.CultureInfo]::InvariantCulture
 $UNCAPPED = 1000
 
-# ---------------------------------------------------------------- tables -------------------------------
-# Levels played as someone other than Spyro (tools\Get-Coverage.ps1's $PlayAsLevels, by name).
+# Levels played as someone other than Spyro.
 $LevelCharacter = @{
     LS306 = 'Sheila'; LS315 = 'Sgt Byrd'; LS324 = 'Bentley'; LS333 = 'Agent 9'
     LS309 = 'Sparx'; LS318 = 'Sparx'; LS327 = 'Sparx'; LS336 = 'Sparx'
 }
 # Classes fought by someone other than the level's character (the yeti is Bentley's boxing match).
 $ClassCharacter = @{ CBS3009 = 'Bentley' }
-# Minigames: every named side activity in the list the user supplied on 2026-12-13 (a Google summary of the
-# Reignited Trilogy's Orb challenges, Egg minigames and bonus activities; docs/defeat-matrix.md), one per
-# level. Pattern, where one is known, is the game's own Blueprint (placed or imported in that level's maps,
-# or "map:<name>" for a map of its own) that proves it is there; the report lists any pattern not found.
-# Who: the character who plays it. Left out: Spyro 1's egg thief chases (thieves are fodder rows), the
-# companion and Sparx stages (their enemies are rows of their own), and egg fights against a boss class
-# (Sleepyhead, the twin dragons, the Ox: boss rows).
-# Level|Name|Who|Pattern
+# Pattern: a Blueprint of that level (or "map:<name>") that proves the minigame is there.
 $MinigameTable = @'
 LS105|Flight time trial|Spyro (flying)|^Flight_StageController
 LS111|Flight time trial|Spyro (flying)|^Flight_StageController
@@ -206,12 +187,9 @@ $Minigames = @(foreach ($line in $MinigameTable -split "`r?`n") {
     $f = $line.Split('|')
     if ($f.Count -ge 4 -and $f[0] -match '^LS\d{3}$') { @{ Level = $f[0]; Name = $f[1]; Who = $f[2]; Pattern = $f[3] } }
 })
-# Enemy states that mean it was defeated (FalconEnemy's BP_GetCurrentStateName; every state the 2026-11 and
-# 2026-12 tours logged for a target was read: 'Explode' is a bomber's own attack and '*Burned' an enemy that
-# takes a second hit, so neither counts).
+# Not 'Explode' (a bomber's own attack) and not '*Burned' (a living state).
 $DeathStatePattern = '^(Death|Dead|InstantDeath|DeathByFire|LaunchToDeath|BeastKilled|Shell_Destroy)(_|$)'
 
-# ---------------------------------------------------------------- paths --------------------------------
 function Get-MainCheckout {
     try {
         $common = (& git -C $RepoRoot rev-parse --path-format=absolute --git-common-dir 2>$null)
@@ -219,8 +197,7 @@ function Get-MainCheckout {
     } catch { }
     return $null
 }
-# Tours are read from every checkout's build\: tour parts and kill runs are written by whichever worktree
-# queued them, and a whole tour usually sits in the main checkout's. A -BuildDir given reads that one only.
+# Tours are read from every checkout's build\; a -BuildDir given reads that one only.
 $BuildDirs = @()
 if ($BuildDir) { $BuildDirs = @($BuildDir) }
 else {
@@ -246,8 +223,6 @@ $jsonOut = [IO.Path]::ChangeExtension($Out, '.json')
 if (-not $Placements) { $Placements = Join-Path (Split-Path -Parent $Out) 'placements.tsv' }
 function Test-Dir([string] $p) { return ($p -and (Test-Path -LiteralPath $p -PathType Container)) }
 function Test-File([string] $p) { return ($p -and (Test-Path -LiteralPath $p -PathType Leaf)) }
-# Lines of a file the game may still be writing: opened shared; one that cannot be opened reads as empty.
-# Lazy, so a loop that stops at the header reads no further.
 if (-not ('DefeatIO' -as [type])) {
     Add-Type -TypeDefinition @"
 using System.Collections.Generic;
@@ -268,7 +243,6 @@ public static class DefeatIO {
 }
 $inputs = [ordered]@{}
 
-# ---------------------------------------------------------------- content: levels and classes ----------
 $levelNames = [ordered]@{}
 $classInfo = @{}          # id -> @{ Id; Name; Category }
 $assetToId = @{}          # asset base name (lower) -> id
@@ -310,7 +284,6 @@ foreach ($plugins in $pluginDirs) {
 $inputs['levels'] = $levelNames.Count
 $inputs['character classes'] = $classInfo.Count
 
-# A class name (BP_CES2038_BreezebuilderChick_C) -> its character id and category, or $null.
 $resolveCache = @{}
 function Resolve-Class([string] $name) {
     if ($resolveCache.ContainsKey($name)) { return $resolveCache[$name] }
@@ -322,9 +295,7 @@ function Resolve-Class([string] $name) {
         $cat = $null
         if ($classInfo.ContainsKey($id)) { $cat = $classInfo[$id].Category }
         elseif ($id -match '^C([A-Z])S') { $cat = @{ B = 'Boss'; E = 'Enemy'; F = 'Fodder'; N = 'Npc'; P = 'Player' }[$Matches[1]] }
-        # A boss folder also holds its helpers (Metalhead's tesla coils, Crush's circles): only the boss's own
-        # Blueprint (BP_CBS1003_Metalhead_C, BP_208_CBS2003_Ripto_C) is the boss being defeated. The helper
-        # names are every non-boss class the level maps place from a boss folder (2026-12-13).
+        # A boss folder also holds its helpers: only the boss's own Blueprint is the boss.
         $main = -not ($cat -eq 'Boss' -and $base -match 'TeslaCoil|TargetDummy|Circle|MoveTarget|Manager|Watcher|Mount|Projectile|OrbDropper|Spawner|Cutscene')
         $r = @{ Id = $id; Category = $cat; Main = $main }
     }
@@ -335,7 +306,6 @@ function Get-Kind([string] $category) {
     switch ($category) { 'Boss' { 'boss' } 'Enemy' { 'enemy' } 'Fodder' { 'fodder' } default { $null } }
 }
 
-# ---------------------------------------------------------------- placements ---------------------------
 if ($RefreshPlacements -or -not (Test-File $Placements)) {
     $exe = Join-Path $RepoRoot 'build\AssetDump\AssetDump.exe'
     if (-not (Test-File $exe)) { $main = Get-MainCheckout; if ($main) { $exe = Join-Path $main 'build\AssetDump\AssetDump.exe' } }
@@ -343,8 +313,7 @@ if ($RefreshPlacements -or -not (Test-File $Placements)) {
     if ((Test-File $exe) -and $roots.Count) {
         $dir = Split-Path -Parent $Placements
         if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Force $dir | Out-Null }
-        # AssetDump prints a summary line on stderr; with 'Stop' Windows PowerShell 5.1 turns that into a
-        # terminating NativeCommandError even through 2>$null, so relax it for this call.
+        # AssetDump's stderr summary would terminate the script under 'Stop' in PowerShell 5.1.
         $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
         try { $text = & $exe --placements @roots 2>$null } finally { $ErrorActionPreference = $eap }
         if ($LASTEXITCODE -eq 0) { [IO.File]::WriteAllLines($Placements, [string[]]@($text)) }
@@ -407,7 +376,6 @@ foreach ($m in $Minigames) {
     else { $r.Evidence = 'list (class not found)'; if ($levelClasses.Count -gt 0) { $missingMinigames.Add("$($m.Level) $($m.Name)") } }
 }
 
-# ---------------------------------------------------------------- route --------------------------------
 $routeStops = 0
 if (Test-File $RoutesFile) {
     foreach ($line in [DefeatIO]::Lines($RoutesFile)) {
@@ -430,9 +398,6 @@ function Add-Defeat($r, [int] $cap, [string] $source) {
     elseif ($cap -ge $HighCap) { if (-not $r.AtHigh.Contains($source)) { $r.AtHigh.Add($source) } }
 }
 
-# ---------------------------------------------------------------- tour (target death states) -----------
-# Returns the defeats in one autotest_anims CSV: @{ Cap; Level; Stop; Script; Class } per stop and pass whose
-# target went from a living state to a death state.
 function Read-TourDefeats([string] $path) {
     $found = New-Object 'System.Collections.Generic.List[object]'
     $iCap = -1; $iPass = -1; $iLevel = -1; $iStop = -1; $iScript = -1; $iWho = -1; $iClass = -1; $iState = -1
@@ -466,7 +431,6 @@ function Read-TourDefeats([string] $path) {
     return ,$found
 }
 $tourFiles = @()
-# Whole tours (Tour-Unattended.ps1), tour parts through the coordinator (tour_part.ps1) and its kill runs.
 foreach ($bd in $BuildDirs) {
     foreach ($sub in 'tour', 's3tour', 'kills') {
         $tourRoot = Join-Path $bd $sub
@@ -495,8 +459,6 @@ foreach ($t in $tourFiles) {
 $inputs['tour anim files'] = $tourFiles.Count
 $inputs['tour defeats'] = $tourDefeats
 
-# ---------------------------------------------------------------- replay deaths ------------------------
-# "# death,t,name,class,x,y,z,dist,who,charging,montage,state,dt" lines of one *_actors.csv.
 function Read-ReplayDeaths([string] $path) {
     $found = New-Object 'System.Collections.Generic.List[object]'
     $on = $false
@@ -537,7 +499,6 @@ $inputs['replay actor traces'] = $replayFiles
 $inputs['  with the death log'] = $replayTraced
 $inputs['replay defeats'] = $replayDefeats
 
-# ---------------------------------------------------------------- manual entries -----------------------
 $manualCount = 0
 if (Test-File $ManualFile) {
     $m = Get-Content -LiteralPath $ManualFile -Raw | ConvertFrom-Json
@@ -553,10 +514,7 @@ if (Test-File $ManualFile) {
 }
 $inputs['manual entries'] = $manualCount
 
-# ---------------------------------------------------------------- random AI ----------------------------
-# A class whose AI draws at random parts from its recording even at 30 FPS, so a 30-vs-high comparison of it
-# is noise unless the replay fed the draws (tools\random-ai.txt). Strongest kind per class id: wander, then
-# moves, then idle; every fodder class wanders through BP_Base_Fodder_C.
+# A class whose AI draws at random parts from its recording even at 30 FPS.
 $randomRank = @{ wander = 3; moves = 2; idle = 1 }
 $randomById = @{}
 $randomClasses = 0
@@ -578,9 +536,6 @@ foreach ($r in $rows.Values) {
 }
 $inputs['random AI classes'] = $randomClasses
 
-# ---------------------------------------------------------------- weakness -----------------------------
-# How each class can be killed (tools/Get-EnemyWeakness.ps1, from the enemy state machines). A class id with
-# several Blueprints takes the most hopeful method of them, as the probe's kill mode does.
 $weakRank = @{ flame = 8; charge = 7; flameBack = 6; none = 5; headbash = 4; powerup = 3; character = 2; other = 1 }
 $weakById = @{}
 $weakClasses = 0
@@ -601,20 +556,16 @@ foreach ($r in $rows.Values) {
 $inputs['weakness classes'] = $weakClasses
 $manualWeakness = @{ headbash = $true; powerup = $true; character = $true; other = $true }
 
-# ---------------------------------------------------------------- status and record next ---------------
 foreach ($r in $rows.Values) {
     $r.Status = if ($r.At30.Count -and $r.AtHigh.Count) { 'both' } elseif ($r.At30.Count) { '30 only' } elseif ($r.AtHigh.Count) { 'high only' } else { 'none' }
     if ($r.Status -eq 'both') { continue }
-    # Kill runs (the tour's kill mode, at 30) take what an automatic attack can reach; the rest is a hand
-    # take, with the reason: bosses, flight and speedway levels, other characters' levels, enemies only a
-    # power-up, a headbash or another character can kill, and classes the route has no attack stop for.
     $name = [string]$levelNames[$r.Level]
     $r.How = if ($r.Kind -eq 'minigame') { 'minigame take' }
              elseif ($r.Kind -eq 'boss') { 'hand take (boss)' }
              elseif ($name -match 'Flight|Speedway') { 'hand take (flight)' }
              elseif ($r.Who -ne 'Spyro') { "hand take ($($r.Who))" }
              elseif ($manualWeakness.ContainsKey($r.Weakness)) { "hand take ($($r.Weakness))" }
-             elseif ($r.Label -match '^CES[13]\d+_[A-Za-z]*Thief') { 'hand take (chase)' }   # Spyro 1 and 3 egg thieves flee: never hit by a kill run (Spyro 2's thieves fight)
+             elseif ($r.Label -match '^CES[13]\d+_[A-Za-z]*Thief') { 'hand take (chase)' }   # Spyro 1 and 3 egg thieves flee
              elseif ($r.RouteStop) { 'kill run' }
              else { 'kill run (hunt)' }   # no route stop: the kill run's hunt finds it alive in the level
 }
@@ -636,7 +587,6 @@ $verb = @{ enemy = 'defeated'; boss = 'defeated'; minigame = 'finished'; fodder 
 $summaryLine = (@('enemy', 'boss', 'minigame', 'fodder') | ForEach-Object {
     "$($plural[$_]) $($verb[$_]) at both caps: $($counts[$_].both)/$($counts[$_].total)" }) -join '; '
 
-# Record next: per method, the levels that close the most gaps.
 $gaps = @($sorted | Where-Object Status -ne 'both')
 $groups = [ordered]@{}
 foreach ($r in $gaps) {
@@ -654,7 +604,6 @@ foreach ($g in $groups.Values) {
 $nextRows = @($nextRows | Sort-Object @{ Expression = 'Bosses'; Descending = $true }, @{ Expression = 'Gaps'; Descending = $true }, Level)
 $tourLevels = @($gaps | Where-Object How -like 'kill run*' | ForEach-Object Level | Sort-Object -Unique)
 
-# ---------------------------------------------------------------- report -------------------------------
 $sb = New-Object Text.StringBuilder
 function W([string] $s = '') { [void]$sb.AppendLine($s) }
 function Show-Cap([System.Collections.Generic.List[string]] $l) {

@@ -1,6 +1,4 @@
-# Self-test for Disable-ForeignCppMods (tools\GameTest.ps1): after a checkout's deploy, the coordinator disables
-# every C++ UE4SS mod of ours (Spyro*, with dlls\) that the checkout's Install-UE4SS.ps1 does not name, so one
-# branch's DLL does not load in other checkouts' tests. Offline, a temp folder: powershell -File tools\tests\Test-CppModGuard.ps1
+# Self-test for Disable-ForeignCppMods (tools\GameTest.ps1): our C++ mods that the deployed checkout does not name are disabled.
 param([string] $Repo = (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)))
 . (Join-Path $Repo 'tools\Config.ps1'); . (Join-Path $Repo 'tools\GameTest.ps1')
 $root = Join-Path $env:TEMP "cppguard_$PID"

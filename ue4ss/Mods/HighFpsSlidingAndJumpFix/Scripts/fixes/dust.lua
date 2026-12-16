@@ -1,14 +1,4 @@
--- Charge dust fix
---
--- Every frame of a ground charge, Spyro's Blueprint (Charge_UpdateGroundEffects) deactivates the
--- dust trail effect and spawns a new one, so each effect only emits during its first tick. Its
--- emitters spawn 60 particles per second, and one 30 FPS tick adds up to one particle per side,
--- but one 60+ FPS tick adds up to less than one, so no dust appears at all. Once every 1/30 s
--- this stretches a new effect's only tick to 1/30 s (CustomTimeDilation), so it emits exactly
--- what a 30 FPS frame's effect does, and slows the effects spawned in between to almost a
--- standstill so they emit nothing. The next frame gives them normal time back for their
--- remaining particles. The shallow water splash takes the same path. At 30 FPS or lower it
--- changes nothing.
+-- Charge dust effects live for one tick: 30 a second get a 30 FPS frame of time, the rest none (docs/findings/charge-dust.md).
 
 local config = require("config")
 local engine = require("lib.engine")
@@ -19,17 +9,12 @@ local util = require("lib.util")
 local CHARGE_DUST_FUNCTION = "/CPS1999_Spyro/Blueprints/BP_CPS1999_Playable.BP_CPS1999_Playable_C:Charge_UpdateGroundEffects"
 local DUST_SILENT_DILATION = 1e-3 -- time scale for dust effects spawned between 30 FPS frames (0 could divide by zero)
 
--- The lookup and hook bookkeeping lives on the fix itself: a RegisterHook that gives up (failed)
--- disables the fix, which is also what the guarded callbacks below check.
 local fix = {
     name = "charge dust fix",
     enabled = config.FIX_CHARGE_DUST,
     registered = false, failed = false, retryIn = 0, lookups = 1,
 }
 
--- Spyro's Blueprint replaces Charge_GroundEffects in Charge_UpdateGroundEffects. With this UE4SS
--- build only the "pre" callback of a Blueprint function hook runs, and it runs after the body, so
--- one callback is registered as both: it only acts on an effect address it hasn't seen.
 local dust = {
     pawn = nil,          -- address of the player's pawn this frame (other actors' calls are ignored)
     frame = -1,          -- engine.frame of the last callback
@@ -40,8 +25,6 @@ local dust = {
     lastSpawnFrame = -1, -- engine.frame when a new effect was last seen (a gap means a new charge)
 }
 
--- Gives the dust effects we stretched or slowed normal time back. Runs on the next frame, after
--- their one tick before the Blueprint deactivates them, so their particles then age normally.
 local function resetDustDilations()
     for i = #dust.dilated, 1, -1 do
         local effect = dust.dilated[i]
@@ -102,10 +85,7 @@ end
 function fix.update(ctx)
     local pawn = ctx.pawn
     dust.pawn = pawn:GetAddress()
-    -- Reading Charge_GroundEffects hands back a UE4SS wrapper (~235 B of garbage a frame), and the
-    -- hook that needs it only runs while charging, so it is only read when MaxWalkSpeed says a
-    -- charge is possible. On the frame a charge starts, MaxWalkSpeed is still low and this is nil:
-    -- that is right, because the effect the hook then sees is genuinely new and should emit.
+    -- Read only when a charge is possible: the read allocates.
     local address = nil
     if ctx.cmc.MaxWalkSpeed >= util.CHARGE_MIN_WALK_SPEED then
         local ok, result = pcall(readDustEffectAddress, pawn)

@@ -1,25 +1,15 @@
 <#
 .SYNOPSIS
-    Game-test script (queue it -Exclusive): does pinning the copies' games to the E-cores keep a high-cap test's
-    framerate while the copies keep working? One -HighCap request (replays at 320) beside a queue of ordinary 30 FPS
-    tests, through a private coordinator from this checkout, under one CPU placement -Variant.
-
+    Game-test script (queue -Exclusive): does pinning the copies' games to the E-cores keep a high-cap test's
+    framerate while the copies keep working? docs/multicopy.md, "Copies beside a high-cap test".
 .DESCRIPTION
-    Like highcap_proof.ps1, it uses game copies only, so the queueing coordinator's games are never touched (its own
-    game is capped at 30 meanwhile). The private coordinator's "main" slot is copy -MainCopy with its own graphics
-    kept, standing in for the install; its copies (-Copies) draw at low graphics. Main replays -HighCapTake -Repeat
-    times at 320 in the probe's replay mode (actors=off); the copies restart, load and replay -CopyTakes at 30, one
-    test after another, so they are loading or replaying throughout.
-
-    Variants (Coordinate-GameTests.ps1's placement switches, docs/multicopy.md "Copies beside a high-cap test"):
-      alone        the high-cap request alone (the ceiling the others are judged against)
-      none         copies working, no placement (as the live coordinator runs today)
+    A private coordinator over game copies only: -MainCopy replays -HighCapTake at 320 while -Copies replay -CopyTakes
+    at 30, under one CPU placement -Variant:
+      alone        the high-cap request alone (the ceiling)
+      none         copies working, no placement
       ecores       copies' games on the E-cores at BelowNormal while the high-cap test runs
       ecores-main  that, plus the high-cap game on the P-cores at AboveNormal
-
-    Prints each main run's FPS with what the copies were doing during it (copies loading / replaying, averaged over
-    the run), the copies' own FPS (a 30 FPS test must still hold 30) and their load times. Exit 0 when every request
-    passed.
+    Prints each run's FPS with what the copies were doing, the copies' FPS and load times. Exit 0 when every request passed.
 #>
 param(
     [ValidateSet('alone', 'none', 'ecores', 'ecores-main')] [string] $Variant = 'none',
@@ -94,7 +84,6 @@ try {
 }
 }   # not -Analyze
 
-# ---- what each main run overlapped ----
 $results = @(Get-ChildItem "$dir\done" -Directory | Sort-Object Name | ForEach-Object { Get-Content (Join-Path $_.FullName 'result.json') -Raw | ConvertFrom-Json | Add-Member -NotePropertyName dir -NotePropertyValue $_.FullName -PassThru })
 $phases = foreach ($r in $results | Where-Object { -not $_.highCap }) {
     $s = [datetime] $r.started; $e = $s.AddSeconds([double] $r.seconds)

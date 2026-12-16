@@ -4,60 +4,33 @@
     deployed; one test per game copy at a time, in parallel.
 
 .DESCRIPTION
-    Several sessions build things in their own worktrees but there is one game. Each queues a test with
-    tools\Request-GameTest.ps1. The coordinator has a slot per game: "main" (the Steam install) and one per
-    -Copies name (game copies made by tools\New-GameCopy.ps1, docs/multicopy.md). It hands the oldest request
-    to a free slot, and a child process of this script runs it there:
+    The coordinator has a slot per game: "main" (the Steam install) and one per -Copies name
+    (tools\New-GameCopy.ps1, docs/multicopy.md). It hands the first request in the queue to a free slot,
+    where a child process of this script:
 
-      1. closes that slot's game (Restart-Game.ps1, which only touches processes started from that game
-         folder), deploys the request's checkout while it is closed (its tools\Install-UE4SS.ps1 -ModsOnly
-         -Probe with SPYRO_GAME_DIR set to the slot: never deploy into a running game, CLAUDE.md), starts the
-         game and waits for the probe's resume to put Spyro back in a level;
-      2. travels to the request's -Level, if it gave one;
-      3. runs the request's script from its checkout (working directory = that checkout, with
-         SPYRO_GAMETEST_ID, SPYRO_GAMETEST_SLOT, SPYRO_GAMETEST_VSYNC and SPYRO_GAME_DIR set, so its tools\Invoke-Probe.ps1 calls
-         reach this slot's game and are let through), stopping it after its timeout;
-      4. writes build\gametest\done\<id>\result.json, output.txt and the UE4SS.log of that launch.
+      1. closes that slot's game, deploys the request's checkout while it is closed, starts the game and
+         waits for the probe's resume to put Spyro back in a level;
+      2. travels to the request's -Level, if it gave one, and waits for the level to settle;
+      3. sets r.VSync 0 (1 for -VSync on) and shadows off, at runtime only;
+      4. runs the request's script from its checkout, stopping it after its timeout;
+      5. writes build\gametest\done\<id>\result.json, output.txt and the UE4SS.log of that launch.
 
-    Status: passed (exit 0), failed (non-zero exit), timeout, crashed (the game exited during or right after
-    the test), hung (the game stayed Not Responding for -HangSeconds; a minidump of it is saved and it is
-    killed), error (the deploy, restart or travel failed, or the level never settled, so the script never ran).
+    Status: passed (exit 0), failed (non-zero exit), timeout, crashed (the game exited), hung (Not
+    Responding for -HangSeconds; a minidump is saved and the game killed), error (the script never ran).
+    A crash or hang leaves crash.txt in the done folder. A test that wrote GameUserSettings.ini fails, and
+    the file is put back.
 
-    A test starts only once the level has settled: three probe `state` answers in a row, 4 s apart, in the
-    level with travelling=false swapping=false, after the restart and again after any swap or travel.
+    Exclusive requests (-Exclusive) run with nothing beside them. In frozen batch mode (the default with
+    copies, -PreloadMax) they load ahead in free slots, wait frozen and run one at a time.
+    High-cap requests (-HighCap) run in the main slot while the copies go on with ordinary tests.
 
-    Vsync: once the level has settled (and again after a thaw in frozen batch mode), the coordinator sets
-    r.VSync 0 through the probe's command channel (`console`, or `eval` for an older probe), whichever checkout
-    queued the test, so no test is held at the 320 Hz refresh by the player's vsync; a request with
-    vsync = 'on' (Request-GameTest.ps1 -VSync on) gets r.VSync 1. result.json says which (vsync, vsyncSet). The
-    slot's GameUserSettings.ini is compared around the script: a test that wrote it fails, and the file is put
-    back (settingsChanged in result.json).
+    -MaxBadInARow crashes, hangs or failed restarts in a row pause the queue (build\gametest\pause, with
+    the reason inside). While it runs, Install-UE4SS.ps1, Restart-Game.ps1 and Invoke-Probe.ps1 refuse
+    anyone else for the games in its slots. When the queue drains, the copies' games are closed and the
+    main checkout's mods are put back (unless -NoRestore).
 
-    Exclusive requests (Request-GameTest.ps1 -Exclusive: high caps, cap sweeps, frame-time measurements) run
-    in the main slot alone: the queue waits for every slot to finish, the copies' games are closed, and no
-    other test starts until it is done. A request from a checkout whose tools predate game copies (its
-    Config.ps1 has no Get-GameProcesses, so its Restart-Game.ps1 would close every copy's game too) is run
-    the same way. The queue is served in order: a waiting exclusive request holds back the ordinary ones
-    behind it. In frozen batch mode (the default with copies, -PreloadMax) exclusive requests instead load ahead
-    in free slots, wait frozen and run one at a time, highest priority first; one that can't load yet (it needs
-    main and main is busy) keeps its place while exclusive requests behind it load in the copies.
-
-    High-cap requests (Request-GameTest.ps1 -HighCap: a high framerate, but not frame-time precision) run
-    in the main slot while the copies keep running ordinary tests; at most -HighCapSlots at once (default 1).
-    A high-cap request waiting for main reserves it: ordinary requests behind it start only in copies.
-
-    Crash watch: while a script runs, its slot's game process is checked every 2 s. A crash or hang stops
-    the script at once and saves crash.txt in the test's done folder: the new crash folders under that
-    game's Saved\Crashes (a copy has its own Saved folder), DumpInfo's stack of their minidump (UE4SS frames
-    named by Resolve-Ue4ssStack.ps1 when its map exists) and the Windows Application Error events for that
-    exe. The next test's restart brings the game back. -MaxBadInARow crashes/hangs/failed restarts in a row
-    pause the queue (build\gametest\pause, with the reason inside), since the game probably no longer starts.
-    While it runs, Install-UE4SS.ps1 and Restart-Game.ps1 refuse anyone else for the games in its slots,
-    and Invoke-Probe.ps1 refuses anyone but a slot's running test while one runs there.
-
-    When the queue drains, the copies' games are closed, and if the last test in the main slot deployed
-    another checkout, the main checkout's mods are put back with one more restart (unless -NoRestore), so
-    the game is left as main has it.
+    Create build\gametest\pause to hold new tests (to play), build\gametest\stop to exit after the
+    current ones. Run it in a terminal of its own.
 
     Create build\gametest\pause to hold new tests (to play), build\gametest\stop to exit after the
     current ones. Run it in a terminal of its own; it keeps going until stopped.
@@ -82,38 +55,27 @@ param(
     [switch] $Once,
     [switch] $NoRestore,
     [int] $Poll = 2,
-    # Seconds the game may stay "Not Responding" during a test before it counts as hung (a dump is written).
     [int] $HangSeconds = 90,
     # After this many tests in a row end in a crash, hang or failed restart, the queue pauses itself.
     [int] $MaxBadInARow = 3,
-    # Longest a test's script may run, whatever its -Timeout asks: a slot (or, for an exclusive test, every
-    # game) is held the whole time, so tests stay short and the queue keeps moving (docs/gametest.md).
+    # Longest a test's script may run, whatever its -Timeout asks: it holds its slot the whole time.
     [int] $MaxTimeout = 600,
     [int] $MaxExclusiveTimeout = 420,
-    # Slots a -HighCap request may run in: main, plus the first (n-1) copies. Two games uncapped at once reach only
-    # ~200-225 FPS each (docs/multicopy.md), so the default is main alone: one high-cap test at a time.
+    # Slots a -HighCap request may run in: main, plus the first (n-1) copies.
     [int] $HighCapSlots = 1,
-    # The process watched for crashes. Only for testing the loop with a stand-in process (watched by name).
+    # The process watched for crashes; a stand-in is found by name.
     [string] $GameProcess = 'Spyro-Win64-Shipping',
     # Internal: run this one request (its running\ file) in the slot named -SlotName, then exit.
     [string] $RunRequest,
     [string] $SlotName = 'main',
     # A child running longer than the request's timeout plus this is killed (restart, deploy, settle and travel).
     [int] $ChildGrace = 900,
-    # Frozen batch mode (docs/multicopy.md): how many exclusive requests may load ahead at once, each in a slot of
-    # its own (~2.5 GB of RAM per game), and how long a loaded one may wait frozen before it is given up on.
-    # -PreloadMax 0 turns the mode off: each exclusive request waits for every slot and runs in main, loaded in turn.
+    # Frozen batch mode: exclusive requests that may load ahead at once, and how long one may wait frozen.
     [int] $PreloadMax = 4,
     [int] $MaxPreloadWait = 3600,
     # Internal (child): load the request's game, report ready, and wait to be thawed before running the script.
     [switch] $Preload,
-    # CPU placement while a -HighCap test runs (docs/multicopy.md, "Copies beside a high-cap test"): the other slots'
-    # games get -CopyAffinity and -CopyPriority, the high-cap test's own game -HighCapAffinity and -HighCapPriority, so
-    # the copies' 30 FPS tests and level loads stay off the cores the measured game runs on. An affinity is a
-    # logical-processor mask (0xF0000) or P / E (this CPU's performance or efficiency cores); a priority is a
-    # ProcessPriorityClass (Idle, BelowNormal, Normal, AboveNormal). Empty leaves it alone. When no high-cap test
-    # runs, every game is put back on every processor at Normal. Measured 2026-12-14: it does not keep the high-cap
-    # game's framerate (LS102 at 320: 225 FPS beside two working copies at best, 280 alone), so it is off by default.
+    # CPU placement while a -HighCap test runs, for the other slots' games and for its own (docs/multicopy.md).
     [string] $CopyAffinity = '',
     [string] $CopyPriority = '',
     [string] $HighCapAffinity = '',
@@ -127,7 +89,6 @@ $ErrorActionPreference = 'Stop'
 $env:SPYRO_GAMETEST_COORDINATOR = '1'
 $dumpInfo = Join-Path $MainRepoRoot 'build\DumpInfo\DumpInfo.exe'
 
-# A request's timeout after the caps above.
 function Get-TestTimeout($request) {
     $cap = if ($request.exclusive) { $MaxExclusiveTimeout } else { $MaxTimeout }
     [Math]::Min([int] $request.timeout, $cap)
@@ -135,44 +96,31 @@ function Get-TestTimeout($request) {
 
 function Log([string] $text) { Write-Host ("[{0:HH:mm:ss}] [{1}] {2}" -f (Get-Date), $SlotName, $text) }
 
-# This slot's game process ($GameDir's; a stand-in -GameProcess is found by name alone).
 function Get-SlotGame {
     if ($GameProcess -ne 'Spyro-Win64-Shipping') { return Get-Process -Name $GameProcess -ErrorAction SilentlyContinue | Select-Object -First 1 }
     return Get-GameProcesses -Names 'Spyro-Win64-Shipping' | Select-Object -First 1
 }
 
-# Closes $checkout's game, deploys its mods while it is closed, starts it and waits for the level.
-# With $level (a test's -Level), the probe's resume note is set to that level while the game is closed, so the
-# restart loads straight into it (the right game picked from the menu): no game swap and travel after the
-# restart, which crashed at exe+0x115F48B (2026-12-13), and nothing is left for Enter-Level but a check.
+# Closes the game, deploys $checkout's mods, starts it and waits for the level ($level: where the resume goes).
 function Restart-WithCheckout([string] $checkout, [string] $level) {
     if ($DryRun) { Log "(dry run) would restart $GameDir with $checkout deployed"; return }
     $install = Join-Path $checkout 'tools\Install-UE4SS.ps1'
     if (-not (Test-Path $install)) { throw "No tools\Install-UE4SS.ps1 in $checkout" }
-    # SPYRO_GAME_DIR is this slot's game (set for the whole child process), so the checkout's own
-    # Install-UE4SS.ps1 deploys into it.
     $note = ''
     if ($level -match '^LS([123])\d\d$') {
         $file = Join-Path $GameDir 'Falcon\Binaries\Win64\ue4ss\Mods\SpyroFpsProbe\resume.txt'
         $note = "; [IO.File]::WriteAllText('$file', '$level $([int]$Matches[1] - 1) 0' + [char]13 + [char]10, [Text.UTF8Encoding]::new(`$false))"
     }
-    # Then main's guard: a C++ mod of ours that this checkout's deploy does not know about is disabled
-    # (Disable-ForeignCppMods in GameTest.ps1).
+    # Then main's guard against a C++ mod that this checkout's deploy does not know.
     $guard = "; foreach (`$n in @(Disable-ForeignCppMods '$GameDir' '$install')) { Write-Host `"Disabled C++ mod `$n (the test's checkout does not deploy it)`" }"
     $whileClosed = [scriptblock]::Create("& '$install' -ModsOnly -Probe$guard$note")
     & (Join-Path $PSScriptRoot 'Restart-Game.ps1') -WhileClosed $whileClosed -Wait 240
 }
 
-# A swap or travel answers "done" as soon as the new level is named, while its sublevels are still streaming
-# in, and a probe reload started then crashed the game (2026-12-12, the regression suite's first run). So no
-# test starts until three state answers in a row, 4 s apart, show Spyro in the level (the given one, or any
-# after a plain restart) with travelling=false swapping=false.
+# A swap or travel answers "done" while its sublevels still stream in; a reload then crashes the game.
 function Wait-LevelSettled([string] $level, [int] $timeoutSeconds = 120) {
     $probe = Join-Path $PSScriptRoot 'Invoke-Probe.ps1'
-    # A probe with the `settle` command (2026-12-13, docs/restart-loop.md) judges this itself every 0.2 s: the
-    # level loaded and streamed in, no travel, swap, resume, cutscene or text box, for 1.5 s (it presses through
-    # a cutscene with a real Space). 1.6-1.8 s instead of >= 12 s of state answers. An older checkout's probe
-    # answers "unknown command" and gets the loop below.
+    # The probe's `settle` judges this itself; an older probe needs three good `state` answers in a row.
     $text = (@(& $probe "settle$(if ($level) { " level=$level" }) timeout=$timeoutSeconds" -Timeout ($timeoutSeconds + 15) -Quiet 2>&1 | ForEach-Object { "$_" }) -join ' ').Trim()
     if ($LASTEXITCODE -eq 0) { Log "  $text"; return }
     if ($text -notmatch 'unknown command') {
@@ -192,13 +140,12 @@ function Wait-LevelSettled([string] $level, [int] $timeoutSeconds = 120) {
     Log "  level settled: $(($last -split ' ' | Where-Object { $_ -like 'level=*' }) -join '')"
 }
 
-# Whether the probe says Spyro is in $level now.
 function Test-InLevel([string] $level) {
     $text = (@(& (Join-Path $PSScriptRoot 'Invoke-Probe.ps1') state -Timeout 30 -Quiet 2>&1 | ForEach-Object { "$_" }) -join ' ')
     return ($LASTEXITCODE -eq 0 -and "$text " -match "level=$level ")
 }
 
-# LS1xx is Spyro 1, LS2xx Spyro 2, LS3xx Spyro 3. Travel only works inside the loaded game, so swap first.
+# Travel only works inside the loaded game, so swap first.
 function Enter-Level([string] $level) {
     $probe = Join-Path $PSScriptRoot 'Invoke-Probe.ps1'
     $text = @(& $probe "travel $level" -Timeout 300 2>&1 | ForEach-Object { "$_" })
@@ -213,28 +160,17 @@ function Enter-Level([string] $level) {
     throw "could not travel to $level, so the test did not run"
 }
 
-# Tests run with vsync off (CLAUDE.md, 2026-12-13): the player's bUseVSync=True sets r.VSync 1, which holds a light
-# level at one frame per 320 Hz refresh (Stone Hill standing: 311 against 384 FPS, docs/findings/frame-rate-ceiling.md).
-# Set at runtime through the console, which outranks the game setting (ECVF_SetByConsole) and is never written to
-# GameUserSettings.ini: the probe's `console` verb, or `eval` with ExecuteConsoleCommand for a probe without it.
-# A request with vsync = 'on' (Request-GameTest.ps1 -VSync on: a bug a player reported) gets r.VSync 1.
-# Returns how it was set, for result.json: "console" or "eval" (with ", reads <n>" when it could be read back), "dry run"
-# or "failed: <answer>".
+# At runtime only, never in the player's ini. The thaw of a frozen game sets it again.
 function Set-TestVSync($request) {
     Set-TestCvar 'r.VSync' $(if ("$($request.vsync)" -eq 'on') { 1 } else { 0 })
 }
 
-# Shadows are off in every game (the user, 2026-12-14): Restart-Game.ps1 writes sg.ShadowQuality 0 into each game's
-# GameUserSettings.ini before it starts (Config.ps1 Set-ShadowsOff), and the coordinator sets it at runtime too and
-# reads it back, as proof in result.json (shadowsSet) and for a game started some other way. 12-32% more FPS in
-# the render-bound levels, and no test looks at shadows (docs/findings/frame-rate-ceiling.md). A test measuring
-# shadows sets them itself at runtime (tools\tests\game\level_cost.ps1 -Steps 'sq3=sg.ShadowQuality 3').
+# Shadows at runtime too: an older checkout's Restart-Game.ps1 doesn't write them off.
 function Set-TestShadows($request) {
     Set-TestCvar 'sg.ShadowQuality' 0
 }
 
-# Sets an int console variable in the slot's game and reads it back (KismetSystemLibrary's int getter through eval;
-# in 4.19 it takes a world context first, and the float getter reads an int cvar as 0).
+# In 4.19 the int getter takes a world context first, and the float getter reads an int cvar as 0.
 function Set-TestCvar([string] $name, [int] $want) {
     if ($DryRun) { return 'dry run' }
     $probe = Join-Path $PSScriptRoot 'Invoke-Probe.ps1'
@@ -251,10 +187,7 @@ function Set-TestCvar([string] $name, [int] $want) {
     return "$how$(if ($read -match '^\d+$') { ", reads $read" })"
 }
 
-# The slot's GameUserSettings.ini (the player's settings for the main game). A test may change settings at runtime,
-# never on disk: the coordinator compares it around every script, restores it and fails the test if it changed.
-# SPYRO_GAMETEST_USERSETTINGS points it elsewhere, {slot} standing for the slot's name (tools\tests\Test-Coordinator.ps1).
-# A dry run without it checks nothing (it must never restore the real file under a real coordinator's restart).
+# A test may change settings at runtime, never on disk: the file is compared around every script.
 function Get-UserSettingsPath {
     if ($env:SPYRO_GAMETEST_USERSETTINGS) { return $env:SPYRO_GAMETEST_USERSETTINGS.Replace('{slot}', $SlotName) }
     if ($DryRun) { return $null }
@@ -265,7 +198,6 @@ function Read-UserSettings {
     if ($f -and (Test-Path -LiteralPath $f)) { return , [IO.File]::ReadAllBytes($f) } else { return $null }
 }
 function Get-BytesKey($bytes) { if ($null -eq $bytes) { '' } else { [Convert]::ToBase64String($bytes) } }
-# The keys whose value differs between two snapshots, as "key: before -> after".
 function Compare-UserSettings($before, $after, [string[]] $only) {
     $read = { param($b) $h = [ordered]@{}; if ($b) { foreach ($l in ([Text.Encoding]::UTF8.GetString($b) -split "\r?\n")) { if ($l -match '^([^=;\[]+)=(.*)$') { $h[$Matches[1]] = "$($h[$Matches[1]])$(if ($h.Contains($Matches[1])) { ',' })$($Matches[2])" } } }; $h }
     $a = & $read $before; $b = & $read $after
@@ -275,7 +207,7 @@ function Compare-UserSettings($before, $after, [string[]] $only) {
     }
 }
 
-# A minidump of the hung game (type 0x1000, as docs/probe.md "Touching a text box during a replay" describes; read it with DumpInfo --threads).
+# A minidump of the hung game; read it with DumpInfo --threads.
 function Save-HangDump([int] $gamePid, [string] $path) {
     if (-not ("GameTestDump" -as [type])) {
         Add-Type -TypeDefinition @"
@@ -293,7 +225,6 @@ public static class GameTestDump {
     try { return [GameTestDump]::Write((Get-Process -Id $gamePid), $path) } catch { Log "  hang dump failed: $_"; return $false }
 }
 
-# Collects what a crash left behind into crash.txt and returns a one-line summary.
 function Save-CrashReport([string] $doneDir, [datetime] $since, [string] $extraDump) {
     $crashRoot = Join-Path $SavedDir 'Crashes'
     $lines = New-Object System.Collections.Generic.List[string]
@@ -315,7 +246,6 @@ function Save-CrashReport([string] $doneDir, [datetime] $since, [string] $extraD
         $stack | ForEach-Object { $lines.Add($_) }
         if (-not $summary) { $summary = ($stack | Where-Object { $_ -match '!|\+0x' } | Select-Object -First 1) }
     }
-    # Only this slot's exe: another copy's crash names its own path.
     $exePath = $GameExe.ToLowerInvariant()
     $events = Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = 'Application Error'; StartTime = $since } -ErrorAction SilentlyContinue |
         Where-Object { $_.Message -match $GameProcess -and ($GameProcess -ne 'Spyro-Win64-Shipping' -or ($_.Message -replace '/', '\').ToLowerInvariant().Contains($exePath)) }
@@ -329,7 +259,6 @@ function Save-CrashReport([string] $doneDir, [datetime] $since, [string] $extraD
     return $summary
 }
 
-# Runs one request in this process's slot ($GameDir) and writes its result.json.
 function Invoke-Request($request) {
     $id = $request.id
     $doneDir = Join-Path (Get-GameTestPath 'done') $id
@@ -350,17 +279,14 @@ function Invoke-Request($request) {
         }
         $vsyncSet = Set-TestVSync $request
         $shadowsSet = Set-TestShadows $request
-        # The player's vsync and frame limit across the restart: the game or the previous test's game on exit.
-        # (Restart-Game.ps1 itself writes the window size keys and sg.ShadowQuality=0 there.)
+        # The game rewrites its settings on exit, so the restart itself is compared too.
         $restartChange = @(Compare-UserSettings $settingsBefore (Read-UserSettings) @('bUseVSync', 'FrameRateLimit'))
         if ($restartChange.Count) { Log "  WARNING: GameUserSettings.ini changed during the restart: $($restartChange -join '; ')"; $settingsChanged = @($restartChange | ForEach-Object { "during the restart: $_" }) }
         $game = Get-SlotGame
         if (-not $game -and -not $DryRun) { throw 'the game is not running after the restart' }
         $deadlineFrom = $started
         if ($Preload) {
-            # Frozen batch mode: loaded, so say so and wait. The coordinator freezes this game (the whole
-            # process) and thaws it when the machine is free, then writes the go file. Nothing watches the game
-            # meanwhile: a frozen window reads as Not Responding, which is not a hang.
+            # Frozen batch mode: the coordinator freezes this game and writes the go file when the machine is free.
             Write-JsonAtomic "$RunRequest.ready" ([ordered]@{ pid = $(if ($game) { $game.Id } else { $null }); at = (Get-Date -Format o) })
             Log "  loaded; waiting (frozen) for the machine"
             $waitFrom = Get-Date
@@ -376,8 +302,7 @@ function Invoke-Request($request) {
             $shadowsSet = Set-TestShadows $request
         }
         $settingsAtScript = Read-UserSettings
-        # When the game process started: driver settings (an NVIDIA profile) are read at launch, so a framerate is
-        # comparable only between runs whose games started under the same ones.
+        # Driver settings are read at launch, so a result names its game's start time.
         if ($game) { try { $gameStarted = $game.StartTime.ToString('o') } catch { } }
         $env:SPYRO_GAMETEST_ID = $id
         $env:SPYRO_GAMETEST_SLOT = $SlotName
@@ -432,12 +357,10 @@ function Invoke-Request($request) {
             Remove-Item -LiteralPath $errFile
         }
         if ($game -and $status -in 'passed', 'failed', 'timeout') {
-            # A crash in the last moments, after the script had already finished.
             Start-Sleep -Seconds 2
             $game.Refresh()
             if ($game.HasExited) { $note = "the game exited right after the test (script status $status)"; $status = 'crashed' }
         }
-        # The player's settings file must come out as it went in.
         $settingsAfter = Read-UserSettings
         if ((Get-UserSettingsPath) -and (Get-BytesKey $settingsAtScript) -ne (Get-BytesKey $settingsAfter)) {
             $diff = @(Compare-UserSettings $settingsAtScript $settingsAfter)
@@ -459,7 +382,6 @@ function Invoke-Request($request) {
         $note = "$_"
         Add-Content -LiteralPath $out -Value "`n--- coordinator error ---`n$_"
         Log "  error: $_"
-        # A game that died during the restart, settle or travel is a crash, not just an error.
         if (-not $DryRun -and $status -eq 'error' -and $deployed -and -not (Get-SlotGame)) {
             $status = 'crashed'
             $summary = Save-CrashReport $doneDir $started $null
@@ -473,10 +395,8 @@ function Invoke-Request($request) {
     }
     $ue4ssLog = Join-Path $GameDir 'Falcon\Binaries\Win64\ue4ss\UE4SS.log'
     if (-not $DryRun -and (Test-Path $ue4ssLog)) {
-        # UE4SS starts its log over each launch, so this is the whole launch the test ran in.
         try { Copy-Item -LiteralPath $ue4ssLog (Join-Path $doneDir 'ue4ss.log') } catch { }
     }
-    # Every slot the coordinator had (tools\Get-TestThroughput.ps1 counts idle copies from it).
     $coordSlots = try { @((Get-GameTestCoordinator).slots | ForEach-Object { $_.name }) } catch { @() }
     Write-JsonAtomic (Join-Path $doneDir 'result.json') ([ordered]@{
         id = $id; worker = $request.worker; checkout = $request.checkout; script = $request.script
@@ -492,30 +412,25 @@ function Invoke-Request($request) {
     Log "  -> $id $status$(if ($exitCode -ne $null) { " (exit $exitCode)" })"
 }
 
-# ---- child: one request in one slot ----
 if ($RunRequest) {
     $request = Get-Content -LiteralPath $RunRequest -Raw | ConvertFrom-Json
     Invoke-Request $request
     exit 0
 }
 
-# ---- the coordinator ----
 foreach ($d in 'queue', 'running', 'done') { New-Item -ItemType Directory -Force (Get-GameTestPath $d) | Out-Null }
 Remove-Item -LiteralPath (Get-GameTestPath 'stop') -ErrorAction SilentlyContinue
 
 $existing = Get-GameTestCoordinator
 if ($existing -and $existing.pid -ne $PID) { throw "Another coordinator is running (pid $($existing.pid))." }
 
-# A slot's state. phase: idle, preparing (a preloading child restarting and loading its game), ready (loaded and
-# frozen, waiting for the machine), running (a test's script, or a whole ordinary test). frozen: its game's
-# processes are suspended (a loaded exclusive test waiting, or an idle game while an exclusive test runs).
+# phase: idle, preparing (loading ahead), ready (loaded and frozen) or running.
 function New-Slot([string] $name, [string] $dir) {
     [pscustomobject]@{ name = $name; gameDir = $dir; proc = $null; request = $null; runningFile = $null; started = $null
         deployed = $null; gameOpen = $true; phase = 'idle'; preload = $false; frozen = $false; frozenPids = @(); goAt = $null; readyAt = $null; order = 0
         priority = 0; basePriority = 0; placement = 'default'; placedPids = '' }
 }
 
-# Slots: the game this was started for (the install, or SPYRO_GAME_DIR), then each copy.
 # -Copies a,b from powershell -File arrives as one string.
 $Copies = @($Copies | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 $slots = New-Object System.Collections.Generic.List[object]
@@ -531,14 +446,10 @@ foreach ($c in $Copies) {
 
 $state = @{ state = 'starting' }
 $myStart = (Get-Process -Id $PID).StartTime.ToString('o')
-# The commit this coordinator's code was loaded from, and when (the pid is the hosting shell's, which can be
-# much older): tools\Update-AfterMerge.ps1 restarts it only when its own files differ from main's.
+# The commit this code was loaded from: tools\Update-AfterMerge.ps1 compares it.
 $myCode = try { git -C $RepoRoot rev-parse HEAD 2>$null } catch { $null }
 $myLoaded = Get-Date -Format o
-# Rewritten on every state change. Readers trust it while process $PID with this start time is alive.
-# "current" is the main slot's test, which is all a checkout from before slots existed reads.
-# The heartbeat is rewritten every poll, so one that cannot be written is logged and skipped: it must never stop
-# the coordinator (a failed write did, at 23:33 on 2026-12-13).
+# Readers trust it while process $PID with this start time lives. "current" is for checkouts without slots.
 function Update-Heartbeat {
     $main = $slots[0]
     try {
@@ -555,16 +466,13 @@ Update-Heartbeat
 $badInARow = 0
 $SlotName = 'coord'
 
-# Can this checkout's tools run a test in a game copy? Its Restart-Game.ps1 has to touch only its own
-# game's processes (Config.ps1's Get-GameProcesses came with that), or it would close every copy's game.
+# A checkout without Get-GameProcesses would close every copy's game too.
 function Test-CopyAware([string] $checkout) {
     $cfg = Join-Path $checkout 'tools\Config.ps1'
     return (Test-Path -LiteralPath $cfg) -and (Select-String -LiteralPath $cfg -Pattern 'function Get-GameProcesses' -Quiet)
 }
 
-# Freezing a slot's game: every process started from its folder (Spyro.exe and the shipping exe), suspended whole
-# with NtSuspendProcess. A frozen game costs no CPU (docs/multicopy.md, "Frozen copies"). In a dry run only the
-# flag changes.
+# Suspends every process of the slot's game whole; it then costs no CPU.
 if (-not ('GameTestFreeze' -as [type])) {
     Add-Type -TypeDefinition @"
 using System; using System.Runtime.InteropServices;
@@ -601,9 +509,7 @@ function Resume-SlotGame($slot) {
     Log "thawed the game in slot $($slot.name)"
     Update-Heartbeat
 }
-# ---- CPU placement beside a high-cap test (-CopyAffinity, -CopyPriority, -HighCapAffinity, -HighCapPriority) ----
-# A logical-processor mask from 0x..., a number, or P / E: this CPU's performance or efficiency cores (on the
-# i7-12700K, P = 0xFFFF, logical 0-15, and E = 0xF0000, logical 16-19). $null for '' (leave alone).
+# ---- CPU placement beside a high-cap test: a mask from 0x..., a number, or P / E (core kinds) ----
 function Get-CoreMask([string] $spec) {
     if (-not $spec) { return $null }
     if ($spec -match '^0x([0-9a-f]+)$') { return [Convert]::ToInt64($Matches[1], 16) }
@@ -648,8 +554,7 @@ $placements = @{
     copy    = @{ mask = (Get-CoreMask $CopyAffinity); priority = $CopyPriority }
     highcap = @{ mask = (Get-CoreMask $HighCapAffinity); priority = $HighCapPriority }
 }
-# Puts a slot's game processes in a placement (default, copy or highcap), once per set of processes: a game
-# relaunched under a placement is picked up on the next poll. A frozen game takes it too.
+# Once per set of processes; a frozen game takes it too.
 function Set-SlotPlacement($slot, [string] $name) {
     if ($DryRun) {
         if ($slot.placement -ne $name) { Log "placement: slot $($slot.name) -> $name"; $slot.placement = $name; Update-Heartbeat }
@@ -669,7 +574,6 @@ function Set-SlotPlacement($slot, [string] $name) {
     $slot.placement = $name; $slot.placedPids = $pids
     Update-Heartbeat
 }
-# While a high-cap test runs, its game gets the highcap placement and every other slot's the copy one.
 function Update-Placements {
     if (-not $placementOn) { return }
     $hc = @($slots | Where-Object { $_.proc -and $_.request.highCap -and $_.phase -eq 'running' })
@@ -679,18 +583,12 @@ function Update-Placements {
     }
 }
 
-# Must this request run in main? Video (OBS can't tell the games apart), tools that find the game by process
-# name, and Request-GameTest.ps1 -Main.
 function Test-NeedsMain($request) {
     if ($request.main) { return $true }
     return ("$($request.script) $($request.arguments -join ' ')" -match 'video|Record-Clip|Measure-FrameTime|Tour-Unattended|Sweep-AllGames|Test-EnemyAnims|Capture-FlameParticles|Watch-Game')
 }
 
-# A test that records video needs the only game window: OBS's window capture can't tell the copies' windows apart,
-# so tools\Record-Clip.ps1 refuses while more than one game runs, and in frozen batch mode the copies' games stay
-# open (frozen) between tests. Every clip failed that way until 2026-12-14 (smart-replay's LS224 clip: "4 games are
-# running"). Such a test is run like an old checkout's: after every slot is done, with the copies' games closed.
-# Tests that record video need the only game window: video_clip.ps1, Record-Clip.ps1, or a script's own -Clip switch
+# A test that records video needs the only game window: OBS can't tell the games apart.
 function Test-NeedsOnlyGame($request) {
     return ("$($request.script) $($request.arguments -join ' ')" -match 'video|Record-Clip|(^|\s)-Clip\b')
 }
@@ -714,7 +612,6 @@ function Start-SlotRequest($slot, $file, $request, [switch] $Preload, [int] $Pri
     $script:startOrder++
     $slot.request = $request; $slot.runningFile = $runningFile; $slot.started = Get-Date; $slot.gameOpen = $true
     $slot.preload = [bool] $Preload; $slot.phase = if ($Preload) { 'preparing' } else { 'running' }; $slot.goAt = $null; $slot.order = $script:startOrder
-    # Base priority (unaged); the loop ages it every poll, so a test waiting loaded keeps its place (Get-AgedPriority).
     $slot.basePriority = $Priority; $slot.priority = Get-AgedPriority $Priority $request.id
     Update-Heartbeat
     $saved = $env:SPYRO_GAME_DIR
@@ -731,8 +628,7 @@ function Start-SlotRequest($slot, $file, $request, [switch] $Preload, [int] $Pri
     return $true
 }
 
-# A test loaded ahead but never let go goes back to the queue unrun, its game thawed (stopping, or waiting frozen
-# past -MaxPreloadWait, e.g. behind a long run of higher-priority tests).
+# A test loaded ahead but never let go goes back to the queue unrun.
 function Undo-SlotPreload($slot, [string] $why) {
     Log "${why}: test $($slot.request.id) in slot $($slot.name) goes back to the queue"
     & taskkill.exe /T /F /PID $slot.proc.Id | Out-Null
@@ -745,7 +641,6 @@ function Undo-SlotPreload($slot, [string] $why) {
     $slot.phase = 'idle'; $slot.preload = $false; $slot.goAt = $null; $slot.priority = 0; $slot.basePriority = 0
 }
 
-# A finished child: its result, the bad-in-a-row count, the slot freed.
 function Complete-Slot($slot) {
     $id = $slot.request.id
     $doneDir = Join-Path (Get-GameTestPath 'done') $id
@@ -766,8 +661,7 @@ function Complete-Slot($slot) {
     foreach ($x in $slot.runningFile, "$($slot.runningFile).ready", "$($slot.runningFile).go") { Remove-Item -LiteralPath $x -ErrorAction SilentlyContinue }
     $slot.proc = $null; $slot.request = $null; $slot.runningFile = $null; $slot.started = $null
     $slot.phase = 'idle'; $slot.preload = $false; $slot.goAt = $null; $slot.priority = 0; $slot.basePriority = 0
-    # Idle games frozen for an exclusive test are thawed when it ends (Invoke-Probe may talk to an idle slot);
-    # the next exclusive test freezes them again.
+    # An idle game is thawed again: Invoke-Probe may talk to it.
     if ($wasExclusive) { foreach ($s in $slots) { if (-not $s.proc -and $s.frozen) { Resume-SlotGame $s } } }
     Update-Heartbeat
     if ($res.status -in 'crashed', 'hung', 'error') { $script:badInARow++ } else { $script:badInARow = 0 }
@@ -782,9 +676,7 @@ function Complete-Slot($slot) {
 Log "coordinator up (pid $PID), slots $(($slots | ForEach-Object { "$($_.name)=$($_.gameDir)" }) -join ', '), queue $(Get-GameTestPath 'queue')$(if ($DryRun) { ' [dry run]' })"
 $restored = $false
 try {
-    # A request left in running\ by a coordinator that died is put back at the head of the queue, and its
-    # loaded-ahead markers (.ready, .go) are dropped: left behind, a .ready would read as "loaded" the moment the
-    # request started again, before its game had even restarted.
+    # Left by a coordinator that died: requeued, its .ready and .go dropped so they don't read as a loaded test.
     foreach ($f in Get-ChildItem (Get-GameTestPath 'running') -Filter *.json) {
         Move-Item -LiteralPath $f.FullName (Join-Path (Get-GameTestPath 'queue') $f.Name) -Force
     }
@@ -792,7 +684,6 @@ try {
         Remove-Item -Force -ErrorAction SilentlyContinue
     $nextPrune = [datetime]::MinValue
     while ($true) {
-        # Finished sessions' standing priorities (merged or deleted checkouts), every few minutes.
         if ((Get-Date) -ge $nextPrune) {
             $nextPrune = (Get-Date).AddMinutes(5)
             try {
@@ -802,19 +693,16 @@ try {
                 if ($pr.Dropped.Count) { Log "priorities: dropped (checkout deleted) $($pr.Dropped -join ', ')" }
             } catch { Log "priorities: prune failed: $_" }
         }
-        # Reap finished children; kill one that outlived its test's timeout by far.
         foreach ($slot in $slots) {
             if (-not $slot.proc) { continue }
             if ($slot.proc.HasExited) { Complete-Slot $slot; continue }
-            # A loading-ahead child says it is loaded with a .ready file: freeze its game until the machine is free.
             if ($slot.phase -eq 'preparing' -and (Test-Path -LiteralPath "$($slot.runningFile).ready")) {
                 $slot.phase = 'ready'; $slot.readyAt = Get-Date
                 Log ("slot {0}: test {1} loaded in {2:N0} s" -f $slot.name, $slot.request.id, ((Get-Date) - $slot.started).TotalSeconds)
                 Suspend-SlotGame $slot
                 Update-Heartbeat
             }
-            # Limits: loading ($ChildGrace), waiting frozen ($MaxPreloadWait), then the test's timeout plus
-            # $ChildGrace from when it was let go (or from the start, for a test that never waited).
+            # Loading, then waiting frozen, then the test's timeout from when it was let go.
             $from = if ($slot.goAt) { $slot.goAt } elseif ($slot.phase -eq 'ready') { $slot.readyAt } else { $slot.started }
             $limit = switch ($slot.phase) { 'preparing' { $ChildGrace } 'ready' { $MaxPreloadWait } default { (Get-TestTimeout $slot.request) + $ChildGrace } }
             if (((Get-Date) - $from).TotalSeconds -gt $limit) {
@@ -837,37 +725,16 @@ try {
             Start-Sleep -Seconds $Poll; continue
         }
 
-        # The queue in serving order. An exclusive request from a checkout that predates copies waits for every
-        # slot and holds back everything behind it. A high-cap request runs only in a high-cap slot (main, or the first
-        # -HighCapSlots), one per such slot; while it waits for one, ordinary requests behind it still start
-        # in free copies, but none takes a high-cap slot from it. Ordinary requests take a copy before main,
-        # so main is usually free when a high-cap request comes.
-        # Frozen batch mode (docs/multicopy.md): an exclusive request loads ahead in a slot of its own while
-        # other tests run, is frozen once loaded, and is let go only when nothing else is loading or running:
-        # the loaded one highest in the queue (priority, then the order it started loading) is thawed and runs
-        # alone, every other game frozen or closed. So loads overlap, scripts never do.
-        # No head-of-line blocking: an exclusive request that can't load yet (it needs main and main is busy, or
-        # the free slots are ones it can't use) keeps its place but doesn't stop the scan, so exclusive requests
-        # behind it load ahead in slots it can't use. Main is left to tests that need it while one is queued.
-        # The scan comes before the let-go: when a test ends, a higher-priority exclusive request starts loading
-        # first and is let go before a lower one that was already waiting loaded (letting that one go at once
-        # would make the higher one wait a whole test).
+        # The queue in serving order (docs/multicopy.md). The scan comes before the let-go, so a higher-priority exclusive request starts loading before a lower loaded one is let go.
         $exclusiveRunning = @($busy | Where-Object { $_.request.exclusive -and $_.phase -eq 'running' }).Count -gt 0
-        # Loaded tests age like queued ones (Get-AgedPriority), so the guards and the let-go below compare like with like.
         foreach ($s in $slots) { if ($s.request) { $s.priority = Get-AgedPriority $s.basePriority $s.request.id } }
         if (-not $paused -and -not $exclusiveRunning) {
-            # While a loaded-ahead exclusive request waits, nothing ordinary of its priority or lower starts (it
-            # would hold it back); a higher-priority ordinary request still does, and the loaded one waits for it.
-            # An exclusive request seen ahead in the queue holds back every ordinary one behind it.
             $holdOrdinary = $false
             $preloadTop = @($slots | Where-Object { $_.proc -and $_.preload } | ForEach-Object { $_.priority } | Sort-Object -Descending) | Select-Object -First 1
             $hcSlots = @($slots | Select-Object -First ([Math]::Max(1, $HighCapSlots)))
             $reserved = $false   # a high-cap request ahead is waiting for a high-cap slot
             $queue = @(Get-GameTestQueue)
-            # An exclusive request that must run in main is queued: other exclusive requests load in copies.
             $mainWanted = @($queue | Where-Object { $_.Request -and $_.Request.exclusive -and (Test-NeedsMain $_.Request) }).Count -gt 0
-            # A loaded test waits for every load in progress, so only a higher-priority load may start beside it,
-            # unless an ordinary or high-cap test is running: the loaded one waits for that anyway.
             $readyTop = @($slots | Where-Object { $_.proc -and $_.phase -eq 'ready' } | ForEach-Object { $_.priority } | Sort-Object -Descending) | Select-Object -First 1
             if (@($slots | Where-Object { $_.proc -and $_.phase -eq 'running' -and -not $_.request.exclusive }).Count) { $readyTop = $null }
             foreach ($q in $queue) {
@@ -887,15 +754,11 @@ try {
                 }
                 $busyNow = @($slots | Where-Object { $_.proc })
                 if ($request.exclusive -and $slots.Count -gt 1 -and $copyAware -and $PreloadMax -gt 0 -and -not $onlyGame) {
-                    # Load it ahead in a free slot (main for tests that need it; else main first, then copies, or
-                    # copies only while a test that needs main is queued); requests behind it may only load ahead too.
                     $holdOrdinary = $true
                     if (@($busyNow | Where-Object { $_.preload }).Count -ge $PreloadMax) { break }
                     if ($null -ne $readyTop -and $q.Priority -le $readyTop) { break }   # the queue is sorted: the rest are no higher
                     $free = @(if (Test-NeedsMain $request) { $slots[0] | Where-Object { -not $_.proc } }
                         else { $slots | Where-Object { -not $_.proc -and -not ($mainWanted -and $_ -eq $slots[0]) } })
-                    # None it can use: it keeps its place (the scan starts at the head, so it gets the next such slot),
-                    # and requests behind it may take slots it can't use.
                     if (-not $free.Count) { continue }
                     $restored = $false
                     $null = Start-SlotRequest $free[0] $next $request -Preload -Priority $q.BasePriority
@@ -903,9 +766,7 @@ try {
                 }
                 if ($holdOrdinary -or ($null -ne $preloadTop -and $q.Priority -le $preloadTop)) { break }
                 if ($request.exclusive -and $slots.Count -gt 1) {
-                    # A checkout that predates game copies (its Restart-Game closes every game), or a test that
-                    # records video (Test-NeedsOnlyGame): wait for every slot to finish, close the copies' games,
-                    # then run it alone in main. It holds back every request behind it.
+                    # It needs the machine or the only game window: wait for every slot, then run it in main.
                     if (-not $busyNow.Count) {
                         foreach ($s in $slots | Select-Object -Skip 1) { if ($s.gameOpen) { Close-SlotGame $s } }
                         $restored = $false

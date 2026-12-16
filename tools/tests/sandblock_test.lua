@@ -1,8 +1,4 @@
--- Offline test of fixes/sandblock.lua (Seashell Shore sand blocks, docs/findings/sheila-sand-blocks.md): runs the real
--- hook against a model of BP_LS305_SandBlock_C's ReceiveTick (Speed -= DeltaSeconds x 9.8; z += Speed; lands on its
--- Target), and checks how long the 117-unit drop takes against 30 FPS (0.866 s measured) at steady high framerates, at
--- a 30 FPS cap whose frames land either side of 1/30 s, and with a hitch mid-fall.
--- Run: lua tools\tests\sandblock_test.lua (exit 1 on a failure).
+-- fixes/sandblock.lua against a model of BP_LS305_SandBlock_C's ReceiveTick (docs/findings/sheila-sand-blocks.md).
 local root = (arg[0]:gsub("[^/\\]+$", "")) .. "../../ue4ss/Mods/HighFpsSlidingAndJumpFix/Scripts/"
 package.path = root .. "?.lua;" .. package.path
 

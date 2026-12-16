@@ -1,16 +1,9 @@
-# Game-test script for the Sgt. Byrd jump ramp fix (fixes/byrdjump.lua, docs/findings/char-byrd.md). Queue it
-# with -Level LS315 -Exclusive. Plays char_byrd.lua's `sched=jump` (two 0.1 s Space taps and a 1 s hold, real keys)
-# once per cap and prints each jump's rise, the framerate reached, and the gap to 30 FPS. The fix's switch is read
-# from this checkout's config.lua (deployed by the coordinator), so a fix-off run is the same request with
-# FIX_BYRD_JUMP_RAMP = false. -Clip also records the schedule at 30 and at the highest cap through OBS
-# (tools/Record-Clip.ps1 -Start/-Stop, after the measured runs: recording costs frame time).
-# Exit 1 with -Expect on|off when the high caps do not match (on) or do not miss (off) 30 FPS by -Tolerance %;
-# exit 2 when the harness failed (Byrd not playing, a run that did not finish): an ERROR, not a FAIL.
+# Game-test script: the rise of Sgt. Byrd's jumps per cap (fixes/byrdjump.lua). Queue: -Level LS315 -Exclusive. -Clip also records with OBS.
+# -Expect on / off: exit 1 when the high caps do not match / do not miss 30 FPS by -Tolerance %; exit 2 when the harness failed.
 param([string] $Caps = '30,120,320', [Alias('Video')] [switch] $Clip, [ValidateSet('', 'on', 'off')] [string] $Expect = '',
     [double] $Tolerance = 2.0, [switch] $Regression)
 $ErrorActionPreference = 'Stop'
-# -Regression (tools/Test-Regressions.ps1, entry byrd-jump): judge as -Expect on and write one
-# "REGRESSION <cap> <check> <value> <limit> PASS|FAIL|ERROR <note>" line per jump and high cap to the output
+# -Regression: judge as -Expect on and write "REGRESSION <cap> <check> <value> <limit> PASS|FAIL|ERROR <note>" lines.
 if ($Regression) { $Expect = 'on' }
 function Write-Regression([string] $cap, [string] $check, [string] $value, [string] $limit, [string] $result, [string] $note) {
     if ($Regression) { Write-Output ("REGRESSION {0} {1} {2} {3} {4} {5}" -f $cap, $check, $value, $limit, $result, $note) }

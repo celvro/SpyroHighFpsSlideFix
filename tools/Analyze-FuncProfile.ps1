@@ -37,7 +37,6 @@ function New-Profile {
     if (Test-Path $hand) { foreach ($l in [IO.File]::ReadAllLines($hand)) { if ($l -match '^([0-9A-Fa-f]+)\t(.+)$') { $fp.AddName([Convert]::ToUInt32($Matches[1], 16), $Matches[2], $true) } } }
     $nf = Join-Path $NamesDir 'names.tsv'
     if (Test-Path $nf) {
-        # Several UFunctions can share a thunk: the first name plus how many more.
         $byRva = @{}
         foreach ($l in [IO.File]::ReadAllLines($nf)) {
             $p = $l -split "`t", 3
@@ -78,7 +77,6 @@ foreach ($lv in $info.levels) {
         $fp.Analyze($pe, $modules, $exeName, $byThread[$ti], [int]$info.maxFrames)
         $out.Add($fp.Report($(if ($ti -eq 0) { "$($lv.level) game thread" } else { "$($lv.level) render thread" }), [double]$lv.frameMs, $(if ($ti -eq 0) { $Top } else { 20 }), $TreeMin))
     }
-    # Census: per class, how many, how many tick, with an interval; skeletal meshes and particles in detail.
     $cf = Join-Path $Dir "census_$($lv.level).tsv"
     if (Test-Path $cf) {
         $rows = @(Import-Csv $cf -Delimiter "`t" -Header kind, class, owner, tick, interval, x1, x2, x3)

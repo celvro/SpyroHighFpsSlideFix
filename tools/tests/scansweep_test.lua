@@ -1,14 +1,4 @@
--- Drives the probe's tools/scansweep.lua against stubbed modules, so its state machine can be checked
--- without the game: every level scanned in order, the game= / level= / new= / settle= / range= options,
--- a travel that cannot start, one that never arrives, a game that cannot be reached, an intro cutscene
--- that will not end, and the stop file and the resume from scansweep_progress.txt.
---
--- The sweep is the one probe tool that can be tested this way: it talks to the game only through the
--- modules stubbed below, so it needs no UE4SS globals (unlike everything that reads an actor).
---
---   lua tools\tests\scansweep_test.lua
---
--- Exits non-zero on a failure, so it can go in front of a deploy.
+-- The probe's tools/scansweep.lua state machine against stubbed modules.
 local here = debug.getinfo(1, "S").source:match("^@(.*)[/\\]tools[/\\]tests[/\\]") or "."
 package.path = here .. "\\ue4ss\\DevMods\\SpyroFpsProbe\\Scripts\\?.lua;" .. package.path
 
@@ -86,8 +76,7 @@ local function trigger(text)
     f:close()
 end
 
--- A trigger file as Windows PowerShell writes one: Set-Content -Encoding utf8 puts a byte order mark
--- in front, and those three bytes used to stick to the first option and stop it being read.
+-- A trigger file as Windows PowerShell writes one, with a byte order mark.
 local function triggerBom(text)
     local f = assert(io.open(tmp .. "\\scansweep.txt", "wb"))
     f:write("\239\187\191" .. text)
@@ -102,8 +91,7 @@ local function progress()
     return v
 end
 
--- os.clock() is CPU time, which barely moves in a tight loop, and the sweep's poll and timeouts are
--- all in it: drive it by hand so a frame is a real second.
+-- os.clock() barely moves in a tight loop, so drive it by hand.
 local fakeClock = 0
 os.clock = function() return fakeClock end
 
@@ -127,8 +115,7 @@ local function frame(dt)
     scansweep.update({}, {}, { dt = dt or 1.0 }, world.touring)
 end
 
--- The first frame is what reads the trigger file and starts the run, so the break can only look at
--- whether a run that had started has ended.
+-- The first frame reads the trigger file and starts the run.
 local function run(frames, dt)
     local started = false
     for _ = 1, frames do

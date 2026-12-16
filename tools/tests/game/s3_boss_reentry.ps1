@@ -1,8 +1,4 @@
-# Fact-finding for the reset before a recording in a boss arena (2026-12-14): the sublevel reload put
-# Scorch's Pit (LS326) back to its level-start state mid-fight and the scripted fight never started again.
-# Does a travel into the level Spyro is already in (BP_LoadIntoLevel, as `travel` does for another level)
-# enter it afresh, intro and fight included? Logs the characters, game state and streams before and after.
-#   .\tools\Request-GameTest.ps1 -Script tools\tests\game\s3_boss_reentry.ps1 -Level LS326 -Timeout 280
+# Fact-finding: does a travel into the level Spyro is already in enter a boss arena afresh? Queue: -Level LS326 -Timeout 280
 param([string] $Level = 'LS326', [int] $Wait = 20)
 $ErrorActionPreference = 'Continue'
 $root = Join-Path $PSScriptRoot '..\..'

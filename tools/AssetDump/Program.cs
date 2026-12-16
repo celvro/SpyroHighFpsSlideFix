@@ -11,7 +11,6 @@ if (args.Length == 0)
     return 1;
 }
 
-// Scan mode (docs/scanners.md): AssetDump --scan <steps|events|all> [--out <file.tsv>] [--only <path text>] <dir or file>...
 if (args[0] == "--scan")
 {
     if (args.Length < 3 || args[1] is not ("steps" or "events" or "all"))
@@ -30,10 +29,7 @@ if (args[0] == "--scan")
     return Scanner.Run(args[1], outPath, roots, only);
 }
 
-// Placements mode (docs/defeat-matrix.md): AssetDump --placements <dir or file>...
-// One TSV line per actor a map places in its PersistentLevel (placed), and per Blueprint class it imports
-// (imported: spawners, cinematics and level scripts reference what they spawn this way). Header only, so all
-// 1471 level maps take a few seconds: file, kind, class, actor name (placed) or class package (imported).
+// One TSV line per actor a map places (placed) and per Blueprint class it imports (imported): file, kind, class, actor name or class package.
 if (args[0] == "--placements")
 {
     var files = args.Skip(1).SelectMany(r => File.Exists(r) ? new[] { r } :

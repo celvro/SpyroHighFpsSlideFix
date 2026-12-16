@@ -39,7 +39,7 @@
     Only tests started before this time.
 
 .PARAMETER Split
-    Times that cut [From, To) into periods, e.g. -Split '2026-12-13 21:54' compares before and after.
+    Times that cut [From, To) into periods: -Split '<time>' compares before and after it.
 
 .PARAMETER Hourly
     One period per clock hour instead.
@@ -51,7 +51,7 @@
     Read results from here (default: the coordinator's build\gametest\done).
 
 .EXAMPLE
-    .\tools\Get-TestThroughput.ps1 -From '2026-12-13 18:43' -Split '2026-12-13 21:54' -Opportunities
+    .\tools\Get-TestThroughput.ps1 -From '<time>' -Split '<time>' -Opportunities
 #>
 param(
     [Nullable[datetime]] $From,
@@ -61,14 +61,12 @@ param(
     [switch] $Hourly,
     [switch] $Opportunities,
     [string] $DoneDir,
-    # The coordinator's copy slots. Default, per period: the copies its tests ran in, the coordinator's slots its
-    # results name (coordinatorSlots, from 2026-12-13 23:15), and the running coordinator's if the period ends after
-    # it loaded (a period where the copies ran nothing still had them standing idle).
+    # The coordinator's copy slots. Default: those the results and the running coordinator name.
     [string[]] $Copies,
     [int] $StallMinutes = 5,
     # Leave out requests still queued or running (default: they count as waiting, or holding their slot, up to now).
     [switch] $NoPending,
-    # The time pending requests count up to (default: now; the self-test fixes it).
+    # The time pending requests count up to (default: now).
     [Nullable[datetime]] $Now,
     [switch] $PassThru
 )
@@ -85,7 +83,6 @@ function Get-QueuedTime([string] $id) {
     return $null
 }
 
-# ---- every result ----
 $tests = New-Object System.Collections.Generic.List[object]
 foreach ($d in Get-ChildItem -LiteralPath $DoneDir -Directory) {
     $f = Join-Path $d.FullName 'result.json'
@@ -115,8 +112,7 @@ foreach ($d in Get-ChildItem -LiteralPath $DoneDir -Directory) {
 if (-not $tests.Count) { throw "No results in $DoneDir" }
 
 # ---- requests still waiting or running (queue\ and running\ beside done\), up to now ----
-# They have no result yet, so they count only towards the time arrays (waiting, slots busy), not the per-test figures:
-# without them a period that ends now misses the copies standing idle behind requests that are still queued.
+# No result yet: they count only towards the waiting and busy time, not the per-test figures.
 if (-not $Now) { $Now = Get-Date }
 $pending = New-Object System.Collections.Generic.List[object]
 if (-not $NoPending) {
@@ -157,7 +153,6 @@ if (-not $From) {
 }
 if (-not $To) { $To = if ($pending.Count) { $Now } else { ($tests | Measure-Object -Property End -Maximum).Maximum } }
 
-# ---- periods ----
 $bounds = New-Object System.Collections.Generic.List[datetime]
 $bounds.Add($From)
 if ($Hourly) {
@@ -169,8 +164,7 @@ if ($Hourly) {
 $bounds.Add($To)
 
 $fixedCopies = if ($Copies) { @($Copies | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ -and $_ -ne 'main' }) }
-# The running coordinator's copies count for periods after it loaded (result.json does not say which copies an
-# earlier coordinator had, so before that only the copies a test ran in count).
+# The running coordinator's copies count only for periods after it loaded.
 $live = Get-GameTestCoordinator
 $liveCopies = if ($live -and $live.slots) { @($live.slots | Where-Object { $_.name -ne 'main' } | ForEach-Object name) } else { @() }
 $liveSince = if ($live -and $live.loaded) { [datetime] $live.loaded } else { [datetime]::MaxValue }
@@ -220,8 +214,7 @@ $periods = for ($p = 0; $p -lt $bounds.Count - 1; $p++) {
     $dDemand = New-Object 'int[]' ($n + 1); $dScript = New-Object 'int[]' ($n + 1); $dAnySlot = New-Object 'int[]' ($n + 1)
     $dOrdWait = New-Object 'int[]' ($n + 1); $dExclScript = New-Object 'int[]' ($n + 1); $dCopyBusy = New-Object 'int[]' ($n + 1)
     $dAnyWait = New-Object 'int[]' ($n + 1)
-    # Every test that overlaps the period counts towards its time arrays (a test started just before still
-    # holds its slot); only tests started in it count towards the per-test figures.
+    # Every overlapping test counts towards the time arrays; only those started in the period count per test.
     foreach ($t in $tests) {
         if ($t.End -le $t0 -or $t.Queued -ge $tEnd) { continue }
         Add-Span $dDemand $t0 $t.Queued $t.End
@@ -253,7 +246,6 @@ $periods = for ($p = 0; $p -lt $bounds.Count - 1; $p++) {
     $ordWait = Get-Levels $dOrdWait; $exclScript = Get-Levels $dExclScript; $copyBusy = Get-Levels $dCopyBusy
     $anyWait = Get-Levels $dAnyWait
 
-    # Active seconds: demand, minus long stalls (demand but no slot busy for StallMinutes or more).
     $limit = [int][Math]::Floor(($p1 - $t0).TotalSeconds)
     if ($limit -gt $n - 1) { $limit = $n - 1 }
     $active = New-Object 'bool[]' $n
@@ -274,8 +266,6 @@ $periods = for ($p = 0; $p -lt $bounds.Count - 1; $p++) {
         $activeS++
         if ($script[$k] -gt 0) { $scriptAnyS++ }
         $scriptSum += $script[$k]
-        # Every idle copy while anything at all waits in the queue (the raw loss; some of it unavoidable, e.g. during
-        # an exclusive script or while a main-only request waits for main).
         if ($copyNames.Count -and $anyWait[$k] -gt 0) {
             $idleCopies = $copyNames.Count - $copyBusy[$k]
             if ($idleCopies -gt 0) { if ($exclScript[$k] -gt 0) { $idleQueuedExcl += $idleCopies } else { $idleQueuedOther += $idleCopies } }
@@ -290,7 +280,6 @@ $periods = for ($p = 0; $p -lt $bounds.Count - 1; $p++) {
     }
     $activeH = $activeS / 3600.0
 
-    # Back-to-back exclusive scripts.
     $excl = @($mine | Where-Object { $_.Kind -eq 'exclusive' -and $_.ScriptStart } | Sort-Object ScriptStart)
     $gaps = for ($i = 1; $i -lt $excl.Count; $i++) {
         if ($excl[$i].Queued -le $excl[$i - 1].End) { ($excl[$i].ScriptStart - $excl[$i - 1].End).TotalSeconds }
@@ -340,7 +329,6 @@ $periods = for ($p = 0; $p -lt $bounds.Count - 1; $p++) {
 
 if ($PassThru -and -not $Opportunities) { return $periods }
 
-# ---- table: one column per period ----
 $rowsSpec = [ordered]@{
     'slots seen'                       = 'Slots'
     'tests'                            = 'Tests'

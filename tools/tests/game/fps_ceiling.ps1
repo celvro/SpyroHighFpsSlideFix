@@ -1,8 +1,5 @@
-# Game-test script (queue -Exclusive with -Level set to the take's level): why a 320 FPS replay falls short.
-# Replays one take at cap 320 under each probe mode (full, then `replay actors=off`), twice each, and around
-# every run samples which other processes used CPU (they share the machine). Prints one line per run:
-#   mode=<m> run=<n> fps=<reached> others=<CPU % of the machine used by everything but this game> top=<name pct,...>
-# Then restores `mode full` and cap 30.
+# Game-test script: why a 320 FPS replay falls short, under each probe mode, twice each. Queue: -Exclusive -Main, -Level <the take's level>.
+# Per run: mode=<m> run=<n> fps=<reached> others=<CPU % of the machine used by everything but this game> top=<name pct,...>
 param([Parameter(Mandatory)] [string] $Take, [int] $Repeat = 2)
 $probe = "$PSScriptRoot\..\..\Invoke-Probe.ps1"
 $cores = [Environment]::ProcessorCount

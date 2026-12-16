@@ -47,7 +47,6 @@ function Get-Metrics($rows) {
         $r = $run | Where-Object { $_.t -ge $at } | Select-Object -First 1
         $m["d@$at"] = if ($r) { & $dist $r } else { $null }
     }
-    # keys let go: the last row with any key held; after it, how far and how long until stopped
     $lastHeld = $null
     for ($i = $run.Count - 1; $i -ge 0; $i--) { if ($run[$i].keys) { $lastHeld = $i; break } }
     if ($null -ne $lastHeld -and $lastHeld -lt $run.Count - 1) {
@@ -58,9 +57,7 @@ function Get-Metrics($rows) {
         $m.stopDist = [math]::Sqrt(($end.x - $rel.x) * ($end.x - $rel.x) + ($end.y - $rel.y) * ($end.y - $rel.y))
         $m.speedAtRelease = & $speed $rel
     }
-    # The same without the input latency: a key reaches the movement 3 frames after it is sent at 30 FPS (0.100 s)
-    # and ~5 at 320 (~0.017 s), so the times above all shift by ~0.08 s and the distances with them. These count
-    # from his first move, and from the first slower frame after the keys are let go.
+    # Without the input latency: from his first move, and from the first slower frame after the release.
     if ($first -and $m.t90) {
         $m.accel90 = $m.t90 - $first.t
         $d0 = & $dist $first
@@ -88,9 +85,7 @@ function Get-Metrics($rows) {
     foreach ($r in $run) { $d = $r.yaw - $prev; while ($d -gt 180) { $d -= 360 }; while ($d -lt -180) { $d += 360 }; $turned += $d; $prev = $r.yaw }
     $m.yawTurned = $turned
     $m.endZ = $run[-1].z - $p0.z
-    # the extra column as tools/tests/game/char_bentley.ps1 samples it (sample=anim): the anim Blueprint's
-    # BaseState/BaseSubState each frame. Per state, the time spent in it (idle states left out: they come and go
-    # with how long he stood) and the order the states came in.
+    # extra: the anim Blueprint's BaseState/BaseSubState per frame; idle states depend on how long he stood.
     $seq = @(); $stateTime = [ordered]@{}
     foreach ($r in $run) {
         $s = $r.extra
@@ -106,7 +101,6 @@ function Get-Metrics($rows) {
 
 function Test-Diff([string] $name, $ref, $val, [double] $refFps) {
     if ($name -eq 'stateSeq') { return $null }
-    # a state seen at one cap only counts as 0 s at the other
     if ($name -like 'state:*') { if ($null -eq $ref) { $ref = 0.0 }; if ($null -eq $val) { $val = 0.0 } }
     if ($null -eq $ref -and $null -eq $val) { return $null }
     if ($null -eq $ref -or $null -eq $val) { return 'only one' }

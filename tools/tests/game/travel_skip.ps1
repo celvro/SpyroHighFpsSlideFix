@@ -1,7 +1,4 @@
-# Game-test script (queue with -Level LS201): times probe travels into Spyro 2 levels, whose entry cutscene the
-# travel now skips with Space while there is no pawn (tools/quicksave.lua updateTravelIntro). Before the skip the way
-# into Zephyr was a fixed 32.5 s and into Summer Forest 8.8 s (docs/ini-tweaks.md). Prints each travel's time and the
-# probe's travel lines (arrival, skip presses, whether a pawn existed during the cutscene).
+# Game-test script: times probe travels into Spyro 2 levels, whose entry cutscene the travel skips. Queue: -Level LS201
 param([string[]] $Levels = @('LS213', 'LS202', 'LS201'), [string] $Mode = '')
 $probe = "$PSScriptRoot\..\..\Invoke-Probe.ps1"
 . "$PSScriptRoot\..\..\Config.ps1"

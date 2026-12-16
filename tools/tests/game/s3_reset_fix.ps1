@@ -1,14 +1,5 @@
-# Proof for lib/levelreset.lua (2026-12-14), one level per run.
-#   Boss arena (LS326 Scorch's Pit), queue:
-#     .\tools\Request-GameTest.ps1 -Script tools\tests\game\s3_reset_fix.ps1 -Level LS326 -Timeout 280
-#   Mid-fight, Home re-enters the arena by travel and records once it has settled. The short take is then
-#   replayed at 30 FPS, which re-enters the arena the same way. The script logs the characters after each
-#   re-entry.
-#   Hub (LS319 Evening Lake), queue with -Arguments '-Level','LS319':
-#   - First, where the airships' triggers are and whether Spyro overlaps one at the spot where the 2026-12-13
-#     reset failed.
-#   - Then Spyro is put on the first airship and Home pressed there: the reset should refuse, or, if the
-#     airship takes him away, the log shows it.
+# In-game check of lib/levelreset.lua. Queue: -Level LS326 (boss arena: Home mid-fight re-enters it by travel) or -Level LS319
+# -Arguments '-Level','LS319' (hub: Home on an airship must refuse). -Timeout 280.
 param([string] $Level = 'LS326', [int] $Wait = 15)
 $ErrorActionPreference = 'Continue'
 $root = Join-Path $PSScriptRoot '..\..'

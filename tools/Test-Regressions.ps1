@@ -22,8 +22,7 @@
     A script entry ('script' instead of 'take', with 'level' and optional 'scriptArgs', an object of named
     parameters) is for what a replay cannot drive, such as the Spyro 3 sub-characters' native input: the suite
     gets into 'level', runs the script with -Caps <caps> and its scriptArgs, and reads each line it writes of the
-    form "REGRESSION <cap> <check> <value> <limit> PASS|FAIL|ERROR <note>" as a row. The script does its own
-    30 FPS reference and judging (tools\tests\game\char_agent9.ps1 -Regression is the first).
+    form "REGRESSION <cap> <check> <value> <limit> PASS|FAIL|ERROR <note>" as a row.
 
     Meant to be queued with the game test coordinator (docs/gametest.md):
         tools\Request-GameTest.ps1 -Script tools\Test-Regressions.ps1 -Timeout 3600
@@ -66,7 +65,7 @@ $ErrorActionPreference = 'Stop'
 
 if (-not $Manifest) { $Manifest = Join-Path $PSScriptRoot 'regressions.json' }
 $m = Get-Content -LiteralPath $Manifest -Raw | ConvertFrom-Json
-# -Only a,b arrives as one string when the coordinator passes it through -Arguments.
+# -Only a,b arrives as one string through -Arguments.
 $Only = @($Only | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 $known = @($m.entries | ForEach-Object { $_.name })
 foreach ($n in $Only) { if ($known -notcontains $n) { throw "-Only: no entry '$n' in $Manifest (entries: $($known -join ', '))" } }
@@ -88,7 +87,6 @@ function Invoke-ProbeCmd([double] $timeout, [string[]] $words) {
     [pscustomobject]@{ code = $LASTEXITCODE; text = ($out -join "`n").Trim() }
 }
 
-# Spyro into the take's level: LS1xx is Spyro 1, LS2xx Spyro 2, LS3xx Spyro 3.
 function Enter-Level([string] $level) {
     $st = Invoke-ProbeCmd 150 @('state')
     if ($st.code -ne 0) { throw "state failed: $($st.text)" }
@@ -102,9 +100,7 @@ function Enter-Level([string] $level) {
     Write-Host "  travel $level"
     $r = Invoke-ProbeCmd 240 @('travel', $level)
     if ($r.code -ne 0) { throw "travel $level failed: $($r.text)" }
-    # A swap answers "done" as soon as the new game's level is named, while its sublevels are still
-    # streaming in; a replay started then (its reset reloads those sublevels) crashed the game on
-    # 2026-12-12. Wait until Spyro has stood in the level for a while.
+    # A swap answers "done" while its sublevels still stream in; a replay started then crashes the game.
     $deadline = (Get-Date).AddSeconds(90); $settled = 0
     while ($settled -lt 3) {
         if ((Get-Date) -gt $deadline) { throw "$level did not settle within 90 s after the travel" }
@@ -116,7 +112,6 @@ function Enter-Level([string] $level) {
 
 function Resolve-ProbeFile([string] $p) { if ([IO.Path]::IsPathRooted($p)) { $p } else { Join-Path $ProbeDir $p } }
 
-# One replay at one cap; returns the trace path.
 function Invoke-Replay([string] $take, [int] $cap, [double] $timeout) {
     if ($NoReplay) {
         $files = @(Get-ChildItem $ProbeDir -Filter "replay_${take}_run${cap}_*.csv" | Where-Object { $_.Name -notlike '*_actors.csv' })

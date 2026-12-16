@@ -1,26 +1,10 @@
--- Reading and driving a character's animation: the montage it is playing, how far into it, and which
--- montages its skeleton can play. Used by tools/animtest.lua (which plays every montage at two
--- framerates) and by the world tour (tools/worldtour/samples.lua, which samples what the characters
--- around a stop are playing).
---
--- Montages are matched to a character by SKELETON, not by name: every montage asset loaded in the level
--- whose `Skeleton` is the one the character's mesh uses can be played on it. Path matching is kept as a
--- label only (the folder under Plugins is the character's own token, e.g. CES1035_GreenDruid), because
--- several rhynocs share one skeleton and the folder is the only thing that says whose animation it is.
---
--- Two mesh settings have to be turned off while a montage is measured, or the timing is not the
--- animation's own: MeshComponentUpdateFlag (a character that is not rendered only ticks its montages, or
--- nothing at all) and bEnableUpdateRateOptimizations (URO skips anim ticks for distant characters and
--- interpolates between them, which would look like a framerate difference). anim.hold/anim.release set
--- and restore them.
+-- Reading and driving a character's montages, matched by SKELETON; the folder in a montage's path only labels whose it is.
 local util = require("lib.util")
 
 local anim = {}
 
 local ALWAYS_TICK = 0 -- EMeshComponentUpdateFlag::AlwaysTickPoseAndRefreshBones
 
--- FindAllOf("AnimMontage") over every loaded montage is a full object-array walk, so the catalogue is
--- built once per level and thrown away by anim.forget().
 local catalogue = nil -- skeleton address -> { { montage, path, name, length, rateScale } }
 
 local function fullPath(object)
@@ -43,8 +27,6 @@ function anim.instance(actor)
     return instance
 end
 
--- The address of the skeleton this character's mesh animates, which is what decides whether a montage
--- can play on it.
 function anim.skeletonAddress(actor)
     local mesh = anim.mesh(actor)
     if not mesh then return nil end
@@ -52,8 +34,6 @@ function anim.skeletonAddress(actor)
     return ok and address or nil
 end
 
--- Every loaded montage, grouped by the skeleton it belongs to. Built on the first call after a level
--- change (anim.forget).
 local function buildCatalogue()
     catalogue = {}
     for _, montage in ipairs(FindAllOf("AnimMontage") or {}) do
@@ -69,16 +49,13 @@ local function buildCatalogue()
                 end
                 local okLength, length = pcall(function() return montage.SequenceLength end)
                 local okRate, rateScale = pcall(function() return montage.RateScale end)
-                -- A montage stops reporting itself as playing when it reaches its blend out, which is
-                -- that much before the end of the sequence; without this every montage with a blend out
-                -- would look like one that was interrupted.
+                -- A montage stops reporting itself as playing this long before its end.
                 local okBlend, blendOut = pcall(function() return montage.BlendOut.BlendTime end)
                 list[#list + 1] = {
                     montage = montage,
                     name = name,
                     path = fullPath(montage) or name,
-                    -- 0 for a montage whose length this build can't read: tools/animtest.lua gives those
-                    -- its own timeout rather than trusting the number.
+                    -- 0: the length can't be read, so tools/animtest.lua uses its own timeout.
                     length = (okLength and type(length) == "number") and length or 0,
                     rateScale = (okRate and type(rateScale) == "number") and rateScale or 0,
                     blendOut = (okBlend and type(blendOut) == "number") and blendOut or 0,
@@ -89,8 +66,6 @@ local function buildCatalogue()
     return catalogue
 end
 
--- Forget the catalogue, so the next lookup walks the object array again: montages load and unload with
--- their level.
 function anim.forget()
     catalogue = nil
 end
@@ -107,8 +82,6 @@ function anim.montagesFor(actor)
     return copy
 end
 
--- The token in a montage's path that says which character it was made for ("CES1035_GreenDruid" in
--- /CES1035_GreenDruid/Animations/Montages/AM_...), so a shared skeleton's montages can be told apart.
 function anim.pathToken(path)
     return path and path:match("^/([^/]+)/") or ""
 end
@@ -121,8 +94,7 @@ function anim.belongsTo(path, class)
     return core:find(token, 1, true) ~= nil or token:find(core, 1, true) ~= nil
 end
 
--- What the character is playing right now. Everything is optional: characters without a Falcon enemy
--- state component (the playable ones, Moneybags, the dragons) just have no state name.
+-- Every field is optional: playable characters have no enemy state component.
 function anim.state(actor, instance)
     instance = instance or anim.instance(actor)
     local s = { montage = "", position = 0, section = "", rate = 0, playing = false }
@@ -150,12 +122,7 @@ function anim.state(actor, instance)
     return s
 end
 
--- Make this mesh tick its animation every frame however far away, hidden or dormant the character is,
--- and remember what each setting was. anim.release puts them all back.
---
--- A character the game has no use for yet (the Town Square thief before it is chased) has its mesh tick
--- switched off or its time dilation at 0, and a montage played on it sits at position 0 for ever, which
--- is not a framerate difference but looks like one.
+-- Makes the mesh tick fully however far, hidden or dormant the character is; anim.release puts every setting back.
 function anim.hold(actor)
     local mesh = anim.mesh(actor)
     if not mesh then return nil end
@@ -209,8 +176,7 @@ function anim.release(held)
     end)
 end
 
--- Why a montage might not be advancing, for the log line when one sits still: every setting that stops
--- an animation ticking, plus what the montage itself reports.
+-- Every setting that can stop an animation from ticking, for the log line about one that sits still.
 function anim.diagnose(actor, instance, montage)
     local parts = {}
     local function add(name, fn)
@@ -240,8 +206,7 @@ function anim.diagnose(actor, instance, montage)
     return table.concat(parts, " ")
 end
 
--- Starts a montage from the beginning at rate 1, stopping anything else that is playing. Returns the
--- length the engine reports, or nil when it refused (the wrong skeleton, no anim instance).
+-- Returns the length the engine reports, or nil when it refused.
 function anim.play(instance, montage)
     local ok, length = pcall(function()
         return instance:Montage_Play(montage, 1.0, 0, 0.0, true)

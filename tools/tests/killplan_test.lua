@@ -1,11 +1,4 @@
--- The world tour's kill mode (tools/worldtour/kill.lua and plan.lua's killStops) against a stubbed route:
--- one stop per enemy class and level, the flame stop preferred, the method from the weakness table (and by
--- CxS number for a class it does not list), hand-take methods left out and written down, bosses and NPCs
--- never picked, the death-state rule, and the generated weakness.lua itself.
---
---   lua tools\tests\killplan_test.lua
---
--- Exits non-zero on a failure.
+-- The world tour's kill mode (tools/worldtour/kill.lua, plan.lua's killStops) against a stubbed route, and the generated weakness.lua.
 local here = debug.getinfo(1, "S").source:match("^@(.*)[/\\]tools[/\\]tests[/\\]") or "."
 package.path = here .. "\\ue4ss\\DevMods\\SpyroFpsProbe\\Scripts\\?.lua;" .. package.path
 

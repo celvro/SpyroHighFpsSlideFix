@@ -1,20 +1,8 @@
--- Every NPC and enemy (PhasmidCharacter): does it start moving when its movement asks it to? Spyro, Buzz
--- and Sheila stood still at high FPS because their first move from rest, MaxAcceleration·dt² per axis,
--- rounds to nothing on the 1/32 position grid far from the origin (docs/findings/sliding-walking.md,
--- buzz-charge-run.md, sheila-buzz-walk.md). This watches every character for the same symptom.
---
--- A "stretch" is a run of frames in Walking/NavWalking/Swimming/Flying/Custom where the character wants to
--- move: input acceleration is nonzero, or RequestedVelocity is nonzero and changed since the last frame (a
--- stale request stays set after a move ends), or it is in Custom mode. It ends after STRETCH_GAP without these.
---
---   stalls_<stamp>.csv  one row per stretch of MIN_STRETCH or longer: framerate, still frames (horizontal
---                       Velocity exactly 0), first move and time to 50% of the mode's max speed from the
---                       stretch start, speeds, MaxAcceleration, and whether it was flagged.
---   "stall" lines       flagged stretches, at most one per class per LOG_INTERVAL: it didn't move for
---                       STALL_TIME (and 5 frames), or (not in Custom mode) it reached 50% of max speed well after its
---                       acceleration allows (2x + 0.1 s).
---   "stallsummary"      per class on a pawn change (level load, respawn) and every SUMMARY_INTERVAL:
---                       stretches, stretches from rest, flagged ones, and the worst first move.
+-- Log lines: Does every NPC and enemy start moving when its movement asks it to? docs/findings/npc-stalls.md.
+-- A "stretch" is a run of frames where a character wants to move.
+--   stalls_<stamp>.csv  a row per stretch: still frames, first move and t50 from its start, speeds, flagged (stalled or slow)
+--   "stall"             a flagged stretch, one per class per LOG_INTERVAL
+--   "stallsummary"      per class, on a pawn change and every SUMMARY_INTERVAL
 local levels = require("lib.levels")
 local log = require("lib.log")
 local paths = require("lib.paths")
@@ -33,8 +21,7 @@ local LOG_INTERVAL = 10      -- seconds between "stall" lines for one class
 local SUMMARY_INTERVAL = 60
 local LEVEL_INTERVAL = 5     -- seconds between current-level lookups (they walk every streaming level)
 local LOOKUPS = util.NEW_OBJECT_LOOKUPS
--- Movement modes whose velocity is reset from the displacement after the move (UE 4.19), plus Custom (6,
--- the Phasmid spline and flee modes) to see how it behaves.
+-- Modes whose velocity is reset from the displacement after the move, plus Custom (6: Phasmid's spline and flee modes).
 local WATCHED_MODES = { [1] = true, [2] = true, [4] = true, [5] = true, [6] = true }
 
 local entries = {}      -- address -> { actor, cmc, class, name, rx, ry, run, lastWant }
@@ -95,8 +82,7 @@ local function finish(e, now)
     local avgDt = run.dtSum / run.frames
     local expected = run.maxAccel > 0 and 0.5 * run.maxSpeed / run.maxAccel or math.huge
     local stalled = (run.firstMove or duration) > math.max(STALL_TIME, 5 * avgDt)
-    -- Custom mode's MaxCustomMovementSpeed isn't the speed it runs at (bulls cruise at 205 under 600),
-    -- so there only standing still counts.
+    -- Custom mode's MaxCustomMovementSpeed isn't the speed it runs at, so there only standing still counts.
     local slow = run.mode ~= 6 and run.maxSpeed > 0 and duration > 2 * expected + 0.1 and (run.t50 or duration) > 2 * expected + 0.1
     local fromRest = run.startSpeed < FROM_REST
     local flagged = stalled or slow
@@ -165,7 +151,6 @@ local function updateEntry(e, r, dt, pawnAddress)
     local acc = cmc.Acceleration
     local ax, ay = acc.X, acc.Y
     local accelInput = ax ~= 0 or ay ~= 0
-    -- Custom (6) is Phasmid's spline and flee traversal, which may not go through either: count all of it.
     local want = accelInput or ((rx ~= 0 or ry ~= 0) and changed) or mode == 6
 
     local run = e.run
@@ -247,19 +232,18 @@ function stalls.update(r, prev, pawn)
     end
 end
 
--- NotifyOnNewObject runs while the object is being constructed: just queue it.
+-- Runs while the object is being constructed: just queue it.
 function stalls.onNewObject(object)
     pending[#pending + 1] = object
 end
 
--- A new pawn usually means a new level: summarize the old one, then look for the new level's characters.
 function stalls.pawnChanged()
     logSummary("pawn changed")
     classes = {}
     lookup.lookups, lookup.nextLookup, nextLevelCheck = LOOKUPS, 0, 0
 end
 
--- Stop watching an actor for good (the spawn test's parked types): reading them every frame costs framerate.
+-- Stops watching an actor for good (the spawn test's parked types).
 function stalls.ignore(actor)
     local address = actor:GetAddress()
     ignored[address] = true

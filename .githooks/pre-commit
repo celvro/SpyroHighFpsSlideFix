@@ -1,0 +1,4 @@
+#!/bin/sh
+# Turned on once per clone: git config core.hooksPath .githooks
+unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE
+exec powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/Test-Rules.ps1

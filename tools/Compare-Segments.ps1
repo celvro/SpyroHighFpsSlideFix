@@ -18,7 +18,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-# The game keeps the live trace open; read it with shared access.
+# The game keeps the live trace open.
 $fs = [IO.File]::Open((Resolve-Path $Trace), 'Open', 'Read', 'ReadWrite')
 try { $text = (New-Object IO.StreamReader($fs)).ReadToEnd() } finally { $fs.Close() }
 $rows = @($text | ConvertFrom-Csv)
@@ -31,7 +31,6 @@ foreach ($id in $Segments) {
     $s = @($groups["$id"])
     if ($s.Count -eq 0 -or -not $s[0]) { Write-Output "seg ${id}: not in trace"; continue }
 
-    # Measure from the last grounded frame; the first airborne frame has already risen one frame.
     $first = [array]::IndexOf($rows, $s[0])
     $base = if ($first -gt 0) { $rows[$first - 1] } else { $s[0] }
     $x0 = [double]$base.x; $y0 = [double]$base.y; $z0 = [double]$base.z; $t0 = [double]$base.time

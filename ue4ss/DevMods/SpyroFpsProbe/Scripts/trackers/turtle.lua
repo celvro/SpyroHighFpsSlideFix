@@ -1,39 +1,10 @@
--- Sunny Beach (LS206) turtle soup: the box turtles of the orb challenge, walking and after a charge.
---
--- The minigame turtles are `BP_BoxTurtle_Spawned_C` (LS206_SunnyBeach/Blueprints), spawned by
--- BP_Orb_Turtle_Controller. They walk to the cauldron and jump in; charging one sends it sliding away on
--- its shell. Two different movement systems, so two different ways a framerate can change them:
---
---   Walking   `FalconEnemyStateComponent` states MoveOutOfTube (TraverseWaypointsOnce), MoveToCauldron /
---             MoveToCauldron_Invuln / MoveToDummy (SeekPlayer towards a Target) and RunAway
---             (FleeFromPlayer). NavWalking, MaxWalkSpeed 80, MaxStepHeight 20, MaxAcceleration the
---             native 2048, so a SeekPlayer move from rest is the quantization stall of
---             `docs/findings/npc-stalls.md` (threshold ~304-362 FPS), and LS206 sits at
---             (300000, -300000), where BOTH axes are on the 1/32 position grid.
---   Sliding   on a Damage.Charge hit the Blueprint turns the turtle away from Spyro, activates its
---             `PhasmidProjectileMovement` and sets the velocity to 300 in local X (MaxSpeed 300,
---             bShouldBounce, Friction 0, BounceVelocityStopSimulatingThreshold 0, bConstrainToPlane).
---             SlideIn (montage 0.167 s) -> Slide (3 s) -> SlideOut (0.5 s) -> MoveToCauldron, and the
---             component is deactivated when Slide exits. None of the slide animations has root motion,
---             so every unit of that travel is the projectile component's.
---
--- The level's own turtles (`CES2225_BoxTurtle_C`, `_NoPlate_C`) are tracked too: same model, plain
--- MoveToTarget walking, no projectile slide, so they are the walking control.
---
---   turtle_<stamp>.csv       one row per frame per active turtle (header below): the character movement
---                            component and the projectile component side by side
---   turtle_hits_<stamp>.csv  every blocking hit of a turtle's own moves (lib/enemyhits.lua): what was
---                            hit, the normals, the sweep and its Time
---   "turtleslide" lines   one per slide, hit to back-on-its-feet: duration, path length, net distance
---                         and heading change from where it was hit, bounces, projectile speed. THE line
---                         to compare across framerates.
---   "turtlerun" lines     one per state: duration, distance, max/avg speed, still frames, hits
---   "turtlestall" lines   a walking state that got nowhere: duration, still frames, where, the velocity
---                         and request it had, the blocking hits (normals, and how many at Time 0)
---   "turtlestart" lines   a walk from rest: time and distance to 50% and 90% of MaxWalkSpeed
---   "turtlecmc" / "turtlepmc" dumps  every reflected property of both movement components, once, for the
---                         first minigame turtle found (the native Phasmid defaults: gravity scale,
---                         bounciness, substepping, plane constraint)
+-- Log lines: Sunny Beach (LS206) turtle soup box turtles, and the level's own as walking control; docs/findings/turtle-soup.md.
+--   turtle_<stamp>.csv, turtle_hits_<stamp>.csv  a row per frame per active turtle; its blocking hits (lib/enemyhits.lua)
+--   "turtleslide"  a slide, hit to back on its feet: duration, path, net distance, heading change, bounces, projectile speed
+--   "turtlerun"    a state: duration, distance, speeds, still frames, hits; net=jumped when it was respawned
+--   "turtlestall"  a walking state that got nowhere: where, velocity, request, blocking hits (T0 = Time 0)
+--   "turtlestart"  a walk from rest: time and distance to 50% and 90% of MaxWalkSpeed
+--   "turtlecmc"/"turtlepmc" dumps  every property of both movement components, once
 local dump = require("lib.dump")
 local enemyhits = require("lib.enemyhits")
 local log = require("lib.log")
@@ -56,7 +27,7 @@ local MAX_PENDING = 32      -- hits kept per turtle per frame
 local MAX_ROWS = 12         -- CSV rows per frame; the challenge runs a handful of turtles at once
 local FAR = 12000           -- turtles further than this from the player are left alone
 local SLIDE_STATES = { SlideIn = true, Slide = true, SlideOut = true }
--- Standing still in these is a stall; Idle, Pause, Jump (a timeline), TurnAway and the slides are not.
+-- Standing still in these is a stall.
 local WALK_STATES = {
     MoveOutOfTube = true, MoveToCauldron = true, MoveToCauldron_Invuln = true, MoveToDummy = true,
     RunAway = true, GameOver = true,
@@ -99,8 +70,6 @@ local function add(actor)
     actors[#actors + 1] = actor
 end
 
--- Hits of the turtles' own moves, from the hook shared with the other enemy trackers. During a slide
--- these are the bounces off the arena walls; while walking they are the blocked sweeps.
 local function onHit(actor, entry)
     local address = actor:GetAddress()
     local list = pending[address]
@@ -128,8 +97,6 @@ local function avgFps(frames, dtSum)
     return dtSum > 0 and frames / dtSum or 0 / 0
 end
 
--- The whole slide, from the charge hit to the turtle being back on its feet. Path length against net
--- distance says whether it bounced; both against the 30 FPS numbers say whether the framerate changed it.
 local function logSlide(e, s, endedBy)
     if e.logged >= LOG_MAX then return end
     e.logged = e.logged + 1
@@ -143,8 +110,6 @@ local function logSlide(e, s, endedBy)
         table.concat(s.states, ">"), endedBy)
 end
 
--- A walk from rest: how long the state took to reach half and most of MaxWalkSpeed. At 30 FPS that is
--- a frame or two; a turtle whose first moves round away never gets there at all.
 local function logStart(e, st, why)
     if e.logged >= LOG_MAX then return end
     e.logged = e.logged + 1
@@ -174,10 +139,7 @@ local function endStall(e, endedBy)
     e.stall = nil
 end
 
--- `net` straighter than `dist` is how a wandering path shows up, so it is worth having, but a turtle
--- that was destroyed or respawned during the state ends up at a position in another frame of reference
--- (a `net` of 421601 on a 392-unit walk, 2026-10-10). A net longer than the path travelled is
--- impossible, so report that as a jump instead of a measurement.
+-- nil when the turtle was respawned during the state, which puts it further off than it travelled.
 local function netDistance(e, run)
     local net = math.sqrt((e.x - run.x) ^ 2 + (e.y - run.y) ^ 2)
     if net > run.dist + 1 then return nil end
@@ -247,8 +209,6 @@ local function writeRow(r, e, f)
         f.distToTarget and string.format("%.1f", f.distToTarget) or ""))
 end
 
--- The actor the current state is walking at: the cauldron for MoveToCauldron, the spawned dummy for
--- MoveToDummy. Only read for the minigame turtles, which are the only class that has them.
 local function targetDistance(actor, class, stateName, loc)
     if class ~= turtle.SPAWNED then return nil end
     local target = tryCall("turtle target", function()
@@ -282,7 +242,7 @@ local function updateActor(actor, r, dt)
 
     local cmc = actor.CharacterMovement
     if not (cmc and cmc:IsValid()) then return false end
-    -- The projectile component is the Blueprint's own variable, so only the minigame turtles have it.
+    -- The Blueprint's own variable: only the minigame turtles have it.
     local pmc = tryCall("turtle PhasmidProjectileMovement", function() return actor.PhasmidProjectileMovement end)
     if pmc and not pmc:IsValid() then pmc = nil end
     if not dumped and e.class == turtle.SPAWNED then
@@ -330,8 +290,6 @@ local function updateActor(actor, r, dt)
     local wants = WALK_STATES[stateName] or reqSpeed > 0 or accelSpeed > 0
     local active = sliding or wants or velSpeed > 0 or disp > STILL or hits > 0
 
-    -- One run per state, so a summary lands on every transition; the slide spans three states, so it is
-    -- kept separately, from the first slide state to the first state that is not one.
     if stateName ~= e.stateName then
         endStall(e, "state")
         if e.start then
@@ -356,8 +314,6 @@ local function updateActor(actor, r, dt)
         if wants then
             e.run = { stateName = stateName, frames = 0, dtSum = 0, dist = 0, speedMax = 0, velMax = 0,
                       stalledTime = 0, stalls = 0, stillFrames = 0, hits = 0, x = loc.X, y = loc.Y }
-            -- A walking state entered at a standstill is a start from rest; that is where the
-            -- quantization stall lives, so time it against MaxWalkSpeed.
             if velSpeed < 1 and maxWalkSpeed > 0 then
                 e.start = { stateName = stateName, frames = 0, dtSum = 0, dist = 0, stillFrames = 0,
                             target = maxWalkSpeed, t50 = nil, t90 = nil, firstMove = nil }
@@ -406,8 +362,6 @@ local function updateActor(actor, r, dt)
             slide.pmcMax = math.max(slide.pmcMax, pmcSpeed)
             slide.pmcSum, slide.pmcFrames = slide.pmcSum + pmcSpeed, slide.pmcFrames + 1
         end
-        -- A bounce shows as the velocity heading turning in one frame; wall hits are counted next to it
-        -- because a deflection the component resolves within a frame leaves no heading change.
         if pmcHeading and slide.heading then
             local turned = math.abs(util.angleDiff(pmcHeading, slide.heading))
             slide.headingTurn = slide.headingTurn + turned
@@ -519,7 +473,6 @@ function turtle.onNewObject(object)
     end
 end
 
--- A level load, a respawn or a mission reset replaces them, and a hot reload starts with none known.
 function turtle.pawnChanged()
     actors, entries, pending = {}, {}, {}
     lookup.lookups, lookup.nextLookup = util.NEW_OBJECT_LOOKUPS, 0

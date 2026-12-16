@@ -1,7 +1,6 @@
 <#
 .SYNOPSIS
-    Offline test of tools\Get-TestThroughput.ps1: a made-up history of four tests with hand-worked answers.
-
+    Offline test of tools\Get-TestThroughput.ps1: a made-up history with hand-worked answers.
 .DESCRIPTION
     Times in seconds from T0, one copy slot (a) and main:
       t1 ordinary  slot a     queued 0    start 0    script 50   end 110  passed
@@ -11,9 +10,9 @@
     Expected: 300 active s; scripts run in [40,140] and [180,300], 220 s = 73%; 340 script-s = 4080 per hour; 48
     tests per hour; loads main 40, copy 50; exclusive gap 40 s (t4 was queued before t2 ended); t3 waited 140 s, of
     which copy a stood idle 40 s (110-150), 30 s of it during t2's exclusive script; t3's 110 s are lost. t5
-    (exclusive, starting at the period's end) waits 270-300 with the copy idle during t4's exclusive script: idle while
-    the queue is non-empty, but not blocked (no ordinary request waited).
-        powershell -File tools\tests\Test-TestThroughput.ps1
+    (exclusive) waits 270-300 with the copy idle: idle while the queue is non-empty, but not blocked.
+.EXAMPLE
+    powershell -File tools\tests\Test-TestThroughput.ps1
 #>
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
@@ -56,8 +55,7 @@ Check ($p.BlockedExclMin -eq 0.5 -and $p.BlockedOtherMin -eq 0.2) "copy idle whi
 Check ($p.Bad -eq 1 -and $p.Failed -eq 1 -and $p.LostSlotMin -eq 1.8 -and $p.LostMachineMin -eq 0) "t3's 110 s lost, t4 only failed ($($p.Bad), $($p.LostSlotMin))"
 Check ($p.IdleQueuedExclMin -eq 1.0 -and $p.IdleQueuedOtherMin -eq 0.2) "copy idle with anything queued: t3's 40 s plus t5's 30 s, 60 s of it during exclusive scripts ($($p.IdleQueuedExclMin), $($p.IdleQueuedOtherMin) min)"
 
-# t6: an ordinary request queued at 200 and still in queue\ at 300 (no result yet). It waits 200-300; copy a is idle
-# from 260 (t3 ended), during t4's exclusive script: 40 s more blocked, 10 s more idle-queued (t5 waits from 270).
+# t6 waits 200-300 with no result yet; copy a is idle from 260: 40 s more blocked, 10 s more idle-queued.
 $id6 = '{0}_t6' -f $t0.AddSeconds(200).ToString('yyyyMMdd_HHmmss_fff')
 New-Item -ItemType Directory -Force (Join-Path $tmp 'queue') | Out-Null
 [ordered]@{ id = $id6; worker = 't6'; script = 'C:\x\t6.ps1'; exclusive = $false; highCap = $false } | ConvertTo-Json |

@@ -1,11 +1,4 @@
--- Drives the probe's lib/actortrace.lua death log (docs/defeat-matrix.md) against fake characters: each
--- character asked IsDead at most DEATH_CHECKS a frame, round robin; one "# death" line the first frame a
--- character answers yes and never again; nothing asked of a character dead at the start, of one that
--- cannot die (no IsDead), or of one that was freed; the header carries "# deaths,on".
---
---   lua tools\tests\actortrace_deaths_test.lua
---
--- Exits non-zero on a failure.
+-- The death log of the probe's lib/actortrace.lua (docs/defeat-matrix.md) against fake characters.
 local here = debug.getinfo(1, "S").source:match("^@(.*)[/\\]tools[/\\]tests[/\\]") or "."
 package.path = here .. "\\ue4ss\\DevMods\\SpyroFpsProbe\\Scripts\\?.lua;" .. package.path
 
@@ -16,7 +9,6 @@ local function check(ok, what)
     if not ok then failures = failures + 1; print("FAIL " .. what) else print("ok   " .. what) end
 end
 
--- Fake world -------------------------------------------------------------------------------------------
 local nextAddress = 0x1000
 local function obj(fields)
     nextAddress = nextAddress + 0x10
@@ -60,7 +52,6 @@ list[12] = character("Freed", "BP_CES1009_Goon_C")
 list[13] = pawn
 FindAllOf = function() return list end
 
--- Capture the file ---------------------------------------------------------------------------------------
 local written = {}
 local realOpen = io.open
 io.open = function(path, mode)
@@ -88,9 +79,7 @@ local function frame(t)
     return asked
 end
 
--- Frame 1: four asked, none dead.
 check(frame(0.0) == 4, "four characters asked IsDead in a frame")
--- Goon6 dies; within the next frames the round robin reaches it.
 list[6].dead = true
 list[12].valid = false  -- freed: never asked again
 local maxAsked = 0

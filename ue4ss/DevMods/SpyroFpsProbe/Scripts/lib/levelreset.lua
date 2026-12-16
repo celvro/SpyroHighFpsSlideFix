@@ -1,21 +1,5 @@
--- How a replay, a reset (PgUp) or a recording (Home) puts a level back to a fresh entry before it starts
--- (tools/replay.lua). There are three cases (docs/findings/replay-world-state.md, "Spyro 3 hubs and boss
--- arenas"):
---
--- * An ordinary level is reset by reloading its gameplay sublevels (quicksave.reloadLevel), as before.
--- * A boss arena cannot be reset that way. A reload put Scorch's Pit (LS326) back to its level-start
---   state, but nothing started the fight again: the fight starts from the level entry (intro, text boxes,
---   then the fight), and a sublevel reload never replays that (2026-12-13).
---   - Travelling into the arena Spyro already stands in does re-enter it. LS326 measured 2026-12-14: intro
---     cutscene, Bentley's five text boxes, Zoe and Scorch back, 10.5 s with the settle's skips.
---   - So a boss arena is reset by travel plus settle (lib/settle.lua).
---   - A replay of a take recorded after such a reset starts the same way.
--- * Home inside a transport trigger (a portal, the airship to a boss) is refused. In the Evening Lake hub
---   (LS319) a hand recording reset beside the airship to Scorch's Pit. The game travelled to LS326 while the
---   hub's sublevels were reloading, and dropped Spyro into a black void (2026-12-13). From the same spot in
---   a game whose airship was not active, the reset worked (1.7 s, 2026-12-14).
---   - A reset that ends in another level than it started in fails at once, with that said, instead of
---     waiting out the settle and logging "never settled on the start spot".
+-- Puts a level back to a fresh entry: docs/findings/replay-world-state.md. Boss arenas are re-entered by travel,
+-- because a sublevel reload never starts their fight again.
 local log = require("lib.log")
 
 local levelreset = {}
@@ -43,8 +27,7 @@ function levelreset.byTravel(level)
     return level ~= nil and levelreset.BOSS_ARENAS[level] ~= nil
 end
 
--- The transport actor Spyro is overlapping, by name, or nil. It walks the object array once per class, so
--- call it on a key press, never per frame.
+-- Walks the object array once per class: call it on a key press, never per frame.
 function levelreset.transportOverlap(pawn)
     for _, class in ipairs(TRANSPORT_CLASSES) do
         local actors = FindAllOf(class)
@@ -61,11 +44,8 @@ function levelreset.transportOverlap(pawn)
     return nil
 end
 
--- Reset `level` and call onDone(fresh, failed) once it is back:
---   fresh   true after a re-entry by travel. The level ran its own start, so the caller skips what stands
---           in for that after a sublevel reload (the player-ready call, the chest respawn).
---   failed  a reason when the reset did not end in `level` (the caller aborts), else nil.
--- Returns false when nothing could be reset, as quicksave.reloadLevel does.
+-- onDone(fresh, failed): fresh after a travel, when the level ran its own start; failed: why it is not in `level`.
+-- Returns false when nothing could be reset.
 function levelreset.reload(pawn, level, onDone)
     local quicksave = require("tools.quicksave")
     local levels = require("lib.levels")
@@ -90,7 +70,6 @@ function levelreset.reload(pawn, level, onDone)
     return true
 end
 
--- Every frame while a reset may be running (tools/replay.lua, while its run waits in the reload phase).
 function levelreset.update(pawn, r)
     local s = active
     if not s then return end
@@ -110,7 +89,7 @@ function levelreset.update(pawn, r)
     if not ok then log("levelreset: onDone failed: %s", tostring(err)) end
 end
 
--- Drop a re-entry whose run was aborted. The travel itself goes on; only the callback is forgotten.
+-- The travel itself goes on; only the callback is forgotten.
 function levelreset.cancel()
     active = nil
 end

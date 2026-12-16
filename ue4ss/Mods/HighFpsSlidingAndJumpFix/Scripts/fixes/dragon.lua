@@ -1,15 +1,5 @@
--- Fire dragon segment fix
---
--- Fireworks Factory's segmented dragons (BP_CBS3012_FireDragon) move their body in the head's
--- UpdatePrevActors, which calls the native DragonSineMovementComponent.MoveUpdate for each live
--- segment in order with FMax(DeltaTime, 0.033). MoveUpdate lerps the segment twice towards its
--- leader by 4 * delta (and its wave phase and amplitude by 2 * delta), so each segment keeps
--- (1 - 4 * delta)^2 of its distance per call and trails a steadily moving leader by
--- dt * R / (1 - R) of its speed. At 30 FPS that is 0.101 s per segment, but the clamped delta
--- pulls just as hard every frame, so at 144 FPS it is 0.021 s: the body is ~4.7x shorter and
--- bunched up behind the head. This keeps the segments' bAlive off, which turns the Blueprint's
--- calls into no-ops, and repeats the same calls with a delta whose steady trail matches 30 FPS.
--- At 30 FPS or lower it passes the Blueprint's own delta, so nothing changes.
+-- Keeps Fireworks Factory's dragon segments as far apart as at 30 FPS: bAlive off stops the Blueprint's own MoveUpdate
+-- calls, and this repeats them with its own delta (docs/findings/fire-dragon.md).
 
 local config = require("config")
 local log = require("lib.log")
@@ -23,10 +13,6 @@ local DRAGON_MIN_DELTA = 0.033 -- UpdatePrevActors passes FMax(DeltaTime, 0.033)
 local DRAGON_FOLLOW_RATE = 4   -- MoveUpdate lerps towards the leader by this * delta, twice
 local DRAGON_MESH_LIFT = 20    -- UpdatePrevActors raises the head's mesh this much around its MoveUpdate calls
 
--- Reused across calls (and dragons) so onDragonUpdate doesn't allocate a table every frame. Lua is
--- single-threaded and each call finishes using these before the next starts, so sharing is safe; the
--- lift/lower vectors' values never change. Nothing reads the sweep result, but UE4SS fills it in
--- anyway, so it goes through util.clearHit on every call.
 local LIFT_VEC = { X = 0, Y = 0, Z = DRAGON_MESH_LIFT }
 local LOWER_VEC = { X = 0, Y = 0, Z = -DRAGON_MESH_LIFT }
 local SWEEP_HIT = {}
@@ -67,9 +53,6 @@ local function releaseDragonSegments()
     fix.heads = {}
 end
 
--- Runs when the head's UpdatePrevActors runs (after its body with this UE4SS build, but it works
--- before it too). Repeats the Blueprint's loop: every valid, alive segment follows the previous one,
--- the first follows the head, with the head's mesh raised as the Blueprint has it.
 local function onDragonUpdate(context, deltaTime)
     local head = context:get()
     fix.heads[head:GetAddress()] = head
@@ -83,9 +66,7 @@ local function onDragonUpdate(context, deltaTime)
         if segment:IsValid() and segment.IsAlive_0 then
             local movement = segment.DragonSineMovement
             if movement.bAlive then
-                -- New to us (a new dragon, or a grown segment): the Blueprint may already have moved
-                -- it this frame, so only take it over. HandleDeath also clears bAlive, but together
-                -- with IsAlive, so an alive segment with bAlive off is always one of ours.
+                -- New to us, and perhaps already moved this frame. Alive with bAlive off is always one of ours.
                 movement.bAlive = false
             else
                 movement.bAlive = true
@@ -109,10 +90,6 @@ local function onDragonUpdateGuarded(context, deltaTime)
     end
 end
 
--- The dragon Blueprint only loads with Fireworks Factory, and its function object is replaced when the
--- level loads again, so each time its class is created (see lookup.watch) it is looked up and
--- hooked again. RegisterHook can fail while the level is still loading (UFunction::Func 0x0), so
--- failures are retried too.
 function fix.update()
     local fn = lookup.find(fix, DRAGON_UPDATE_FUNCTION)
     if not fn then return end

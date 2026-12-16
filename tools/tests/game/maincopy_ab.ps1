@@ -1,28 +1,13 @@
 <#
 .SYNOPSIS
-    Game-test script (queue -Exclusive -Main -Level LS102 for -Check vsync, -Level LS305 for -Check level): does a
-    game copy with the player's settings and main's window measure the same framerate as the main game? Runs the
-    framerate-limit session's own checks in main and in copy -Copy in turn, the other game standing at cap 30.
-
+    Game-test script (queue -Exclusive -Main -Level LS102 for -Check vsync, -Level LS305 for -Check level): does a game
+    copy with the player's settings and main's window measure the same framerate as the main game?
 .DESCRIPTION
-    For docs/gametest.md "Throughput", idea 2: -Main framerate tests could also run in such a copy (a "main-class"
-    slot), so two of them load at once instead of one after another in main. That only holds if the copy measures
-    what main measures. The framerate-limit session's conditions (2026-12-13), each checked and printed:
-      overlay   gameoverlayrenderer64.dll loaded in both games (with r.VSync 1 the vblank wait comes from its
-                Present hook)
-      settings  the player's bUseVSync, FrameRateLimit, bUseDynamicResolution and [ScalabilityGroups] from
-                GameUserSettings.ini, and Engine.ini [SystemSettings], copied into the copy's user config before it
-                starts (New-GameCopy.ps1 -Graphics keep), and compared again once it is up
-      window    the copy made at main's window rectangle as it is now (same client size); the measuring scripts
-                make the measured game topmost, so it is uncovered; the present mode of each window is printed
-                ("Hardware: Independent Flip" expected; PresentMon miscounts "Composed: Flip")
-    The checks, as that session asked for them:
-      vsync     tools\tests\game\vsync_check.ps1 -Set <-VSync> (game FPS, r.VSync read back, SyncInterval share,
-                present mode per window). ~80 s a run, so one round (main, copy) per request; queue it 2-3 times per
-                vsync setting, with -CopyFirst on every other request. A run travels to LS103 and back to LS102 (its travel window).
-      level     tools\tests\game\level_fps.ps1 -Levels <-Level> (game FPS, PresentMon FPS, present mode), -Rounds
-                rounds of main then copy (copy then main with -CopyFirst).
-    Single runs vary by about +-5%, so the verdict is the average ratio over runs and requests.
+    Checks that both load the Steam overlay, have the same settings and window, and present the same way, then runs in
+    main and in copy -Copy in turn:
+      vsync     vsync_check.ps1 -Set <-VSync>; queue it 2-3 times per setting, with -CopyFirst on every other request
+      level     level_fps.ps1 -Levels <-Level>, -Rounds rounds
+    Single runs vary by about +-5%: judge the average ratio over runs and requests.
 #>
 param(
     [string] $Copy = 'g',
@@ -93,9 +78,7 @@ function Compare-Settings([string] $copyConfig) {
     [pscustomobject]@{ Count = $m.Count; Diff = $diff }
 }
 
-# Main's GameUserSettings.ini, step by step. The first run (20261213_232310_647) left it rewritten from 640x480
-# windowed to 1920x1080 fullscreen (ResolutionSize, FullscreenMode, PreferredFullscreenMode), which the coordinator
-# caught and restored; this names the step after which it changed. Nothing here writes it.
+# Names the step after which main's GameUserSettings.ini changed. Nothing here writes it.
 $mainGus = Join-Path $realConfig 'GameUserSettings.ini'
 function Read-MainGus { if (Test-Path -LiteralPath $mainGus) { [IO.File]::ReadAllText($mainGus) } else { '' } }
 $gusLast = Read-MainGus
@@ -111,7 +94,6 @@ function Watch-MainSettings([string] $step) {
     $script:gusLast = $now
 }
 
-# ---- the copy: main's window as it is now, the player's settings ----
 $mainProc = Get-Shipping $mainDir
 if (-not $mainProc) { Write-Output 'main game not running'; exit 1 }
 $mainWin = Get-WindowSize $mainProc
@@ -170,8 +152,7 @@ try {
             if ($code) { $failedRuns++ }
             $out | ForEach-Object { Say "  [$which] $_" }
             Watch-MainSettings "round $r, $which"
-            # The scripts' markdown tables, columns found by their header (vsync_check: window, game FPS, presents at
-            # SyncInterval n, r.VSync reads, present mode; level_fps: level, FPS, PresentMon FPS, present mode).
+            # The scripts' markdown tables, columns found by their header.
             $col = $null
             foreach ($line in $out) {
                 $cells = @($line.Trim() -split '\|' | ForEach-Object { $_.Trim() })
@@ -220,9 +201,7 @@ foreach ($w in @($runs | ForEach-Object window | Select-Object -Unique)) {
 }
 if ($ratios.Count) { Write-Output ('copy/main over {0} windows: mean {1:N3}, range {2:N3}-{3:N3}' -f $ratios.Count, ($ratios | Measure-Object -Average).Average, ($ratios | Measure-Object -Minimum).Minimum, ($ratios | Measure-Object -Maximum).Maximum) }
 if ($failedRuns) { Write-Output "$failedRuns run(s) exited non-zero" }
-# The copies are not on Windows' game list (HKCU\System\GameConfigStore matches main's exe path only), and they
-# present through the legacy blt path ("Composed: Copy with GPU GDI") where main is upgraded to flip
-# ("Hardware: Independent Flip"): a copy that differs here does not measure what main measures.
+# A copy that presents differently from main does not measure what main measures.
 if ($modeDiff) { Write-Output "present mode DIFFERENT between main and the copy in $modeDiff window(s)" }
 if ($gusWrites.Count) { $gusWrites | ForEach-Object { Write-Output "  $_" } } else { Write-Output "main's GameUserSettings.ini: unchanged through every step" }
 exit $(if ($runs.Count -and -not $modeDiff -and -not (@($conditions) -match 'MISSING|DIFFERENT|not found')) { 0 } else { 1 })

@@ -1,11 +1,4 @@
--- The row sampled every frame: Spyro's movement, input, camera and charge state, plus values derived
--- from the previous row. Every tracker reads its measurements from these rows, and lib/trace.lua
--- writes them to the CSV.
---
--- The groups guarded by config.ROW_* below are reflection calls on the player's camera and input
--- component that only some trackers want, so they follow those trackers' switches. A group that is
--- off leaves its fields exactly as they come out when the object isn't there (NaN for numbers, nil
--- for the rest), which is a case every reader already handles.
+-- The row sampled every frame, read by the trackers and lib/trace.lua. Groups switched off by config.ROW_* stay NaN or nil.
 local config = require("config")
 local mouse = require("lib.mouse")
 local util = require("lib.util")
@@ -14,9 +7,7 @@ local num, angleDiff, tryCall = util.num, util.angleDiff, util.tryCall
 
 local CHARGE_WALK_SPEED = 450 -- GE_Spyro_Movement_Charging sets MaxWalkSpeed 458.5; used if the tag query fails
 local NAN = 0 / 0
--- IGetIsCharging's out-param, reused. The UE4SS build in use (v3.0.1, 2026-09-20) never releases the registry
--- reference it takes on an out-param table, so a fresh table per frame was kept alive forever; a reused one
--- still leaks the registry slot, but not a table (docs/findings/frame-rate-ceiling.md).
+-- Reused: UE4SS never releases its reference to an out-param table.
 local chargeOut = {}
 
 local row = {}
@@ -55,16 +46,12 @@ function row.build(pc, pawn, cmc, statics, time, prev)
         jumpForceRemaining = pawn.JumpForceTimeRemaining,
         mouseRaw = mouse.raw, -- stick_rx is the stored value, which the fix mod may replace
         ctrlYaw = ctrlRot.Yaw,
-        -- config.ROW_STICKS
         stickX = NAN, stickY = NAN, stickRX = NAN, inputDt = NAN,
-        -- config.ROW_CAMERA
         camYaw = NAN, camPitch = NAN, camDist = NAN, camHeight = NAN, camFov = NAN,
         camRadDefault = NAN, followCamYaw = NAN, camCtrInterp = NAN, camTransitioning = nil,
-        -- config.ROW_CHARGE_TAG
         chargeTag = nil,
     }
 
-    -- Raw axes from the Blueprint input component that steers the charge (see CLAUDE.md).
     if config.ROW_STICKS then
         local sticks = tryCall("CharacterInputComponent_Spyro axes", function()
             local ic = pc.CharacterInputComponent_Spyro
@@ -87,11 +74,9 @@ function row.build(pc, pawn, cmc, statics, time, prev)
         r.camRadDefault = num(tryCall("FollowCamera.m_radDefault", function() return pawn.FollowCamera.m_radDefault end))
         r.followCamYaw = num(tryCall("FollowCamera:GetCameraYaw", function() return pawn.FollowCamera:GetCameraYaw() end))
         r.camTransitioning = tryCall("FollowCamera:IsTransitioning", function() return pawn.FollowCamera:IsTransitioning() end)
-        -- Yaw centering FInterpTo speed; the camera centering fix raises it above 30 FPS.
         r.camCtrInterp = num(tryCall("FollowCamera.m_ctrInterp", function() return pawn.FollowCamera.m_ctrInterp end))
     end
 
-    -- IGetIsCharging checks the Character.MoveState.Charging gameplay tag.
     if config.ROW_CHARGE_TAG then
         r.chargeTag = tryCall("IGetIsCharging", function()
             local out = chargeOut
@@ -103,7 +88,6 @@ function row.build(pc, pawn, cmc, statics, time, prev)
         end)
     end
 
-    -- The charge dust effect the Blueprint spawned last (0 if none), and its CustomTimeDilation.
     if config.ROW_DUST then
         local dust = tryCall("Charge_GroundEffects", function()
             local effect = pawn.Charge_GroundEffects
@@ -128,13 +112,7 @@ function row.build(pc, pawn, cmc, statics, time, prev)
     return r
 end
 
--- The row for lib/mode.lua's "replay" mode: only what tools/replay.lua (its trace row and recording),
--- tools/quicksave.lua (the reload a replay starts with) and cmd's `state` read. Every other field is
--- missing (nil), so nothing but those may be fed one. Skipped against build: CurrentFloor (a struct with
--- an FHitResult inside), the input and acceleration vectors, the camera's FOV and FollowCamera reads, the
--- sticks and the movement tunables. The camera rotation is read whatever ROW_CAMERA says (the trace's
--- camYaw, the recording's camera columns); the charge tag follows ROW_CHARGE_TAG as in build, so a run's
--- charging column means the same thing as its recording's.
+-- For mode "replay": only the fields tools/replay.lua, tools/quicksave.lua and cmd's `state` read; the rest are nil.
 function row.buildLite(pc, pawn, cmc, statics, time)
     local loc = pawn:K2_GetActorLocation()
     local vel = cmc.Velocity

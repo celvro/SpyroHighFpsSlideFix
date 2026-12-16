@@ -1,7 +1,5 @@
-// Stack sampler for tools\tests\game\cpu_profile.ps1 (compiled with Add-Type): suspends each given thread of
-// another process every few milliseconds, walks its stack with dbghelp's StackWalk64 (x64 unwind data, so no
-// symbols are needed) and records the frame addresses. The thread stays suspended for the walk, which slows
-// it a little; WalkMicros reports by how much.
+// Stack sampler for tools\tests\game\cpu_profile.ps1: suspends each thread of another process every few ms and walks its
+// stack with dbghelp's StackWalk64 (unwind data, no symbols). WalkMicros is how long a walk holds the thread.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -128,9 +126,7 @@ public static class CpuSampler
         return result;
     }
 
-    // Names addresses in the running process: "symbol+0xoffset", or null. Without PDBs (none are downloaded) dbghelp
-    // falls back to each module's exports, so a Windows DLL's address names the exported function at or before it:
-    // right for the Nt*/user32 entry points a thread calls, approximate inside them.
+    // Names addresses in the running process: "symbol+0xoffset", or null. Without PDBs dbghelp names the nearest export at or before.
     public static string[] Resolve(int pid, ulong[] addrs)
     {
         var names = new string[addrs.Length];

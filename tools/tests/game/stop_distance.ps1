@@ -2,12 +2,9 @@
 .SYNOPSIS
     Game-test script: the player's stop distance from full walk speed at each cap (docs/findings/braking.md).
     Queue: .\tools\Request-GameTest.ps1 -Script tools\tests\game\stop_distance.ps1 -Level LS102 -Exclusive -Main
-
 .DESCRIPTION
-    Settles in the level, brings the game window to the front (posted keys need focus, docs/probe.md),
-    switches the probe to `mode replay actors=off`, then per cap runs the probe's tools/stoptest.lua: from
-    the same standstill each time, W held -Hold seconds and released, -Stops times. The CSVs are copied to
-    build\stoptest\<stamp>\ and tools\tests\game\stop_distance_measure.ps1 prints the braking distances.
+    Per cap, the probe's tools/stoptest.lua: W held -Hold seconds and released, -Stops times. The CSVs go to
+    build\stoptest\<stamp>\; stop_distance_measure.ps1 prints the braking distances.
 #>
 param([string] $Caps = '30,320', [int] $Stops = 3, [double] $Hold = 0.8, [double] $Dx = 0, [double] $Dy = 0,
       [string] $Level = 'LS102', [string] $Out = '')

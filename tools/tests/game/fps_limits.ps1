@@ -1,48 +1,27 @@
 <#
 .SYNOPSIS
-    Game-test script (queue -Exclusive, -Level <a level>): what limits the framerate of the coordinator's game.
-    Measures the same standing frame, uncapped, under each condition in turn, all in one launch.
-
+    Game-test script (queue -Exclusive, -Level <a level>): what limits the framerate of the coordinator's game. The same
+    standing frame, uncapped, under each condition in turn, in one launch (docs/findings/frame-rate-ceiling.md).
 .DESCRIPTION
-    The probe goes to `mode off` (command channel only) and `cap 0`; Spyro stands where the level put him. Then
-    each step below changes one thing and keeps it (the effects add up), waits -Settle s and measures -Seconds s:
-
-      bg          as the coordinator leaves it: the game window not in front
-      fg          the game window brought to the front (focus taken from the user's window for a few seconds)
-      bg2, fg2    the same again, to see the noise
-      nothrottle  Windows power throttling turned off for the game (SetProcessInformation ProcessPowerThrottling:
-                  execution speed and timer resolution both opted out), window in the background
-      high        priority class High as well
-      pcores      affinity to the P-cores only as well (efficiency class from GetLogicalProcessorInformationEx)
-      fg-all      all three, with the window in front
-      fg-low      the copies' low graphics as well (Config.ps1 Set-LowGraphics, applied live)
-      fg-1080     the player's own graphics back, borderless 1920x1080 (r.SetRes 1920x1080wf), in front
-
-    Steps about how Windows shows the window (each puts the window back as it found it):
+    Each step changes one thing and keeps it, waits -Settle s and measures -Seconds s:
+      bg, bg2         the game window not in front
+      fg, fg2         the game window brought to the front
+      nothrottle      Windows power throttling off for the game, window in the background
+      high            priority class High as well
+      pcores          affinity to the P-cores only as well
+      fg-all          all three, with the window in front
+      fg-low          the copies' low graphics as well
+      fg-1080         the player's graphics, borderless 1920x1080, in front
+    How Windows shows the window (each puts the window back):
       front           nothing over the game window, game in front
-      covered         a topmost window of this script over the whole game window (focus left alone)
-      half            the same over its left half
-      cloak           the game window cloaked (DwmSetWindowAttribute DWMWA_CLOAK; DWM may refuse it)
-      desktop         the user's next virtual desktop shown (Ctrl+Win+Right, back after), so the game's is hidden;
-                      only if the game's desktop is the one shown and the user has been idle -MinIdle s
+      covered, half   a topmost window over all of it, or its left half
+      cloak           the game window cloaked
+      desktop         the next virtual desktop shown; only when the user has been idle -MinIdle s
       topmost-covered the game window made topmost, then a normal window put over it
-      toolwin-desktop the game window topmost and a tool window (the shell shows those on every desktop), then the
-                      next virtual desktop shown as in 'desktop'
-
-    NVIDIA Instant Replay (the NVIDIA App overlay's background recording, an NVENC session capturing the game):
-      replay-on       switched on with its hotkey (Alt+Shift+F10) if no encoder session is running
-      replay-off      switched off the same way if one is
-    The test leaves it as it found it. Every step records the GPU's encoder session count (nvidia-smi).
-
-    Per step: FPS and frame time, PresentMon CPUBusy/CPUWait/GPUBusy and present mode (one PresentMon capture for
-    the whole test, split by QPC time), CPU time per frame of the game thread (the process's first thread), the
-    render thread (the busiest other one) and the whole process, user/kernel split; how busy the P-cores and
-    the E-cores were (logical CPUs' busy time summed per efficiency class, in cores) and their clock; the GPU's
-    clock and P-state (nvidia-smi); what was in front and what covered the game window.
-
-    Everything is put back at the end (focus, priority, affinity, throttling, graphics, window, cap 30, mode full).
-    Writes build\fpslimits\<stamp>\summary.txt and steps.json and the PresentMon CSV.
-
+      toolwin-desktop the game window topmost and a tool window, then as 'desktop'
+    NVIDIA Instant Replay, by its hotkey, left as found:
+      replay-on, replay-off
+    Writes build\fpslimits\<stamp>\summary.txt, steps.json and the PresentMon CSV. Everything is put back at the end.
 .PARAMETER Steps
     Which steps to run, in order (default all of the above).
 #>
@@ -123,7 +102,7 @@ $qpcFreq = [Diagnostics.Stopwatch]::Frequency
 function Get-QpcMs { [Diagnostics.Stopwatch]::GetTimestamp() * 1000.0 / $qpcFreq }
 
 $lowGraphics = 'sg.ResolutionQuality 50; sg.AntiAliasingQuality 0; sg.ShadowQuality 0; sg.PostProcessQuality 0; r.MotionBlurQuality 0; r.BloomQuality 0; r.SSR.Quality 0; r.AmbientOcclusionLevels 0; r.PostProcessAAQuality 0; r.DepthOfFieldQuality 0'
-# The player's graphics, shadows off since 2026-12-14 (Restart-Game.ps1 writes sg.ShadowQuality=0 into every game's ini).
+# The player's graphics, shadows off.
 $ownGraphics = 'sg.ResolutionQuality 100; sg.AntiAliasingQuality 3; sg.ShadowQuality 0; sg.PostProcessQuality 3; r.MotionBlurQuality 3; r.BloomQuality 5; r.SSR.Quality 3; r.AmbientOcclusionLevels 3; r.PostProcessAAQuality 4'
 $state = @{ focused = $false; throttle = 'windows'; priority = 'Normal'; affinity = 'all'; graphics = 'own'; window = '640x480 windowed'; view = 'as launched' }
 $script:cover = $null; $script:after = $null; $script:switched = $false
@@ -188,8 +167,7 @@ function Invoke-Step([string] $name) {
     }
 }
 
-# One PresentMon capture for the whole test (a capture per window often wrote no CSV, frame-rate-ceiling.md),
-# timed by QPC so the windows can be cut out of it; stopped by its session name at the end.
+# One PresentMon capture for the whole test (a capture per window often writes no CSV), cut into windows by QPC time.
 $csv = Join-Path $outDir 'presentmon.csv'
 . "$PSScriptRoot\PresentMonSessions.ps1"; Clear-StalePresentMonSessions $presentMon
 $session = "SpyroFpsLimits$PID"
@@ -232,7 +210,6 @@ try {
         if ($script:after) { $a = $script:after; $script:after = $null; & $a }
     }
 } finally {
-    # Everything back as it was, whatever happened above.
     try { if ($script:after) { & $script:after } } catch { }
     try { Switch-Back } catch { }
     try { $null = Set-Recorder ($startEncoders -gt 0) } catch { }
@@ -264,7 +241,7 @@ foreach ($s in $results) {
     function Avg($col) { $v = @($w | ForEach-Object { $x = $_.$col; if ($x -and $x -ne 'NA') { [double]$x } }); if ($v.Count) { ($v | Measure-Object -Average).Average } else { $null } }
     $modes = ($w | Group-Object PresentMode | Sort-Object Count -Descending | ForEach-Object { "$($_.Name) x$($_.Count)" }) -join ', '
     $probeFps = if ($s.frames) { 1000 * $s.frames / $s.pingMs } else { $null }   # ping return to ping return (the probe counts frames between the two pings)
-    # Game frames over the CPU window: PresentMon misses presents when the window is composed, so the probe first.
+    # PresentMon misses presents when the window is composed, so the probe's frames first.
     $framesForPer = if ($probeFps) { $probeFps * $s.wallMs / 1000 } elseif ($ft.Count) { $pmFps * $s.wallMs / 1000 } else { $null }
     function Per($ms) { if ($framesForPer -and $ms -ne $null) { '{0:N2}' -f ($ms / $framesForPer) } else { '?' } }
     $s | Add-Member -NotePropertyName pmFps -NotePropertyValue $pmFps -Force

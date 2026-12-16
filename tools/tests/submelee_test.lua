@@ -1,7 +1,5 @@
--- Offline test of fixes/submelee.lua (the SP3 sub-characters' melee phase timing): runs the real module against a model
--- of the native Melee ability (each phase ends on the first frame its elapsed time reaches m_timeMax's length, read
--- that frame; the next phase starts from zero), and checks every phase start and the attack's end at 31-500 FPS
--- against 30 FPS. Run: lua tools\tests\submelee_test.lua (exit 1 on a failure).
+-- fixes/submelee.lua against a model of the native Melee ability (docs/findings/char-sheila.md): a phase ends on the first frame
+-- its elapsed time reaches m_timeMax's length.
 local root = arg[0]:gsub("[/\\]?tools[/\\]tests[/\\]submelee_test%.lua$", "")
 if root == "" then root = "." end
 package.path = root .. "/ue4ss/Mods/HighFpsSlidingAndJumpFix/Scripts/?.lua;" .. package.path
@@ -47,8 +45,7 @@ end
 
 local KEYS = { "X", "Y", "Z", "W" }
 
--- One attack from rest at a fixed frame time: frames run the fix, then the native phase timer (as the fix runs in the
--- tick after the game's own, a new length takes effect from the next frame). Returns each phase's start and the end.
+-- One attack from rest at a fixed frame time; the fix runs before the native timer. Returns each phase's start and the end.
 local function simulate(pawn, reader, dt, warm, nofix)
     local ctx = { pawn = pawn, dt = dt }
     local update = nofix and function() end or fix.update
@@ -80,7 +77,6 @@ for _, case in ipairs(cases) do
     local pawn30, reader30 = newPawn({ case[2] })
     local s30, e30 = simulate(pawn30, reader30[1], 1 / 30, 3)
     if case[3] then check(math.abs(e30 - case[3]) < 1e-6, "%s: 30 FPS model ends at %.4f, measured %.3f", case[1], e30, case[3]) end
-    -- at 30 FPS the fix leaves the lengths alone
     local back = reader30[1]()
     for i, k in ipairs(KEYS) do check(back[k] == case[2][i], "%s: 30 FPS length %s changed to %.4f", case[1], k, back[k]) end
     local line = { string.format("%-34s 30 FPS end %.4f |", case[1], e30) }
@@ -92,13 +88,12 @@ for _, case in ipairs(cases) do
         for p = 2, 4 do
             check(math.abs(s[p] - s30[p]) <= dt + 1e-6, "%s at %d FPS: phase %d starts %.4f, 30 FPS %.4f", case[1], fps, p, s[p], s30[p])
         end
-        -- unfixed: the native lengths at this frame time
         local rawPawn, rawReader = newPawn({ case[2] })
         local _, raw = simulate(rawPawn, rawReader[1], dt, 3, true)
         if fps >= 60 then
             check(math.abs(e - e30) <= dt + 1e-6, "%s at %d FPS: ends %.4f, 30 FPS %.4f (more than a frame)", case[1], fps, e, e30)
         else
-            -- near 30 FPS each phase's half-frame error can add up to two frames: no further off than the engine alone
+            -- near 30 FPS each phase's half-frame error can add up to two frames
             check(math.abs(e - e30) <= 2 * dt + 1e-6 and math.abs(e - e30) <= math.abs(raw - e30) + 1e-6,
                 "%s at %d FPS: ends %.4f, 30 FPS %.4f, unfixed %.4f", case[1], fps, e, e30, raw)
         end
@@ -108,7 +103,6 @@ for _, case in ipairs(cases) do
     print(table.concat(line))
 end
 
--- Dropping to 30 FPS puts the original lengths back; a new pawn gets its own originals.
 fix.reset()
 local pawn, reader = newPawn({ { 0.05, 0.2, 0.25, 0.15 }, { 0.3, 0.1, 0.1, 0.2 } })
 for _ = 1, 5 do fix.update({ pawn = pawn, dt = 1 / 320 }) end
@@ -124,8 +118,7 @@ for _ = 1, 61 do fix.update({ pawn = other, dt = 1 / 320 }) end
 check(reader[1]().Z == 0.25, "a pawn that was left keeps %.4f, not its original 0.25", reader[1]().Z)
 check(math.abs(otherReader[1]().X - fix.lengthsFor({ X = 3 / 30, Y = 3 / 30, Z = 3 / 30, W = 3 / 30 }, 1 / 320, {}).X) < 1e-6, "the new pawn's length %.5f", otherReader[1]().X)
 
--- A level change frees Sheila's component and Bentley's lands at the same address: he must get his own originals,
--- at 320 and back at 30 FPS, not her kick's.
+-- A level change puts Bentley's component at Sheila's freed address: he must get his own originals.
 fix.reset()
 local sheila, sheilaReader = newPawn({ { 0.05, 0.2, 0.25, 0.15 } })
 for _ = 1, 5 do fix.update({ pawn = sheila, dt = 1 / 320 }) end
@@ -141,16 +134,11 @@ for _ = 1, 3 do fix.update({ pawn = bentley, dt = 1 / 30 }) end
 local b = bentleyReader[1]()
 check(b.X == 0.1 and b.Y == 0.3 and b.Z == 0.2 and b.W == 0.1, "reused address: Bentley at 30 FPS has %.3f %.3f %.3f %.3f, not his 0.1 0.3 0.2 0.1", b.X, b.Y, b.Z, b.W)
 
--- A pawn without melee attacks (Spyro) is left alone.
 fix.reset()
 local spyro = {}
 fix.update({ pawn = spyro, dt = 1 / 320 })
 
--- The braking frame at a walking kick's end. Engine model (Sheila, walking with the stick held): during the kick
--- MaxWalkSpeed is 0.65 x 315; the frame it ends puts 315 back (and accelerates), the next frame has no acceleration
--- (engine braking at friction 16, deceleration 150, in steps of at most 1/33 s), then she accelerates at 650 to 315.
--- Position moves by the frame's final velocity, as PhysWalking does. Measured 2026-12-14: 204.4 -> 105.6 at 30,
--- 206.8 -> 196.0 at 320. The fix must leave her within a unit of the 30 FPS distance over the next 0.5 s.
+-- The braking frame at a walking kick's end: MaxWalkSpeed is back at 315, one frame brakes without acceleration, then she accelerates.
 local movement = require("lib.movement")
 local function kickEnd(dt, withFix, noDip, window)
     window = window or 0.5
@@ -161,7 +149,7 @@ local function kickEnd(dt, withFix, noDip, window)
     function cmc:IsValid() return true end
     function cmc:GetCurrentAcceleration() return accel end
     local pawn = newPawn({ { 0.05, 0.2, 0.25, 0.15 } })
-    -- the fix reads m_moveScalar through the attack entry; the fake's __index only serves m_timeMax, so add it there
+    -- the fix reads m_moveScalar through the attack entry, which the fake does not serve
     local base = getmetatable(pawn.SP3_Character.m_melee.m_attacks[1]).__index
     getmetatable(pawn.SP3_Character.m_melee.m_attacks[1]).__index = function(t, k) if k == "m_moveScalar" then return 0.65 end return base(t, k) end
     local ctx = { pawn = pawn, cmc = cmc, mode = 1 }
@@ -182,7 +170,7 @@ local function kickEnd(dt, withFix, noDip, window)
     end
     for _ = 1, math.floor(0.2 / dt) do frame("walk") end -- in the kick
     frame("walk")                                    -- the kick's last frame: it moves at the kick's cap (204.75 at 30,
-    cmc.MaxWalkSpeed = 315                           -- measured 204.37), then MaxWalkSpeed is back
+    cmc.MaxWalkSpeed = 315 -- then MaxWalkSpeed is back
     if withFix then fix.update(ctx) end
     local t, dist, after = 0, 0, nil
     local first = true
@@ -194,11 +182,8 @@ local function kickEnd(dt, withFix, noDip, window)
     end
     return after, dist
 end
--- What the braking frame costs over the next 0.5 s: the distance without it minus with it, at the same framerate. Comparing
--- plain distances across framerates would also count how walking acceleration covers ground (106.6 units in the first
--- 0.5 s from rest at 30, 94.2 at 320; docs/findings/char-sheila.md), which is not this fix's. Within 2 units: the rest
--- (up to 1.7 above 60 FPS) is that same effect over the longer ramp from ~106 instead of ~205 (0.15 s more of
--- acceleration, which a 30 FPS frame covers at its end-of-frame speed).
+-- The distance without the braking frame minus with it, at the same framerate: plain distances across framerates would also count how
+-- walking acceleration covers ground, which is not this fix's.
 local after30, dist30 = kickEnd(1 / 30, false)
 local _, free30 = kickEnd(1 / 30, false, true)
 local loss30 = free30 - dist30
@@ -218,7 +203,7 @@ print(table.concat(endLine))
 
 if failures > 0 then print(failures .. " failure(s)"); os.exit(1) end
 print("submelee: all passed")
--- For the game check (char_sheila_measure.ps1 measures 0.2 s, six 30 FPS frames,, before a bump on Sheila's Alp): the model's distances.
+-- The 0.2 s distances char_sheila_measure.ps1 measures in the game.
 local q = {}
 for _, fps in ipairs({ 30, 120, 320 }) do
     local _, fixed = kickEnd(1 / fps, fps ~= 30, false, 0.2)

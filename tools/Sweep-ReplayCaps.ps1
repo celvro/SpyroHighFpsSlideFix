@@ -9,8 +9,7 @@
     coordinator, queue a script that calls this one (docs\gametest.md); docs\cap-sweep.md has an example.
 
     Per run it reads the trace the replay wrote (replay_<take>_run<cap>_<stamp>.csv) and works out:
-      ran       the framerate the run actually reached (frames / sum of dt). The machine may not reach the
-                cap: a "320" that ran at 186 is labelled "320 (ran 186)", and the threshold is given in both.
+      ran       the framerate the run actually reached (frames / sum of dt)
       gap       largest 3D distance between Spyro in this run and in the reference at the same time
                 (reference interpolated at each run frame), and when it first passed 5, 25 and 100 units
       final     the gap at the end of the compared span
@@ -18,13 +17,11 @@
       npc       largest gap of any other character (the replay's _actors.csv), and how many parted by > 5
     The metric chosen with -Metric decides pass or fail against -Threshold.
 
-    The reference is the 30 FPS run of this sweep (30 is added to -Caps when missing), or the recording
-    itself (-Reference Recording). With a 30 FPS run, the report also gives its gap from the recording:
-    that is the harness's noise floor, and any cap's gap near it is not a finding.
+    The reference is the 30 FPS run of this sweep, or the recording itself (-Reference Recording). A 30 FPS
+    run's own gap from the recording is the noise floor: any cap's gap near it is not a finding.
 
-    Replays are free-run: after the first real difference the runs drift apart for good. So a gap says
-    that a cap differs, the "first >25" time says where; -Window limits every number to the first N seconds
-    of the take, to judge a bug early in a long take without the drift after it.
+    After the first real difference the runs drift apart for good: "first >25" says where, and -Window
+    limits every number to the first N seconds of the take.
 
 .PARAMETER Take
     The take id (Invoke-Probe.ps1 takes LS###, or replay_takes.txt in the probe folder).
@@ -68,10 +65,10 @@
     Output folder (default build\capsweep\<take>_<stamp>): report.txt and runs.csv.
 
 .EXAMPLE
-    tools\Sweep-ReplayCaps.ps1 -Take LS224_20261212_210309 -Window 4 -Metric Stall -Bisect
+    tools\Sweep-ReplayCaps.ps1 -Take <id> -Window 4 -Metric Stall -Bisect
 
 .EXAMPLE
-    tools\Sweep-ReplayCaps.ps1 -Take LS224_20261212_210309 -Caps 30,120,0 -Analyze
+    tools\Sweep-ReplayCaps.ps1 -Take <id> -Caps 30,120,0 -Analyze
 #>
 param(
     [Parameter(Mandatory)] [string] $Take,
@@ -102,17 +99,13 @@ New-Item -ItemType Directory -Force $Out | Out-Null
 $report = [Collections.Generic.List[string]]::new()
 function Say([string] $line) { Write-Output $line; $report.Add($line) }
 
-# Uncapped (0) sorts above every cap.
 function Get-CapKey([int] $cap) { if ($cap -le 0) { [int]::MaxValue } else { $cap } }
 function Get-CapLabel($r) {
     $name = if ($r.cap -le 0) { 'uncapped' } else { "$($r.cap)" }
     if ($r.ran -gt 0 -and ($r.cap -le 0 -or $r.ran -lt 0.95 * $r.cap)) { "$name (ran $([Math]::Round($r.ran)))" } else { $name }
 }
 
-# ---------------------------------------------------------------- traces
-
-# t, x, y, z, speed, dt from a replay trace (t,dt,x,y,z,yaw,vx,vy,vz,speed,...). Opened shared: the game
-# may still hold the file.
+# Opened shared: the game may still hold the file.
 function Read-Trace([string] $path) {
     $tr = @{ t = [Collections.Generic.List[double]]::new(); x = [Collections.Generic.List[double]]::new()
              y = [Collections.Generic.List[double]]::new(); z = [Collections.Generic.List[double]]::new()
@@ -132,8 +125,6 @@ function Read-Trace([string] $path) {
     $tr
 }
 
-# The framerate a run reached: frames over the time they took. Rows before the first input (the settle)
-# are part of the trace too and run at the same cap.
 function Get-Pace($tr) {
     $sum = 0.0; $worst = 0.0
     foreach ($d in $tr.dt) { $sum += $d; if ($d -gt $worst) { $worst = $d } }
@@ -144,7 +135,6 @@ function Get-Pace($tr) {
 }
 function Get-Ran($tr) { (Get-Pace $tr).ran }
 
-# Spyro in `run` against `ref` at the same time, ref interpolated at every run frame up to the horizon.
 function Compare-Trace($ref, $run) {
     $res = [ordered]@{ gap = 0.0; gapAt = $null; first5 = $null; first25 = $null; first100 = $null; final = 0.0; stall = 0.0; stallAt = $null; span = 0.0; short = $false; length = 0.0 }
     $end = [Math]::Min([Math]::Min($ref.t[$ref.t.Count - 1], $run.t[$run.t.Count - 1]), $horizon)
@@ -173,7 +163,6 @@ function Compare-Trace($ref, $run) {
     $res
 }
 
-# Every other character: name -> @{ t; x; y; z } from a replay's _actors.csv (lib/actortrace.lua).
 function Read-Actors([string] $path) {
     $actors = @{}
     if (-not (Test-Path -LiteralPath $path)) { return $null }
@@ -198,7 +187,6 @@ function Read-Actors([string] $path) {
     $actors
 }
 
-# Largest gap of any character present in both, the run interpolated at each reference sample.
 function Compare-Actors($refActors, $runActors) {
     $res = @{ gap = 0.0; who = ''; parted = 0; count = 0 }
     if (-not $refActors -or -not $runActors) { return $null }
@@ -228,8 +216,6 @@ function Compare-Actors($refActors, $runActors) {
 }
 
 function Get-ActorsPath([string] $trace) { $trace -replace '\.csv$', '_actors.csv' }
-
-# ---------------------------------------------------------------- runs
 
 $used = @{} # traces already taken by an -Analyze run, so -Repeat picks older ones
 
@@ -315,14 +301,12 @@ function Invoke-Cap([int] $cap) {
     }
 }
 
-# The 30 FPS run first: it is the reference.
 if ($FromRuns) { $Caps = @($fromRows | ForEach-Object { [int]$_.cap }) }
 $order = @($Caps | Sort-Object { Get-CapKey $_ } -Unique)
 if ($Reference -eq 'Run30') { $order = @(30) + @($order | Where-Object { $_ -ne 30 }) }
 Write-Host "Sweeping $Take at $($order -join ', ') ($Metric > $Threshold$unit fails)"
 foreach ($cap in $order) { Invoke-Cap $cap }
 
-# Pass/fail per cap: a cap fails when any of its runs fails.
 function Get-CapSummary {
     $results | Where-Object { -not $_.error } | Group-Object cap | ForEach-Object {
         $runs = @($_.Group)
@@ -344,7 +328,7 @@ if ($Bisect -and -not $Analyze) {
     while ($done -lt $MaxBisect) {
         $th = Find-Threshold
         if (-not $th.firstFail -or -not $th.lastPass) { break }
-        # Bisect in the framerates actually reached: a cap above what the machine reaches runs at the same rate.
+        # In the framerates reached: a cap above what the machine reaches runs at the same rate.
         $hi = if ($th.firstFail.cap -le 0 -or $th.firstFail.ran -lt 0.95 * $th.firstFail.cap) { [int][Math]::Floor($th.firstFail.ran) } else { $th.firstFail.cap }
         $lo = $th.lastPass.cap
         if ($hi - $lo -le $BisectStep) { break }
@@ -355,8 +339,6 @@ if ($Bisect -and -not $Analyze) {
         $done++
     }
 }
-
-# ---------------------------------------------------------------- report
 
 function Fmt($v, [string] $f = '{0:N1}') { if ($null -eq $v) { '-' } else { $f -f $v } }
 $th = Find-Threshold

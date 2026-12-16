@@ -1,27 +1,5 @@
--- Frozen Altars roof lasers (Spyro 3, LS321): enemies die about 8 times too fast at high FPS
---
--- BP_LS321_RoofLaser_C traces its beam in ReceiveTick and, every tick it hits one of its targets, calls
--- that target's OnReceiveLaserTowerDamage once: a whole hit per frame, with no DeltaSeconds in it. The
--- targets count hits per call too:
---   Hot Coal Rhynoc, Tiny Mammoth, Clubber Rhynoc  LaserDamage += 1, dead at 30, and their own tick
---                                                  takes 1 back per tick while the beam is off them
---   Snowman                                        CurrentModelScale -= 0.01 per call, dead below 0.25
---   Ice Wall                                       melts by 1 per tick of its own while BeingLasered
--- The laser's aim already scales by DeltaSeconds * 30, so it alone was tuned for frame time.
---
--- Measured 2026-11-19 (laser 0 held on a Clubber Rhynoc, Spyro beside it): from the first hit to
--- LaserDamage 30 took 0.80 and 0.97 s at 30 FPS, 0.121 s at ~300 FPS.
---
--- Fix: while frames are shorter than 1/30 s, these actors get an actor tick interval of 1/30 s, so their
--- Blueprint ReceiveTick -- the beam trace, the hit calls, the emitters it spawns, the targets' recovery
--- and melting -- runs exactly as often as at 30 FPS, with the accumulated DeltaSeconds. Their movement and
--- animation are other components with their own ticks, so they stay smooth; the beam's end point is set
--- in the laser's tick, so it follows the aim 30 times a second. Frames of 1/30 s or longer get the
--- interval this set taken back off (0, every frame).
---
--- The game slows far actors down to a 0.1 s interval and puts near ones back to 0, which would undo
--- this, so every tracked actor is looked at again: the lasers every frame, the targets a few per frame.
--- An interval above 1/30 (a far actor's 0.1) is left alone.
+-- Frozen Altars' roof lasers and their targets count hits per tick: both tick 30 times a second
+-- (docs/findings/frozen-altars-lasers.md).
 
 local config = require("config")
 local engine = require("lib.engine")
@@ -100,8 +78,7 @@ function fix.update(ctx)
     if #lasers == 0 and #targets == 0 then return end
     prune(lasers)
     if #lasers == 0 then
-        -- Out of Frozen Altars: the targets' classes appear in other levels too, and are left alone.
-        -- Kept while a search is still due: the targets can spawn before the lasers are found.
+        -- The targets can spawn before the lasers are found.
         if laserSearch.lookups <= 0 then targets, nextTarget = {}, 1 end
         return
     end

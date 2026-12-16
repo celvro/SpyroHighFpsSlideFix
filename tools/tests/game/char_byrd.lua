@@ -1,16 +1,6 @@
--- Sgt. Byrd's basic moves at one cap: a scripted input sequence played by game time, with Byrd's state and
--- every rocket he fires written per frame. Loaded into the running probe by tools/tests/game/char_byrd.ps1
--- (`eval dofile(...)`), which then sends `byrd-home` once and `byrd-run` per cap.
---
---   byrd-home           remember where Byrd stands now (and his yaw) as every run's start
---   byrd-run [tag=...] [len=s]  put Byrd back on the start, wait until he stands still, play the schedule; done
---                       with the paths of the two CSVs it wrote
---
--- Inputs are real key and mouse-button messages posted to the game window (tools/tests/game/char_keys.ps1),
--- because Spyro 3's sub-characters read the native SP3_Char_* axis mappings: the character input component's
--- Blueprint events, which lib/input.lua calls, move Spyro but not Byrd (first run, 2026-12-13: Byrd never
--- moved). Keyboard as bound in DefaultInput.ini: W/D = SP3_Char_JoyL_Y/X, Space = FaceD, LeftShift = FaceL,
--- left mouse = FaceR. Nothing here touches the HUD or a text box.
+-- Commands for Sgt. Byrd's basic moves at one cap: a scripted real-key sequence (char_keys.ps1), state and rockets written per frame.
+--   byrd-home                        remember where Byrd stands now as every run's start
+--   byrd-run [tag=...] [sched=jump|idle] [len=s]   put him back, wait until he stands still, play; done with the two CSV paths
 local UEHelpers = require("UEHelpers")
 local cmd = require("lib.cmd")
 local log = require("lib.log")
@@ -48,8 +38,7 @@ local KEYS = {
 local KEY_ORDER = { "W", "D", "SPACE", "SHIFT", "LMB" }
 local LENGTH = 29.0
 
--- `sched=jump`: only the flappy jump, for the jump ramp fix (fixes/byrdjump.lua): two taps and a 1 s hold from a
--- standstill, each landing before the next. char_byrd_jump.ps1 reads the peaks.
+-- `sched=jump`: two taps and a 1 s hold from a standstill (char_byrd_jump.ps1)
 local JUMP_SCHEDULE = {
     { 0.0, 1.0, {} },
     { 1.0, 1.1, { "SPACE" } },              -- tap 1
@@ -60,16 +49,14 @@ local JUMP_SCHEDULE = {
     { 8.0, 10.0, {} },
 }
 local JUMP_LENGTH = 10.0
--- `sched=idle`: no keys at all, for the framerate cost of the run itself (char_byrd_fps.ps1)
+-- `sched=idle`: no keys, for the framerate cost of the run itself (char_byrd_fps.ps1)
 local IDLE_SCHEDULE = { { 0.0, 1000.0, {} } }
 local schedule = SCHEDULE
 local PLACE_SETTLE = 1.5 -- seconds standing still before the schedule starts
 
 local B = rawget(_G, "BYRD_TEST") or {}
 rawset(_G, "BYRD_TEST", B)
--- Rockets are pooled: an actor is spawned once and then re-used, its Blueprint's `Deactivated` flag cleared by
--- the Spawn VFX event and set again when it explodes. So a flight is a Deactivated true -> false change (or a new
--- actor seen active), not a new object.
+-- Rockets are pooled: a flight is a `Deactivated` true -> false change (or a new actor seen active), not a new object.
 B.objs = B.objs or {}   -- { obj, addr, active, flight } per rocket actor known
 B.addrs = B.addrs or {}
 
@@ -92,7 +79,6 @@ local function rocketActive(obj)
     return true
 end
 
--- The key helper: one PowerShell kept running, fed a line per key change.
 local HELPER = (debug.getinfo(1, "S").source:match("^@(.*)[/\\]") or ".") .. "/char_keys.ps1"
 local READY = paths.modDir .. "\\charkeys.ready"
 local EXE = paths.modDir .. "\\..\\..\\..\\Spyro-Win64-Shipping.exe"
@@ -173,8 +159,7 @@ cmd.register("byrd-home", function(ctx)
         cr.Yaw, describePawn(pawn))
 end, { pawn = true, help = "byrd-home - Byrd's start for byrd-run (tools/tests/game/char_byrd.lua)" })
 
--- the keys as the game sees them this frame (PlayerController:IsInputKeyDown): posted keys arrive a frame or more
--- after they are sent, so this, not the schedule, is what a run's timing is judged by
+-- the keys as the game sees them this frame: posted keys arrive a frame or more after they are sent
 local GAME_KEYS = { "W", "D", "SpaceBar", "LeftMouseButton" }
 local gameKeyArgs, gameKeysBroken = {}, false
 local function gameKeys(pc)
@@ -212,8 +197,7 @@ cmd.register("byrd-run", function(ctx, args)
     rk:write("t,id,born,x,y,z\n")
     local s = { phase = "place", t = 0, still = 0, frames = 0 }
     local h = B.home
-    -- the follow camera feeds the control rotation back each frame, so it is turned too (as tools/replay.lua
-    -- does); SetControlRotation alone left a cap-320 run facing where the previous run ended
+    -- the follow camera feeds the control rotation back each frame, so it is turned too
     local cameraFailed = false
     local function face(pawn, pc)
         pc:SetControlRotation({ Pitch = h.cpitch, Yaw = h.cyaw, Roll = 0 })
@@ -236,15 +220,13 @@ cmd.register("byrd-run", function(ctx, args)
         if s.phase == "place" then
             local v = cmc.Velocity
             local speed = math.sqrt(v.X * v.X + v.Y * v.Y + v.Z * v.Z)
-            -- hold the start heading every frame: a teleport made while the last run was still landing came
-            -- out facing the other way (2026-12-14: cap 320 started at yaw 86.6 instead of -105)
+            -- hold the start heading every frame: a teleport made while the last run was still landing can come out turned round
             local yawOff = math.abs(((pawn:K2_GetActorRotation().Yaw - h.yaw + 180) % 360) - 180)
-            -- the actor yaw is not forced here: doing it every frame made it flip by up to 168 deg at 320 and
-            -- never settle (2026-12-14); the teleport sets it once and the camera/control rotation hold it
+            -- the actor yaw is not forced here: at high FPS that makes it flip and never settle
             face(pawn, pc)
             if speed < 1 and cmc.MovementMode == 1 then s.still = s.still + dt else s.still = 0 end
             s.t = s.t + dt
-            -- Byrd may rest in a mode other than walking: after 4 s, still is enough
+            -- Byrd may rest in a mode other than walking
             if s.t > 4 and speed < 1 and cmc.MovementMode ~= 1 then s.still = s.still + dt end
             setKeys({})
             if s.t > 20 then
@@ -275,7 +257,7 @@ cmd.register("byrd-run", function(ctx, args)
             end
             return nil
         end
-        -- play: this frame's tick has run with the inputs sent last frame; sample it, then send the next
+        -- this frame's tick has run with the inputs sent last frame; sample it, then send the next
         s.t = s.t + dt
         s.frames = s.frames + 1
         B.now = s.t

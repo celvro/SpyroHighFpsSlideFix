@@ -1,23 +1,11 @@
 <#
 .SYNOPSIS
-    Game test (tools\Request-GameTest.ps1 -Level LS213): how fast the game runs uncapped with the probe in
-    each of its modes (lib/mode.lua: full, replay, off), standing still and during a level replay.
-
+    Game test (queue -Level LS213): how fast the game runs uncapped in each probe mode (full, replay, off), standing
+    still (-IdleModes) and during a level replay (-ReplayModes). docs/findings/frame-rate-ceiling.md.
 .DESCRIPTION
-    One launch, no restart (a test that closes the game is reported as a crash by the coordinator, so a
-    load-time change such as the fix mod off or the probe's PROFILE on is a separate request, made with
-    that change in the checkout):
-      1. Settle: reset to the take's start (replay-reset) and wait for Spyro to stand still, uncapped.
-      2. Idle rounds: for each of -IdleModes, a PresentMon window (tools\Measure-FrameTime.ps1).
-      3. Replays: the take once per entry of -ReplayModes, in that order. Each run's framerate comes from
-         its own trace (rows over summed dt), so it needs no PresentMon.
-      4. With -ProfileLines: the probe's "profile" lines from UE4SS.log (its PROFILE must be on in the
-         deployed config), with the cmd lines that mark which phase each window belongs to.
-
-    PresentMon misses some windows here (no CSV); a miss is retried once and never ends the run. Note each
-    window's present mode: in "Composed: Flip" (the game window covered, or its virtual desktop not shown)
-    PresentMon misses half or more of the presents, so its FPS is far too low although the game runs as fast;
-    Measure-FrameTime.ps1 prints the game's own frames beside it. docs/findings/frame-rate-ceiling.md, 2026-12-13.
+    -ProfileLines prints the probe's "profile" lines (its PROFILE must be on in the deployed config). A load-time change
+    is a separate request made with it in the checkout: a test that closes the game is reported as a crash.
+    In present mode "Composed: Flip" PresentMon misses presents; use the game's own frames printed beside it.
 #>
 param(
     [string] $Take = 'LS213_20261119_151147', # Zephyr, 39 s

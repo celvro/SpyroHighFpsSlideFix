@@ -1,22 +1,11 @@
 <#
 .SYNOPSIS
-    Game-test script (queue it -Exclusive): does an Unreal config tweak change the frame rate or the hitches?
-    Replays a fixed take uncapped in a spare game copy (default h, not a coordinator slot, so a tweak written
-    into its user config never reaches the games other tests use) with and without the tweak, and reports
-    from PresentMon per run: average FPS, 1% and 0.1% lows (1000 / 99th and 99.9th percentile frame time),
-    frames over 2x the median, frames over 50 ms, the longest frame, and how many of the hitches fell in the
-    first 5 s (the replay reloads the level's gameplay sublevels, so that part is level entry).
-
-    Tweaks are named in tools\ini-tweaks.json:
-      console tweaks  one launch: a warm-up run (reported, not counted), then baseline and tweak alternating
-                      ABBA (-Repeat pairs), applied live through the probe's `console` verb.
-      ini tweaks      a launch per run: the copy's user config is restored from its first-seen copy and the tweak
-                      written in while the copy is closed; -Repeat pairs, alternating
-                      which goes first. A pair costs ~3 min, so queue -Repeat 1 twice (once with -TweakFirst).
-
+    Game-test script (queue -Exclusive): does a config tweak from tools\ini-tweaks.json change the frame rate or the
+    hitches? Replays a take uncapped in a spare copy with and without it. docs/ini-tweaks.md.
+.DESCRIPTION
+      console tweaks  one launch: a warm-up run, then baseline and tweak alternating (-Repeat pairs)
+      ini tweaks      a launch per run; queue -Repeat 1 twice, once with -TweakFirst
     Each run is appended to build\initweak\results.jsonl; tools\Summarize-IniTweaks.ps1 averages them.
-    docs/ini-tweaks.md has the method and the results.
-
 .EXAMPLE
     .\tools\Request-GameTest.ps1 -Script tools\tests\game\ini_tweak.ps1 -Arguments '-Tweak','gc-purge-120' -Exclusive -Timeout 420
 #>
@@ -44,7 +33,7 @@ if ($Repeat -le 0) { $Repeat = if ($isIni) { 1 } else { 2 } }
 $level = ($Take -split '_')[0]
 $gameIndex = [int]$level.Substring(2, 1) - 1
 
-# Write-Host, not Write-Output: Measure-Run returns its result, and its progress lines must not end up in it.
+# Write-Host, not Write-Output: Measure-Run returns its result, and progress lines must not end up in it.
 function Say([string] $s) { Write-Host ("[{0:HH:mm:ss}] {1}" -f (Get-Date), $s) }
 function Invoke-In([string] $gameDir, [string] $command, [int] $timeout = 30) {
     $old = $env:SPYRO_GAME_DIR
@@ -74,12 +63,10 @@ function Set-IniValues([string] $path, [string] $section, $values) {
 }
 
 $cfgDir = $null   # the copy's Saved_<name>\Config\WindowsNoEditor, from its gamecopy.json
-# The copy's config as first seen (one per copy, kept): every run starts from it, so a run that died with a tweak
-# written in cannot leak it into the next. Delete the folder to take a new one (after changing the copy's settings).
+# The copy's config as first seen: every run starts from it, so a tweak cannot leak into the next. Delete the folder to take a new one.
 $backup = Join-Path $RepoRoot "build\initweak\pristine_$Copy"
 
-# The copy's sg.* groups as console commands: re-applying them resets r.Streaming.*, shadows and the rest a
-# console tweak may have touched through a scalability group.
+# The copy's sg.* groups as console commands: re-applying them resets whatever a console tweak changed through a group.
 function Get-ScalabilityCommands {
     $cmds = @()
     $section = ''
@@ -125,7 +112,7 @@ function Measure-Run([string] $label) {
     $t1 = (Get-Date) - $pm.StartTime
     $null = $pm.WaitForExit(($script:takeSeconds + 40) * 1000)
     if (-not $r.Ok) { Say "  replay: $($r.Text)" }
-    # PresentMon stops at a fixed time; a replay that ran past it is measured only up to there.
+    # PresentMon stops at a fixed time; a replay that ran past it counts only up to there.
     if ($t1.TotalSeconds -gt $script:takeSeconds + 4) { Say ("  the replay ran {0:N1} s past PresentMon's window" -f ($t1.TotalSeconds - $script:takeSeconds - 4)) }
     $probeFps = if ($r.Text -match 'fps=([\d.]+)') { [double]$Matches[1] } else { $null }
     $ft = @()
@@ -162,9 +149,8 @@ function Measure-Run([string] $label) {
     return $res
 }
 
-# -Workload travel: a level entry as a player gets it. Travels to -TravelTo, then to -TravelBack (same game as the take; the take's level is only where the copy starts), and for
-# each: the time from the travel command until Spyro stands in the new level, and the 8 s after arrival
-# (frames over 50 ms that the main game, waiting at 30, did not show at the same moment: the game's own).
+# -Workload travel: travels to -TravelTo, then to -TravelBack (same game as the take). Per travel: seconds until Spyro stands there,
+# and the frames over 50 ms in the 8 s after that the main game, waiting at 30, did not show.
 function Measure-Travel([string] $label) {
     $pid0 = @(Get-GameProcesses -Dir $dir -Names 'Spyro-Win64-Shipping' | ForEach-Object { "$($_.Id)" })
     $csv = Join-Path $outDir ("{0:D2}_{1}.csv" -f $script:runNo, $label)
@@ -185,8 +171,7 @@ function Measure-Travel([string] $label) {
     $null = $pm.WaitForExit(90000)
     if (-not (Test-Path $csv)) { return $null }
     $rows = @(Import-Csv $csv)
-    # CPUStartTime counts from PresentMon's own start, a few hundred ms after its process started: the windows
-    # are good to that.
+    # CPUStartTime counts from PresentMon's own start, a few hundred ms after its process started.
     $mine = @($rows | Where-Object { $pid0 -contains $_.ProcessID })
     $canary = @($rows | Where-Object { $pid0 -notcontains $_.ProcessID -and [double]$_.FrameTime -gt 50 } | ForEach-Object { , @([double]$_.CPUStartTime, ([double]$_.CPUStartTime + [double]$_.FrameTime)) })
     $res = [ordered]@{ time = (Get-Date).ToString('s'); tweak = $Tweak; config = $label; workload = 'travel'; copy = $Copy }
@@ -241,7 +226,7 @@ try {
     } else {
         Start-Copy $false
         $resetCmd = (@($t.reset, (Get-ScalabilityCommands)) | Where-Object { $_ }) -join '; '
-        # Warm-up: the first replay after a launch loads what later runs find cached; the first 12 s of it are enough.
+        # Warm-up: the first replay after a launch loads what later runs find cached.
         if (-not $NoWarmup) {
             if ($Workload -eq 'travel') { foreach ($to in $TravelTo, $TravelBack) { $w = Invoke-In $dir "travel $to" 90; Say "  warm-up travel: $($w.Text)" } }
             else { $w = Invoke-In $dir "replay take=$Take cap=$Cap to=12" 90; Say "  warm-up: $($w.Text)" }

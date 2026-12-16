@@ -1,9 +1,5 @@
-# World-origin rebasing, step 1 (docs/findings/origin-recenter.md): rebase the level Spyro is in onto its own
-# LevelTransform and see what survives -- Spyro, the camera, walking, braking, the characters -- then what a
-# plain rebase does to a probe sublevel reload and a travel away and back (it breaks them: streamed-in levels
-# ignore the origin). Queue with:
-#   .\tools\Request-GameTest.ps1 -Script tools\tests\game\origin_step1.ps1
-# The coordinator's -Level cannot cross games, so the script swaps to Spyro 1 itself.
+# World-origin rebasing (docs/findings/origin-recenter.md): what survives a rebase of the level Spyro is in, a sublevel reload and a travel.
+# Queue without -Level, which cannot cross games: the script swaps to Spyro 1 itself.
 
 $ErrorActionPreference = 'Continue'
 $probe = Join-Path $PSScriptRoot '..\..\Invoke-Probe.ps1'

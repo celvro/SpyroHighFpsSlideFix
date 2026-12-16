@@ -1,47 +1,13 @@
--- The world tour (O, or create autotest.txt or review.txt in this mod folder): drives the game itself
--- through every recorded stop (tools/routes.lua), across all three games, and plays a preset input script
--- at each one (scripts.lua), so the same gameplay can be compared frame for frame between framerates.
---
--- This file starts and stops a run and steps it from one stop to the next. The rest of tools/worldtour/:
---   plan.lua     which stops, in what order, at which framerates, and the progress file
---   arrive.lua   getting onto a stop: travel, a game switch, a conversation pressed through, the teleport
---   play.lua     playing it: settle, the script, and whatever ends it early (a death, a fall, no input)
---   drive.lua    moving him: placing him, finding the character he was sent at, the stick every frame
---   samples.lua  the two CSVs
---   review.lua   F3/F4 verdicts in a review run
---   scripts.lua  the input scripts
---
--- Each level starts with Spyro on his own: a flame, a charge, a short hop and a glide, once each, before
--- any stop walks into a character (plan.lua). Those are what the camera and jump trackers measure, and
--- they belong to the level rather than to each of its fifty characters.
---
---   autotest_<stamp>.csv, autotest_anims_<stamp>.csv  the samples (samples.lua)
---   review_<stamp>.txt     the verdicts of a review run (review.lua)
---   autotest_deaths.txt    one line per death (play.lua)
---   autotest_progress.txt  how far the run has got (plan.lua)
---   "autotest" lines       start/stop, each cap, each stop (or why it was skipped), and the run total
---
--- The files and the log lines keep the name the tour had as tools/autotest.lua, so the CSVs already
--- written, tools/Compare-Autotest.ps1 and tools/Compare-Anims.ps1 still line up.
---
--- autotest.txt may hold options, one per line or space separated:
---   restart          start from the beginning instead of resuming autotest_progress.txt
---   caps=30,144      run these framerate caps (0 is uncapped)
---   level=LS102      only stops in this level
---   game=2           only stops in that game's levels (1 = LS1xx, 2 = LS2xx, 3 = LS3xx)
---   script=jump      only stops with this script (a comma list is allowed: script=walk,enterPlay)
---   part=2/3         only the 2nd of 3 equal slices of the stops picked (lead stops are added per level
---                    after slicing), for a level too long for one short game test
---   review           a pass for somebody watching: F3 says a stop looks fine, F4 says it is wrong (and
---                    holds the tour on it until F3, so it can be described), each written to
---                    review_<stamp>.txt. One stop per spot (the walk-in: enterPlay if the character has
---                    one, else walk), since the verdict is about the spot; at 30 FPS unless caps= is given
---   all              with review: every script at every spot, not just the walk-in
--- review.txt starts a review the same way, "review restart" implied (put "resume" in it to carry on from
--- autotest_progress.txt instead), other options as above.
---
--- An empty autotest.stop file stops a run that is already going (the trigger file is only read between
--- runs, so dropping autotest.txt again would start a second one).
+-- Usage: the world tour (O, autotest.txt or review.txt): starts and stops a run and steps it from stop to stop; docs/probe.md.
+-- autotest.txt options, space or line separated; an empty autotest.stop file stops a run:
+--   restart                 start over instead of resuming autotest_progress.txt
+--   caps=30,144             these framerate caps (0 is uncapped)
+--   level=LS102,LS103       only these levels;  game=2  only that game's;  script=walk,enterPlay  only these scripts
+--   stops=1083,1091         only these route ids;  part=2/3  the 2nd of 3 equal slices
+--   nolead                  without Spyro's own abilities at the head of each level
+--   kill, nohunt            kill mode (kill.lua);  without its hunt stops
+--   review, all             one walk-in stop per spot, judged with F3/F4 (at 30 FPS);  every script at every spot
+-- review.txt implies "review restart"; put "resume" in it to carry on.
 local anim = require("lib.anim")
 local igc = require("lib.igc")
 local input = require("lib.input")
@@ -62,15 +28,12 @@ local STOP = paths.modDir .. "\\autotest.stop" -- an empty file that stops a run
 local REVIEW_TRIGGER = paths.modDir .. "\\review.txt" -- a review run (options as in autotest.txt)
 
 local requested = false
--- The run, handed to the other modules, which keep their own fields on it. Here: options (before it
--- starts), caps, stops, plan (every (stop, cap) in run order), index, step (= plan[index]: entry =
--- { stop, id }, cap, measure), phase, review (the verdict counts, in a review run).
+-- Shared with the other modules: options, caps, stops, plan, index, step (= plan[index]), phase, review.
 local run = nil
 local pendingRating = nil -- "fine" or "wrong", from F3/F4 in review mode, handled on the next update
 local nextPoll = 0
 
 local function readOptions()
-    -- review.txt is autotest.txt with "review restart" already in it.
     local path, text = TRIGGER, nil
     local file = io.open(TRIGGER, "r")
     if not file then
@@ -80,7 +43,6 @@ local function readOptions()
     text = file:read("a") or ""
     file:close()
     os.remove(path)
-    -- "resume" in it carries on from autotest_progress.txt instead of starting again.
     if path == REVIEW_TRIGGER then text = text .. (text:find("resume") and " review" or " review restart") end
     local options = {}
     for word in text:gmatch("%S+") do
@@ -90,8 +52,6 @@ local function readOptions()
     return options
 end
 
--- The trigger file between runs, the stop file during one: a run of a thousand stops has to be
--- stoppable from outside the game, and reading the trigger while one is going would restart it.
 local function poll()
     if os.clock() < nextPoll then return end
     nextPoll = os.clock() + 1
@@ -134,10 +94,6 @@ local function start(pawn, pc, cmc, options, setFpsCap)
     arrive.start(run, pawn, pc, cmc)
 end
 
--- A stop in a level or a game this run has given up on. Those are retired here in one go rather than a
--- frame at a time: at 320 FPS a frame apiece meant hundreds of stops a second, each of them setting the
--- framerate cap again (an ExecuteInGameThread and a console command each), and on 2026-11-04 a tour that
--- had given up on a whole game went through 2296 of them and took the game down with it.
 local function givenUp(step)
     local level = step.entry.stop.level
     if run.skipLevel == level then return true end
@@ -163,7 +119,6 @@ local function nextStop(pawn, pc, cmc, setFpsCap)
         log("autotest: done, %d stops at %d framerates; %s", #run.stops, #run.caps, samples.CSV)
         if run.review then review.summary(run) end
         input.clear(pawn, pc)
-        -- Never leave the game in a text box because the route happened to end at an NPC.
         igc.close(pc, pawn, levels.current(pawn))
         igc.forget()
         invuln.clear()
@@ -171,9 +126,6 @@ local function nextStop(pawn, pc, cmc, setFpsCap)
         run = nil
         return
     end
-    -- Once per level and cap, not once per stop: every setFpsCap is an ExecuteInGameThread running a
-    -- console command, and one per stop is one per frame while stops are being retired quickly. Still
-    -- re-applied on a new level, in case a load puts the cap back.
     if not was or was.cap ~= now.cap or was.entry.stop.level ~= now.entry.stop.level then
         log("autotest: %s at %d FPS", now.entry.stop.level, now.cap)
         setFpsCap(now.cap)
@@ -205,8 +157,7 @@ local function update(pawn, pc, cmc, r, setFpsCap)
     end
     if run.phase == "held" then return end
     invuln.update(pawn)
-    -- Some phases hand straight on to the next in the same frame: an arrived travel to "grace", and a
-    -- finished stop to "next".
+    -- Some phases hand straight on to the next in the same frame.
     if run.phase == "travel" and arrive.travel(run, pawn) then return end
     if run.phase == "switch" then arrive.switch(run, pawn); return end
     if run.phase == "grace" then arrive.grace(run, pawn, pc, cmc, r); return end
@@ -234,7 +185,6 @@ function worldtour.toggle()
     requested = true
 end
 
--- Review mode keys (main.lua): F3 = this stop looks fine (or carry on after F4), F4 = it is wrong.
 function worldtour.reviewing()
     return run ~= nil and run.stops ~= nil and run.review ~= nil
 end
@@ -243,14 +193,11 @@ function worldtour.rate(verdict)
     pendingRating = verdict
 end
 
--- True while a run is going (main.lua presses Continue through a prompt that pauses the world, and leaves
--- the level trackers to the lead stops).
 function worldtour.running()
     return run ~= nil and run.stops ~= nil
 end
 
--- True during the lead stops at the head of each level (plan.lua), which are the ones the camera and jump
--- trackers exist to measure. They measure the level, not the character standing in it.
+-- True during a level's lead stops, the ones the camera and jump trackers measure.
 function worldtour.measuring()
     return run ~= nil and run.step ~= nil and run.step.measure == true
 end

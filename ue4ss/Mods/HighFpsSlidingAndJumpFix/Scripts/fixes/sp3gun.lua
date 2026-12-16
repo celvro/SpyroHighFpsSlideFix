@@ -1,16 +1,4 @@
--- Spyro 3 sub-character gun fire rate (Agent 9's blaster): about 10% faster held fire at high FPS
---
--- The player's gun is a child actor (BP_CPS3342_Agent9Gun_C on Agent 9's `Weapon` component) whose native
--- SP3_ProjLauncherComponent ("ProjLauncher") fires, then waits DelayTimes.Z (0.33 s) before the next shot of a
--- held trigger. The wait is counted in whole frames and the next shot comes a frame after it ends, so the gap
--- between shots is ceil(0.33 / dt) * dt + dt:
---   30 FPS   11 frames  0.367 s   (measured 0.367, 2026-12-13, docs/findings/char-agent9.md)
---   320 FPS            0.334 s   (measured 0.334-0.335)
---
--- Fix: while frames are shorter than 1/30 s, DelayTimes.Z is set every frame to the delay that gives the
--- 30 FPS gap at this frame time: gap30 - 1.5 * dt, so ceil(...) * dt + dt lands within half a frame of it.
--- gap30 comes from the launcher's own delay (ceil(D * 30) / 30 + 1/30), so a gun with another delay keeps
--- its own 30 FPS rhythm. At 30 FPS or slower the original delay is put back.
+-- Agent 9's blaster waits its delay in whole frames and one more: set for the 30 FPS gap (docs/findings/char-agent9.md).
 
 local config = require("config")
 local engine = require("lib.engine")
@@ -50,8 +38,6 @@ local function restore()
     launcher = nil
 end
 
--- The pawn's gun launcher, or nil for a pawn without one (Spyro, Sheila ...). Only reflected properties are
--- read: Weapon (a ChildActorComponent), its ChildActor, the actor's ProjLauncher component.
 local function find(pawn)
     local ok, l = pcall(function()
         local w = pawn.Weapon
@@ -76,8 +62,7 @@ function fix.update(ctx)
     local current = launcher
     if current and not current.obj:IsValid() then current, launcher = nil, nil end
     if engine.frame >= nextLook then
-        -- every 60 frames: a new pawn or gun (a level load, another character) is a new launcher;
-        -- a pawn without one (Spyro) costs a property miss every 60 frames, not every frame
+        -- Not every frame: a pawn without a gun costs a property miss.
         nextLook = engine.frame + 60
         local l = find(ctx.pawn)
         if not l then

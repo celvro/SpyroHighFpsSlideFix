@@ -1,23 +1,8 @@
-# Game-test script (queue with -Level LS229): a travel made with a conversation up, and settle after it
-# (tools/quicksave.lua travel, lib/dialogue.lua, lib/cmd.lua settle, tools/dialoguediag.lua; 2026-12-14,
-# docs/restart-loop.md). The FPS ranking travelled from LS227 (Ripto's arena, where Zoe's pre-fight speech
-# comes up a few seconds after arrival) to LS229 with the speech still up. The load streamed the speaker out
-# and the HUD kept the box, drawn, with nobody to close it, so settle pressed Enter for 60 s and gave up. Now
-# the travel presses a conversation through before it loads, and settle fails at once on a box whose speaker
-# is gone.
-#   1. settle in -Target as the coordinator left it (fresh): must pass within -MaxSettle s;
-#   1b. with -Levels, the cutscene levels of cutscene_skip.ps1, so the intro skip is checked too (before the
-#      box is made);
-#   2. travel to -Box, wait there for its text box (-BoxWait s);
-#   3. travel back to -Target with the box up: the travel's lines, whether a box is still up on arrival, and
-#      settle. With -OrphanMustSettle the box must be gone and settle pass within -MaxSettle s. With -BareLoad
-#      the old way instead, a bare BP_LoadIntoLevel with nothing pressed: the box must be left behind and
-#      settle fail at once (within -OrphanFail s) naming it. One mode per run: once answered, LS227's speech
-#      does not come back on a second visit (2026-12-14).
-# A jump fails any step: settle never presses Space in play. Every step logs tools/dialoguediag.lua's dump of
-# the dialogue widgets ("dialoguediag" lines).
-#   .\tools\Request-GameTest.ps1 -Script tools\tests\game\settle_dialogue.ps1 -Level LS229
-#   ... -Arguments '-OrphanMustSettle','-Levels','LS204,LS202,LS213'    (or '-BareLoad')
+# Usage: -Level LS229. A travel made with a conversation up, and settle after it (docs/restart-loop.md).
+#   -OrphanMustSettle   the travel closes the box first and settle passes within -MaxSettle s
+#   -BareLoad           BP_LoadIntoLevel with nothing pressed: the box stays and settle fails at once (within -OrphanFail s)
+#   -Levels <list>      cutscene levels to check the intro skip on first
+# One mode per run: once answered, the speech does not come back. A jump fails any step.
 param([string] $Target = 'LS229', [string] $Box = 'LS227', [int] $BoxWait = 25, [int] $MaxSettle = 10,
       [int] $OrphanTimeout = 15, [int] $OrphanFail = 3, [switch] $OrphanMustSettle, [switch] $BareLoad,
       [string] $Levels = '')
@@ -53,7 +38,6 @@ function NewLines([int] $n0, [string] $pattern) {
     @($lines[$n0..($lines.Count - 1)]) | Where-Object { $_ -match $pattern } |
         ForEach-Object { $_ -replace '^\[[^\]]+\] \[Lua\] \[SpyroFpsProbe\] ', '' }
 }
-# Settle, timed, with the probe lines and jumps logged while it ran.
 function Settle([string] $level, [int] $timeout = 30) {
     $n0 = (Read-Log).Count
     $sw = [Diagnostics.Stopwatch]::StartNew()
@@ -65,7 +49,6 @@ function Settle([string] $level, [int] $timeout = 30) {
     NewLines $n0 'settle: |dialogue: |rise \d' | Select-Object -First 6
     $script:settled = @{ ok = $r.ok; sec = $sec; jumps = $jumps; text = $r.text }
 }
-# Travel, timed, with the travel and dialogue lines it logged.
 function Travel([string] $level) {
     $n0 = (Read-Log).Count
     $sw = [Diagnostics.Stopwatch]::StartNew()
@@ -100,7 +83,6 @@ $up = WaitBox
 "dump: $(Dump 'box')"
 
 if ($BareLoad) {
-    # The old travel: BP_LoadIntoLevel with nothing pressed first, which leaves the box behind with its speaker gone.
     "===== 3. back to $Target with the box up, a bare load (the old travel)"
     $n0 = (Read-Log).Count
     $sw = [Diagnostics.Stopwatch]::StartNew()

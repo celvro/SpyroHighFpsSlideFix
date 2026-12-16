@@ -1,13 +1,4 @@
--- The player controller, kept between frames.
---
--- UEHelpers.GetPlayerController() is FindAllOf("PlayerController"): a walk of the whole object array on
--- every call, 0.075 ms each in Zephyr (LS213, 2026-11-19). main.lua's sample and lib/resume.lua each asked
--- for it every frame, which was 0.15-0.25 ms of a 4 ms frame (docs/findings/frame-rate-ceiling.md). The fix
--- mod has kept its controller the same way since 2026-09 (its lib/engine.lua).
---
--- The one found is kept while IsValid() holds (a level load frees it; IsValid never dereferences a freed
--- object, see CLAUDE.md), and while there is none the search runs at most every RETRY seconds instead of
--- every frame. Callers get what UEHelpers returns: a controller, or an object whose IsValid() is false.
+-- The player controller kept between frames: UEHelpers.GetPlayerController() walks the whole object array.
 local UEHelpers = require("UEHelpers")
 
 local controller = {}
@@ -26,7 +17,6 @@ function controller.get()
     return cached
 end
 
--- Forget the cached one, so the next get() searches again (a caller that knows the old one is stale).
 function controller.forget()
     cached, nextSearch = nil, 0
 end

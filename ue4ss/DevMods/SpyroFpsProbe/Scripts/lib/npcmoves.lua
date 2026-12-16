@@ -1,35 +1,5 @@
--- Wanderers' moves, recorded with a take and fed back in its replays (tools/replay.lua, config
--- REPLAY_NPC_MOVES: the classes it covers, Zephyr's cowleks to start with).
---
--- Why: a wanderer's moves are random. Its Wander state (FalconEnemyStateComponent, State.MovementMode 10)
--- is native steering in FalconEnemyComponent: turn and straight phases of random length (WanderMinTurnTime,
--- WanderMaxStraightTime, ... in the exe), drawn from the engine's global rand() (the exe imports rand and
--- srand from the UCRT, one state per thread). Nothing about it is reflected: no seed, no chosen target, no
--- event a hook could catch, and Lua cannot call srand. So each run's cowleks walked elsewhere, even at
--- 30 FPS, and Spyro's flames and charges missed them (docs/probe.md).
---
--- What the AI hands the movement (measured 2026-12-13, tools/worldexp.lua): every frame it walks, a
--- requested move on the character's CMC, RequestedVelocity aimed far past one frame's reach (230, 1634
--- for a 55 units/s walk) with bHasRequestedVelocity set. Both still hold the request at the probe's
--- end-of-frame loop: the AI ticks after the CMC, and the CMC uses the request in the NEXT frame (on the
--- frame the flag went false, the cowlek still moved, then stood). So the probe's loop comes between the AI
--- and the movement that uses its choice. While a covered character is in a Wander state, its request is
--- overwritten here with what the recording's AI asked for at the same moment: request and flag. The CMC
--- then accelerates, walks, collides and rounds it exactly as the game does (the movement under test stays
--- the game's own); only the AI's random choice is the recording's. Every other state (a hit, a flee, a
--- launch) is left to the game, and a character whose replayed state differs from the recording's at that
--- moment is left alone too.
---
--- Files:
---   replay_<take>_npcmoves.csv   written while recording: "t,name,state,h,qx,qy,qz", one row per covered
---                                character per frame (t as in the take's other files; state = the current
---                                state component's name; h = bHasRequestedVelocity; q = RequestedVelocity)
---   older takes                  derived from replay_<take>_ref_actors.csv: the request of frame k is the
---                                velocity of frame k+1 (scaled past a frame's reach, the AI's way), "moving"
---                                when that frame walks (mode 1/2) under WALK_LIMIT; state unknown, so it is
---                                fed only while the replayed character is in a Wander state.
---
--- Log lines: "replay: npc moves: ..." (what was recorded or read, and at the end how many frames were fed).
+-- Records wanderers' random moves with a take and feeds them back: docs/findings/replay-world-state.md.
+-- The AI's request is used in the NEXT frame's movement, so the end-of-frame loop can overwrite it.
 local log = require("lib.log")
 local paths = require("lib.paths")
 
@@ -85,8 +55,6 @@ local function currentState(e)
     return cur, e.stateName, e.stateWander
 end
 
--- ------------------------------------------------------------------ recording
-
 function npcmoves.openRecord(path, classes)
     if not classes or #classes == 0 then return nil end
     local list = collect(classes)
@@ -116,7 +84,7 @@ local function sampleRecord(st, t)
     end
 end
 
--- A per-frame error turns the module off for the run (logged once) instead of breaking the replay.
+-- A per-frame error turns the module off for the run instead of breaking the replay.
 local function guarded(fn, what)
     return function(st, ...)
         if not st or st.failed then return end
@@ -132,8 +100,6 @@ npcmoves.sampleRecord = guarded(sampleRecord, "recording")
 function npcmoves.closeRecord(st)
     if st then st.file:close() end
 end
-
--- ------------------------------------------------------------------ reading
 
 local function readRecorded(path)
     local file = io.open(path, "r")
@@ -152,7 +118,7 @@ local function readRecorded(path)
     return data
 end
 
--- Older takes: requests derived from the recorded character trace.
+-- Takes without a npcmoves file: frame k's request is frame k+1's velocity.
 local function readDerived(path, classes)
     local file = io.open(path, "r")
     if not file then return nil end
@@ -199,8 +165,6 @@ function npcmoves.read(takeId, classes)
     return nil
 end
 
--- ------------------------------------------------------------------ replaying
-
 function npcmoves.openPlay(data, source, classes)
     if not data then return nil end
     local list = {}
@@ -215,8 +179,7 @@ function npcmoves.openPlay(data, source, classes)
     return { list = list, request = { X = 0, Y = 0, Z = 0 } }
 end
 
--- At the end of the replayed frame whose trace time is `t` (the probe's loop, after the AI, before the next
--- frame's movement): each covered character in a Wander state gets the request the recording had at t.
+-- Call at the end of the replayed frame whose trace time is `t`.
 local function feed(st, t, dt)
     local limit = t + dt * 0.5
     local q = st.request

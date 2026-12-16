@@ -1,14 +1,8 @@
 <#
-    Real key and mouse-button messages for tools/tests/game/char_byrd.lua (Spyro 3's sub-characters read the
-    native SP3_Char_* axis mappings from the keyboard, not the character input component's Blueprint events).
-    The probe's KeyPipe.ps1 does keys only; this adds the left and right mouse buttons. Started by the Lua with
-    io.popen(..., "w"); one command per line on stdin:
-
+    Real key and mouse-button messages for char_byrd.lua, which starts it with io.popen(..., "w"). One command per line:
         d <vk> / u <vk>      WM_KEYDOWN / WM_KEYUP (decimal virtual-key code)
         md L|R / mu L|R      WM_xBUTTONDOWN / WM_xBUTTONUP at the window's centre
-
-    -Exe is the game exe whose window gets them (each game copy has its own). <ready file> is written when the
-    window is found.
+    -Exe is the game exe whose window gets them; the -Ready file is written when the window is found.
 #>
 param([Parameter(Mandatory)] [string] $Exe, [Parameter(Mandatory)] [string] $Ready)
 $ErrorActionPreference = 'Stop'

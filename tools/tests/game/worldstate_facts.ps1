@@ -1,7 +1,5 @@
-# Fact-finding for the replay's world state (lib/replaystate.lua, lib/npcmoves.lua), Zephyr (LS213):
-# the spirit-particle count that lights the power-up gates, what a sublevel reload does to it and to the
-# gate, and how a cowlek's native wander requests its moves. Queue with:
-#   .\tools\Request-GameTest.ps1 -Script tools\tests\game\worldstate_facts.ps1 -Level LS213 -Timeout 900
+# Fact-finding for the replay's world state (lib/replaystate.lua, lib/npcmoves.lua), Zephyr: the spirit-particle count, what a reload
+# does to it and the gates, how a cowlek's wander requests its moves. Queue: -Level LS213 -Timeout 900
 $ErrorActionPreference = 'Continue'
 $probe = Join-Path $PSScriptRoot '..\..\Invoke-Probe.ps1'
 . (Join-Path $PSScriptRoot '..\..\Config.ps1')

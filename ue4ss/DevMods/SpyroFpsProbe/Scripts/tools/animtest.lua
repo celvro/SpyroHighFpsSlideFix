@@ -1,69 +1,24 @@
--- Montage sweep (I, or an animtest.txt trigger file): plays every animation of every kind of character
--- in the level, one montage at a time, at 30 FPS and then at 320, and records what each one did. The
--- point is the animations themselves, not the gameplay that would normally start them: a montage is
--- played straight through AnimInstance:Montage_Play, so a character's whole repertoire is covered in
--- seconds instead of being provoked one attack at a time.
---
--- Both framerates are measured in the same level visit, one after the other, so the same set of montages
--- is loaded for both and each level is travelled to once. A montage already measured at every cap in an
--- earlier level is skipped (the rhynocs share most of theirs), which is what keeps the run to hours
--- rather than days.
---
--- What a montage can do differently at 320 FPS: end at a different time (the anim update is per frame),
--- move the character a different distance if it has root motion (the same rounding as the walking bugs),
--- or fire its notifies a different number of times -- the charge dust and the Alpine Ridge druid were
--- both notify bugs (docs/findings/charge-dust.md, druid-energize.md). So each montage is measured for
--- its duration in game time, its root-motion displacement, and how many particle and audio components
--- its notifies spawned while it ran.
---
---   animtest_<stamp>.csv         one row per montage per framerate (see HEADER). "duration" is how long
---                                one pass through it took, "result" says whether it ended on its own
---                                (played), ran back to its start (looped) or never did either (stuck);
---                                "fx"/"audio" are the components its notifies made for that character,
---                                "fxWorld"/"audioWorld" everything the level made meanwhile, as the
---                                background rate to read them against
---   animtest_samples_<stamp>.csv one row every SAMPLE seconds of a montage: montage position and where
---                                the character has moved to (off with the "nosamples" option)
---   "animtest" lines             start/stop, each level and cap, each montage that did not simply play,
---                                and the run total
---   animtest_progress.txt        level index, cap index and montage index, rewritten after every montage
---   animtest_done.txt            "<cap> <montage path>" per measured montage, so a resumed run does not
---                                repeat what it already has (deleted by the "restart" option)
---
--- animtest.txt may hold options, one per line or space separated:
---   restart          start over: forget the progress and the measured montages
---   caps=30,320      framerate caps to measure, in order (0 is uncapped)
+-- Usage: montage sweep (I, or an animtest.txt trigger file): plays every montage of every kind of character in the level at each
+-- cap and records each: animtest_<stamp>.csv (HEADER), animtest_samples_<stamp>.csv, "animtest" log lines.
+-- animtest_progress.txt and animtest_done.txt ("<cap> <montage path>") resume a run; an empty animtest.stop stops one.
+-- animtest.txt options, one per line or space separated:
+--   restart          forget the progress and the measured montages
+--   caps=30,320      framerate caps, in order (0 is uncapped)
 --   level=LS102      only this level
 --   here             only the level Spyro is in now
 --   class=Rhynoc     only characters whose class name contains this
 --   montage=Attack   only montages whose name contains this
---   nosamples        summary rows only, no per-sample CSV
+--   nosamples        summary rows only
 --   all              every montage the skeleton can play, not just the ones from this character's folder
---   spawn=Cowlek     only this character, spawned on its own in the test room (tools/testroom.lua): a
---                    flat floor in the empty sky above the level, with Spyro put on it first. A class from
---                    tools/spawnlist.lua by name or by the one entry containing it, or a full class path
---                    (/CES1015_Ram/Blueprints/BP_CES1015_Ram.BP_CES1015_Ram_C). It runs in the level
---                    Spyro is in (or level=), measures every montage whatever animtest_done.txt says and
---                    leaves that file and the whole-game progress alone; when it ends the character and
---                    the floor are destroyed and Spyro is put back. Every montage loaded for its skeleton
---                    is played, so on a skeleton shared with characters of the level (the rhynocs) the
---                    "path" column is what says whose animation a row is.
---                    After the montages comes the free phase (tools/freetest.lua): the character is
---                    let loose and Spyro does something to it, at each cap, so the animations its
---                    movement picks are seen too. These options only apply with spawn=:
---   act=idle,flame   what Spyro does in the free phase, one trial each: idle, approach, flame, charge,
---                    superflame, supercharge, icebreath, superjump (default idle,approach,flame,charge)
---   power=superfly   a powerup given to Spyro before every act, as well as the act's own: superflame,
---                    supercharge, superfly, invincible, icebreath, superjump, iface:<IForceAbility
---                    function> or a gameplay effect class path
---   tries=3          trials per act per cap (default 1): gameplay varies from run to run
---   free=8           seconds per trial; free=0 skips the free phase
---   nomontages       skip the montage phase and go straight to the free phase
---   arena=level      use the level ground in front of Spyro instead of the sky floor: the navmesh is
---                    baked into the level, so a character that paths by it stands still on the floor
---
--- An empty animtest.stop file in the same folder stops a run that is already going (the trigger file is
--- only read between runs), the same as pressing I.
+--   spawn=Cowlek     only this character (a tools/spawnlist.lua name or a class path), spawned in the test room (tools/testroom.lua)
+-- With spawn=, the free phase (tools/freetest.lua) follows the montages:
+--   act=idle,flame   idle, approach, flame, charge, superflame, supercharge, icebreath, superjump
+--   power=superfly   powerups for every act: superflame, supercharge, superfly, invincible, icebreath, superjump,
+--                    iface:<IForceAbility function> or a gameplay effect class path
+--   tries=3          trials per act per cap (default 1)
+--   free=8           seconds per trial; 0 skips the free phase
+--   nomontages       only the free phase
+--   arena=level      the level's ground instead of the sky floor, for a character that paths by navmesh
 local anim = require("lib.anim")
 local invuln = require("lib.invuln")
 local levels = require("lib.levels")
@@ -80,7 +35,7 @@ local CAPS = { 30, 320 }
 local SAMPLE = 0.05       -- seconds of game time between sample rows
 local RESET = 0.2         -- seconds standing still before a montage starts
 local SETTLE = 2.0        -- seconds after arriving in a level before the characters are listed
-local TRAVEL_GRACE = 5    -- seconds after a travel arrives before anything is measured
+local TRAVEL_GRACE = 5 -- seconds after a travel arrives before the montages start
 local ROOM_SETTLE = 1.0   -- seconds for Spyro to land on the test room's floor before it is trusted
 local SPAWN_SETTLE = 1.5  -- seconds a spawned character is given to begin play before it is listed
 local TAIL = 0.25         -- seconds of sampling after the montage reports it has stopped
@@ -90,8 +45,7 @@ local UNKNOWN_TIMEOUT = 10 -- seconds for a montage whose SequenceLength couldn'
 local CUT_SHORT = 0.1      -- ending this far before the montage's length means something interrupted it
 local RANGE = 30000       -- characters further than this are in a neighbouring level (as tools/scan.lua)
 local MAX_PER_CLASS = 200 -- a sanity limit, so one shared skeleton cannot swallow a whole run
--- Flight levels and speedways: Spyro never walks there and a crash ends on a screen
--- that stops the run.
+-- Flight levels and speedways: Spyro never walks there, and a crash screen stops the run.
 local SKIP_LEVELS = { LS105 = true, LS111 = true, LS117 = true, LS123 = true, LS129 = true,
                       LS209 = true, LS220 = true, LS221 = true, LS228 = true,
                       LS307 = true, LS316 = true, LS325 = true, LS334 = true }
@@ -110,16 +64,12 @@ local requested = false
 local run = nil       -- { caps, capIndex, levels, levelIndex, jobs, jobIndex, phase, ... }
 local csv, samplesCsv = nil, nil
 local nextPoll = 0
--- Components created since the current montage started. A level makes particle components all the time
--- on its own (75 a second in Town Square), so the ones that belong to the character being measured are
--- counted apart: a component made for an actor has that actor as its outer, which is set by the time
--- NotifyOnNewObject sees it. The world total is kept too, as the background rate to judge it against.
+-- Components created since the montage started: the character's own (it is their outer), and everything the level made.
 local fxOwned, fxAll, audioOwned, audioAll = 0, 0, 0, 0
 local watching = nil -- address of the actor whose montage is playing
--- Reused, so holding a character still allocates nothing per frame.
 local ZERO = { X = 0, Y = 0, Z = 0 }
 local HOME = { X = 0, Y = 0, Z = 0 }
-local HIT = {} -- the teleport's SweepHitResult out-param: never read, but UE4SS fills it in (util.clearHit)
+local HIT = {} -- the teleport's SweepHitResult out-param, unread
 
 local function madeFor(object, address)
     if not address then return false end
@@ -127,8 +77,6 @@ local function madeFor(object, address)
     return ok and outer == address
 end
 
--- main.lua sends every new ParticleSystemComponent and AudioComponent here; counting is all that
--- happens, so it costs nothing while no run is going.
 function animtest.onNewFx(object)
     fxAll = fxAll + 1
     if watching and madeFor(object, watching) then fxOwned = fxOwned + 1 end
@@ -157,7 +105,6 @@ local function openSamples()
     return samplesCsv
 end
 
--- Montages already measured, as "<cap> <path>" keys, so a resumed run carries on instead of repeating.
 local function loadDone()
     local done = {}
     local file = io.open(DONE, "r")
@@ -178,8 +125,7 @@ local function markDone(key)
     file:close()
 end
 
--- Only the level is remembered: what is left to do at each cap comes from animtest_done.txt, so a
--- resumed run starts this level over and skips the montages it already has.
+-- Only the level: what is left at each cap comes from animtest_done.txt.
 local function writeProgress()
     if run.spawnPath then return end -- the whole-game sweep's place is not this run's to move
     local file = io.open(PROGRESS, "w")
@@ -226,7 +172,6 @@ local function levelList(pawn, options)
     if options.here or options.spawn then return current and { current } or {} end
     local names = quicksave.levelNames() or {}
     if #names == 0 then
-        -- The stream data table is only readable once a level is loaded; the fixed list is the same rows.
         names = levels.fixedNames()
         log("animtest: can't read the level table, using the fixed list")
     end
@@ -249,8 +194,7 @@ local function actorName(actor)
     return ok and name or "?"
 end
 
--- One character of each class in this level, plus the player: the characters whose montages this level
--- visit covers. Twenty of the same rhynoc all play the same animations.
+-- One character of each class in this level, plus the player.
 local function charactersHere(pawn, options)
     local here = pawn:K2_GetActorLocation()
     local found, order = {}, {}
@@ -259,16 +203,11 @@ local function charactersHere(pawn, options)
         if not class or found[class] then return end
         if options.class and not class:find(options.class, 1, true) then return end
         found[class] = actor
-        -- Where this character stands now is where every one of its montages starts, in both passes. A
-        -- montage with root motion leaves it somewhere else, and the next montage played from there can
-        -- run into a wall or a slope: Spyro's LoopEntrance covered 834 units from one spot and 427 from
-        -- another, which read as a framerate difference until every montage started from the same place.
         local loc, rot = actor:K2_GetActorLocation(), actor:K2_GetActorRotation()
         order[#order + 1] = { actor = actor, class = class,
                               home = { X = loc.X, Y = loc.Y, Z = loc.Z },
                               facing = { Pitch = 0, Yaw = rot.Yaw, Roll = 0 } }
     end
-    -- A test room run measures the one character it spawned, from the spot it was spawned on.
     if run and run.spawnPath then
         local actor = run.spawned
         if actor and actor:IsValid() then
@@ -289,9 +228,8 @@ local function charactersHere(pawn, options)
     return order
 end
 
--- Every montage to play in this level, as { actor, class, montage, name, path, length, rateScale }.
--- A montage is given to the character whose own folder it comes from; one that no character here claims
--- goes to the first character whose skeleton can play it, so nothing loaded is left out.
+-- { actor, class, montage, name, path, length, rateScale } per montage, given to the character whose folder it comes from,
+-- else to the first whose skeleton can play it.
 local function buildJobs(pawn, options)
     anim.forget()
     local characters = charactersHere(pawn, options)
@@ -314,7 +252,6 @@ local function buildJobs(pawn, options)
             end
         end
     end
-    -- A second pass for the montages nobody claimed by folder: the first compatible character plays them.
     if not options.all then
         for _, entry in ipairs(characters) do
             for _, montage in ipairs(anim.montagesFor(entry.actor)) do
@@ -337,17 +274,12 @@ local function buildJobs(pawn, options)
     return jobs, #characters
 end
 
--- Stops the character's AI and pins it where it stands, so what the montage does to it is the only thing
--- measured. The player is left ticking (his tick drives input and the camera); he is only stopped moving.
+-- The player keeps ticking (his tick drives input and the camera); he is only stopped.
 local function freeze(job, pawn)
     local actor = job.actor
     job.held = anim.hold(actor)
     if actor:GetAddress() ~= pawn:GetAddress() then
         pcall(function() actor:SetActorTickEnabled(false) end)
-        -- The actor's own tick is not what walks it: the Falcon state component and the AI controller
-        -- tick separately and keep asking it to move. A character walking when its montage starts would
-        -- otherwise carry that walk into the measurement, and one frame of it is eleven times further at
-        -- 30 FPS than at 320, which looks exactly like the bug being looked for.
         pcall(function() actor.FalconEnemy:SetComponentTickEnabled(false) end)
         pcall(function()
             local controller = actor.Controller
@@ -376,7 +308,6 @@ local function thaw(job, pawn)
     end
 end
 
--- Everything a montage is measured for, so a row is written even when it never started.
 local function newMeasure()
     return { duration = 0, frames = 0, maxPos = 0, prevPos = 0, rootFrames = 0, moveDist = 0, moveZ = 0,
              drift = 0, rootSeen = false, fx = 0, fxWorld = 0, audio = 0, audioWorld = 0, startState = "", endState = "",
@@ -384,8 +315,7 @@ local function newMeasure()
              nextSample = 0, timeout = 0, ended = nil, tail = 0 }
 end
 
--- A montage that was never tried (its character walked off, or has no anim instance here) is not marked
--- done: the next level that holds the same character measures it instead.
+-- Not marked done: the next level with the same character measures it.
 local UNTRIED = { ["actor gone"] = true, ["no anim instance"] = true }
 
 local function finishMontage(pawn, result)
@@ -413,7 +343,6 @@ local function finishMontage(pawn, result)
     writeProgress()
 end
 
--- Plays the montage in run.job, which the caller has picked.
 local function startMontage(pawn)
     local job = run.job
     run.measure = newMeasure()
@@ -422,8 +351,6 @@ local function startMontage(pawn)
         return
     end
     freeze(job, pawn)
-    -- Back to the spot and facing it had when the level's montages were listed, so the same montage
-    -- starts from the same place in both passes whatever the montages before it did to the character.
     if job.home then
         pcall(function() job.actor:K2_TeleportTo(job.home, job.facing) end)
     end
@@ -461,17 +388,9 @@ local function sampleMontage(job, m, s, loc, speed)
         loc.X - m.x0, loc.Y - m.y0, loc.Z - m.z0, speed))
 end
 
--- The character's own AI keeps walking it about while the montage plays (its state component and its
--- movement tick on with the actor's tick off: the chickens wandered 80 units through their Squawk), and
--- that walk would be read as the animation's own displacement. So the only frames that count towards the
--- displacement are the ones where the montage's root motion is driving it; on every other frame the
--- character is put back where the last such frame left it. `drift` is how far it had to be pulled back,
--- which says how hard its AI was pulling.
+-- Until the montage's root motion drives the character he is put back each frame; `drift` is how far his AI pulled him.
 local function holdStill(actor, m, loc, rootMotion)
     if rootMotion then m.rootSeen = true end
-    -- Once the montage's root motion has taken over, every frame counts: the frame it starts on is a
-    -- whole 33 ms of movement at 30 FPS against 3 ms at 320, so leaving those out biases the comparison
-    -- by a frame's worth. Before that, the character is pinned.
     if m.rootSeen then
         m.moveDist = m.moveDist + math.sqrt((loc.X - m.lastX) ^ 2 + (loc.Y - m.lastY) ^ 2)
         m.moveZ = m.moveZ + (loc.Z - m.lastZ)
@@ -506,12 +425,11 @@ local function updatePlay(pawn, r)
         local v = job.actor.CharacterMovement.Velocity
         speed = math.sqrt(v.X * v.X + v.Y * v.Y + v.Z * v.Z)
     end)
-    -- The notify counts carry on through the tail, so an effect spawned on the last frame is counted.
+    -- The counts go on through the tail, for an effect spawned on the last frame.
     m.fx, m.fxWorld, m.audio, m.audioWorld = fxOwned, fxAll, audioOwned, audioAll
     if not m.ended then
         local playing = s.playing and s.montage == job.name
-        -- A montage that loops (its last section runs back into itself) never stops on its own: the
-        -- position going backwards is the end of one pass through it, which is what is measured.
+        -- A looping montage never stops: its position going backwards is the end of one pass.
         local wrapped = playing and s.position + 1e-4 < m.prevPos
         m.duration = m.duration + r.dt
         m.frames = m.frames + 1
@@ -525,17 +443,12 @@ local function updatePlay(pawn, r)
             m.nextSample = m.nextSample + SAMPLE
         end
         if not playing then
-            -- It stopped before it got anywhere: the character's own state machine played something else
-            -- over it. That is not a measurement of this animation, so it is called what it is.
             local reached = job.length - (job.blendOut or 0) - CUT_SHORT
             m.ended = (job.length > 0 and m.maxPos < reached) and "cut short" or "played"
         elseif wrapped then
             m.ended = "looped"
         elseif m.duration >= m.timeout then
-            -- A montage whose loop is shorter than a frame comes back to the same position every time it
-            -- is read, so it never looks like it wrapped: at 30 FPS the chicken's 0.03 s death loop reads
-            -- 0.000 for ever, while at 320 the same loop is caught wrapping. That is the sampling, not
-            -- the game, so it is named for what it is and tools/Compare-Animtest.ps1 does not time it.
+            -- A loop shorter than a frame reads the same position for ever.
             local avgDt = m.duration / math.max(m.frames, 1)
             local subFrame = m.maxPos <= avgDt
             if not subFrame then
@@ -550,8 +463,6 @@ local function updatePlay(pawn, r)
     if m.tail >= TAIL then finishMontage(pawn, m.ended) end
 end
 
--- Ends the run, however it ended: the character being measured gets its AI back, and a test room run
--- destroys what it spawned and puts Spyro back where he was.
 local function endRun(pawn)
     if not run then return end
     thaw(run.job, pawn)
@@ -590,8 +501,6 @@ local function nextLevel(pawn, setFpsCap)
     writeProgress()
 end
 
--- The jobs still to do at this cap: montages measured at this cap in an earlier level are dropped here,
--- which is what stops the shared rhynoc animations being replayed in every level.
 local function jobsLeft()
     local cap, left = run.caps[run.capIndex], {}
     for _, job in ipairs(run.jobs) do
@@ -613,8 +522,6 @@ local function update(pawn, pc, r, setFpsCap)
     if os.clock() >= nextPoll then
         nextPoll = os.clock() + 1
         if run and run.levels then
-            -- The trigger file is only read between runs, so a run going for hours is stopped with its
-            -- own file (as tools/spawntest.lua does), no game window needed.
             local stop = io.open(STOP, "r")
             if stop then
                 stop:close()

@@ -1,12 +1,4 @@
--- The blocking hits of every enemy's own moves, from one hook.
---
--- BP_Base_Enemy binds a single function to its CapsuleComponent's OnComponentHit, so every enemy that
--- derives from it reports its hits through that one function. Trackers subscribe by class name and are
--- handed the hits of their own actors, which keeps one RegisterHook for the function however many
--- trackers want hits (registering the same Blueprint function twice is not worth finding out about).
---
--- The engine calls it for the step-up and slide sweeps too, which is what tells a blocked climb or a
--- bounce from an actor that never tried to move.
+-- Every enemy's blocking hits through the one function BP_Base_Enemy binds; step-up and slide sweeps report here too.
 local log = require("lib.log")
 
 local HIT_FUNCTION = "/CharacterCommon/BaseClasses/BP_Base_Enemy.BP_Base_Enemy_C:"
@@ -54,9 +46,7 @@ local function onHit(context, hitComp, otherActor, otherComp, normalImpulse, hit
     })
 end
 
--- A Blueprint hook here fires the pre callback only, but it is registered as both (CLAUDE.md), so each
--- tracker drops a repeat of the hit it just stored. Same test for all of them, so the hits of two
--- trackers can be compared.
+-- The hook is registered as pre and post, so each tracker drops a repeat of the hit it just stored.
 function enemyhits.sameHit(a, b)
     return a ~= nil and b ~= nil and a.time == b.time
         and a.impactPoint[1] == b.impactPoint[1] and a.impactPoint[2] == b.impactPoint[2]
@@ -67,8 +57,7 @@ function enemyhits.subscribe(class, handler)
     handlers[class] = handler
 end
 
--- Called by a subscriber once one of its actors exists, so the function name is never looked up while it
--- cannot be there (a StaticFindObject miss scans the whole object array, ~10 ms).
+-- Call once one of the subscriber's actors exists: a lookup miss walks the object array.
 function enemyhits.register()
     if registered or hookFailed then return end
     if retryIn > 0 then

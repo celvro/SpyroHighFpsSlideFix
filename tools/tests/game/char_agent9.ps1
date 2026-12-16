@@ -1,22 +1,8 @@
-# Game-test script (queue: tools\Request-GameTest.ps1 -Script tools\tests\game\char_agent9.ps1 -Level LS333 -Exclusive):
-# Agent 9's basic moves in his own level (Agent 9's Lab, LS333, third person) at each cap, with identical inputs.
-#
-# Agent 9 reads his controls natively (SP3_Char_* input axes, DefaultInput.ini), so lib/input.lua cannot press
-# them (docs/probe.md, "The probe cannot press the other characters' buttons"). This script posts real
-# WM_KEYDOWN/UP and WM_LBUTTONDOWN/UP messages to the game window instead, from the host, on a fixed schedule;
-# the probe records every frame through tools\tests\game\char_agent9.lua (A9.start/stop) into a9_<label>.csv,
-# and the CSVs are copied to build\char_agent9\<stamp>\ for tools\tests\game\char_agent9_compare.ps1.
-#
-# Sequence per cap (each phase followed by a pause; phase start times go to phases.csv):
-#   walk W 2.5 s (walk off, top speed, stop) / back S 2.5 s / strafe D 1.5 s / A 1.5 s / W 1.2 s then W+D 1.5 s (turn
-#   while running) / jump tap / jump held 0.8 s / running jump / fire tap x3 / fire held 3 s / fire while walking /
-#   Q, E, 2, X held 1 s each (shoulders and triggers) / F held 3 s with D inside it (first-person look) and a shot.
-# Between caps Agent 9 is put back on his start spot and heading.
-# -Video is -Clip under the name the coordinator looks for (Test-NeedsOnlyGame matches "video" in the arguments and
-# closes the copies' games first: OBS cannot tell their windows apart, and in frozen batch mode they stay open).
+# Game-test script: Agent 9's basic moves at each cap with identical real keys, recorded by char_agent9.lua into
+# build\char_agent9\<stamp>\ for char_agent9_compare.ps1. Queue: -Level LS333 -Exclusive. docs/findings/char-agent9.md
 param([string] $Caps = '30,320', [string] $Level = 'LS333', [switch] $Map, [string] $Only = '', [switch] $Regression, [Alias('Video')] [switch] $Clip, [string] $ClipLabel = '')
-# -Clip: an OBS clip of each cap's schedule (tools\Record-Clip.ps1 -Start/-Stop; queue -Exclusive -Main: OBS cannot tell copies apart).
-# -Only firehold,jumphold: just those phases (the regression suite runs -Only firehold -Regression).
+# -Clip (or -Video): an OBS clip per cap; queue -Exclusive -Main. The coordinator looks for "video" in the arguments.
+# -Only firehold,jumphold: just those phases.
 $onlyList = @($Only -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path
@@ -105,7 +91,6 @@ $outDir = Join-Path $repo "build\char_agent9\$stamp"
 New-Item -ItemType Directory -Force $outDir | Out-Null
 $phaseList | Export-Csv -NoTypeInformation (Join-Path $outDir 'phases.csv')
 
-# Into the level: settle presses through the entry conversation (real Space/Enter); Agent 9 takes over after it.
 Write-Host (& $probe "settle level=$Level quiet=2 timeout=120" -Timeout 150 2>&1 | Out-String).Trim()
 Write-Host (Invoke-Eval "return dofile([[$luaFile]])")
 $deadline = (Get-Date).AddSeconds(60)
@@ -120,10 +105,8 @@ while ($true) {
 }
 Write-Host "start: $info"
 Write-Host (Invoke-Eval 'return A9.hook()')
-# The ground at his start is a narrow walkway over water (a walk forward off it ended the level, 2026-12-13;
-# -Map prints it), so the moves are measured on the probe's test room instead: an 8000 x 8000 floor in clear
-# sky above the level (tools/testroom.lua), over the same X/Y so the float32 position grid is the level's.
-# He goes to its middle, leaving ~4000 units each way for the whole sequence.
+# The ground at his start is a narrow walkway over water, so the moves run on the probe's test room floor, over the same
+# X/Y so the float32 position grid is the level's.
 if (-not $Map) {
     Write-Host (Invoke-Eval ('local tr = require("tools.testroom"); A9.room = tr.build(pawn, pc); local c = A9.room.centre; ' +
         'pawn:K2_SetActorLocation({X=c.X, Y=c.Y, Z=A9.room.spyro.Z}, false, {}, true); pawn.CharacterMovement.Velocity = {X=0, Y=0, Z=0}; ' +
@@ -133,11 +116,9 @@ if (-not $Map) {
     Write-Host "on the floor? $on"
     if ($on -notmatch 'mode 1') { Write-Host 'Agent 9 is not walking on the test room floor; stopping'; exit 1 }
 }
-# Remember the start spot (position, heading, control rotation) to come back to for every cap.
 Write-Host (Invoke-Eval ('local l = pawn:K2_GetActorLocation(); local r = pawn:K2_GetActorRotation(); local c = pc:GetControlRotation(); ' +
     'A9.home = { x = l.X, y = l.Y, z = l.Z, yaw = r.Yaw, cyaw = c.Yaw, cpitch = c.Pitch }; return string.format("home %.1f %.1f %.1f yaw %.1f ctrl %.1f/%.1f", l.X, l.Y, l.Z, r.Yaw, c.Yaw, c.Pitch)'))
 if ($Map) {
-    # Where to test: the ground around the start, near (31 x 31 at 100 units) and wide (31 x 31 at 250).
     foreach ($spec in @(@(1500, 100), @(3750, 250))) {
         $res = Invoke-Eval ("local h = A9.home; return A9.groundMap(h.x, h.y, h.z, $($spec[0]), $($spec[1]))") -Timeout 60
         Write-Host "== ground map radius $($spec[0]) step $($spec[1]) (row 1 = +Y, columns +X to the right; @ = Agent 9)"
@@ -164,8 +145,6 @@ foreach ($cap in ($Caps -split ',')) {
     Start-Sleep -Seconds 2
     Write-Host (Invoke-Eval $goHome) # again: the camera settles behind him after the first
     Start-Sleep -Seconds 1.5
-    # Probe cut down for every run (CLAUDE.md on main, 142d2d1: mode full costs ~40-60 FPS at a high cap);
-    # the A9 recorder is its own loop and does not depend on the mode.
     Write-Host (& $probe "mode replay actors=off" -Timeout 20 2>&1 | Out-String).Trim()
     $label = "run${run}_cap$cap"
     # OBS first: starting it takes seconds, and the phase windows count from the recorder's start
@@ -189,7 +168,7 @@ foreach ($cap in ($Caps -split ',')) {
     if (Test-Path -LiteralPath $csv) { Copy-Item -LiteralPath $csv (Join-Path $outDir "a9_$label.csv") } else { Write-Host "missing $csv"; $exit = 1 }
     Write-Host (Invoke-Eval 'return A9.info()')
 }
-# The spot's own ceiling (CLAUDE.md: a cap-320 run below 320 says why): 3 s uncapped, standing, same probe mode.
+# The spot's own ceiling: 3 s uncapped, standing, same probe mode.
 if (-not $exit -and @($Caps -split ',' | Where-Object { [int]$_ -gt 60 }).Count) {
     & $probe 'cap 0' -Timeout 20 | Out-Null
     & $probe 'mode replay actors=off' -Timeout 20 | Out-Null

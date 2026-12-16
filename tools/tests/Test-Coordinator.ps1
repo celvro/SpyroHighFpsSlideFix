@@ -1,14 +1,9 @@
 <#
 .SYNOPSIS
-    Offline test of the game test coordinator's loop (tools\Coordinate-GameTests.ps1 -DryRun): slots in
-    parallel, exclusive requests (frozen batch mode: loading ahead, frozen, one let go at a time, stopping), old checkouts, results, timeouts, vsync per request and the player's settings guard, and Assert-GameFree per game folder.
-
-.DESCRIPTION
-    Never touches the game: the coordinator runs with -DryRun, a queue in a temp SPYRO_GAMETEST_DIR and two
-    made-up copies ("a", "b") under a temp copies root. Each queued script records when it ran and what its
-    environment said, sleeps, and exits with a given code. Exit code 0 when every check passes.
-
-        powershell -File tools\tests\Test-Coordinator.ps1
+    Offline test of the game test coordinator's loop (tools\Coordinate-GameTests.ps1 -DryRun), with a queue and two
+    made-up copies in a temp folder. Exit code 0 when every check passes. -Keep leaves the temp folder.
+.EXAMPLE
+    powershell -File tools\tests\Test-Coordinator.ps1
 #>
 param([switch] $Keep)
 $ErrorActionPreference = 'Stop'
@@ -23,7 +18,6 @@ function Check([bool] $ok, [string] $what) {
     if ($ok) { Write-Host "  ok   $what" } else { Write-Host "  FAIL $what"; $failures.Add($what) }
 }
 
-# The test script every request runs: records start/end and the environment the coordinator gave it.
 $script = Join-Path $tmp 'job.ps1'
 @'
 param([string] $Name, [int] $Sleep, [int] $Code, [string] $LogDir, [string] $Touch, [switch] $Clip)
@@ -41,7 +35,7 @@ exit $Code
 $n = 0
 function Add-Request([string] $name, [int] $sleep, [int] $code, [switch] $exclusive, [string] $checkout = $repo, [int] $timeout = 60, [switch] $highCap, [string] $vsync, [string] $touch, [switch] $main, [int] $priority = -1, [int] $ageMinutes = -1, [switch] $clip) {
     $script:n++
-    # -ageMinutes: a real-style id (queue time first) that many minutes old, so the request ages; plain ids don't.
+    # -ageMinutes: a real-style id (queue time first) that many minutes old, so the request ages.
     $id = if ($ageMinutes -ge 0) { '{0:yyyyMMdd_HHmmss}_{1:D3}_{2}' -f (Get-Date).AddMinutes(-$ageMinutes), $script:n, $name } else { '{0:D3}_{1}' -f $script:n, $name }
     [ordered]@{ id = $id; worker = $name; checkout = $checkout; script = $script
         arguments = @('-Name', $name, '-Sleep', "$sleep", '-Code', "$code", '-LogDir', $log) + @(if ($touch) { '-Touch', $touch }) + @(if ($clip) { '-Clip' })
@@ -102,9 +96,7 @@ Check (-not ($others + $runs.ex4 | Where-Object { $_.Name -ne 'old6' -and (Test-
 Check (-not (Test-Path "$gt\coordinator.json")) 'the heartbeat is gone after exit'
 Check (@(Get-ChildItem "$gt\running" -Filter *.json).Count -eq 0 -and @(Get-ChildItem "$gt\queue" -Filter *.json).Count -eq 0) 'queue and running are empty'
 
-# High-cap requests (second run, same queue): o1 takes a copy (ordinary requests leave main for high-cap ones),
-# hc2 takes main next to it, hc3 waits for main (one high-cap test at a time) while o4 and o5 behind it start in
-# copies, never in main.
+# High-cap requests: ordinary ones leave main to them, and one runs at a time.
 Add-Request 'o1' 6 0
 Add-Request 'hc2' 8 0 -highCap
 Add-Request 'hc3' 3 0 -highCap
@@ -125,8 +117,7 @@ Check (-not (Test-Overlap $h.hc2 $h.hc3)) 'high cap: one high-cap request at a t
 Check ($h.o4.Start -lt $h.hc3.Start -and $h.o5.Start -lt $h.hc3.Start) 'high cap: requests behind a waiting high-cap one start in free copies'
 Check ($h.o4.Slot -ne 'main' -and $h.o5.Slot -ne 'main') 'high cap: no ordinary request takes main from a waiting high-cap one'
 
-# Frozen batch mode (third run): o1 runs in a copy; exA and exB, both exclusive, load ahead in the free slots at
-# once and wait frozen; exA is let go when o1 ends, alone, then exB; p behind them waits for both.
+# Frozen batch mode: exA and exB load ahead and wait frozen, then run one at a time; p waits for both.
 function Invoke-Coordinator([string[]] $extra) {
     $env:SPYRO_GAMETEST_DIR = $gt
     try {
@@ -175,9 +166,7 @@ Check (([regex]::Matches($sl, 'froze the game in slot')).Count -eq ([regex]::Mat
 Check (-not (Test-Path "$gt\coordinator.json") -and @(Get-ChildItem "$gt\running" -ErrorAction SilentlyContinue).Count -eq 0) 'stop: heartbeat gone, running\ empty'
 Remove-Item "$gt\queue\*_exD.json", "$gt\stop" -ErrorAction SilentlyContinue
 
-# Head-of-line blocking (2026-12-13): mA and mB must run in main (-Main, priority 300); cX and cY, exclusive at
-# priority 0, may use any slot; oZ is ordinary. While mA holds main, mB waits for it without stopping the scan,
-# so cX and cY load in the copies (never main, which mB needs); mB is still let go before them, and oZ waits for all.
+# Head-of-line blocking: mA and mB must run in main; cX and cY load in copies meanwhile; mB still goes first; oZ waits for all.
 Add-Request 'mA' 5 0 -exclusive -main -priority 300
 Add-Request 'mB' 2 0 -exclusive -main -priority 300
 Add-Request 'cX' 2 0 -exclusive
@@ -194,9 +183,7 @@ $ex = @($m.mA, $m.mB, $m.cX, $m.cY, $m.oZ)
 Check (-not ($ex | Where-Object { $x = $_; $ex | Where-Object { $_ -ne $x -and (Test-Overlap $_ $x) } })) 'head-of-line: no two scripts overlap'
 Check ($m.oZ.Start -ge (@($m.mA, $m.mB, $m.cX, $m.cY | ForEach-Object End | Sort-Object -Descending)[0])) 'head-of-line: the ordinary request waits for them all'
 
-# Priority over a loaded test (2026-12-13): pB (ordinary, 6 s) runs in a copy and eL (exclusive, priority 0) loads
-# ahead and waits for it; oH (ordinary, priority 300) queued while eL waits starts at once in a free copy instead
-# of waiting behind eL, and eL waits for it too. oL (ordinary, priority 0) queued then still waits for eL.
+# Priority over a loaded test: oH (300) starts in a free copy although eL waits loaded; oL (0) waits for eL.
 Add-Request 'pB' 6 0
 Add-Request 'eL' 1 0 -exclusive
 $env:SPYRO_GAMETEST_DIR = $gt
@@ -216,7 +203,7 @@ Check ($p.oH.Start -lt $p.eL.Start -and $p.oH.Slot -ne $pr.eL.slot) 'priority: a
 Check (-not (Test-Overlap $p.eL $p.oH) -and -not (Test-Overlap $p.eL $p.pB)) 'priority: the exclusive one still runs alone'
 Check ($p.oL.Start -ge $p.eL.End) 'priority: an ordinary request of its priority still waits for it'
 
-# Aging (2026-12-14): a waiting request gains 5 a minute up to 300 (Get-AgedPriority, GameTest.ps1).
+# Aging: a waiting request gains priority up to 300 (Get-AgedPriority).
 $saved = $env:SPYRO_GAMETEST_DIR; $env:SPYRO_GAMETEST_DIR = $gt
 try { . (Join-Path $repo 'tools\Config.ps1'); . (Join-Path $repo 'tools\GameTest.ps1') } finally { $env:SPYRO_GAMETEST_DIR = $saved }
 $t0 = Get-Date '2026-12-14T00:00:00'
@@ -226,8 +213,7 @@ Check ((Get-AgedPriority 250 '20261213_234000_x' $t0) -eq 300) 'aging: it stops 
 Check ((Get-AgedPriority 310 '20261213_220000_x' $t0) -eq 310) 'aging: a priority above the cap is unchanged'
 Check ((Get-AgedPriority 0 '007_plain' $t0) -eq 0) 'aging: an id without a queue time does not age'
 Check ((Get-AgedPriority 0 '20261214_001000_x' $t0) -eq 0) 'aging: a queue time in the future adds nothing'
-# One slot, so the queue order is the run order: hi (310, new) first, then old (0, queued 90 min ago: aged to 300
-# and older than new300), then new300 (300, new), then mid (0, 20 min: 100).
+# One slot, so the queue order is the run order: agHi, agOld (aged to 300), agNew300, agMid.
 Add-Request 'agMid' 1 0 -ageMinutes 20
 Add-Request 'agNew300' 1 0 -ageMinutes 0 -priority 300
 Add-Request 'agOld' 1 0 -ageMinutes 90
@@ -242,9 +228,7 @@ Check (@($ag | Where-Object { $_ }).Count -eq 4) 'aging: every request ran'
 $order = @($ag | Where-Object { $_ } | Sort-Object Start | ForEach-Object Name) -join ','
 Check ($order -eq 'agHi,agOld,agNew300,agMid') "aging: an old priority-0 request goes before a fresh 300 but after a 310 (order: $order)"
 
-# Video (2026-12-14): a test that records a clip needs the only game window (OBS can't tell the copies' apart), so
-# it waits for every slot, the copies' games are closed, and it runs alone in main. vidV is queued between two
-# exclusive requests; vxA loads in a copy first (main is wanted by vidV), vxB must not load until vidV is done.
+# Video: the test waits for every slot, the copies' games are closed, and it runs alone in main.
 Add-Request 'vxA' 4 0 -exclusive
 Add-Request 'videoV' 2 0 -exclusive
 Add-Request 'vxB' 2 0 -exclusive
@@ -263,8 +247,7 @@ $startAt = [array]::FindIndex([string[]]$vout, [Predicate[string]]{ param($l) $l
 Check ($closeAt -ge 0 -and $startAt -gt $closeAt) "video: the copies' games are closed before it starts (close line $closeAt, start line $startAt)"
 Check ($v.vxB.Start -ge $v.videoV.End) 'video: the exclusive request behind it waits for it'
 
-# A script's own -Clip switch (char_byrd_jump.ps1 -Clip, 2026-12-14) records video too: an ordinary request with it
-# runs alone in main like a video_clip.ps1 one. Its name avoids 'video', so only the switch can match.
+# A script's own -Clip switch counts as video. The names avoid "video", so only the switch can match.
 Add-Request 'kipA' 2 0 -clip
 Add-Request 'koB' 2 0
 Add-Request 'koC' 2 0
@@ -277,11 +260,7 @@ $k = @{}; foreach ($kn in 'kipA', 'koB', 'koC') { $k[$kn] = Get-Run $kn }
 Check ((Get-Result 'kipA').slot -eq 'main') "clip switch: a -Clip request runs in main (slot: $((Get-Result 'kipA').slot))"
 Check (-not ($k.Keys | Where-Object { $_ -ne 'kipA' -and $k[$_] } | Where-Object { Test-Overlap $k[$_] $k.kipA })) 'clip switch: nothing runs beside it'
 
-# Vsync, shadows and the player's settings (fifth run): a request without a vsync field (an older checkout's) and one
-# asking for 'off' get vsync off, one asking for 'on' gets it on, all recorded; every one gets shadows off; a test
-# that writes the settings file fails and the file is put back.
-# Each slot has its own settings file ({slot} in SPYRO_GAMETEST_USERSETTINGS), as each game does. wr4 writes main's,
-# run exclusive in main on its own (-PreloadMax 0).
+# Vsync, shadows and the player's settings. Each slot has its own settings file ({slot}); wr4 writes main's.
 $iniText = "[/Script/Engine.GameUserSettings]`r`nbUseVSync=True`r`nFrameRateLimit=320.000000`r`n"
 foreach ($s in 'main', 'a', 'b') { [IO.File]::WriteAllText((Join-Path $tmp "GameUserSettings_$s.ini"), $iniText) }
 Add-Request 'vs1' 1 0
@@ -300,8 +279,7 @@ $v.wr4 = Get-Result 'wr4'
 Check ($v.wr4.slot -eq 'main' -and $v.wr4.status -eq 'failed' -and $v.wr4.note -match 'GameUserSettings' -and "$($v.wr4.settingsChanged)" -match 'bUseVSync: True -> False') 'settings: a test that writes GameUserSettings.ini fails, the change is named'
 Check ([IO.File]::ReadAllText((Join-Path $tmp 'GameUserSettings_main.ini')) -eq $iniText) 'settings: the file is put back'
 
-# CPU placement beside a high-cap test (sixth run): while hp2 runs in main, main gets the highcap placement and the
-# copies the copy one; before and after, every slot is on the default. P / E must resolve on this CPU.
+# CPU placement beside a high-cap test.
 Add-Request 'po1' 7 0
 Add-Request 'hp2' 4 0 -highCap
 $placeLog = @(Invoke-Coordinator @('-Once', '-CopyAffinity', 'E', '-CopyPriority', 'BelowNormal', '-HighCapAffinity', 'P'))
@@ -315,7 +293,7 @@ Check (-not ($placeLog | Where-Object { $_ -match 'placement failed|Bad affinity
 Check ($pl.hp2.arguments -contains '-Sleep' -and $pl.hp2.PSObject.Properties['level']) 'result.json carries the request''s arguments and level'
 Check ((@($pl.hp2.coordinatorSlots) -join ',') -eq 'main,a,b') "result.json names the coordinator's slots ($(@($pl.hp2.coordinatorSlots) -join ','))"
 
-# Assert-GameFree per game folder, against a heartbeat naming this very process (so it counts as alive).
+# Assert-GameFree per game folder; the heartbeat names this process, so it counts as alive.
 $hbScript = Join-Path $tmp 'assert.ps1'
 @"
 `$ErrorActionPreference = 'Stop'

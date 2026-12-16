@@ -1,15 +1,5 @@
--- Checks fixes/walking.lua's FIX_BRAKING_30FPS against a stand-in for the engine: a stop from full walk
--- speed at a high framerate must cover what it does at 30 FPS (docs/findings/braking.md).
---
--- The engine stand-in is lib/movement.lua's CalcVelocity/ApplyVelocityBraking mirror (the measured
--- traces match it exactly: Sheila 10.28 at 30 FPS, 16.47 at 320; Spyro 8.94 and 14.28). Each frame it
--- works out the velocity from what the fix left in cmc.Velocity, moves, and, far from the origin, rounds
--- the new position to float32 and sets Velocity to the rounded displacement / dt, as PhysWalking does.
--- Then the real walking.lua runs on that frame.
---
---   lua tools\tests\braking30_test.lua
---
--- Exits non-zero on a failure.
+-- fixes/walking.lua's FIX_BRAKING_30FPS: a stop covers the 30 FPS distance (docs/findings/braking.md).
+-- The engine stand-in is lib/movement.lua's braking mirror plus PhysWalking's float32 position rounding far from the origin.
 local here = debug.getinfo(1, "S").source:match("^@(.*)[/\\]tools[/\\]tests[/\\]") or "."
 package.path = here .. "\\ue4ss\\Mods\\HighFpsSlidingAndJumpFix\\Scripts\\?.lua;" .. package.path
 
@@ -28,8 +18,7 @@ local function check(ok, text)
     if not ok then failures = failures + 1 end
 end
 
--- One stop: accelerate along +X for `hold` seconds at `fps`, release, run until standing still.
--- Returns the braking distance (last frame at top speed to standstill).
+-- One stop from a run of `hold` seconds. Returns the distance from the last frame at top speed to standstill.
 local function stop(fps, params, fixOn, origin)
     package.loaded["fixes.walking"] = nil
     config.FIX_BRAKING_30FPS = fixOn
@@ -85,8 +74,7 @@ for _, c in ipairs(cases) do
         for _, fps in ipairs({ 31, 32, 33, 34, 60, 144, 240, 320, 500 }) do
             local off = stop(fps, c, false, origin)
             local on = stop(fps, c, true, origin)
-            -- From 60 FPS within 0.3 units; 31-34 FPS frames are too coarse for that, and only have to come out nearer 30 FPS
-            -- than the engine alone (or within 0.3 already).
+            -- 31-34 FPS frames are too coarse for 0.3 units: there it only has to come out nearer 30 FPS than the engine alone.
             local close = math.abs(on - ref) <= 0.3 or (fps < 60 and math.abs(on - ref) <= math.abs(off - ref))
             check(close, string.format("%s %s, %d FPS: %.2f with the fix (30 FPS %.2f, without %.2f)",
                 c.name, where, fps, on, ref, off))

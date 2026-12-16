@@ -75,8 +75,8 @@ tools\Compare-ReplayActors.ps1 -Take <id> -Class <text>          # one run in de
 tools\Compare-ReplayActors.ps1 -Take <id> -Class <text> -Reference <file> -Run <file>   # a given pair
 ```
 The reference is **the recording itself**: a take records every character too
-(`replay_<id>_ref_actors.csv`), so the table shows what each one did while the user played. (Takes from
-before 2026-11-19 have none; the newest 30 FPS run stands in.) `-All` prints t90 per class and per
+(`replay_<id>_ref_actors.csv`), so the table shows what each one did while the user played. (For a
+take without that file the newest 30 FPS run stands in.) `-All` prints t90 per class and per
 character for the recording and every run of the take, with when each character first parted from the
 recording by 5 units. A 30 FPS run that parts from the recording early means that character does not
 repeat (random AI, or it reacted to something the replay did differently): judge it only on its t90s.
@@ -99,7 +99,7 @@ repeat (random AI, or it reacted to something the replay did differently): judge
 
 A replay restores every character's start (dead ones removed, the rest placed where the recording found
 them, `docs/probe.md`). Their AI's random choices are restored only for classes in the probe's
-`REPLAY_NPC_MOVES` (2026-12-13, `docs/findings/replay-world-state.md`): the recording's wander moves are
+`REPLAY_NPC_MOVES` (`docs/findings/replay-world-state.md`): the recording's wander moves are
 fed back as requested moves, so the movement physics stays the game's own. Zephyr's cowleks then repeat
 to about 10-15 units at 30 FPS and uncapped (137-575 without, parting within 2 s), but only while they
 wander: a cowlek Spyro hits flees or returns on its own and can part. For a new wandering class, add it
@@ -154,12 +154,12 @@ to `WALKERS`: write up the measurement and hand over to the `spyro-fps-bug-hunt`
 - A take crossing a game switch, or a level travel, cannot be replayed: record within one level.
 - Spyro 2 power-up gates replay lit if they were lit when the take started recording: the probe saves
   the spirit count in `replay_<take>_state.txt` and writes it back (log `replay: world state: spirit particles
-  A -> B` and `power-up gates: ... state 1`). A take recorded before 2026-12-13 has no such file: write one
+  A -> B` and `power-up gates: ... state 1`). A take without that file needs one
   (`spirit=N`, N = the gate's count, `docs/findings/replay-world-state.md`) or the gate stays dark after a
   game restart.
 - Kill enemies that would get in the way (Zephyr's bombing birds) before starting the take: the replay
   keeps them dead.
-- Mouse-steered charges replay (the stored right-stick X is restored since 2026-11-19).
-- The game crashed once ~3 s after `swap 2` (2026-11-19, UE4SS `FindProperty` on a freed field from a
+- Mouse-steered charges replay (the stored right-stick X is restored).
+- The game crashed once ~3 s after `swap 2` (UE4SS `FindProperty` on a freed field from a
   Lua property read, not yet traced). If a command times out, check the game is still running and
   restart it with `tools\Restart-Game.ps1 -ViaSteam`.

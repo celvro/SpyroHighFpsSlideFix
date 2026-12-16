@@ -1,14 +1,7 @@
 <#
 .SYNOPSIS
-    Game-test script (queue it -Exclusive with tools\Request-GameTest.ps1): the same batch of 30 FPS tests
-    run serially in one game copy, then in two copies at once, through a private coordinator.
-
-.DESCRIPTION
-    The batch is replay30.ps1 on four level replay takes (each a restart, a travel, the settle wait and a
-    30 FPS replay). Both runs use game copies only (-CopyA, -CopyB, made or refreshed here), each with a
-    coordinator of its own over a private queue (SPYRO_GAMETEST_DIR in build\multicopy\bench_*), so the
-    queueing coordinator's game is never touched: it is capped at 30 for the duration to load the machine
-    less. Prints each test's status and seconds and the wall time of both runs.
+    Game-test script (queue -Exclusive): the same batch of 30 FPS tests run serially in one game copy, then in two at
+    once, through a private coordinator. Prints the wall time of both runs.
 #>
 param(
     [string] $CopyA = 'a',
@@ -74,7 +67,6 @@ try {
     Say "parallel: $($Takes.Count) tests in copies $CopyA and $CopyB"
     $results += Invoke-Batch 'parallel' @($CopyB)
 } finally {
-    # Leave nothing running but the coordinator's own game.
     foreach ($c in $CopyA, $CopyB) {
         foreach ($p in Get-GameProcesses -Dir (Join-Path $copiesRoot $c)) { $null = $p.CloseMainWindow(); if (-not $p.WaitForExit(20000)) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue } }
     }

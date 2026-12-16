@@ -1,20 +1,9 @@
 <#
 .SYNOPSIS
-    Game-test script (queue -Exclusive -Main, -Level <the take's level>): does the player's vsync cost a cap-320
-    replay framerate, and what does it do to frame pacing at cap 30?
-
+    Game-test script (queue -Exclusive -Main, -Level <the take's level>): does the player's vsync cost a cap-320 replay
+    framerate, and what does it do to frame pacing at cap 30? r.VSync 1 and 0 alternate, -Repeat times each.
 .DESCRIPTION
-    The player's GameUserSettings bUseVSync=True sets r.VSync 1, and with it the Steam overlay's Present hook waits
-    for vblank on the render thread (os_time.ps1), so a frame that misses a 320 Hz vblank waits for the next one.
-      1. Replays: -Take at cap 320 in probe `mode <-Mode>`, r.VSync 1 and 0 alternating, -Repeat times each
-         (1,0,1,0,...). Each run's fps= is the replay's own (trace rows over summed dt).
-      2. Pacing at cap 30: standing still after the last replay, -PaceSeconds windows with r.VSync 1 and 0
-         alternating, -Repeat times each; frame times from PresentMon (the game window is made topmost, so
-         presents are direct flips PresentMon counts in full): median, p5/p95 and the share of frames more than
-         2 ms off 33.3 ms.
-    Medians and spreads per setting at the end. r.VSync changes at runtime only (console); the player's
-    GameUserSettings.ini is compared before and after and the test fails if it changed. Restores r.VSync 1,
-    mode full, cap 30.
+    r.VSync changes at runtime only; the test fails if the player's GameUserSettings.ini changed.
 #>
 param([Parameter(Mandatory)] [string] $Take, [int] $Repeat = 3, [string] $Mode = 'replay actors=off', [int] $PaceSeconds = 4)
 $ErrorActionPreference = 'Stop'

@@ -1,7 +1,5 @@
-# Why the Byrd jump runs at cap 320 reach 289-306 FPS against LS315's ~319 (docs/findings/char-byrd.md): the framerate
-# as Byrd at his home spot in `mode replay actors=off`, standing with nothing of ours running (uncapped and cap 320),
-# then during a byrd-run with no keys (the run's own per-frame cost: CSV row, key reads) and during the jump schedule.
-# Queue it -Exclusive -Main -Level LS315. Game frames are counted by the probe (Measure-FrameTime.ps1's last line).
+# What limits the Byrd runs' framerate at LS315: Byrd standing, a run with no keys, the jump schedule (docs/findings/char-byrd.md).
+# Queue: -Exclusive -Main -Level LS315.
 param([int] $Seconds = 10)
 $ErrorActionPreference = 'Stop'
 $probe = Join-Path $PSScriptRoot '..\..\Invoke-Probe.ps1'

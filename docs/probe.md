@@ -143,6 +143,18 @@ its script runs) and the active slot's saved boards in `QuestSaveData`, so it ho
   menu afterwards crashed the game inside the quest board code (`exe+0x23CF48`), and the delete had already
   rewritten the local save without that slot. Restart the game before using the menu after such a switch.
 
+## Game facts the probe's code relies on
+
+- **Exit Area** (`lib/subworld.lua`): answering yes in `UI_Pause` runs `HandleAreaExit`, then `OnQuestAreaExitRequested` on the game state,
+  then unpauses. The menu works out its `exit area` entry itself through `GetExitAreaTitle()`. The HUD's visibility must be exactly 4.
+- **Title and game select** (`lib/frontend.lua`): the buttons reach `handle activate`; `UI_Main` accepts it only while it is active and before
+  a game is chosen.
+- **Super charge volume** (`tools/freetest.lua`): it calls `SuperchargeBeginOverlap` on Spyro's SuperchargeManager and applies its effect only
+  while he faces along it (dot >= 0.8). Destroying the volume removes the effect.
+- **LS305** holds Spyro in Flying at its entry, so quicksave counts motionless as arrived. The test room's navmesh setting is
+  `bAutoCreateNavigationData=False`. `K2_GetComponentsByClass`'s result crashed UE4SS when walked on VulturePlucked.
+- **Wanderers** (`lib/npcmoves.lua`): the Wander task's timing properties are `WanderMinTurnTime` and `WanderMaxStraightTime`.
+
 ## Quicksave (V / B / L / N, added 2026-09-17)
 
 Testing aid, in the probe only. One quicksave slot, not one per level. **V** saves Spyro's spot (level, position, facing, control rotation) to `spots.txt` in the deployed probe folder, which survives restarts and `-ModsOnly` redeploys. The position is stored relative to the level's `LevelTransform`, because the same level can stream in at a different offset after a restart (LS204 was at y +300000 in one session and −300000 in the next; teleporting to the old absolute spot dropped Spyro into the void). Older `spots.txt` lines without the origin fields assume the nearest 300000 grid point. **B** goes to it, travelling to its level first if Spyro is elsewhere. **L** reloads the current level's gameplay sublevels, teleporting to the spot afterwards only if the spot belongs to that level. **N** dumps the GlobalTransporter (see below). Velocity and ability state aren't saved, so save while standing. Keys only queue a request; `sample()` hands it to `tools/quicksave.lua` on the next unpaused frame. Free keys only: the game binds every number key, W/A/S/D/E/F/P/Q/X/Z, LeftControl and the arrows (`DefaultInput.ini`), F11 toggles fullscreen and UE4SS uses Ctrl+R.

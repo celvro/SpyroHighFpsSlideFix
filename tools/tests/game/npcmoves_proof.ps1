@@ -1,11 +1,5 @@
-# Proof for lib/npcmoves.lua and lib/replaystate.lua on Zephyr's LS213_20261119_151043 (30 FPS take: flames
-# and charges cowleks, runs through the superflame gate at 12.9 s): $Runs replays at $Cap with the cowleks'
-# moves fed back ($Feed on) or not (off). Short requests (docs/gametest.md, "Keep tests short"). For each run: every
-# cowlek's largest gap from the recording and when it first parted by 5 units (Compare-ReplayActors.ps1),
-# the cowlek knockbacks (a cowlek over 150 units/s), and the superflame gate's state when the run ends
-# (3 = the ability is granted, so Spyro went through it lit).
-#   .\tools\Request-GameTest.ps1 -Script tools\tests\game\npcmoves_proof.ps1 -Arguments '30','off','2' -Level LS213 -Timeout 400
-#   .\tools\Request-GameTest.ps1 -Script tools\tests\game\npcmoves_proof.ps1 -Arguments '0','on','1' -Level LS213 -Timeout 300 -Exclusive
+# In-game check of lib/npcmoves.lua and lib/replaystate.lua on a Zephyr take: -Runs replays at -Cap with the cowleks' moves fed back
+# or not (-Feed). Prints cowlek gaps, knockbacks and the superflame gate's state (3 = lit). Queue: -Level LS213 -Timeout 400
 param([int] $Cap = 30, [string] $Feed = 'on', [int] $Runs = 1)
 $ErrorActionPreference = 'Continue'
 $root = Join-Path $PSScriptRoot '..\..'

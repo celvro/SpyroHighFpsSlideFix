@@ -1,28 +1,14 @@
 <#
 .SYNOPSIS
     Game-test script (queue -Exclusive -Main, -Level <a level>): what frame limit the game applies at the probe's
-    `cap 0` (t.MaxFPS 0), and which setting removes it.
-
+    `cap 0` (t.MaxFPS 0), and which setting removes it (docs/findings/frame-rate-ceiling.md).
 .DESCRIPTION
-    os_time.ps1 found the game thread spinning in UE4's max-tick-rate wait at cap 0
-    (UpdateTimeAndHandleMaxTickRate: WaitTime = 1/MaxTickRate - DeltaTime, then SleepNoStats(0) until it has
-    passed; exe RVA 0x17122e4-0x1712312), and level_fps.ps1 found every Spyro 1 level presenting at 301-320
-    FPS, never above. In that function MaxTickRate is the engine's virtual GetMaxTickRate (vtable +0x270), or
-    FixedFrameRate (engine +0x754) when bit 6 of the dword at engine +0x750 (bUseFixedFrameRate) is set.
-
-    UEngine::GetMaxTickRate (exe 0x141700450) returns t.MaxFPS when it is above 0, else, with bSmoothFrameRate
-    (bit 5 of the same dword; on, from the pak's Windows/WindowsEngine.ini), 1/RunningAverageDeltaTime (engine
-    +0xBF0) clamped to SmoothedFrameRateRange (+0x758, both bounds open here): at t.MaxFPS 0 every frame is held
-    to the running average of the recent ones.
-
-    This reads them from memory (UE4SS reads one-bit fields as their whole byte), names the GetMaxTickRate the
-    vtable points at (exe RVA, for dumpbin), then runs -Steps standing still with the probe in `mode off` and
-    measures each for -Seconds. The default: t.MaxFPS 0, smoothing cleared in memory and restored, twice, then
-    t.MaxFPS 1000 and 320. The game window is kept topmost (unless -NoTopmost) so PresentMon sees direct flips.
-    Per step: the engine's flag and FixedFrameRate, the game's own FPS (probe frame counter), PresentMon FPS, the
-    share of frames at 3.10-3.15 ms (320 Hz), the game thread's CPU per frame, the present mode.
-    Everything is put back at the end (the flag dword, limit, vsync, cap 30, mode full); the user config's
-    GameUserSettings.ini is copied first and restored if anything wrote to it.
+    Reads the engine's frame limit settings from memory (UE4SS reads one-bit fields as their whole byte):
+      engine +0x750  flags: bit 5 bSmoothFrameRate, bit 6 bUseFixedFrameRate
+      engine +0x754  FixedFrameRate        +0x758  SmoothedFrameRateRange        +0xBF0  RunningAverageDeltaTime
+      vtable +0x270  GetMaxTickRate
+    then runs -Steps standing still, -Seconds each. The window is kept topmost (unless -NoTopmost) so PresentMon sees
+    direct flips. Everything is put back at the end, GameUserSettings.ini included.
 #>
 param([int] $Seconds = 5, [double] $Settle = 2, [switch] $NoTopmost,
       [string] $Steps = 'cap0=max0,smooth-off=smooth-off,smooth-on=smooth-on,smooth-off2=smooth-off,smooth-on2=smooth-on,max1000=max1000,cap320=max320')
@@ -115,9 +101,8 @@ try {
     if ($r.Text -match ',\s*([\d.]+),\s*(true|false)') { $limit0 = [double]$Matches[1]; $vsync0 = $Matches[2] -eq 'true' }
     Start-Sleep -Seconds 1
 
-    # Each step is "name=action[+action...]"; actions: max<n> (console t.MaxFPS <n>), smooth-off / smooth-on (bit 5
-    # of the engine flags, bSmoothFrameRate), fixed-off (bit 6), limit<n> (GameUserSettings SetFrameRateLimit(n) +
-    # ApplyNonResolutionSettings), vsync<0|1> (r.VSync).
+    # Each step is "name=action[+action...]"; actions: max<n> (t.MaxFPS), smooth-off / smooth-on (bit 5 of the engine flags,
+    # bSmoothFrameRate), fixed-off (bit 6), limit<n> (SetFrameRateLimit + ApplyNonResolutionSettings), vsync<0|1> (r.VSync).
     $stepList = [ordered]@{}
     foreach ($s in @($Steps -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })) { $n, $acts = $s -split '=', 2; $stepList[$n] = @(if ($acts) { $acts -split '\+' }) }
     foreach ($name in $stepList.Keys) {
@@ -161,7 +146,7 @@ try {
     if ($iniBefore) {
         $iniNow = [IO.File]::ReadAllBytes($userIni)
         if ([Convert]::ToBase64String($iniNow) -ne [Convert]::ToBase64String($iniBefore)) {
-            # The player's own settings: this test changes them at runtime only, never on disk.
+            # The player's own settings: changed at runtime only, never on disk.
             $vsBefore = ([Text.Encoding]::UTF8.GetString($iniBefore) -split "`n" | Where-Object { $_ -match '^bUseVSync=' }) -join ''
             $vsNow = ([Text.Encoding]::UTF8.GetString($iniNow) -split "`n" | Where-Object { $_ -match '^bUseVSync=' }) -join ''
             [IO.File]::WriteAllBytes($userIni, $iniBefore)

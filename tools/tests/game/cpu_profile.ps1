@@ -1,28 +1,18 @@
 <#
 .SYNOPSIS
-    Game-test script (queue it -Exclusive): where the game's CPU time goes, game thread against render thread,
-    and how much of the game thread is Lua (UE4SS), with the fix mod on and off.
-
+    Game-test script (queue -Exclusive): where the game's CPU time goes, game thread against render thread, and how
+    much of it is Lua, with the fix mod on and off (docs/native-port.md).
 .DESCRIPTION
-    Runs in spare game copy -Copy (default h, not a coordinator slot; its own settings kept), standing still in
-    -Level uncapped, once per -Configs entry:
-      fix     the fix mod and the probe (probe in `mode replay actors=off`, its cheapest per-frame mode)
-      nofix   the probe alone (the fix mod's enabled.txt taken away in the copy for that launch)
-    Each launch measures two windows from one PresentMon capture:
-      1. -Seconds with nothing attached: FPS, CPUBusy/GPUBusy, and every thread's CPU time per frame
-         (Process.Threads), so the game thread (the process's first thread) and the render thread (the busiest
-         other one) are told apart.
-      2. -Seconds with tools\CpuSampler.cs suspending the game and render threads every ~5-9 ms and walking their
-         stacks. Each sample is put in one bucket by its frames:
-           lua-vm       the instruction is in Lua's own code (interpreter, GC; LuaRaw in UE4SS's linker map)
-           lua-ue4ss    in UE4SS's code, with Lua below it on the stack (bindings: property reads, calls)
-           lua-engine   in the game or anything else, with Lua below it (engine code a Lua call ran)
-           ue4ss        in UE4SS's code with no Lua below it (its engine hooks)
-           driver       in the graphics driver / D3D / DXGI
-           os           in ntdll, kernel32/kernelbase, win32u (waits, sleeps, syscalls)
-           game         the game exe, not under Lua
-         FPS in this window shows what the sampling cost (the sampled thread is held ~0.4 ms per walk).
-    Writes build\cpuprofile\<stamp>\summary.txt (also printed) and samples_<config>.json.
+    In spare copy -Copy, standing still in -Level uncapped, one launch per -Configs entry (fix, or nofix: the probe
+    alone), each with an unsampled window and a window sampled by tools\CpuSampler.cs. Sample buckets:
+      lua-vm       in Lua's own code
+      lua-ue4ss    in UE4SS's code, with Lua below it on the stack
+      lua-engine   in the game or anything else, with Lua below it
+      ue4ss        in UE4SS's code with no Lua below it
+      driver       in the graphics driver / D3D / DXGI
+      os           in ntdll, kernel32/kernelbase, win32u
+      game         the game exe, not under Lua
+    Writes build\cpuprofile\<stamp>\summary.txt and samples_<config>.json.
 #>
 param([string] $Copy = 'h', [string] $Level = 'LS102', [string[]] $Configs = @('fix', 'nofix'), [int] $Seconds = 12,
       [string] $Window = '0,0,1296,759')
@@ -52,8 +42,7 @@ function Invoke-In([string] $gameDir, [string] $command, [int] $timeout = 30) {
 }
 function Write-NoBom([string] $path, [string] $text) { [IO.File]::WriteAllText($path, $text, [Text.UTF8Encoding]::new($false)) }
 
-# UE4SS.dll's functions from the linker map of the build that is deployed (same DLL): RVA, name, and whether it
-# is Lua's own code (object files from the LuaRaw library).
+# UE4SS.dll's functions from the deployed build's linker map: RVA, name, and whether it is Lua's own code.
 $base = 0x180000000
 $symList = [Collections.Generic.List[object]]::new()
 if (Test-Path $map) {
@@ -144,7 +133,6 @@ function Measure-Config([string] $config) {
         'Spyro-Win64-Shipping.exe', '--timed', (2 * $Seconds + 6), '--terminate_after_timed', '--no_console_stats',
         '--stop_existing_session', '--output_file', "`"$csv`"")
     Start-Sleep -Milliseconds 1500
-    # Window 1: nothing attached.
     $a0 = ((Get-Date) - $pm.StartTime).TotalMilliseconds
     $tt0 = Get-ThreadTimes $proc
     Start-Sleep -Seconds $Seconds
@@ -154,7 +142,6 @@ function Measure-Config([string] $config) {
         [pscustomobject]@{ Id = $id; Ms = $tt1[$id].Ms - $tt0[$id].Ms; Start = $tt1[$id].Start; Name = [CpuSampler]::ThreadName($id) } } })
     $gt = $threads | Sort-Object Start, Id | Select-Object -First 1
     $rt = $threads | Where-Object Id -ne $gt.Id | Sort-Object Ms -Descending | Select-Object -First 1
-    # Window 2: sampled.
     $b0 = ((Get-Date) - $pm.StartTime).TotalMilliseconds
     $samples = [CpuSampler]::Sample($proc.Id, [int[]]@($gt.Id, $rt.Id), $Seconds * 1000, 96)
     $b1 = ((Get-Date) - $pm.StartTime).TotalMilliseconds
@@ -211,7 +198,6 @@ function Measure-Config([string] $config) {
     $json | ConvertTo-Json -Compress | Set-Content (Join-Path $outDir "samples_$config.json") -Encoding ascii
 }
 
-# The main game (the coordinator's slot, ours while this exclusive test runs) waits at 30 meanwhile.
 $mainState = (@(& $probe state -Quiet 2>&1) -join ' ')
 $mainCap = if ($mainState -match 'cap=(\d+)') { $Matches[1] } else { '0' }
 $null = & $probe 'cap 30' -Quiet

@@ -1,13 +1,5 @@
--- Offline check of fixes/subjump.lua against a model of the sub-characters' native held jump
--- (docs/findings/char-bentley.md, "Held jump"), measured on Bentley at 30/60/144/240/320 FPS:
---   * the launch frame starts at v0 = sqrt(2 g heightMin) and moves at the mean of v0 and its end speed;
---   * while the button is held at a frame's start, frames ceil(holdRange.X/dt) + 1 ... + n - 1 after the launch frame
---     (n = ceil((holdRange.Y - holdRange.X)/dt)) each add 3 x holdForce / n at the frame's start;
---   * every frame then falls under gravity, moving at the mean of its start and end speeds (UE 4.19 PhysFalling).
--- For Bentley this model gives the measured held apexes (34.46 at 30, 36.23 at 60, 36.68 at 144, 37.39 at 320).
--- Prints the apex for full holds and releases at 30 FPS and at higher rates with the fix off and on, per character;
--- in brackets the fix reading the native boost alone (no button read). Exits non-zero when a fixed apex is more than 2% (or 0.5 units) from 30 FPS's.
--- Run: lua tools\tests\subjump_test.lua
+-- fixes/subjump.lua against a model of the sub-characters' native held jump (docs/findings/char-bentley.md, "Held jump").
+-- In the printed table, brackets are the fix without a button read.
 local root = (arg[0]:gsub("[^/\\]+$", "")) .. "../../ue4ss/Mods/HighFpsSlidingAndJumpFix/Scripts/"
 package.path = root .. "?.lua;" .. package.path
 package.preload["config"] = function() return { FIX_SUBCHAR_HELD_JUMP = true } end
@@ -25,8 +17,7 @@ local CHARACTERS = {
     { "Sheila", { heightMin = 53.5, hold = 62.25, x = 0.1, y = 0.175, g = 735, doubleVz = 286.9 } },
 }
 
--- One jump: the button pressed at a frame boundary and held for `hold` seconds; returns the apex.
--- double: the native double jump at that time after the launch (vz set to doubleVz, no hold boost: docs/findings/char-sheila.md).
+-- One jump, the button held for `hold` seconds; returns the apex. double: the native double jump at that time after the launch.
 local function run(c, fps, hold, useFix, noButton, double)
     fix.reset()
     local dt = 1 / fps
@@ -108,7 +99,7 @@ for _, entry in ipairs(CHARACTERS) do
         print(line)
     end
 end
--- A double jump with the button held (Sheila): the native double jump has no hold boost, so the fix must add none.
+-- The native double jump has no hold boost, so the fix must add none.
 for _, entry in ipairs(CHARACTERS) do
     local who, c = entry[1], entry[2]
     if c.doubleVz then

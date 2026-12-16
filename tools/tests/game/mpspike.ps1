@@ -1,28 +1,16 @@
 <#
 .SYNOPSIS
-    Game-test script (queue -Exclusive -Main -Level LS106): can one game run several test "players" at once?
-    Extra local players (CreatePlayer) and extra copies of the level (LoadLevelInstance), and what each adds to
-    the frame. docs/findings/multiplayer-spike.md.
-
+    Game-test script (queue -Exclusive -Main -Level LS106): can one game run several test "players" at once, and what
+    does each add to the frame? docs/findings/multiplayer-spike.md.
 .DESCRIPTION
-    Loads tools\tests\game\mpspike.lua into the probe through `eval`, puts the probe in `mode off` (command
-    channel only) at `cap 0`, and with Spyro standing where the level put him measures one window per step:
-
-      base             as loaded
-      paused           SetGamePaused: the world stopped, the frame's fixed cost left (Slate, drawing, UE4SS)
-      extra1..3        1, 2, 3 extra local players (UGameplayStatics::CreatePlayer(world, id, true))
-      extra3-moving    the three extra pawns walking in circles (AddMovementInput every frame)
-      base2            all three removed (RemovePlayer)
-      inst1, inst2     1 and 2 extra copies of the level's gameplay sublevels (LoadLevelInstance), -InstanceDx
-                       apart in X; who ticks in each copy (GetActorTickInterval: far actors tick at 0.1 s)
-      inst2+extra@boss1  an extra player put -ApproachFrom units from copy 1's boss (-Boss) and walked at him:
-                       does a second player start that copy's fight? (each boss's state name is printed)
-      inst2+fight0     player 0 walked up to the original boss the same way: that fight active
-      fight0-only      the extra player removed and the copies unloaded, the original fight still on
-
-    Per window: the game's own FPS (the probe's frame counter between two pings), and CPU ms per frame of the
-    game thread (the process's first thread), the render thread (the busiest other one) and the whole process.
-    Puts back cap 30 and mode full at the end.
+    One window per step, through mpspike.lua:
+      base, base2        as loaded, and with the extra players removed
+      paused             the world stopped: the frame's fixed cost
+      extra1..3          1, 2, 3 extra local players; extra3-moving: walking in circles
+      inst1, inst2       1 and 2 extra copies of the level's gameplay sublevels, -InstanceDx apart in X
+      inst2+extra@boss1  an extra player walked at copy 1's boss (-Boss) from -ApproachFrom units
+      inst2+fight0       player 0 walked at the original boss
+      fight0-only        the copies unloaded, the original fight still on
 #>
 param([int] $Seconds = 6, [double] $Settle = 3, [double] $InstanceDx = 300000,
       [string] $Skip = 'Cinematics,Music,SFX,Voice,Lighting,Transport', [switch] $NoInstances,
@@ -82,11 +70,10 @@ function Measure-Step([string] $label) {
         $row.Step, $row.Fps, $row.FrameMs, $row.GtMs, $row.GtBusy, $row.RtMs, $row.ProcMs, $row.Others)
 }
 
-# --- set up
 $path = $luaFile -replace '\\', '/'
 $r = Probe "eval local f = io.open([[$path]], 'r') local s = f:read('a') f:close() _G.MPSPIKE = load(s, '=mpspike')() return _G.MPSPIKE.version"
 Say "load: $($r.Text)"
-# The eval's own environment is thrown away after the call, so the module lives in _G; check it stayed.
+# The eval's own environment is thrown away after the call, so the module lives in _G.
 $check = Lua 'MPSPIKE.version'
 if (-not $r.Ok -or $check -notmatch 'mpspike') { Say "module not kept: $check"; exit 1 }
 Say "state: $((Probe 'state').Text)"
@@ -95,7 +82,6 @@ Say (Lua 'MPSPIKE.remember()')
 Say "probe: $((Probe 'mode off').Text); $((Probe 'cap 0').Text)"
 $null = Lua 'MPSPIKE.mark()'
 
-# --- step 2: extra local players
 Measure-Step 'base'
 Say "pause: $(Lua 'MPSPIKE.pause(true)')"
 Measure-Step 'paused'
@@ -123,7 +109,6 @@ foreach ($id in 3, 2, 1) { Say (Lua "MPSPIKE.remove($id)") }
 Say "info: $(Lua 'MPSPIKE.info()')"
 Measure-Step 'base2'
 
-# --- step 3: extra copies of the level
 if (-not $NoInstances) {
     foreach ($k in 1, 2) {
         $loaded = Lua "MPSPIKE.loadInstances($($InstanceDx * $k), '$Skip')" 60
@@ -141,8 +126,7 @@ if (-not $NoInstances) {
     Say (Lua 'MPSPIKE.ticks(0)')
     Say (Lua 'MPSPIKE.ticks(1)')
     Say (Lua 'MPSPIKE.ticks(2)')
-    # The boss of each copy, idle, then an extra player walked up to copy 1's boss (does a second player start
-    # its fight?), then player 0 walked up to the original boss (the fight active: the per-arena cost of a fight).
+    # The boss of each copy idle, then an extra player at copy 1's boss, then player 0 at the original one.
     Say "bosses: $(Lua "MPSPIKE.findBosses('$Boss')")"
     Say (Lua 'MPSPIKE.create(1)' 60)
     Say (Lua "MPSPIKE.approach(1, 1, $ApproachFrom)")
@@ -166,7 +150,6 @@ if (-not $NoInstances) {
     Say "bosses:    $(Lua 'MPSPIKE.bosses()')"
 }
 
-# --- put back
 Say "probe: $((Probe 'cap 30').Text); $((Probe 'mode full').Text)"
 Say "info: $(Lua 'MPSPIKE.info()')"
 Write-Output ''

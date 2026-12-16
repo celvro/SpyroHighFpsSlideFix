@@ -1,26 +1,14 @@
 <#
 .SYNOPSIS
-    Game-test script: a Spyro 3 sub-character's tapped and held jump at each cap, standing on the probe's sky test
-    room, by real keys (fixes/subjump.lua, docs/findings/char-bentley.md "Held jump").
-
+    Game-test script: a Spyro 3 sub-character's tapped and held jump at each cap by real keys, on the probe's sky test
+    room (fixes/subjump.lua, docs/findings/char-bentley.md "Held jump").
 .DESCRIPTION
-    Gets into the character's level and waits until it holds the controller: Bentley holds it as soon as LS324
-    loads; Agent 9 (LS333) and Sheila (LS306) take over after a short conversation, pressed through with real
-    keys. Then it builds the probe's test room (tools/testroom.lua: a flat floor in clear sky over the level, the
-    level's own float32 grid) and stands the character on it. Each move runs from the same spot through the probe
-    command charseq (tools/charbentley.lua), which writes one per-frame CSV per move and cap.
-    Prints each move's apex and the framerate reached per cap.
-
-    -Regression writes "REGRESSION <cap> <check> <value> <limit> PASS|FAIL|ERROR <note>" lines for
-    tools/Test-Regressions.ps1 (a script entry). heldApex and tapApex are this run's apex less the 30 FPS run's,
-    in percent of the 30 FPS apex. -Expect on (the fix deployed) passes within 2%. -Expect off (the fix switched
-    off) passes a held jump that is more than 2% higher, which shows the take still exercises the bug.
-
-    -Video records each cap's jumps with OBS (tools\Record-Clip.ps1 -Start/-Stop; the clips go in the test's done
-    folder). Queue it -Exclusive -Main: OBS cannot tell game copies apart.
-
-    Queue: .\tools\Request-GameTest.ps1 -Script tools\tests\game\subjump.ps1 -Level LS324 -Exclusive
-           -Arguments @('-Character','Bentley','-Caps','30,60,144,320')
+    -Character Bentley (queue -Level LS324), Agent9 (LS333) or Sheila (LS306).
+    -Regression writes "REGRESSION <cap> <check> <value> <limit> PASS|FAIL|ERROR <note>" lines: apexes against 30 FPS.
+    -Expect on (the fix deployed) passes within 2%; off passes a held jump that is more than 2% higher.
+    -Video records each cap's jumps with OBS; queue it -Exclusive -Main.
+.EXAMPLE
+    .\tools\Request-GameTest.ps1 -Script tools\tests\game\subjump.ps1 -Level LS324 -Exclusive -Arguments @('-Character','Bentley','-Caps','30,60,144,320')
 #>
 param(
     [ValidateSet('Bentley', 'Agent9', 'Sheila')] [string] $Character = 'Bentley',
@@ -48,7 +36,6 @@ function Out-Regression([string] $line) { if ($Regression) { Write-Output $line 
 $level = @{ Bentley = 'LS324'; Agent9 = 'LS333'; Sheila = 'LS306' }[$Character]
 $classPattern = @{ Bentley = 'Bentley'; Agent9 = 'Agent9'; Sheila = 'Sheila' }[$Character]
 
-# ---------------------------------------------------------------- into the character
 Write-Host (Invoke-P "settle level=$level quiet=2 timeout=150" 170)
 Write-Host (Invoke-Eval "require('tools.charbentley'); return 'charseq loaded'")
 $deadline = (Get-Date).AddSeconds(90)
@@ -66,7 +53,6 @@ Write-Host (Invoke-P "settle level=$level quiet=2 timeout=60" 80)
 $params = Invoke-Eval "local j = pawn.SP3_Character.m_jump; return string.format('heightMin %.2f holdForce %.2f holdRange %.3f-%.3f gravityZ %.1f', j.m_heightMin, j.m_holdForce, j.m_holdRange.X, j.m_holdRange.Y, pawn.CharacterMovement:GetGravityZ())"
 Write-Host "jump: $params"
 
-# ---------------------------------------------------------------- onto the test room floor
 Write-Host (Invoke-Eval ('local tr = require("tools.testroom"); local room = tr.build(pawn, pc); rawset(_G, "SJ_ROOM", room); ' +
     'return string.format("test room top %.0f, at %.0f %.0f %.0f", room.top, room.spyro.X, room.spyro.Y, room.spyro.Z)') 60)
 Start-Sleep -Seconds 2
@@ -76,9 +62,7 @@ if ($on -notmatch 'mode 1 standing true') { Out-Regression "REGRESSION - setup -
 Write-Host (Invoke-Eval "local l = pawn:K2_GetActorLocation(); local a = pawn:K2_GetActorRotation(); local c = pc:GetControlRotation(); rawset(_G, 'SJ_START', {X=l.X, Y=l.Y, Z=l.Z, yaw=a.Yaw, cp=c.Pitch, cy=c.Yaw}); return string.format('start %.2f %.2f %.2f', l.X, l.Y, l.Z)")
 $resetLua = "local s = rawget(_G, 'SJ_START'); pawn:K2_TeleportTo({X=s.X, Y=s.Y, Z=s.Z+2}, {Pitch=0, Yaw=s.yaw, Roll=0}); pawn.CharacterMovement.Velocity = {X=0, Y=0, Z=0}; pc:SetControlRotation({Pitch=s.cp, Yaw=s.cy, Roll=0}); return 'reset'"
 
-# ---------------------------------------------------------------- the jumps
-# Held: Space down 1 s (the boost window is over by 0.2 s). Tapped: 0.06 s, no boost at any cap. rel15: let go
-# about 0.15 s after the launch (the game sees press and release with the same latency), between the 30 FPS kicks.
+# Seconds Space is held. rel15 lets go between the 30 FPS kicks.
 $Moves = [ordered]@{
     'tap'   = '0:dSPACE,0.06:uSPACE,1.8:end'
     'hold'  = '0:dSPACE,1:uSPACE,2:end'
@@ -117,11 +101,9 @@ foreach ($cap in ($Caps -split ',')) {
 }
 Invoke-P 'cap 30' | Out-Null
 Write-Host (Invoke-P 'mode full')
-# the fix's own log lines (which keys it reads the button from, or an error), from UE4SS.log next to the mods folder
 $logLua = "local dir = require('lib.paths').modDir; local f = io.open(dir .. '\\..\\..\\UE4SS.log', 'r'); if not f then return 'no UE4SS.log' end; local out = {}; for l in f:lines() do if l:find('held jump', 1, true) then out[#out + 1] = l end end; f:close(); return table.concat(out, ' || ')"
 Write-Host "fix log: $(Invoke-Eval $logLua)"
 
-# ---------------------------------------------------------------- results
 $rows | Export-Csv -NoTypeInformation (Join-Path $outDir 'apex.csv')
 Write-Host "== $Character jump apex (units above the floor) and framerate reached; $params"
 foreach ($g in ($rows | Group-Object move)) {

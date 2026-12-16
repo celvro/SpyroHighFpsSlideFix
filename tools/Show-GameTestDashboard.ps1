@@ -36,16 +36,8 @@ function Get-ScriptName($r) {
     return $leaf
 }
 
-# Progress towards the roadmap's goal (docs/roadmap.md "Done" criteria), from files in the main checkout:
-#   coverage    build\coverage\coverage.md (tools\Get-Coverage.ps1; regenerated in the background when older
-#               than $CoverageMaxAge minutes)
-#   regressions tools\regressions.json: fixes with a replay take vs still needing one
-#   fixes       FIX_* switches in the fix mod's config.lua
-#   open items  docs\roadmap.md, the "Still open" table (the next steps per area)
-#   record next the coverage report's "Record next" table (levels with the most gaps)
-#   defeats     build\coverage\defeats.json (tools\Get-DefeatMatrix.ps1, ~10 s; regenerated in the background
-#               like coverage): enemies, bosses and minigames defeated or finished at both caps, and its
-#               "record next" list (docs\defeat-matrix.md)
+# Progress towards docs/roadmap.md's goal, from files in the main checkout; coverage and defeats are
+# regenerated in the background when older than $CoverageMaxAge minutes.
 $script:goalCache = $null; $script:goalAt = [datetime]::MinValue; $script:coverageJob = $null; $script:defeatJob = $null
 function Get-GoalData {
     if ($script:goalCache -and ((Get-Date) - $script:goalAt).TotalSeconds -lt 60) { return $script:goalCache }

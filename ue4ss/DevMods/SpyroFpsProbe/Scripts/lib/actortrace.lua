@@ -1,46 +1,8 @@
--- Every character's position and velocity, every frame of a level replay and of the recording itself
--- (tools/replay.lua), so a run can be compared character by character with the recording or another run
--- (tools/Compare-ReplayActors.ps1) instead of by reading logs. Spyro is in the run's own trace and is
--- left out here.
---
---   replay_<take>_ref_actors.csv               while the take is recorded (t = the take's clock)
---   replay_<take>_run<cap>_<stamp>_actors.csv  during each replay (t = time since the take started playing)
---     "# actor,<name>,<class>,<dead|alive>"   one line per character, at the top: who was in the level and
---                                 whether it was dead (IsDead) when the file was opened (the state field
---                                 from 2026-11-19 on)
---     t,name,x,y,z,vx,vy,vz,mode,yaw  then one row per character per frame: game time since the take
---                                 started, the actor's name (the same in every run: placed actors keep
---                                 the name the level gave them through the replay's sublevel reload),
---                                 position relative to the level origin as the run's trace has it,
---                                 CharacterMovement.Velocity, MovementMode (1 walking, 2 navwalking,
---                                 3 falling, 4 swimming, 5 flying, 6 custom), and yaw (from 2026-11-19;
---                                 lib/actorstart.lua puts the characters back on the recording's first row)
---
--- Cost (Stone Hill, 27 characters, 2026-11-19): 0.11 ms a frame to read them all through properties
--- (RootComponent.RelativeLocation, which for a character's root is its world location, and
--- CharacterMovement.Velocity); K2_GetActorLocation would double it. Zephyr's 52 cost 0.57-0.69 ms
--- (2026-12-12), which is why sample() below skips the reads for characters standing still. The list is taken once, when the take
--- starts playing (one FindAllOf walk), so a character spawned later in the run is not in it.
---
--- Every character is IsValid-checked before every read: a sublevel streaming out frees its actors, and
--- touching a freed one takes the game down (CLAUDE.md).
---
--- Deaths (2026-12-13, docs/defeat-matrix.md): a killed enemy is NOT freed -- it stays in the level as a dead
--- actor and keeps its rows above, and the actors that do vanish from a trace went with a sublevel streaming
--- out -- so the rows cannot say who was defeated. Each frame DEATH_CHECKS characters still alive (round
--- robin) are asked IsDead, and the first time one answers yes a comment line goes into this same file,
--- between the rows (every reader of these files skips '#' lines past the header; a sibling file would be
--- taken for a run trace by the tools that pick runs as "replay_<take>_run*.csv but not *_actors.csv"):
---     "# death,t,name,class,x,y,z,dist,who,charging,montage,state,dt"
---       t, x, y, z   when and where (level-origin relative, as in the actors file) it was seen dead
---       dist         from Spyro (or whoever is played) at that frame
---       who          the played character's class (Spyro, or Sheila / Byrd / Bentley / Agent 9 / Sparx)
---       charging     whether he was charging that frame; montage his montage (a flame shows here)
---       state        the enemy's FalconEnemy state as it died (Death, LaunchToDeath, ...)
---       dt           that frame's delta time, so the framerate is in the file as well as its name
--- The header gets a "# deaths,on" line, so a file with no death lines reads as "nobody died" rather than as
--- a take made before this.
--- Cost: DEATH_CHECKS IsDead calls a frame (a UFunction call each), plus a pawn read on a death.
+-- Columns of replay_<take>_ref_actors.csv (the recording) and replay_<take>_run<cap>_<stamp>_actors.csv (a replay):
+--   # actor,name,class,dead or alive                        who was in the level when the file was opened
+--   t,name,x,y,z,vx,vy,vz,mode,yaw                           a row per character per frame, level-origin relative
+--   # deaths,on                                             deaths are logged; without it the file can't tell
+--   # death,t,name,class,x,y,z,dist,who,charging,montage,state,dt   dist: from the player (who), his montage, the enemy's state
 local log = require("lib.log")
 
 local actortrace = {}
@@ -70,8 +32,7 @@ function actortrace.open(path, origin, skip)
             if name:match("^Default__") then return nil end
             local cmc, root = actor.CharacterMovement, actor.RootComponent
             if not (cmc and cmc:IsValid() and root and root:IsValid()) then return nil end
-            -- A killed enemy stays in the level as a dead actor (Zephyr's birds, 2026-11-19), so being listed
-            -- is not being alive: PhasmidCharacter's IsDead says which.
+            -- A killed enemy stays in the level as a dead actor: only IsDead tells.
             local deadOk, dead = pcall(function() return actor:IsDead() end)
             return { actor = actor, cmc = cmc, root = root, name = name, dead = deadOk and dead == true,
                      killed = deadOk and dead == true, canDie = deadOk,
@@ -92,8 +53,6 @@ function actortrace.open(path, origin, skip)
              pawn = skip, who = who, next = 1, killed = 0 }
 end
 
--- The first frame a character answers IsDead: one "# death" line. `r` is the frame's trace row
--- (tools/replay.lua: x, y, z in world space, dt, charging), or nil.
 local function writeDeath(st, e, t, r)
     e.killed = true
     st.killed = (st.killed or 0) + 1
@@ -140,14 +99,7 @@ local function checkDeaths(st, t, r)
     st.next = i
 end
 
--- One row per character still alive.
---
--- A character standing still (velocity exactly zero, movement mode unchanged) gets the row it was last
--- written with while standing, under the new time, without its location and rotation being read again:
--- in Zephyr (52 characters, ~88% of rows standing) the full reads cost 0.57-0.69 ms a frame during a
--- replay (2026-12-12, docs/findings/frame-rate-ceiling.md). The cached row is refreshed at least every
--- IDLE_REFRESH of take time, so something that moves a character without giving it a velocity (a moving
--- base, a teleport) shows up within one 30 FPS frame. The file format is unchanged.
+-- A character standing still is written from its last row, read again every IDLE_REFRESH (a moving base gives no velocity).
 local IDLE_REFRESH = 1 / 30
 
 function actortrace.sample(st, t, r)

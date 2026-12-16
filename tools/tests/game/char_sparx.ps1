@@ -1,12 +1,5 @@
-# Game-test script: Sparx's top-down shooter level at 30 FPS and a high cap (docs/findings/char-sparx.md).
-# Queue with the level: tools\Request-GameTest.ps1 -Script tools\tests\game\char_sparx.ps1 -Level LS309 [-HighCap|-Exclusive]
-# -Regression (tools/Test-Regressions.ps1, entry sparx-shot): one "REGRESSION <cap> shotSpacing <value> <limit> PASS|FAIL|ERROR <note>"
-# line per high cap goes to the output; everything else goes to the host.
-#
-# Gets to Sparx like a player (the level opens with a conversation, then hands control from Spyro to Sparx):
-# the probe's `settle` presses through cutscenes and text boxes with real keys, and a real Space is tapped
-# until the pawn is Sparx. Then tools/sparxtest.lua (loaded through eval, so main.lua is untouched) plays
-# the same scripted inputs at each cap and prints its summary; CSVs and dumps are copied to build\sparx\.
+# Game-test script: Sparx's top-down shooter level at each cap (docs/findings/char-sparx.md). Queue: -Level LS309 -HighCap or -Exclusive.
+# -Regression: one "REGRESSION <cap> shotSpacing <value> <limit> PASS|FAIL|ERROR <note>" line per high cap goes to the output.
 param([string] $Caps = '30,320', [switch] $InfoOnly, [int] $Repeat = 1, [string] $Powerups = '', [switch] $SkipFull, [double] $Tolerance = 0.04, [string] $Clip = '', [string] $PowerupScript = 'fire', [switch] $Regression)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot '..\..\Config.ps1')
@@ -19,7 +12,6 @@ function Invoke-P([string] $command, [int] $timeout = 30) {
     return $out.Trim()
 }
 
-# A high cap that falls short of 320 is judged by what else used the CPU meanwhile (as fps_ceiling.ps1 on main).
 $cores = [Environment]::ProcessorCount
 function Get-CpuTimes { $h = @{}; foreach ($p in Get-Process) { if ($p.CPU) { $h[$p.Id] = @{ n = $p.ProcessName; c = $p.CPU } } }; $h }
 function Invoke-Run([string] $command, [int] $timeout) {
@@ -60,8 +52,7 @@ Write-Host (Invoke-P 'sparx info' 30)
 Write-Host (Invoke-P 'sparx home' 15)
 
 if (-not $InfoOnly) {
-    # Full mode costs ~40 FPS at a high cap; replay mode keeps the command channel and the Sparx top-up, and
-    # this test's loop runs on its own (tools/sparxtest.lua), so every run is in replay mode, at every cap alike.
+    # Replay mode keeps the command channel and the Sparx top-up; this test's loop runs on its own.
     Write-Host (Invoke-P 'mode replay actors=off' 15)
     $intervals = @()
     for ($i = 1; $i -le $Repeat -and -not $SkipFull; $i++) {
@@ -86,9 +77,7 @@ if (-not $InfoOnly) {
             Write-Host (Invoke-Run "sparx run script=$PowerupScript label=$name helper=$helper" 120)
         }
     }
-    # Video proof (-Clip '<label>', with -SkipFull; queue -Exclusive, OBS can't tell game copies apart): the
-    # default shot held for 5 s at each cap, one clip per cap (sparx_fire_cap<cap>.mp4 and its contact sheet
-    # in the test's done folder).
+    # -Clip '<label>' (with -SkipFull, queue -Exclusive): the default shot held for 5 s, one clip per cap.
     if ($Clip) {
         foreach ($cap in ($Caps -split ',')) {
             Invoke-P "cap $cap" 15 | Out-Null
@@ -103,8 +92,7 @@ if (-not $InfoOnly) {
     Write-Host (Invoke-P 'mode full' 15)
 }
 
-# Pass/fail (the regression check for fixes/sparxshot.lua): the held-fire spacing at every other cap
-# within $Tolerance of the 30 FPS one (unfixed: 0.1667 at 30, 0.127 at ~230 FPS).
+# The held-fire spacing at every other cap within $Tolerance of the 30 FPS one.
 $exitCode = 0
 if (-not $InfoOnly -and -not $SkipFull) {
     $ref = $intervals | Where-Object { $_[0] -eq 30 } | Select-Object -First 1

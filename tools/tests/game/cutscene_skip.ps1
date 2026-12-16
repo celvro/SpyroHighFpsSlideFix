@@ -1,13 +1,5 @@
-# Game-test script (queue with -Level LS201): Spyro 2 intro movies, travel and settle (lib/gamestate.lua,
-# tools/quicksave.lua updateTravelIntro, lib/cmd.lua settle; 2026-12-13). A travel inside Spyro 2 keeps Spyro's
-# pawn through the level's intro movie, so it now presses Space while the game state reads 5 (cutscene); settle
-# presses Space only in state 5, so it never makes Spyro jump. Before the fix every travel sat through its movie
-# (33-35 s, LS202's two movies hit the 90 s travel timeout) and settle in LS204 pressed Space 29 times on a stale
-# igc answer, 29 jumps.
-# For each level: the travel's time and its probe lines (game state, skip presses), the settle's answer, the
-# jumps ("rise" lines) logged during each, and the game state after. Exit 1 when a travel fails or takes over
-# -MaxTravel s, settle fails, or settle made Spyro jump.
-#   .\tools\Request-GameTest.ps1 -Script tools\tests\game\cutscene_skip.ps1 -Level LS201 -Timeout 500
+# Game-test script: travels into Spyro 2 levels skip the intro movie, and settle never makes Spyro jump. Queue: -Level LS201 -Timeout 500.
+# Exit 1 when a travel fails or takes over -MaxTravel s, settle fails, or settle made Spyro jump.
 param([string] $Levels = 'LS204,LS202,LS213', [int] $MaxTravel = 25)
 $ErrorActionPreference = 'Continue'
 $root = Join-Path $PSScriptRoot '..\..'

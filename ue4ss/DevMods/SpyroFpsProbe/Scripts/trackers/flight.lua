@@ -1,13 +1,7 @@
--- Spyro 1 flight levels (LS105 Sunny, LS111 Night, LS117 Crystal, LS123 Wild Flight): Spyro flies in
--- MovementMode Flying the whole level, driven natively (GA_Spyro_Fly only swaps effects, montages and
--- camera settings; GE_SpyroFlightSpeedControl overrides the MaxFlySpeed attribute).
---
---   "flight" lines      one per second of flying: 3D speed from position (path / time) and from Velocity
---                       (avg, min, max), horizontal speed, vz range, CMC MaxFlySpeed / MaxAcceleration /
---                       BrakingDecelerationFlying, yaw rate, and the share of frames with each input.
---   "flightramp" lines  after MaxFlySpeed jumps (boost, brake; pitch moves it smoothly), how long the
---                       velocity takes to get within RAMP_TOLERANCE of the new value: t50, t90, settle.
---   "flightrun" lines   each stretch of flying in a flight level: duration, path length, average speed.
+-- Log lines: Spyro 1 flight levels (LS105, LS111, LS117, LS123); docs/findings/flight.md.
+--   "flight"      a second of flying: speed from position and Velocity, vz range, CMC limits, yaw rate, share of frames per input
+--   "flightramp"  after a MaxFlySpeed jump: t50, t90 and settle time to the new value
+--   "flightrun"   a stretch of flying: duration, path length, average speed
 local levels = require("lib.levels")
 local log = require("lib.log")
 local state = require("lib.state")

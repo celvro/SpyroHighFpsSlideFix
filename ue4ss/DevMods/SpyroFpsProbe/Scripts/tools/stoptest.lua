@@ -1,17 +1,5 @@
--- Stop distance from full walk speed at the current FPS cap, with real keys (docs/findings/braking.md).
---
--- Started from tools/tests/game/stop_distance.ps1 through `eval require("tools.stoptest").start(...)`.
--- Each stop: the player is put back at home (where they stood at the first start, plus dx/dy, kept for the
--- whole game run so a second cap starts from the same spot), with no velocity, left standing SETTLE
--- seconds, then W is held `hold` seconds (a posted key, lib/realkeys.lua) and released, and the run
--- records AFTER seconds more. One CSV row per frame: stop, time since W went down, dt, position relative
--- to home, velocity, movement mode and whether W is down. tools/tests/game/stop_distance_measure.ps1
--- turns it into the braking distance and time.
---
--- Its own LoopInGameThreadAfterFrames (registered once): that loop never stops in this UE4SS build
--- (docs/probe.md), so it returns at once when no run is going.
---
---   "stoptest" lines  the run starting, the end and the CSV path
+-- Stop distance from full walk speed at the current cap, with real keys (docs/findings/braking.md); run by
+-- tools/tests/game/stop_distance.ps1. One CSV row per frame, positions from home.
 local controller = require("lib.controller")
 local log = require("lib.log")
 local paths = require("lib.paths")
@@ -95,8 +83,7 @@ local function tick()
     end
 end
 
--- opts: cap (for the file name), stops (default 3), hold (seconds of W, default 1.0), dx, dy (home offset
--- on the first start of a game run), rehome (take home again).
+-- opts: cap (for the file name), stops (3), hold (seconds of W, 1.0), dx, dy (home offset on the first start), rehome.
 function M.start(opts)
     opts = opts or {}
     if run then return "error: a run is going" end

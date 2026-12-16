@@ -1,17 +1,6 @@
-# Game-test script (queue: tools\Request-GameTest.ps1 -Script tools\tests\game\char_agent9_professor.ps1 -Level LS333 -Exclusive):
-# the user's report "agent 9 kept his running animation while talking to the professor" (2026-12-13).
-#
-# Agent 9 is put 300 units from the Professor (BP_LS333_TheProfessor_C), facing him, and walked at him with a
-# real W held. The conversation starts by itself about 100 units from him (2026-12-14: he stops, turns to him, and
-# the box opens ~1 s later; the talk button is not needed, and F/LeftControl, Triangle, toggle free look instead,
-# in which W only pitches the camera). Two ways to meet him, at each cap:
-#   release  W let go as soon as the box is seen (within an eval round trip, ~0.1-0.4 s)
-#   hold     W kept down 3 s into the conversation, as a player still pushing forward would
-# then Enter (UI_Confirm) every 1.2 s until the box has gone, and 2 s more. Every frame (paused ones too) goes to
-# a9_prof_<way>_cap<cap>.csv through tools\tests\game\char_agent9.lua with A9.watchTalk on: CMC velocity, the
-# anim instance's BaseState/BaseSubState and BaseInput, whether the box is up, and the gap between his foot bones
-# (the pose: it swings while a run cycle plays). The summary prints, per run, what those held while talking.
-# -Video records an OBS clip of each run (the coordinator closes the copies' games for a request naming "video").
+# Usage: -Level LS333 -Exclusive. Does Agent 9 keep his running animation while talking to the Professor?
+# release: W let go as soon as the box is seen. hold: W kept down 3 s into the conversation. -Video: an OBS clip per run.
+# Writes a9_prof_<way>_cap<cap>.csv (char_agent9.lua with A9.watchTalk on). docs/findings/char-agent9.md
 param([string] $Caps = '30,320', [string] $Ways = 'release,hold', [string] $Level = 'LS333', [double] $Distance = 300, [switch] $Video)
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path
@@ -77,24 +66,20 @@ while ($true) {
     & $probe "settle level=$Level quiet=2 timeout=30" -Timeout 40 2>&1 | Out-Null
 }
 Write-Host "start: $info"
-# For the fire-rate fix: the gun's SP3_ProjLauncherComponent and every property its class (and supers) reflect.
 Write-Host (Invoke-Eval ('local w = pawn.Weapon; if not (w and w:IsValid()) then return "no Weapon" end; local g = w.ChildActor; if not (g and g:IsValid()) then return "no ChildActor" end; ' +
     'local l = g.ProjLauncher; if not (l and l:IsValid()) then return "no ProjLauncher on " .. g:GetFullName() end; local out = { l:GetFullName() }; ' +
     'local c = l:GetClass(); while c and c:IsValid() do local cn = c:GetFName():ToString(); c:ForEachProperty(function(p) local n = p:GetFName():ToString(); local ok, v = pcall(function() return l[n] end); ' +
     'if ok and type(v) == "userdata" then local okx, x = pcall(function() return string.format("(%s,%s,%s)", tostring(v.X), tostring(v.Y), tostring(v.Z)) end); v = okx and x or tostring(v) end; ' +
     'out[#out+1] = cn .. "." .. n .. "=" .. tostring(ok and v or "?") end); if cn == "ActorComponent" then break end; c = c:GetSuperStruct() end; return table.concat(out, " ; ")') -Timeout 30)
 
-# The spot: Agent 9 walks along the camera's forward, and setting his yaw or the control rotation does not turn the
-# camera (2026-12-14: placed facing the Professor, he walked off along the camera's 180 deg into the water and
-# drowned, and after that drown W moved him in none of the later runs). So A9.profSpot puts him $Distance behind the
-# Professor on the camera's own line when that line is dry ground; when it is wet, free look (F, a toggle; A turns
-# yaw down at ~183 deg/s, D up; measured 2026-12-14: A for 0.6 s took the camera from 180 to 69) turns the camera onto the nearest dry ray first.
+# Agent 9 walks along the camera's forward, which setting his yaw or the control rotation does not turn; free look (F, a toggle;
+# A/D turn) does. A9.profSpot says how far to turn so that his line to the Professor is dry.
 $A = 0x41; $D = 0x44; $F = 0x46
 function Go-Spot {
     for ($try = 0; $try -lt 4; $try++) {
         $r = Invoke-Eval "return A9.profSpot($Distance)" -Timeout 30
         if ($r -match '^at spot') { return $r }
-        # the level's collision may still be streaming in (2026-12-14: no ground under him on a copy): wait and retry
+        # the level's collision may still be streaming in
         if ($r -match '^no ground') { Write-Host "  $r"; Start-Sleep -Seconds 3; continue }
         if ($r -notmatch '^turn (-?[\d.]+)') { return $r }
         $deg = [double]$Matches[1]
@@ -128,18 +113,16 @@ foreach ($cap in ($Caps -split ',')) {
     foreach ($way in ($Ways -split ',')) {
         $who = Invoke-Eval 'return A9.info()'
         if ($who -notmatch 'Agent9') { Write-Host "Agent 9 is no longer playing ($who); stopping"; $exit = 1; break }
-        # anything left open from the last run
         for ($i = 0; $i -lt 6 -and (Invoke-Eval 'return A9.talking()') -eq 'true'; $i++) { Tap $ENTER; Start-Sleep -Milliseconds 800 }
         & $probe "cap $cap" -Timeout 20 | Out-Null
-        # mode off: the lightest (the level ranking in frame-rate-ceiling.md used it); the recorder in char_agent9.lua runs on
-        # its own game-thread loop, so it still records (2026-12-14: in mode replay actors=off the 320 run reached 268)
+        # mode off is the lightest; the recorder runs on its own game-thread loop, so it still records
         Write-Host (& $probe "mode off" -Timeout 20 2>&1 | Out-String).Trim()
         Write-Host "  $(Go-Spot)"
         Start-Sleep -Seconds 2
         $placed = Go-Spot
         Write-Host "  $placed"
         if ($placed -notmatch '^at spot') { Write-Host '  no spot; stopping'; $exit = 1; break }
-        # free look (a toggle) left on would make W pitch the camera instead of walking (2026-12-14)
+        # free look left on would make W pitch the camera instead of walking
         for ($i = 0; $i -lt 3 -and (Invoke-Eval 'return A9.baseState()') -eq 'FreeLook'; $i++) { Tap $F; Start-Sleep -Milliseconds 600 }
         Start-Sleep -Seconds 1
         $label = "prof_${way}_cap$cap"
@@ -170,7 +153,7 @@ foreach ($cap in ($Caps -split ',')) {
         if ($Video) { & (Join-Path $repo 'tools\Record-Clip.ps1') -Stop | Out-Host }
         & $probe "mode full" -Timeout 20 | Out-Null
         if (Test-Path -LiteralPath $csv) { Copy-Item -LiteralPath $csv (Join-Path $outDir "a9_$label.csv") } else { Write-Host "missing $csv"; $exit = 1 }
-        # after a drown W moved him in no later run (2026-12-14): stop rather than record nothing
+        # after a drown W moves him in no later run: stop rather than record nothing
         if ((Test-Path -LiteralPath $csv) -and (Select-String -LiteralPath $csv -Pattern ',Death,' -SimpleMatch -Quiet)) { Write-Host '  Agent 9 died in this run; stopping'; $exit = 1; break }
     }
     if ($exit) { break }
@@ -178,7 +161,6 @@ foreach ($cap in ($Caps -split ',')) {
 Invoke-Eval 'A9.watchTalk = false; return "off"' | Out-Null
 & $probe 'cap 30' -Timeout 20 | Out-Null
 
-# Summary per run: the frames before, during and after the text box.
 foreach ($f in Get-ChildItem $outDir -Filter 'a9_prof_*.csv' | Sort-Object Name) {
     $rows = foreach ($line in [IO.File]::ReadLines($f.FullName)) {
         if ($line.StartsWith('#') -or $line.StartsWith('t,')) { continue }
@@ -201,10 +183,9 @@ foreach ($f in Get-ChildItem $outDir -Filter 'a9_prof_*.csv' | Sort-Object Name)
             ($talkRows | ForEach-Object { [math]::Abs($_.bx) } | Measure-Object -Maximum).Maximum,
             ($talkRows | ForEach-Object { [math]::Abs($_.by) } | Measure-Object -Maximum).Maximum,
             (($talkRows | ForEach-Object { "$($_.bstate)/$($_.bsub)" } | Select-Object -Unique) -join ' '))
-        # the pose: how far the foot-bone gap swings (max - min) while talking against the 0.5 s of running before
-        # it; a run cycle playing on while he stands would keep the running swing
+        # how far the foot-bone gap swings while talking, against the running before it
         $tt = $talkRows[0].t
-        # every frame before the box where he moves faster than 200 (the box can open within 1.3 s of W, 2026-12-14)
+        # every frame before the box where he moves faster than 200
         $runRows = @($rows | Where-Object { $_.t -lt $tt -and $_.hs -gt 200 -and $_.feet -ge 0 })
         $talkFeet = @($talkRows | Where-Object { $_.t -ge $tt + 0.5 -and $_.feet -ge 0 })
         $swing = { param($r) if ($r.Count) { $m = $r | Measure-Object feet -Minimum -Maximum; '{0:F1} ({1:F1}..{2:F1})' -f ($m.Maximum - $m.Minimum), $m.Minimum, $m.Maximum } else { 'n/a' } }
@@ -212,7 +193,6 @@ foreach ($f in Get-ChildItem $outDir -Filter 'a9_prof_*.csv' | Sort-Object Name)
         $last = $talkRows[-1]
         Write-Host ("  last talking row: speed {0:F1} BaseInput {1:F3},{2:F3} state {3}/{4}" -f $last.hs, $last.bx, $last.by, $last.bstate, $last.bsub)
     } else { Write-Host '  never saw the text box' }
-    # a timeline every 0.25 s
     $next = 0.0
     foreach ($r in $rows) {
         if ($r.t - $t0 -ge $next) {

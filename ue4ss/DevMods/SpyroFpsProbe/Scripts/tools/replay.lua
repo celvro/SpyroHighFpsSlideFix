@@ -1,42 +1,5 @@
--- Full-level input capture and replay (Home / End). The missing piece between the world tour's preset
--- scripts and a real playthrough: record every input of a level played by hand, then play the same
--- inputs back from the same start at another framerate and write a trace to compare against the
--- recording. Free-run by design: nothing corrects the course, so after a real physics divergence the
--- rest of a run documents the drift, not the level. For a bug late in a level, record a second,
--- shorter take that goes straight to it (takes are per level and kept; see "files" below).
---
---   Home  start/stop recording a take (stand where the run should start, in the level, on the ground)
---   End   replay the newest take recorded for this level, at the current F5-F8 cap (no cap pressed
---         this session: the cap the take was recorded at); press again to abort
---   PgUp  reset the level: reload its gameplay sublevels and stand Spyro on the start of the selected
---         (else newest) take, then stop -- nothing plays. Aborts a replay or a recording first.
---
--- A replay reloads the level's gameplay sublevels first (quicksave.reloadLevel), so enemies and
--- mechanisms start where a fresh entry puts them, then teleports Spyro onto the take's start, settles,
--- and drives lib/input.lua from the take by game time, Jump as a real Space key (lib/realkeys.lua).
---
--- What is captured, and how:
---   axes     read each sampled frame from the character's input component (lib/input.lua's cache):
---            left/right stick, both trigger axes when the component has them
---   buttons  RegisterHook on the input events, the way lib/mouse.lua hooks the mouse axis. Spyro's
---            Blueprint implements FaceBottom/FaceRight (jump/flame); the rest are tried on the native
---            FalconCharacterInputComponent. A button whose event can't be hooked is logged once;
---            charge (FaceLeft, native) additionally falls back to the row's charging tag, which
---            follows the held button closely on the ground.
---   FaceTop  not captured and never replayed, for lib/input.lua's reason: a release sent for it
---            still reaches FreeLook.
---
--- Files, flat in this mod folder like every other output (positions are level-origin-relative, so a
--- take survives the level streaming in at a different LevelTransform):
---   replay_<level>_<stamp>_inputs.csv       one row per sampled frame of the recording
---   replay_<level>_<stamp>_ref.csv          the trace recorded alongside (same columns as a run)
---   replay_<level>_<stamp>_run<cap>_<t>.csv one replay run's trace
---   replay_takes.txt                        one line per take: "<level> <level>_<stamp>"; End picks
---                                           the last line for the current level
--- Compare a run against its ref with tools/compare_replays.py (python3; runs in the Cowork VM, not
--- on the game PC, which has no Python).
---
--- Log lines: "replay" (start/stop/abort/progress, and why a capture channel is degraded).
+-- Level input capture and replay (Home / End / PgUp): docs/probe.md. replay_<level>_<stamp>_inputs.csv holds a take's rows,
+-- _ref.csv its trace, _run<cap>_<t>.csv a run's trace; replay_takes.txt has a line per take, "<level> <level>_<stamp>".
 local UEHelpers = require("UEHelpers")
 local actorstart = require("lib.actorstart")
 local chestreset = require("lib.chestreset")
@@ -47,7 +10,7 @@ local realkeys = require("lib.realkeys")
 local input = require("lib.input")
 local invuln = require("lib.invuln")
 local levels = require("lib.levels")
-local levelreset = require("lib.levelreset") -- boss arenas re-entered by travel; a reset that leaves the level fails
+local levelreset = require("lib.levelreset")
 local log = require("lib.log")
 local paths = require("lib.paths")
 local playerready = require("lib.playerready")
@@ -68,9 +31,7 @@ local TAIL = 0.5         -- seconds of stillness written after the last input ro
 local PROGRESS_EVERY = 10 -- seconds of game time between "replay: ... s" progress lines
 local INDEX = paths.modDir .. "\\replay_takes.txt"
 
--- The buttons captured and replayed, with the event that reports each one. BP: implemented by
--- Spyro's Blueprint (hook the Blueprint class function, found from the live component's class).
--- native: FalconCharacterInputComponent's own UFunction.
+-- bp: implemented by Spyro's Blueprint; the others are FalconCharacterInputComponent's own UFunctions.
 local NATIVE_CLASS = "/Script/Falcon.FalconCharacterInputComponent:"
 local BUTTONS = {
     { key = "jump",     event = "InputAction_FaceBottom",    bp = true },
@@ -100,19 +61,14 @@ local finishListeners = {} -- called with { id, cap, reason, path, elapsed, rese
 local playListeners = {}   -- called with { id, cap, path } when a run starts playing the take (after reload and settle)
 local lastSaved = nil    -- { id, frames, seconds } of the take the last recording saved
 
--- ---------------------------------------------------------------- on-screen debug menu (Ins / Del)
---
--- Drawn with KismetSystemLibrary:PrintString (on-screen debug text) each frame while recording, while
--- a replay runs, or while the take picker is open -- so the recording state is visible and a take can
--- be chosen for the current level before End. Ins toggles the picker; Del steps the selection; End
--- plays the selected take (the newest if none is selected). ASCII only, for the game's debug font.
+-- ---------------------------------------------------------------- take picker (Ins / Del) and overlay
 local menuOpen = false
 local menuTakes = {}     -- { { id, when }, ... } newest first, for menuLevel
 local menuLevel = nil
 local menuIndex = 1
 local selected = nil     -- { level, id } the user picked; End prefers it over the newest
 
--- "LS102_20261115_142209" -> "14:22:09", for a readable line in the picker.
+-- "<level>_<date>_142209" -> "14:22:09"
 local function takeWhen(id)
     local h, m, s = id:match("_%d%d%d%d%d%d%d%d_(%d%d)(%d%d)(%d%d)$")
     return h and string.format("%s:%s:%s", h, m, s) or id
@@ -132,10 +88,7 @@ local function takesFor(level)
     return list
 end
 
--- The overlay (tools/overlay.lua) is a UMG widget, the only thing that draws in this Shipping build.
-
--- Every key the replay tool uses, shown in the overlay while idle or with the picker open. Keep it in step
--- with the key binds in main.lua. ASCII only (the widget's font).
+-- Shown while idle or with the picker open; keep it in step with main.lua's key binds. ASCII only (the widget's font).
 local LEGEND = {
     "-- replay keys --",
     "Home    record a take (again to stop)",
@@ -146,7 +99,6 @@ local LEGEND = {
     "F7      120 FPS     F8   uncapped",
 }
 
--- Called each frame; drives the UMG overlay (tools/overlay.lua).
 local function drawOverlay(pc, pawn, r)
     local lines = {}
     if rec then
@@ -181,8 +133,7 @@ end
 
 -- ---------------------------------------------------------------- capture: button hooks
 
--- The left stick of a frame whose Jump arrives as a real Space key, held back until that Jump has run
--- (the "play" phase): { pawn, pc, x, y, prevY }.
+-- The left stick of a frame whose Jump arrives as a real Space key, held back until that Jump has run.
 local deferredStick = nil
 local jumpPending = false -- a real Space change is on its way and its Jump has not run yet
 local JUMP_WAIT_TICKS = 3 -- ticks a stick is held back for that Jump before it is sent as usual
@@ -199,7 +150,6 @@ local function hookButton(b, path)
     local ok, err = pcall(RegisterHook, path, function(context, pressed)
         local okGet, value = pcall(function() return pressed:get() end)
         if okGet and type(value) == "boolean" then held[b.key] = value or nil end
-        -- A replayed real Space has just run Jump: now the frame's stick, as the engine orders them.
         if b.key == "jump" then
             if deferredStick then pcall(sendDeferredStick) else jumpPending = false end
         end
@@ -208,8 +158,7 @@ local function hookButton(b, path)
     return true
 end
 
--- Register what can be registered, once the component exists; retried while something is missing,
--- at most once a second (a StaticFindObject miss scans the object array: CLAUDE.md).
+-- Retried at most once a second: a StaticFindObject miss scans the object array.
 local function registerHooks(pawn, pc)
     local missing = false
     for _, b in ipairs(BUTTONS) do
@@ -228,9 +177,7 @@ local function registerHooks(pawn, pc)
     for _, b in ipairs(BUTTONS) do
         if not hooked[b.key] and not hookFailed[b.key] then
             local tried = {}
-            -- The Blueprint subclass first for the events Spyro implements, the native class for the
-            -- rest -- and each falls back to the other, so a character that overrides differently
-            -- still gets its buttons.
+            -- Each class falls back to the other, for a character that overrides differently.
             local order = b.bp and { bpPrefix, NATIVE_CLASS } or { NATIVE_CLASS, bpPrefix }
             for _, prefix in ipairs(order) do
                 if prefix then
@@ -257,47 +204,24 @@ local function registerHooks(pawn, pc)
 end
 
 -- ---------------------------------------------------------------- replay: forcing the stored stick
---
--- The charge turn reads the component's stored InputAxisLeftStickX, which the engine resets from
--- hardware (0, with no controller touching it) every input tick -- before the charge movement runs.
--- Writing the property from the end-of-frame sample loses that race (the stored value read back 0 in
--- all 282 charging frames of the first replay, and the charge steered straight). So, exactly as the
--- fix mod does for mouse steering on InputAxis_RightStick_X, hook the left-stick axis functions: the
--- Blueprint stores the frame's value in its body, and this pre-hook (which runs AFTER the body in this
--- UE4SS build, see CLAUDE.md) overwrites it with the replay's value, in time for the charge to read it.
+-- The charge reads the stored axes, which the engine's input tick resets to the hardware's 0: a hook restores the take's.
 local INJECT_FUNCS = {
     InputAxisLeftStickX = "/CharacterCommon/Components/CharacterInputComponent/CharacterInputComponent_Spyro.CharacterInputComponent_Spyro_C:InputAxis_LeftStick_X",
     InputAxisLeftStickY = "/CharacterCommon/Components/CharacterInputComponent/CharacterInputComponent_Spyro.CharacterInputComponent_Spyro_C:InputAxis_LeftStick_Y",
-    -- Mouse charge steering reads the stored InputAxisRightStickX in the charge's tick (the mouse's X for
-    -- the frame; docs/findings/charge-turn-camera.md). The engine's own right-stick event (0: nobody is
-    -- moving the mouse) overwrote what input.apply stored, so a mouse-steered charge went straight in the
-    -- replay (LS213_20261119_145931: recorded yaw 24.5 -> 55.9 deg in 0.2 s, replay stayed at 24.45;
-    -- 2026-11-19). Restored after that event like the left stick.
     InputAxisRightStickX = "/CharacterCommon/Components/CharacterInputComponent/CharacterInputComponent_Spyro.CharacterInputComponent_Spyro_C:InputAxis_RightStick_X",
 }
 local injectAxes = nil       -- { InputAxisLeftStickX/Y = n, InputAxisRightStickX = n } while a replay drives; nil otherwise
 local LEFT_STICK = { leftX = true, leftY = true } -- input.apply leaves these to input.sendLeftStick
--- The RAW value the engine passed to each stick event this frame, which is what the walking (AddMovementInput)
--- uses. It is NOT the stored InputAxisLeftStickX/Y: for keyboard input the Blueprint stores a smoothed ramp
--- (-0.14, -0.46, -0.78, -1.0) while the movement already runs on the full key value. A take recorded from the
--- stored values replays the opening of every walk with the wrong heading (LS102_20261115_160013: 7 deg at 1 s).
+-- The raw value of each stick event, which walking uses: for keys the stored axis is a smoothed ramp.
 local rawAxes = {}
--- Every call of each stick event since the last trace row, values in call order. The engine fires the
--- events once per input tick with the hardware value, and input.apply fires them again with the
--- replay's value, so a replayed frame sees more calls than a recorded one -- and the replayed pawn's
--- consumed input ran 3.0 against the recording's 2.0 at full stick (2026-11-16). This column is the
--- measurement of what the Blueprint body was fed; written to the trace as `evt`.
+-- Calls of each stick event since the last trace row, in order (the trace's `evt` column).
 local eventCalls = { InputAxisLeftStickX = {}, InputAxisLeftStickY = {} }
--- Every Pawn:AddMovementInput call since the last trace row, as "dirX|dirY|scale" strings. This is the
--- movement's real input (the recording and the replay can differ here even when the stick values match:
--- 2026-11-15 the replay's pawn input vector was longer by a constant 0.798 and the recording turned to a
--- diagonal on a stick of (-0.07, 1.0)). Written to the trace's `ami` column.
+-- Pawn:AddMovementInput calls since the last trace row, as dirX, dirY, scale (the `ami` column).
 local amiCalls = {}
 local amiHooked = false
 local amiTriedAt = nil
 local amiTries = 0
--- Candidate paths: the function this build's StaticFindObject answers to is unknown (the bare path
--- found nothing, silently, for a whole session), so try each spelling and say what happened.
+-- Which spelling StaticFindObject answers to is unknown, so each is tried.
 local AMI_PATHS = {
     "/Script/Engine.Pawn:AddMovementInput",
     "Function /Script/Engine.Pawn:AddMovementInput",
@@ -354,11 +278,6 @@ local function registerInjectHooks()
                         local calls = eventCalls[prop]
                         if calls and #calls < 12 then calls[#calls + 1] = string.format("%.3f", raw) end
                     end
-                    -- Restore BOTH stored axes, and only after the Y event: the engine fires X then Y, so
-                    -- its zero-valued X and Y bodies (and sendLeftStick's calls) run on stored (0, 0) and
-                    -- RequestGroundMovement adds nothing, while everything after the input tick -- the
-                    -- charge above all -- reads the take's stick. Restoring each axis after its own event
-                    -- left X set when the Y body ran, which added |(x, 0)| more input every frame.
                     if not injectAxes then return end
                     if prop == "InputAxisRightStickX" then
                         local okc, comp = pcall(function() return context:get() end)
@@ -428,11 +347,7 @@ end
 
 -- ---------------------------------------------------------------- the trace both modes write
 
--- acc / last / pend: the lengths of what the movement actually consumed -- the character movement
--- component's current acceleration (units/s^2, 1000 at full input from rest), the pawn's last movement input
--- vector and the one pending at sample time (0..1). Recording and replay write them the same way, so a frame
--- where the same stick gives a different speed shows which of them differs (2026-11-15: an analog stick gave
--- +27 speed on the first frame of a replay against the recording's +18).
+-- acc: the current acceleration's length; last, pend: the last and the pending movement input vector's.
 local TRACE_HEADER = "t,dt,x,y,z,yaw,vx,vy,vz,speed,mode,custom_mode,charging,pressed_jump,montage,montage_pos,cam_yaw,acc,last,pend,ami,evt\n"
 
 local function vectorLength(call)
@@ -508,8 +423,6 @@ local function startRecord(pawn, pc, r)
         id = id, level = level, origin = { x = origin.X, y = origin.Y },
         inputs = inputs, ref = ref, start = r.time, frames = 0,
     }
-    -- Every other character while the take is played, so each replay can be compared against what they
-    -- really did (tools/Compare-ReplayActors.ps1 takes this as its reference).
     if config.REPLAY_ACTORS then
         rec.actors = actortrace.open(string.format("%s\\replay_%s_ref_actors.csv", paths.modDir, id), rec.origin, pawn)
     end
@@ -542,19 +455,10 @@ local function updateRecord(pawn, pc, r)
     local axes = readAxes(pawn, pc)
     if not axes then return end -- no component this frame; the gap stays out of the file
     if chargeFallback then held.charge = r.charging or nil end
-    -- NOT r.time - rec.start: r.time is a float32 world clock, and hours into a session its ULP is
-    -- 1/1024 s, so every 1/30 step records as 34/1024 = 33.20 ms. That ran 0.4%% slow, half a frame
-    -- every ~4 s, and the mid-frame row selection then fired late rows one frame early (take
-    -- LS102_20261116_094803: presses at #33/#93 exact, #139/#170 one frame early). Accumulate the
-    -- engine's own dt instead, in a Lua double, exactly as the replay accumulates its elapsed.
     rec.t = rec.frames == 0 and 0 or rec.t + r.dt
     local t = rec.t
     local flags = {}
     for i, key in ipairs(BUTTON_ORDER) do flags[i] = held[key] and "1" or "0" end
-    -- Axes at full float32 precision (%.9g round-trips a float exactly): an analog value written to 4
-    -- places (0.12156862 -> 0.1216) replayed a different stick, 0.2432 of movement input against the
-    -- recording's 0.2431, and the charge steers by the stored stick, so a gamepad take drifted a float
-    -- step at a time (LS102_20261116_230304: one float32 step at f64, 3.3 units by 21 s; 2026-11-16).
     rec.inputs:write(string.format("%.5f,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%s,%.9g,%.9g,%.5f,%.5f\n",
         t, num(axes.lx), num(axes.ly), num(axes.rx), num(axes.ry), num(axes.tl), num(axes.tr),
         table.concat(flags, ","),
@@ -598,7 +502,7 @@ local function loadTake(id)
         if name == "start" then take.sx, take.sy, take.sz = value:match("^([%-%d%.]+),([%-%d%.]+),([%-%d%.]+)$") end
         if name == "rot" then take.pitch, take.yaw, take.roll = value:match("^([%-%d%.]+),([%-%d%.]+),([%-%d%.]+)$") end
         if name == "ctrl" then take.ctrlPitch, take.ctrlYaw = value:match("^([%-%d%.]+),([%-%d%.]+)$") end
-        if name == "char" then take.char = value end -- who was playing (takes from 2026-11-20 on)
+        if name == "char" then take.char = value end -- who was playing; older takes have none
     end
     file:read("l") -- the column line
     for line in file:lines() do
@@ -612,20 +516,15 @@ local function loadTake(id)
                 tl = tonumber(fields[6]), tr = tonumber(fields[7]),
             }
             for i, key in ipairs(BUTTON_ORDER) do row[key] = fields[7 + i] == "1" end
-            -- Takes recorded before 2026-11-15 have no raw columns; they replay from the stored values.
+            -- Old takes have no raw columns and replay from the stored values.
             row.rlx, row.rly = tonumber(fields[8 + #BUTTON_ORDER]), tonumber(fields[9 + #BUTTON_ORDER])
-            -- Camera rotation that frame (2026-11-16 format). Older takes have none: the game's own
-            -- camera runs free, and mouse look in the recording is lost (confirmed by a camera-only take).
+            -- Old takes have no camera: the game's own runs free.
             row.cpitch, row.cyaw = tonumber(fields[10 + #BUTTON_ORDER]), tonumber(fields[11 + #BUTTON_ORDER])
             if row.t then take.rows[#take.rows + 1] = row end
         end
     end
     file:close()
-    -- Takes recorded before 2026-11-16 carry the float32-clock timestamps described in updateRecord
-    -- (0.4%% slow after hours of uptime). Rows are one per frame at the take's cap, so rebuild the
-    -- times from the frame count: each recorded gap, rounded to whole frames, says how many frames
-    -- passed (1 normally; more when a frame was dropped). Harmless for clean takes, and it undoes
-    -- the drift exactly.
+    -- Rows are one per frame at the take's cap, so the times come from the frame count (old takes' clock ran slow).
     if take.cap and take.cap > 0 and #take.rows > 1 then
         local frame = 0
         local prevRecorded = take.rows[1].t
@@ -652,21 +551,7 @@ local function loadTake(id)
 end
 
 -- ---------------------------------------------------------------- trimming (from= / to=)
---
--- A test usually checks a few seconds of a take, and a full replay plays all of it. `from` starts the run
--- at a frame of the recording instead of its beginning: Spyro is put where the recording's trace had him
--- at the end of that frame (position, facing, velocity), the camera where its input row had it, every
--- other character where the recording's character trace had it at that frame (lib/actorstart.lua), and
--- the inputs carry on from the next row with the run's clock at the recording's time, so a trimmed run's
--- trace lines up with the full run's row for row. `to` ends the run once its clock passes that time.
---
--- Not everything can be put back, so the start frame is moved BACK from the asked time to the latest
--- frame where little state is in flight: Spyro walking (not falling, charging, gliding or swimming) with
--- no button held. What is still not restored: an enemy killed before that frame is alive again (the
--- character trace has no per-frame dead flag), AI timers and targets, gems and chests collected on the
--- way, and the camera's own follow state. Pick `from` in a quiet stretch before the part being checked.
---
--- The recording's trace (replay_<take>_ref.csv): t,dt,x,y,z,yaw,vx,vy,vz,speed,mode,custom_mode,charging,...
+-- Not restored at a trimmed start: kills, gems and chests taken, AI timers, the camera's follow state.
 local function readRefTrace(id)
     local path = string.format("%s\\replay_%s_ref.csv", paths.modDir, id)
     local file = io.open(path, "r")
@@ -704,8 +589,7 @@ local function anyButton(row)
     return false
 end
 
--- The frame a run asked to start at `from` really starts at: { t, ref = trace row, input = input row index }
--- or nil, why.
+-- The latest quiet frame at or before `from`: { t, ref = trace row, input = input row index }, or nil and why.
 local function trimStart(take, from)
     local ref = readRefTrace(take.id)
     if not ref or #ref == 0 then return nil, "the take has no recorded trace (replay_" .. take.id .. "_ref.csv)" end
@@ -752,10 +636,7 @@ local function finishRun(pawn, pc, reason)
         s.path or "no trace written")
 end
 
--- A take recorded as another character (Sheila in Seashell Shore's turret section, ...) replays as that
--- character: when someone else holds the controller, switch first (lib/playas.lua: walk into the level's
--- minigame character, or exit back to Spyro) and run the request again once the switch is done. True when
--- a switch was started, so the caller stops here. Takes from before 2026-11-20 have no char field.
+-- Switches to the character the take was recorded as; true when the caller must stop (a switch started or failed).
 local afterSwitch = nil -- { kind = "play" | "reset", id, level } while a switch runs for a replay
 local function switchFirst(pawn, pc, take, level, kind)
     if not take.char or take.char == "nil" then return false end
@@ -784,7 +665,6 @@ local function startReplay(pawn, pc, r, setFpsCap, trim)
     end
     local id = nil
     if selected and selected.level == level and newestTake(level) then
-        -- Use the picked take only if it still exists in the index.
         for _, take in ipairs(takesFor(level)) do
             if take.id == selected.id then id = selected.id break end
         end
@@ -823,9 +703,6 @@ local function startReplay(pawn, pc, r, setFpsCap, trim)
     origin = origin or { X = 0, Y = 0 }
     local stamp = os.date("%Y%m%d_%H%M%S")
     local path = string.format("%s\\replay_%s_run%d_%s.csv", paths.modDir, id, cap, stamp)
-    -- Jump goes out as a real Space (the "play" phase); the settle waits for the key helper. Started
-    -- before the trace is opened: the helper inherits every file the game has open when it starts and
-    -- keeps it until the game exits, which left the run's CSV locked against readers (2026-11-19).
     realkeys.start()
     local file = io.open(path, "w")
     if not file then
@@ -837,8 +714,7 @@ local function startReplay(pawn, pc, r, setFpsCap, trim)
         take = take, cap = cap, file = file, path = path,
         origin = { x = origin.X, y = origin.Y },
         phase = "reload", next = 1, elapsed = 0, settled = 0, progressAt = PROGRESS_EVERY,
-        -- Who was alive at the take's start, and where (lib/actorstart.lua); nil for older takes. A
-        -- trimmed run puts them where they were at its start frame.
+        -- Who was alive at the start frame, and where; nil for older takes.
         start = config.REPLAY_ACTOR_START and actorstart.read(take.id, startAt and startAt.t) or nil,
         startAt = startAt, untilT = untilT,
         world = config.REPLAY_WORLD_STATE and replaystate.read(take.id) or nil, -- lib/replaystate.lua
@@ -853,12 +729,9 @@ local function startReplay(pawn, pc, r, setFpsCap, trim)
     if not levelreset.reload(pawn, level, function(fresh, failed)
         if failed then if run then run.failed, run.phase = failed, "place" end return end
         if run then replaystate.applyAndLog(pawn, run.world, "after the reload") end
-        -- The reloaded NPC dialogue selectors missed the level's player-ready event (lib/playerready.lua).
+        -- The reloaded dialogue selectors missed the level's player-ready event.
         if config.REPLAY_PLAYER_READY and not fresh then playerready.notifyAndLog(level) end
-        -- Enemies dead when the take started stay dead (lib/actorstart.lua). Not after a re-entry (fresh): the arena
-        -- is built anew, and in LS326 the removal took BP_CPS1999_Playable_C and Spyro with it (2026-12-14).
         if run and run.start and not fresh then actorstart.removeAndLog(run.start, pawn, level) end
-        -- Chests the take broke come back whole (lib/chestreset.lua).
         if config.REPLAY_CHEST_RESET and not fresh then
             local broken, hadFile = chestreset.read(id)
             chestreset.respawnAndLog(level, broken, hadFile, pawn)
@@ -870,9 +743,7 @@ local function startReplay(pawn, pc, r, setFpsCap, trim)
     end
 end
 
--- PgUp: put the level back as a fresh entry has it and Spyro on the selected take's start, ready to
--- record or replay. It is a replay run that never reaches "play" (resetOnly): the same reload, place and
--- settle, with no trace file and no cap change.
+-- PgUp: a run that ends after the settle (resetOnly), with no trace file and no cap change.
 local function startReset(pawn, pc, r)
     if rec then
         log("replay: can't reset while recording (Home stops the recording)")
@@ -925,10 +796,7 @@ local function startReset(pawn, pc, r)
     end
 end
 
--- Home: reset the level the way a replay's start does (the sublevel reload, the NPC player-ready call,
--- every broken chest spawned whole), put Spyro back where he stood, and start recording once he has
--- settled, so a take starts from exactly the state its replays will start from (2026-11-19). It is a
--- reset run (resetOnly) whose "take" is the spot Home was pressed on; its end calls startRecord.
+-- Home: resets the level as a replay's start does, puts Spyro back where he stood, then records.
 local function startRecordAfterReset(pawn, pc, r)
     if run then
         log("replay: can't record while a replay is running (End aborts it)")
@@ -943,7 +811,7 @@ local function startRecordAfterReset(pawn, pc, r)
         log("replay: start on the ground, not falling; not recording")
         return
     end
-    -- Inside a portal or airship trigger the reset can set off the trip to another level (lib/levelreset.lua).
+    -- Inside a portal or airship trigger the reset can set off the trip to another level.
     local trigger = levelreset.transportOverlap(pawn)
     if trigger then
         log("replay: Spyro is inside %s's trigger, which can take him to another level; step out of it first. Not recording", trigger)
@@ -979,10 +847,7 @@ local function setControlRotation(pc, take)
     pcall(function() pc:SetControlRotation({ Pitch = take.ctrlPitch, Yaw = take.ctrlYaw, Roll = 0 }) end)
 end
 
--- SetControlRotation alone does not move the follow camera's own yaw (the camera drives the heading the
--- stick is relative to, and PlayerCameraManager's rotation, the recorded cam_yaw, follows it), so set that
--- directly. Which setter takes what is not documented: try each, log what it did and where the camera ended
--- up, and stop at the first that lands within half a degree of the recorded heading.
+-- SetControlRotation alone does not move the follow camera. Stops at the first setter that lands.
 local function cameraYawNow(pawn)
     local ok, yaw = pcall(function() return pawn.FollowCamera:GetCameraYaw() end)
     return ok and type(yaw) == "number" and yaw or nil
@@ -1010,12 +875,7 @@ local function setCameraHeading(pawn, take)
     end
 end
 
--- Replaying the camera. Mouse look never reaches the axes a take records (the charge-steering stored
--- value is a separate path), so a recorded camera move was simply absent from the replay -- a camera-only
--- take replayed with the camera frozen (2026-11-16). Takes now carry the PlayerCameraManager rotation per
--- frame, and the replay sets the follow camera AND the control rotation (the heading the left stick is
--- relative to) to it on the same frame the row's sticks go out. The cost: a camera-driven replay no longer
--- exercises the game's own camera behaviour, so camera-centering fixes still need takes judged by eye.
+-- Mouse look is not in the recorded axes, so the recorded camera is driven; the game's own camera is then not tested.
 local driveCameraFailed = false
 local lastCamYaw = nil -- the yaw driveCamera last set, to tell whether the game moved the camera since
 local function driveCamera(pawn, pc, row)
@@ -1031,9 +891,7 @@ local function driveCamera(pawn, pc, row)
     end
 end
 
--- Did the game turn the camera itself during the frame that just ended? After an outside
--- SetCameraPitchYaw the walking camera stays put (its auto-rotation does not run), but a charge's native
--- centering (FollowCameraComponent, docs/findings/charge-turn-camera.md) still steps it every frame.
+-- After an outside set the walking camera stays put, but a charge's native centering still steps it.
 local function gameTurnedCamera(pawn)
     if not lastCamYaw then return false end
     local ok, yaw = pcall(function() return pawn.FollowCamera:GetCameraYaw() end)
@@ -1041,9 +899,7 @@ local function gameTurnedCamera(pawn)
     return math.abs((yaw - lastCamYaw + 180) % 360 - 180) > 0.01
 end
 
--- Where the run starts, level-relative, and the camera heading there: the take's header, or for a trimmed
--- run (trimStart) the recording's trace and input row at its start frame. Shaped like a take's header, so
--- setControlRotation and setCameraHeading take it as they take a take.
+-- Where the run starts, level-relative, shaped like a take's header.
 local function spotOf(s)
     if s.spot then return s.spot end
     local take, at = s.take, s.startAt
@@ -1065,13 +921,7 @@ local function place(pawn, pc, cmc)
     pawn:K2_TeleportTo({ X = x, Y = y, Z = spot.sz },
         { Pitch = spot.pitch, Yaw = spot.yaw, Roll = spot.roll })
     cmc.Velocity = { X = 0, Y = 0, Z = 0 }
-    lastCamYaw = nil -- a new run: nothing set yet, so the first frame does not count as the game turning it
-    -- The camera first, THEN the control rotation. ResetBehind(true) snaps the camera (and with it the
-    -- control rotation the left stick is relative to) to straight behind Spyro, so calling it after
-    -- SetControlRotation threw the recorded camera heading away: a take recorded with the camera 2.7 deg
-    -- off his facing replayed with it at 0, and every walk went 2.7 deg the wrong way (38 units after 4 s
-    -- of walking forward; 2026-11-15, LS102_20261115_161245). The take header's ctrl yaw is the camera
-    -- heading at the moment Home was pressed.
+    lastCamYaw = nil -- a new run: nothing set yet
     if not pcall(function() pawn.FollowCamera:ResetBehind(true) end) then
         pcall(function() pawn.FollowCamera:SetCameraYaw(spot.ctrlYaw) end)
     end
@@ -1084,9 +934,6 @@ local function updateReplay(pawn, pc, cmc, r)
     if s.phase == "reload" then levelreset.update(pawn, r) return end -- quicksave or levelreset does the work; its callback moves us on
     if s.failed then finishRun(pawn, pc, "aborted: " .. s.failed) return end
     if s.phase == "place" or s.phase == "settle" then
-        -- The world origin may move while the level reloads (tools/origin.lua's follow mode goes back to
-        -- zero for the streaming and rebases again once it is done): keep the level placement current
-        -- until the take starts, so the start spot and the traces are where the level is now.
         local _, o = levels.current(pawn)
         if o then s.origin.x, s.origin.y = o.X, o.Y end
     end
@@ -1103,10 +950,6 @@ local function updateReplay(pawn, pc, cmc, r)
         local dx, dy = r.x - (spotOf(s).sx + s.origin.x), r.y - (spotOf(s).sy + s.origin.y)
         local off = math.sqrt(dx * dx + dy * dy)
         if off > PLACE_TOLERANCE and s.settled < SETTLE_MAX then
-            -- The teleport does not always take on the first try (seen on 9% of tour stops), and a replay
-            -- that starts off the spot is shifted for its whole length (LS102_20261116_122108 started
-            -- 156 units away after a run that ended across the level, and was accepted while this
-            -- allowed 300; 2026-11-16).
             place(pawn, pc, cmc)
             return
         end
@@ -1128,8 +971,6 @@ local function updateReplay(pawn, pc, cmc, r)
         s.realJump = realReady
         s.phase, s.elapsed = "play", 0
         if s.startAt then
-            -- A trimmed run: its clock at the recording's start frame, the stick the engine held then
-            -- (sendLeftStick's prevY), and the velocity the trace had (the settle held him still).
             local row = s.take.rows[s.startAt.input]
             s.elapsed = s.startAt.t
             s.progressAt = s.startAt.t + PROGRESS_EVERY
@@ -1137,8 +978,7 @@ local function updateReplay(pawn, pc, cmc, r)
             local ref = s.startAt.ref
             pcall(function() cmc.Velocity = { X = ref.vx or 0, Y = ref.vy or 0, Z = ref.vz or 0 } end)
         end
-        -- Every character where the take started it, now that the take starts: during the settle they
-        -- would have wandered off again (lib/actorstart.lua).
+        -- Placed only now: during the settle they would have wandered off again.
         actorstart.placeAndLog(s.start, s.origin, pawn)
         if s.world and s.world.spirit then replaystate.logGates() end
         -- Wanderers walk the take's moves, not new random ones (lib/npcmoves.lua).
@@ -1157,42 +997,22 @@ local function updateReplay(pawn, pc, cmc, r)
         return
     end
     -- "play"
-    -- Only the take's own inputs go in: nothing here looks for text boxes or cutscenes. The take's Jump
-    -- goes out as a real Space key (lib/realkeys.lua), the way the player pressed it, so a press the
-    -- recording made into a conversation's text box (Space is Jump and UI_Confirm) reaches the box the
-    -- same way. Injected through the input component, as the other buttons are, it never reached a box,
-    -- and calling the box's own press function from Lua froze the game (docs/probe.md, 2026-11-18).
+    -- Jump is a real Space key: injected it never reaches a text box, and calling the box's press function freezes the game.
     local health = invuln.health(pawn)
     if health and health <= 0 then
         finishRun(pawn, pc, "DIED -- a death that the recording did not have is a finding")
         return
     end
     local rows = s.take.rows
-    -- The row of the frame that just ended (sent at the end of the frame before it): its camera is the
-    -- one the recording had when the NEXT frame began.
     local endedRow = s.sent and rows[s.sent] or nil
-    -- Which recorded row to send now. A recorded row (t, axes) was read at the END of the frame that
-    -- ended at t, so it is the input that frame's movement already used. What is sent here, at the end
-    -- of a frame, is used by the NEXT frame -- so sending "the row at or before elapsed" (as this did
-    -- until 2026-11-15) put every input one frame late, and its `<=` against a t rounded to 5 places
-    -- made about half the rows a second frame late (0.06667 <= 0.066666 is false). The row to send is
-    -- the one whose recorded frame covers the middle of the frame about to run: the first row with
-    -- t >= elapsed + dt/2. At the take's own cap that is exactly the next row, with half a frame of
-    -- margin against rounding; at another cap it is the recorded input in effect at that frame's middle.
+    -- A row holds the input its own frame used; what is sent now is used by the next frame, so pick by that frame's middle.
     local mid = s.elapsed + r.dt * 0.5
     while s.next < #rows and rows[s.next].t < mid do
-        -- (Rows passed over are not applied: at a cap above the take's, a press shorter than one
-        -- replayed frame is lost. At the take's own cap nothing is passed over.)
+        -- At a lower cap than the take's, a press shorter than one replayed frame is lost.
         s.next = s.next + 1
     end
     if s.next <= #rows and s.next ~= s.sent then
         local row = rows[s.next]
-        -- The left stick goes out the way the engine's input tick sends it (input.sendLeftStick): the
-        -- frame then consumes |(x_k, y_(k-1))| + |(x_k, y_k)| like the recording, at any stick tilt. This
-        -- replaces the "half-frame filter" (2026-11-16), which averaged Y with the last row: right for
-        -- keys on Y alone, but it left the consumed input at X 1.0 / Y 3.0 against the recording's 2.0,
-        -- which a partly tilted analog stick would feel. Charging or not: a stick event adds nothing
-        -- during a charge, and the charge reads the stored stick, which the hook restores (below).
         s.stickX, s.stickY = row.rlx or row.lx, row.rly or row.ly
         input.hold({ rightX = row.rx, rightY = row.ry, triggerL = row.tl, triggerR = row.tr })
         s.curLx, s.curLy, s.curRx = row.lx, row.ly, row.rx
@@ -1203,11 +1023,7 @@ local function updateReplay(pawn, pc, cmc, r)
         end
         s.sent = s.next
     end
-    -- Jump as a real Space key goes out one replayed frame ahead: from the row the NEXT frame will send.
-    -- A posted key goes through the message pump and the player input and acts a frame after the
-    -- injected event (which runs between frames): sent from the current row, all three take-offs of
-    -- LS102_20261116_233040 at 30->30 came 0.033 s late, with every frame before the first jump exact
-    -- (2026-11-19).
+    -- A posted key acts a frame later than an injected event, so it goes out a row ahead.
     local spaceChanges = false
     if s.realJump then
         local ahead, midNext = s.next, s.elapsed + r.dt * 1.5
@@ -1222,8 +1038,7 @@ local function updateReplay(pawn, pc, cmc, r)
             jumpPending, s.holdFrom, s.holdTicks = true, s.elapsed + r.dt * 0.5, JUMP_WAIT_TICKS
         end
     end
-    -- A stick held back for a Jump that did not run in its frame (the key went to a text box, which takes
-    -- Space as Continue): that frame is over, so the stick is dropped rather than added to the next one.
+    -- The Jump did not run in its frame (a text box took the Space): its stick is dropped.
     if deferredStick then
         deferredStick = nil
         if not s.lateStickNoted then
@@ -1231,44 +1046,20 @@ local function updateReplay(pawn, pc, cmc, r)
             log("replay: a Space press did not run Jump in time (a text box took it?); a frame's stick was dropped")
         end
     end
-    -- Hold this tick's stick back for the Jump if the Space change is still on its way: from the tick
-    -- after the one that sent it (a key sent at the end of frame N ran Jump in frame N+2 at 30 FPS), for
-    -- at most JUMP_WAIT_TICKS ticks.
     if jumpPending and s.holdTicks and s.elapsed > s.holdFrom then
         spaceChanges = true
         s.holdTicks = s.holdTicks - 1
         if s.holdTicks <= 0 then jumpPending = false end
     end
-    -- The stored stick (InputAxisLeftStickX/Y) as the recording had it after this frame's input tick,
-    -- restored by the stick hook after the engine's Y event (registerInjectHooks). The charge steers by
-    -- it, and anything else that reads it in the tick sees the take's value. It used to be forced only
-    -- while charging, so on the FIRST frame of a charge the stick read 0 and the turn started a frame
-    -- late (LS102_20261116_230304, a gamepad take: f34 yaw -11.21 against the recording's -8.46, the
-    -- replay a frame behind from there and the camera fighting it, 2026-11-16).
     injectAxes = { InputAxisLeftStickX = s.curLx or 0, InputAxisLeftStickY = s.curLy or 0,
                    InputAxisRightStickX = s.curRx or 0 }
-    -- The camera, in two steps around the sticks.
-    -- 1. The camera of the frame that just ended: the one the recording had when the next frame began,
-    --    which the sticks are turned by (input runs before the camera updates). Setting the NEXT frame's
-    --    camera before the sticks turned every stick by it (LS102_20261116_122108: vy 0.017 vs 0.000 on
-    --    the first walking frame).
-    -- 2. Then, unless the game is turning the camera itself, the next frame's camera. After an outside
-    --    set the walking camera stays put, so without this it lags the recording a frame (2.7 deg a
-    --    frame while it auto-rotates). A charge's native centering does step it, from wherever it is,
-    --    so there step 2 would count that step twice (+4.7 deg on the first charge frame of
-    --    LS102_20261116_230304, and the charge steers by the control rotation, so Spyro's yaw drifted);
-    --    left at the ended frame's camera, the centering steps from the recording's own state and
-    --    lands on its next value. Whether the game turned it is measured on the frame that just ended;
-    --    a charge press counts from its first frame, which nothing has measured yet.
+    -- The sticks are turned by the ended frame's camera. The next frame's is set after them, unless the game's charge
+    -- centering steps the camera itself.
     local gameTurns = gameTurnedCamera(pawn)
     driveCamera(pawn, pc, endedRow)
     input.apply(pawn, pc, LEFT_STICK)
     if spaceChanges then
-        -- The engine runs a frame's action events (Jump) before its axis events. Sent from here, the stick
-        -- would come before the real Space's Jump: the take-off frame of LS102_20261116_233040 then
-        -- consumed 2.0265 of movement input (the ground's two vectors) against the recording's 1.0133 (the
-        -- air's one), turning Spyro 5.8 deg and drifting the run 5 units (2026-11-19). The Jump hook sends
-        -- it instead, straight after Jump, as the engine orders them (sendDeferredStick).
+        -- The engine runs Jump before the axis events, so the Jump hook sends this stick.
         deferredStick = { pawn = pawn, pc = pc, x = s.stickX or 0, y = s.stickY or 0, prevY = s.prevStickY or 0 }
     else
         input.sendLeftStick(pawn, pc, s.stickX or 0, s.stickY or 0, s.prevStickY or 0)
@@ -1296,9 +1087,7 @@ function replay.requestRecord() pending = "record" end
 function replay.requestReplay() pending = "end" end
 function replay.requestReset() pending = "reset" end
 
--- Play one take by id (or the newest for this level when id is nil), without the picker: what End does
--- with the picker open, for lib/cmd.lua. Handled on the next sampled frame, in the game thread.
--- trim = { from = s, to = s } (either may be nil) plays only part of the take (see trimStart).
+-- Plays one take by id (nil: the newest) without the picker. trim = { from = s, to = s }, either may be nil.
 function replay.requestPlay(id, trim)
     pending, pendingId, pendingTrim = "play", id, trim
 end
@@ -1308,7 +1097,6 @@ function replay.running()
     return run ~= nil or afterSwitch ~= nil -- a character switch for a replay counts (switchFirst)
 end
 
--- True while a take is being recorded.
 function replay.recording()
     return rec ~= nil
 end
@@ -1323,15 +1111,12 @@ function replay.takes(level)
     return takesFor(level)
 end
 
--- fn(summary) when a run or a level reset ends; summary = { id, cap, reason, path, elapsed, frames,
--- length, resetOnly }: elapsed is game time played, frames the frames it took (elapsed / frames is the
--- run's real frame time). reason is "completed", "aborted with End", "aborted by a reset", ...
+-- fn({ id, cap, reason, path, elapsed, frames, length, from, resetOnly }) when a run or a reset ends; times are game seconds.
 function replay.onFinish(fn)
     finishListeners[#finishListeners + 1] = fn
 end
 
--- fn({ id, cap, path }) on the frame a run starts playing the take: replay time 0, after the reload and
--- the settle. lib/cmd.lua marks a video clip's start with it (`replay ... record=1`, docs/video.md).
+-- fn({ id, cap, path }) on the frame a run starts playing the take, after the reload and the settle.
 function replay.onPlay(fn)
     playListeners[#playListeners + 1] = fn
 end
@@ -1422,8 +1207,6 @@ function replay.update(pawn, pc, cmc, r, setFpsCap)
             if run then finishRun(pawn, pc, "aborted by a new replay") end
             menuOpen = false
             local level = levels.current(pawn)
-            -- startReplay falls back to the newest take when the selection is not in the index, which
-            -- is right for the picker and wrong for a take asked for by name, so check it here.
             local known = id == nil
             for _, take in ipairs(level and takesFor(level) or {}) do
                 if take.id == id then known = true end

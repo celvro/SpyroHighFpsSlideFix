@@ -1,11 +1,5 @@
--- Review runs (review.txt, or "review" in autotest.txt): somebody watches the tour and says what each
--- stop looks like. F3 (fine) or F4 (wrong) on the stop being played goes to review_<stamp>.txt, numbered
--- so a wrong one can be talked about, with what can be measured about it -- how far the target is and how
--- far off his facing it stands, whether a conversation is open -- so "wrong" can be matched with the
--- description of why. F4 also holds the tour on that stop once its script is done (play.lua), and F3
--- carries on from there.
---
---   "review" lines  each verdict, the hold, and the totals at the end of the run
+-- Review runs: F3 (fine) or F4 (wrong, and hold the tour there) on the stop being played; docs/probe.md.
+--   "review" lines and review_<stamp>.txt  each verdict with the target's distance and angle, the hold, the totals
 local igc = require("lib.igc")
 local log = require("lib.log")
 local paths = require("lib.paths")

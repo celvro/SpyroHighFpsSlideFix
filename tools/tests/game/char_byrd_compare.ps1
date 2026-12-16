@@ -1,5 +1,4 @@
-# Compares the per-cap CSVs tools\tests\game\char_byrd.ps1 wrote (cap<N>_main.csv, cap<N>_rockets.csv): one line per
-# measurement of Byrd's schedule, 30 FPS against each other cap. Offline; -Dir is the run's build\charbyrd\<stamp>.
+# Compares char_byrd.ps1's per-cap CSVs (cap<N>_main.csv, cap<N>_rockets.csv), 30 FPS against each other cap. Offline.
 param([Parameter(Mandatory)] [string] $Dir, [int] $Reference = 30)
 $ErrorActionPreference = 'Stop'
 $inv = [Globalization.CultureInfo]::InvariantCulture
@@ -43,17 +42,15 @@ function TimeTo($run, [double] $a, [double] $b, [string] $field, [double] $frac)
 function Measure-Run($run, $rockets) {
     $m = [ordered]@{}
     $m['fps (frames/s)'] = $run.Count / $run[-1].t
-    # walking
     $m['walk: top speed 1-3 s'] = (Between $run 1 3 | Measure-Object hspeed -Maximum).Maximum
     $m['walk: t to 90% top'] = TimeTo $run 1 3 'hspeed' 0.9
     $m['walk: distance 1-3 s'] = HDist (At $run 1) (At $run 3)
     $m['walk: slide after release 3-4.5'] = HDist (At $run 3) (At $run 4.5)
     $m['walk right: yaw change 4.5-6'] = (At $run 6).uyaw - (At $run 4.5).uyaw
     $m['walk right: distance 4.5-6'] = HDist (At $run 4.5) (At $run 6)
-    # takeoff / hover
     $seg = Between $run 7 10
     $peak = $seg | Sort-Object z -Descending | Select-Object -First 1
-    # the tap as the game saw it (gSpace, PlayerController:IsInputKeyDown): posted keys land a frame or more late
+    # the tap as the game saw it: posted keys land a frame or more late
     if ($run[0].PSObject.Properties['gSpace']) {
         $seen = @(Between $run 7 8 | Where-Object { $_.gSpace -eq 1 })
         $m['tap: game saw Space (s)'] = if ($seen) { $seen[-1].t - $seen[0].t + $seen[0].dt } else { 0 }
@@ -65,18 +62,14 @@ function Measure-Run($run, $rockets) {
     $m['tap: time of peak'] = $peak.t - 7
     $m['tap: z at 10 s'] = (At $run 10).z - (At $run 7).z
     $m['tap: min vz 7-10'] = ($seg | Measure-Object vz -Minimum).Minimum
-    # climb
     $m['hold: z gain 10-13'] = (At $run 13).z - (At $run 10).z
     $m['hold: max vz 10-13'] = (Between $run 10 13 | Measure-Object vz -Maximum).Maximum
-    # forward flight
     $m['fly fwd: top hspeed 13-16'] = (Between $run 13 16 | Measure-Object hspeed -Maximum).Maximum
     $m['fly fwd: t to 90% top'] = TimeTo $run 13 16 'hspeed' 0.9
     $m['fly fwd: distance 13-16'] = HDist (At $run 13) (At $run 16)
     $m['fly fwd: z change 13-16'] = (At $run 16).z - (At $run 13).z
-    # air turn
     $m['air turn: yaw change 16-17.5'] = (At $run 17.5).uyaw - (At $run 16).uyaw
     $m['air turn: distance 16-17.5'] = HDist (At $run 16) (At $run 17.5)
-    # descent
     $m['let go: z change 17.5-20'] = (At $run 20).z - (At $run 17.5).z
     $m['let go: min vz 17.5-20'] = (Between $run 17.5 20 | Measure-Object vz -Minimum).Minimum
     $m['let go: hdist 17.5-20'] = HDist (At $run 17.5) (At $run 20)

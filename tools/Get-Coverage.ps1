@@ -1,45 +1,31 @@
 <#
 .SYNOPSIS
     How far the roadmap's first "done" criterion is: every level, playable character, minigame, boss and
-    enemy class measured at 30 FPS and at a high cap. Offline: reads what the tools already wrote.
+    enemy class, at 30 FPS and at a high cap. Offline: reads what the tools already wrote.
 
 .DESCRIPTION
-    Joins everything that counts as a measurement into one report, build\coverage\coverage.md:
+    Joins everything that counts as a measurement into build\coverage\coverage.md (docs/coverage.md):
 
-      tour         build\tour\*\autotest.csv and the probe folder's autotest_*.csv (cap, level, script,
-                   note per row). A stop's note is the character it stands at, or "Spyro <ability>".
-                   The script played at an enemy (walk / flame / charge) also counts for Spyro's ability.
-      tour finds   build\tour\*\compare-autotest.txt, its "Cross-checked" table. An entity is open when
-                   the newest tour that measured it flagged it.
-      minigames    the probe folder's minigame_*.csv (same columns as the tour's).
-      replay takes replay_takes.txt and replay_<take>_*.csv in the probe folder. The recording's cap is
-                   read from its frame times; each run's from its file name (run0 = uncapped = high).
-                   Spyro's abilities come from the recording (walk; charge from "charging"; hop from
-                   "pressed_jump"), the characters from the "# actor" header of each *_actors.csv.
-      animtest     build\animtest\*\animtest.csv and the probe folder's animtest_<stamp>.csv. Class-wide:
-                   the test room is not the level, so it counts in the class list, not the level matrix.
-      findings     docs\findings\*.md. A doc that names a class id (CES1015) or a level (LS213 or its
-                   name) marks that entity with the doc's status, read from the findings table in
-                   CLAUDE.md (open / fixed / explained). Ability docs (jump-glide, charge-*, flame-*,
-                   sliding-walking, flight) apply to Spyro's matching abilities in the levels they name.
-      fix modules  a class id named in ue4ss\Mods\...\Scripts\fixes\*.lua is "fixed" wherever it was
-                   measured.
+      tour         build\tour\*\autotest.csv and the probe folder's autotest_*.csv. A stop's note is the
+                   character it stands at, or "Spyro <ability>"; the script counts for Spyro's ability too.
+      tour finds   the "Cross-checked" table of build\tour\*\compare-autotest.txt
+      minigames    the probe folder's minigame_*.csv
+      replay takes replay_takes.txt and replay_<take>_*.csv in the probe folder (run0 = uncapped = high)
+      animtest     animtest CSVs. Class-wide: the test room is not a level.
+      findings     docs\findings\*.md naming a class id or a level, with the status from CLAUDE.md's table
+      fix modules  a class id named in the fix mod's Scripts\fixes\*.lua
 
-    What each level should contain comes from the route seed (routes.txt: the scan sweep found every
-    character there), the classes seen in tours and takes, and the tables at the top of this script
-    (flight levels, the levels you play as someone else, minigames the route does not name). The class
-    list is every character folder under Falcon/Plugins/Characters in the unpacked paks; asset names map
-    back to their folder's id, so BP_Cowlek_C counts as CFS2186_Cowlek.
+    What a level should contain comes from routes.txt, the classes seen in tours and takes, and the tables
+    at the top of this script.
 
-    Status of one entity, worst news first:
-      never     no measurement at 30 and at a high cap
-      partial   measured, but not at both 30 and >= HighCap
+    Status of one entity:
+      never     no data at 30 and at a high cap
+      partial   not at both 30 and >= HighCap
       measured  30 and >= HighCap
       open      a findings doc with an open status names it, or the newest tour flagged it
       fixed     a fix module names the class, or a "fixed" findings doc names it
-      explained a findings doc names it as matching 30 FPS / not worth fixing / not the framerate
-    Precedence of the notes on a measured entity: fix module > open doc > fixed doc > explained doc >
-    tour flag. Missing inputs are skipped and read as "never".
+      explained a findings doc says it matches 30 FPS, is not worth fixing or is not the framerate
+    Notes win in this order: fix module > open doc > fixed doc > explained doc > tour flag.
 
 .EXAMPLE
     tools\Get-Coverage.ps1
@@ -68,8 +54,6 @@ $defaultProbe = $ProbeDir
 $BuildDir = $givenBuild; $ProbeDir = $givenProbe
 $inv = [Globalization.CultureInfo]::InvariantCulture
 
-# Lines of a file the game may still be writing (a replay trace in progress): opened shared, read lazily so
-# a header-only read can stop early. A file that cannot be opened reads as empty.
 if (-not ('CoverageIO' -as [type])) {
     Add-Type -TypeDefinition @"
 using System.Collections.Generic;
@@ -89,8 +73,7 @@ public static class CoverageIO {
 "@
 }
 
-# ---------------------------------------------------------------- tables -------------------------------
-# Flight levels and speedways (tools/scansweep.lua's SKIP): Spyro flies, so his ability there is "fly".
+# Flight levels and speedways: Spyro's ability there is "fly".
 $FlightLevels = @('LS105','LS111','LS117','LS123','LS129','LS209','LS220','LS221','LS228',
                   'LS307','LS316','LS325','LS334')
 # Levels played as someone other than Spyro: no Spyro abilities, one playable expected.
@@ -98,9 +81,8 @@ $PlayAsLevels = @{
     LS306 = 'CPS3339'; LS315 = 'CPS3341'; LS324 = 'CPS3340'; LS333 = 'CPS3342'   # Sheila, Sgt Byrd, Bentley, Agent 9
     LS309 = 'CPS3344'; LS318 = 'CPS3344'; LS327 = 'CPS3344'; LS336 = 'CPS3344'   # Sparx
 }
-# Spyro's own classes and Sparx (who follows him everywhere): never "another playable" from a route note.
 $SpyroIds = @('CPS1001','CPS1155','CPS1999','CPS1999B','CPS3343','CPS1156','CPS1194','CPS3344')
-# Notes that are a minigame (tools/minigame.lua's ENTRIES that you board rather than play as).
+# Notes that are a minigame you board rather than play as.
 $MinigamePattern = 'SharkSub|PlaneThief|Trolley'
 # Minigames the route has no stop for, named by the findings docs.
 $KnownMinigames = @{ LS206 = 'Turtle soup'; LS320 = 'Skateboard' }
@@ -109,7 +91,6 @@ $Abilities = @('walk','hop','glide','charge','flame')
 $DocAbilities = [ordered]@{ 'jump|glide' = @('hop','glide'); 'charge' = @('charge'); 'flame' = @('flame');
                             'slid|walk' = @('walk'); 'flight' = @('fly') }
 
-# ---------------------------------------------------------------- paths --------------------------------
 function Get-MainCheckout {
     try {
         $common = (& git -C $RepoRoot rev-parse --path-format=absolute --git-common-dir 2>$null)
@@ -137,7 +118,6 @@ function Note-Input([string] $what, $value) { $inputs[$what] = $value }
 function Test-Dir([string] $p) { return ($p -and (Test-Path -LiteralPath $p -PathType Container)) }
 function Test-File([string] $p) { return ($p -and (Test-Path -LiteralPath $p -PathType Leaf)) }
 
-# ---------------------------------------------------------------- content: levels and classes ----------
 $levelNames = [ordered]@{}            # LS101 -> "Artisans Home"
 $classInfo = @{}                      # id -> @{ Id; Name; Category; Game }
 $assetToId = @{}                      # asset base name (lower) -> id
@@ -219,10 +199,9 @@ function Resolve-Class([string] $name) {
     return $r
 }
 
-# ---------------------------------------------------------------- the model ----------------------------
 $entities = @{}           # "LS101|enemy|CES1009" -> entity
 $classSeen = @{}          # key -> HashSet of levels it is expected in
-$classCaps = @{}          # key -> HashSet[int] caps measured anywhere (any level, animtest included)
+$classCaps = @{}          # key -> HashSet[int] caps seen anywhere (any level, animtest included)
 $classSources = @{}       # key -> HashSet[string]
 $UNCAPPED = 1000
 
@@ -255,7 +234,6 @@ function Add-Measure($e, [int] $cap, [string] $source) {
     if ($e.Kind -ne 'spyro') { Add-ClassCap $e.Key $cap $source }
 }
 
-# Expected entities: Spyro's abilities per level, the play-as levels, the known minigames.
 foreach ($lvl in @($levelNames.Keys)) {
     if ($FlightLevels -contains $lvl) { [void](Get-Entity $lvl 'spyro' 'fly' 'fly') }
     elseif (-not $PlayAsLevels.ContainsKey($lvl)) { foreach ($a in $Abilities) { [void](Get-Entity $lvl 'spyro' $a $a) } }
@@ -287,7 +265,6 @@ function Get-AbilityEntity([string] $level, [string] $script) {
     return Get-Entity $level 'spyro' $a $a
 }
 
-# ---------------------------------------------------------------- routes -------------------------------
 $routeStops = 0
 if (Test-File $RoutesFile) {
     foreach ($line in [CoverageIO]::Lines($RoutesFile)) {
@@ -304,9 +281,7 @@ if (Test-File $RoutesFile) {
 }
 Note-Input 'route stops' $routeStops
 
-# ---------------------------------------------------------------- tour and minigame CSVs ---------------
-# Reads one CSV of cap,level,...,script,note rows. $flagMeasured, when given, collects the entity keys it
-# measured (for "the newest tour that measured it").
+# $measuredSet, when given, collects the entities the file measured.
 function Read-StopCsv([string] $path, [string] $source, $measuredSet, [bool] $withAbilities) {
     $rows = 0
     $iCap = 0; $iLevel = 1; $iScript = 4; $iNote = 5
@@ -342,7 +317,6 @@ function Read-StopCsv([string] $path, [string] $source, $measuredSet, [bool] $wi
     return $rows
 }
 
-# The "Cross-checked" table of a compare-autotest.txt: entity keys it flags.
 function Read-CrossChecked([string] $path) {
     $keys = New-Object 'System.Collections.Generic.HashSet[string]'
     $in = $false
@@ -391,7 +365,6 @@ Note-Input 'tours (build\tour)' $tourCount
 Note-Input 'stop CSVs in the probe folder' $probeCsvs
 Note-Input 'stop rows' $tourRows
 
-# ---------------------------------------------------------------- replay takes ------------------------
 function Read-ActorClasses([string] $path) {
     $classes = New-Object 'System.Collections.Generic.HashSet[string]'
     foreach ($line in [CoverageIO]::Lines($path)) {
@@ -459,7 +432,6 @@ if (Test-Dir $ProbeDir) {
     foreach ($take in $takeIds) {
         $level = $take.Substring(0, 5)
         $files = $byTake[$take]; if (-not $files) { continue }
-        # file -> cap
         $traceCaps = New-Object 'System.Collections.Generic.HashSet[int]'
         $refInfo = $null
         $ref = $files | Where-Object { $_.Name -eq "replay_${take}_ref.csv" } | Select-Object -First 1
@@ -469,13 +441,11 @@ if (Test-Dir $ProbeDir) {
         if ($refInfo -and $refInfo.Cap -gt 0) { [void]$traceCaps.Add($refInfo.Cap) }
         foreach ($r in $runs) { [void]($r.Name -match '_run(\d+)_\d{8}_\d{6}\.csv$'); $c = [int]$Matches[1]; if ($c -le 0) { $c = $UNCAPPED }; [void]$traceCaps.Add($c) }
         $src = "take $take"
-        # Spyro
         $abil = @('walk'); if ($refInfo) { $abil = @($refInfo.Abilities) }
         if ($FlightLevels -contains $level) { $abil = @('fly') }
         if (-not $PlayAsLevels.ContainsKey($level)) {
             foreach ($a in $abil) { $e = Get-Entity $level 'spyro' $a $a; foreach ($c in $traceCaps) { Add-Measure $e $c $src } }
         }
-        # characters, cap by cap
         $actorFiles = 0
         foreach ($af in ($files | Where-Object { $_.Name -match '_actors\.csv$' })) {
             $cap = 0
@@ -494,7 +464,6 @@ if (Test-Dir $ProbeDir) {
 }
 Note-Input 'replay takes' $takeSummary.Count
 
-# ---------------------------------------------------------------- animtest -----------------------------
 $animFiles = @()
 $animRoot = Join-Path $BuildDir 'animtest'
 if (Test-Dir $animRoot) { $animFiles += @(Get-ChildItem $animRoot -Recurse -Filter 'animtest.csv') }
@@ -515,7 +484,6 @@ foreach ($f in $animFiles) {
 }
 Note-Input 'animtest files' $animFiles.Count
 
-# ---------------------------------------------------------------- findings docs and fix modules ------
 function Get-DocStatusClass([string] $status) {
     $s = $status.ToLowerInvariant()
     if ($s -match '\bopen\b|not fixed|not reproduced|stalls confirmed') { return 'open' }
@@ -567,7 +535,6 @@ if (Test-Dir $FixesDir) {
 }
 Note-Input 'classes named by fix modules' $fixedIds.Count
 
-# ---------------------------------------------------------------- status ------------------------------
 $rank = @{ never = 0; partial = 1; measured = 2; open = 3; explained = 4; fixed = 5 }
 function Get-CapStatus($caps) {
     if ($caps.Count -eq 0) { return 'never' }
@@ -607,7 +574,6 @@ foreach ($e in $entities.Values) {
     $e.Status = $status
 }
 
-# Class-wide status, for the class list.
 $classRows = New-Object 'System.Collections.Generic.List[object]'
 foreach ($id in ($classInfo.Keys | Sort-Object)) {
     $ci = $classInfo[$id]
@@ -622,7 +588,6 @@ foreach ($id in ($classInfo.Keys | Sort-Object)) {
         Status = $st; Levels = $levels; Sources = $srcs })
 }
 
-# ---------------------------------------------------------------- report ------------------------------
 $columns = [ordered]@{ spyro = 'Spyro'; playable = 'Playables'; enemy = 'Enemies'; fodder = 'Fodder'
                       npc = 'NPCs'; boss = 'Bosses'; minigame = 'Minigames'; other = 'Other actors' }
 $letter = @{ fixed = 'F'; explained = 'E'; open = 'O'; partial = 'p' }

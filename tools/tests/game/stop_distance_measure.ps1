@@ -1,8 +1,7 @@
 <#
 .SYNOPSIS
-    Stop distances from tools\tests\game\stop_distance.ps1's CSVs (cap<N>.csv in -Dir): per stop, the top
-    speed, the braking distance and time (from the last frame at top speed after the release to standing
-    still, so the three frames of input latency are left out), and the framerate. Writes stops.md.
+    Stop distances from stop_distance.ps1's CSVs (cap<N>.csv in -Dir), from the last frame at top speed after the release
+    to standing still, so input latency is left out. Writes stops.md.
 #>
 param([Parameter(Mandatory)] [string] $Dir)
 $ErrorActionPreference = 'Stop'

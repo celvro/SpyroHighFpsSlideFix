@@ -1,30 +1,5 @@
--- Glide fixes: start timing (FIX_GLIDE_START) and distance (FIX_GLIDE_DISTANCE)
---
--- Glide start. GA_Spyro_Jump only lets a glide start once StartWaitForGlide's AbilityTask_WaitDelay
--- (0.3 s after a jump, 0.85 after a super jump, 0.75/1.5 after a hover) ends. OnGlideRequested (a
--- press) starts the glide at once if WaitForGlideElapsed is set, else sets GlideRequested; the wait's
--- end sets WaitForGlideElapsed and starts the glide if GlideRequested. The wait starts on the jump's
--- first frame, one frame after the jump began moving, and that frame is much longer at 30 FPS: an
--- early-pressed glide starts 0.3333 s after the jump at 30 FPS but ~0.303 s at 320. Spyro is still
--- rising then, so he starts gliding lower: +62.89 at 320 FPS against +67.99 at 30 for a full-hold
--- jump (docs/findings/jump-glide.md). A later press is also rounded up to the 1/30 s grid at 30 FPS.
--- Above 30 FPS this holds both flags off from the wait's start (clearing GlideRequested and
--- WaitForGlideElapsed each update, remembering what the game set), and starts the glide itself by
--- calling OnGlideRequested on the frame 30 FPS would. Moving Spyro up after an early start instead
--- makes a glide rise, which the game takes for a ledge: it cancels the glide into a ledge hover.
---
--- Glide distance. Levels sit ~300,000 units from the world origin, where float32 positions have a
--- 1/32 unit spacing. The glide's Velocity is exact (e.g. 367.74 forward, -114 down), but every
--- frame's move lands on that lattice. At 320 FPS a step of 0.7249 per axis becomes 23 or 24 lattice
--- steps, the same way every frame, so the glide really moves up to (1/32)/2 * 320 = 5 per axis faster
--- or slower than its velocity, depending on heading: measured 363.98 and 370.74 at 320 FPS against
--- 367.6-368.0 at 30. That is -1.0% to +0.7% of the glide distance. At 30 FPS the rounding is 10 times
--- smaller and it's left alone. While gliding above 30 FPS, this adds up the horizontal distance the
--- rounding lost or gained (velocity * dt minus the actual displacement) and, once it reaches half a
--- lattice step on an axis, moves Spyro by the whole steps it amounts to with a swept offset (never
--- up or down). Velocity is never touched, so the glide's own speed limit and braking run as usual. A
--- frame whose move differs from velocity * dt by more than rounding can explain (a wall, a script
--- moving him) starts the count again.
+-- Glide start time and glide distance as at 30 FPS (docs/findings/jump-glide.md).
+-- Never raise Spyro during a glide: the game takes it for a ledge and cancels into a hover.
 
 local config = require("config")
 local engine = require("lib.engine")
@@ -46,17 +21,12 @@ local WAIT_FUNCTION = "/CharacterCommon/AbilitySystem/GameplayAbilities/Spyro/GA
 
 local fix = { name = "glide fix", enabled = config.FIX_GLIDE_START or config.FIX_GLIDE_DISTANCE }
 
-local last = nil -- distance fix: { x, y, ex, ey }, location after the last update and the rounding error carried
+local last = nil -- { x, y, ex, ey }: the last location and the rounding error carried
 local announced = false
 
--- Glide start gate, from a StartWaitForGlide until the glide starts or Spyro lands:
--- { ability, jumpStart, waitEnd (30 FPS time the wait ends), fired (the game's wait ended),
---   pressedAt (30 FPS time of the first press, once there is one) }
+-- { ability, jumpStart, waitEnd, fired (the game's wait ended), pressedAt }, until the glide starts or he lands.
 local gate = nil
 local pawnAddress = nil
--- The offset and the sweep's out-param, reused between frames: a glide corrects on most frames, and
--- a pair of tables per correction is garbage for the collector to sweep up later. Nothing reads the
--- sweep result, but UE4SS fills it in anyway, so it goes through util.clearHit on every call.
 local OFFSET = { X = 0, Y = 0, Z = 0 }
 local SWEEP_HIT = {}
 local hook = { lookups = 3, retryIn = 0 }
@@ -80,8 +50,7 @@ local function onReferenceGrid(jumpStart, time)
     return jumpStart + math.ceil((time - jumpStart) * REFERENCE_FPS - 1e-4) / REFERENCE_FPS
 end
 
--- Runs after the body, in the frame the wait starts: the jump's (or hover's) first frame, whose move
--- began one frame (dt) earlier. At 30 FPS the wait starts 1/30 s after that and ends on its frame count.
+-- Runs in the jump's first frame, whose move began one dt earlier.
 local function onWait(context, duration)
     local ability = context:get()
     local character = ability.OwnerCharacter
@@ -148,8 +117,7 @@ local function updateStart(ctx, gliding)
     end
 
     if not g.pressedAt then return end
-    -- 30 FPS starts the glide at the later of the wait's end and the press. The glide's first move is
-    -- the next frame's, so start it on the update nearest that time.
+    -- The glide's first move is the next frame's: start on the update nearest the time.
     local startAt = math.max(g.waitEnd, g.pressedAt)
     if now >= startAt - ctx.dt * 0.5 then release(g, true) end
 end

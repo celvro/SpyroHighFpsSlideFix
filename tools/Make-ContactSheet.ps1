@@ -9,9 +9,7 @@
     (cap, the frame rate the run reached and Record-Clip.ps1's -Label, from <clip>.json). Record-Clip.ps1
     clips start at replay time 0, so a tile's time is replay time: put -At on the moment the trace diverges.
 
-    One 960x580 JPEG sheet costs about as much to look at as one full frame (image tokens grow with pixels,
-    about width x height / 750), so a 3x3 sheet reads at roughly a ninth of the cost of nine frames.
-    docs\video.md ("Size") has the numbers.
+    docs\video.md ("Size") has the cost of a sheet.
 
 .PARAMETER Clip
     The clip (an .mp4 from Record-Clip.ps1 or Make-SideBySide.ps1).

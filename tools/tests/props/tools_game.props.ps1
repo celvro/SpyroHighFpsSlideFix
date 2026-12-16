@@ -1,0 +1,203 @@
+# Rules of the scripts that share, start, restart and watch the game.
+$ErrorActionPreference = 'Stop'
+. "$PSScriptRoot\Harness.ps1"
+
+$temp = {
+    $tempDir = Join-Path ([IO.Path]::GetTempPath()) "toolsprops_$PID"
+    Remove-Item $tempDir -Recurse -Force -ErrorAction SilentlyContinue
+    $null = New-Item -ItemType Directory -Force $tempDir
+    function Test-NoBom($path) { if ([IO.File]::ReadAllBytes($path)[0] -eq 0xEF) { throw "$path starts with a BOM" } }
+    function Get-GameTestPath($name) { Join-Path $tempDir $name }
+}
+
+Property 'an ini key is set in its own section and nothing else changes' -Script 'tools\Config.ps1' -Functions 'Set-IniSection' `
+    -Gen { param($r) @{ has = $r.Next(0, 2); other = $r.Next(0, 2); value = $r.Next(1, 9) } } -Check {
+        param($c)
+        $lines = [Collections.Generic.List[string]]@('[A]', 'keep=1')
+        if ($c.has) { $lines.Add('key=0') }
+        $lines.Add('[B]'); if ($c.other) { $lines.Add('key=77') }
+        $want = @('[A]', 'keep=1', "key=$($c.value)", '[B]') + @(if ($c.other) { 'key=77' })
+        foreach ($again in 1, 2) { Set-IniSection $lines 'A' @{ key = $c.value } }
+        if (Compare-Object $want $lines) { throw ($lines -join '|') }
+    } -Breaks @{ Old = ' -and -not $lines[$i].StartsWith(''['')'; New = '' }
+
+Property 'shadows off writes once and keeps the rest of the player''s settings' -Script 'tools\Config.ps1' -Functions 'Set-IniSection', 'Set-ShadowsOff' -Cases 3 -Setup $temp `
+    -Check {
+        $ini = Join-Path $tempDir 'GameUserSettings.ini'
+        [IO.File]::WriteAllLines($ini, [string[]]('[ScalabilityGroups]', 'sg.ShadowQuality=3', 'sg.FoliageQuality=3', '[X]', 'bUseVSync=True'))
+        if (@(Set-ShadowsOff $tempDir).Count -ne 2) { throw 'both files must change the first time' }
+        if (((Get-Content $ini) -join '|') -ne '[ScalabilityGroups]|sg.ShadowQuality=0|sg.FoliageQuality=3|[X]|bUseVSync=True') { throw (Get-Content $ini) }
+        if (@(Set-ShadowsOff $tempDir).Count) { throw 'rewritten with nothing to change' }
+    } -Breaks @{ Old = 'if (($lines -join "`n") -ne $before)'; New = 'if ($true)' }
+
+Property 'a copy''s low graphics leave what the game simulates alone' -Script 'tools\Config.ps1' -Functions 'Set-IniSection', 'Set-LowGraphics' -Cases 1 -Setup $temp -Check {
+        $keep = 'sg.ViewDistanceQuality=3', 'sg.EffectsQuality=3', 'sg.FoliageQuality=3'
+        [IO.File]::WriteAllLines((Join-Path $tempDir 'GameUserSettings.ini'), [string[]](@('[ScalabilityGroups]') + $keep))
+        Set-LowGraphics $tempDir
+        $now = Get-Content (Join-Path $tempDir 'GameUserSettings.ini')
+        foreach ($k in $keep) { if ($now -notcontains $k) { throw "lost $k" } }
+    } -Breaks @{ Old = "'sg.TextureQuality' = '0' }"; New = "'sg.TextureQuality' = '0'; 'sg.EffectsQuality' = '0'; 'sg.ViewDistanceQuality' = '0' }" }
+
+Property 'a game''s processes are those started from its own folder' -Script 'tools\Config.ps1' -Functions 'Get-GameProcesses' `
+    -Gen { param($r) @{ mine = $r.Next(0, 3); other = $r.Next(0, 3); slash = '', '\' | Select-Object -Index $r.Next(0, 2) } } -Check {
+        param($c)
+        function Get-Process {
+            foreach ($i in 1..3) { if ($i -le $c.mine) { [pscustomobject]@{ Path = 'C:\COPIES\a\Spyro.exe' } }; if ($i -le $c.other) { [pscustomobject]@{ Path = 'C:\Copies\ab\Spyro.exe' } } }
+            [pscustomobject]@{ Path = $null }
+        }
+        $n = @(Get-GameProcesses -Dir "C:\Copies\a$($c.slash)").Count
+        if ($n -ne $c.mine) { throw "$n processes, want $($c.mine)" }
+    } -Breaks @(
+        @{ Old = '$Dir.TrimEnd(''\'') + ''\'''; New = '$Dir.TrimEnd(''\'')' }
+        @{ Old = '$path -and $path.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)'; New = '$path' })
+
+Property 'a state file is replaced although a reader holds it for a moment' -Script 'tools\GameTest.ps1' -Functions 'Write-JsonAtomic' -Cases 2 -Setup $temp `
+    -Gen { param($r) @{ held = $r.Next(150, 400); n = $r.Next() } } -Check {
+        param($c)
+        $f = Join-Path $tempDir 'state.json'
+        Write-JsonAtomic $f @{ n = 0 }
+        $reader = [IO.File]::Open($f, 'Open', 'Read', 'ReadWrite')
+        $ps = [PowerShell]::Create().AddScript('param($f, $ms) Start-Sleep -Milliseconds $ms; $f.Dispose()').AddArgument($reader).AddArgument($c.held)
+        $wait = $ps.BeginInvoke()
+        try { Write-JsonAtomic $f @{ n = $c.n } } finally { $null = $ps.EndInvoke($wait); $ps.Dispose() }
+        if ((Get-Content $f -Raw | ConvertFrom-Json).n -ne $c.n) { throw 'old content' }
+        Test-NoBom $f
+        if (@(Get-ChildItem $tempDir).Count -ne 1) { throw 'temp file left behind' }
+    } -Breaks @(
+        @{ Old = 'if ($try -ge 40)'; New = 'if ($try -ge 1)' }
+        @{ Old = 'Replace($tmp, $path, [NullString]::Value)'; New = 'Replace($tmp, $path, $null)' }
+        @{ Old = '[Text.UTF8Encoding]::new($false)'; New = '[Text.UTF8Encoding]::new($true)' })
+
+Property 'a heartbeat counts only for the very process that wrote it' -Script 'tools\GameTest.ps1' -Functions 'Get-GameTestCoordinator' -Cases 4 -Setup $temp `
+    -Gen { param($r) @{ reused = $r.Next(0, 2) } } -Check {
+        param($c)
+        $start = (Get-Process -Id $PID).StartTime.AddSeconds(-$c.reused).ToString('o')
+        [IO.File]::WriteAllText((Get-GameTestPath 'coordinator.json'), (@{ pid = $PID; processStart = $start } | ConvertTo-Json))
+        if ([bool](Get-GameTestCoordinator) -eq [bool]$c.reused) { throw "reused pid: $($c.reused)" }
+    } -Breaks @{ Old = 'if ($p.StartTime.ToString(''o'') -ne $hb.processStart) { return $null }'; New = '' }
+
+$priorities = 'Read-JsonObject', 'Get-PriorityMap', 'Write-JsonAtomic', 'Update-StalePriorities'
+Property 'a merged session''s priority is parked but still applies; a fresh or working one stays live' -Script 'tools\GameTest.ps1' -Functions $priorities -Cases 1 -Setup $temp -Check {
+        $ErrorActionPreference = 'Continue'
+        $MainRepoRoot = Join-Path $tempDir 'main'
+        function Invoke-Git { & git -C $MainRepoRoot -c user.name=t -c user.email=t@t -c commit.gpgsign=false @args 2>&1 | Out-Null }
+        $null = New-Item -ItemType Directory $MainRepoRoot
+        Invoke-Git init -b main; Invoke-Git commit --allow-empty -m a
+        foreach ($b in 'merged', 'working', 'fresh') { if ($b -eq 'fresh') { Invoke-Git merge --no-ff -m m merged }; Invoke-Git worktree add -b $b ".claude/worktrees/$b"
+            if ($b -ne 'fresh') { & git -C "$MainRepoRoot\.claude\worktrees\$b" -c user.name=t -c user.email=t@t -c commit.gpgsign=false commit --allow-empty -m $b 2>&1 | Out-Null } }
+        Write-JsonAtomic (Get-GameTestPath 'priorities.json') @{ merged = 5; working = 6; fresh = 7; deleted = 8 }
+        $r = Update-StalePriorities
+        $got = "$($r.Parked)|$($r.Restored)|$($r.Dropped)"
+        if ($got -ne 'merged||deleted') { throw $got }
+        $map = Get-PriorityMap
+        if ($map.merged -ne 5 -or $map.working -ne 6 -or $map.fresh -ne 7 -or $map.ContainsKey('deleted')) { throw ($map | ConvertTo-Json -Compress) }
+        $null = New-Item -ItemType Directory (Get-GameTestPath 'queue')
+        [IO.File]::WriteAllText((Get-GameTestPath 'queue\1.json'), '{"worker":"merged"}')
+        if ("$((Update-StalePriorities).Restored)" -ne 'merged') { throw 'a session that queues again is not restored' }
+    } -Breaks @(
+        @{ Old = 'if ($head -and -not $firstParent[$head])'; New = 'if ($head)' }
+        @{ Old = "'priorities-dormant.json', 'priorities.json'"; New = "'priorities.json'" })
+
+# The probe's answers in order; Join-Path is what hands the function its path.
+$probe = {
+    $script:asked = 0; $script:sleeps = 0
+    function Join-Path { 'Fake-Probe' }
+    function Start-Sleep { $script:sleeps++ }
+    function Log { }
+    function Fake-Probe([string] $Line) {
+        if ($Line -like 'settle*' -or $Line -like 'console*') { $global:LASTEXITCODE = $(if ($c.old) { 1 } else { 0 }); return $(if ($c.old) { 'unknown command' } else { 'ok' }) }
+        $global:LASTEXITCODE = 0
+        if ($Line -like 'eval*') { return "$($c.reads)" }
+        $script:asked++
+        $good = $script:asked -gt $c.answers.Count -or $c.answers[$script:asked - 1]
+        "level=LS104 travelling=$(if ($good) { 'false' } else { 'true' }) swapping=false"
+    }
+}
+Property 'a level has settled after three good answers in a row' -Script 'tools\Coordinate-GameTests.ps1' -Functions 'Wait-LevelSettled' -Setup $probe `
+    -Gen { param($r) @{ old = $true; answers = @(1..8 | ForEach-Object { $r.Next(0, 3) -gt 0 }) } } -Check {
+        param($c)
+        Wait-LevelSettled 'LS104'
+        $all = $c.answers + @($true, $true, $true)
+        $want = 3; while (-not ($all[$want - 1] -and $all[$want - 2] -and $all[$want - 3])) { $want++ }
+        if ($script:asked -ne $want) { throw "settled after $($script:asked) answers, want $want" }
+    } -Breaks @(
+        @{ Old = '{ $settled++ } else { $settled = 0 }'; New = '{ $settled++ }' }
+        @{ Old = 'while ($settled -lt 3)'; New = 'while ($settled -lt 1)' })
+
+Property 'a console variable that reads back another value is reported as failed' -Script 'tools\Coordinate-GameTests.ps1' -Functions 'Set-TestCvar' -Setup $probe `
+    -Gen { param($r) @{ old = $false; reads = $r.Next(0, 4); want = $r.Next(0, 2); answers = @() } } -Check {
+        param($c)
+        $DryRun = $false
+        $said = Set-TestCvar 'r.VSync' $c.want
+        if (($said -like 'failed*') -ne ($c.reads -ne $c.want)) { throw $said }
+    } -Breaks @{ Old = '[int]$read -ne $want'; New = '$false' }
+
+$steam = { . $temp; $AppId = 996580; $steamLog = Join-Path $tempDir 'log.txt'; $SteamSettle = -9; $STEAM_MARGIN = 1; $GameCopy = $null }
+Property 'a restart waits for Steam to let go of the launcher, which is enough while a copy runs' -Script 'tools\Restart-Game.ps1' `
+    -Functions 'Get-SteamStillTracked', 'Wait-SteamRelease' -Cases 8 -Setup $steam `
+    -Gen { param($r) @{ at = $r.Next(1, 20); exe = $r.Next(0, 2); id = $r.Next(1, 9) } } -Check {
+        param($c)
+        $launcher = 120 + $c.id; $game = 300 + $c.id
+        $line = { param($n) [IO.File]::AppendAllText($steamLog, "AppID $AppId no longer tracking PID $n, exit code 0`r`n") }
+        foreach ($n in 77, "${launcher}9", "${game}9") { & $line $n }
+        $script:ticks = 0; $script:margin = 0
+        function Start-Sleep([double] $Seconds, [int] $Milliseconds) {
+            if ($Seconds) { $script:margin++; return }
+            $script:ticks++
+            if ($script:ticks -eq $c.at) { & $line $launcher; if ($c.exe) { & $line $game } }
+        }
+        Wait-SteamRelease $game, $launcher $launcher 3>$null 6>$null
+        if ($script:ticks -ne $c.at -or $script:margin -ne 1) { throw "went on after $($script:ticks) looks, Steam let go at $($c.at)" }
+    } -Breaks @(
+        @{ Old = 'if ($launcherPids -and (Get-SteamStillTracked $launcherPids) -eq 0)'; New = 'if ($false)' }
+        @{ Old = 'tracking PID $_\b"'; New = 'tracking PID $_"' }
+        @{ Old = 'tracking PID $_\b"'; New = 'tracking PID"' })
+
+foreach ($t in @(@{ Script = 'tools\Tour-Unattended.ps1'; File = 'autotest.txt' }, @{ Script = 'tools\Sweep-AllGames.ps1'; File = 'scansweep.txt' })) {
+    $triggerFile = $t.File
+    Property "a trigger file has no BOM to spoil its first option ($($t.Script))" -Script $t.Script -Functions 'Write-Trigger' -Cases 1 -Setup $temp -Check {
+        $ProbeDir = $tempDir
+        Write-Trigger 'game=2 restart'
+        Test-NoBom (Join-Path $tempDir $triggerFile)
+    } -Breaks @{ Old = "[IO.File]::WriteAllText((Join-Path `$ProbeDir '$($t.File)'), `$options, [Text.UTF8Encoding]::new(`$false))"
+        New = "Set-Content -Path (Join-Path `$ProbeDir '$($t.File)') -Value `$options -Encoding utf8" }
+}
+
+Property 'only the tour''s own last line ends the run' -Script 'tools\Tour-Unattended.ps1' -Functions 'Watch-Run' -Cases 12 -Setup $temp `
+    -Gen { param($r) @{ lines = $r.Next(1, 6); end = 'done', 'stopped', 'nothing', 'crash' | Select-Object -Index $r.Next(0, 4) } } -Check {
+        param($c)
+        $log = Join-Path $tempDir 'log.txt'; $stopFile = Join-Path $tempDir 'stop'; $StallMinutes = 99; $script:looks = 0
+        $last = @{ done = 'autotest: done, 5 stops'; stopped = 'autotest: stopped'; nothing = 'autotest: none of the stops match' }
+        function Start-Sleep {
+            $script:looks++
+            $text = if ($script:looks -le $c.lines) { 'autotest: stopped at the edge of a drop after 120 units' } else { $last[$c.end] }
+            if ($text) { [IO.File]::AppendAllText($log, "[12:00] [SpyroFpsProbe] $text`r`n") }
+        }
+        function Get-Process { if ($c.end -ne 'crash' -and $script:looks -le $c.lines + 1 -or $script:looks -le $c.lines) { 1 } }
+        $got = Watch-Run 6>$null
+        if ($got -ne $c.end) { throw "ended as $got, want $($c.end)" }
+    } -Breaks @(
+        @{ Old = "if (`$text -eq 'autotest: stopped')"; New = "if (`$text -like 'autotest: stopped*')" }
+        @{ Old = "if (`$text -match '^autotest: (no stops to run|none of the)') { return 'nothing' }"; New = '' })
+
+Property 'a clip has the window''s shape, with an even width' -Script 'tools\Obs.ps1' -Functions 'Get-ObsCanvasSize' `
+    -Gen { param($r) @{ width = $r.Next(300, 2000); height = $r.Next(300, 1200) } } -Check {
+        param($c)
+        function Find-ObsGameWindow { [pscustomobject]$c }
+        $s = Get-ObsCanvasSize 720
+        if ($s.width % 2 -or [Math]::Abs($s.width - 720 * $c.width / $c.height) -gt 1.01) { throw "$($s.width)x$($s.height)" }
+    } -Breaks @(
+        @{ Old = '2 * [int][math]::Round($height * $aspect / 2)'; New = '[int][math]::Round($height * $aspect)' }
+        @{ Old = '$win.width / $win.height'; New = '16 / 9' })
+
+Property 'a colon in the window title does not split OBS''s window string' -Script 'tools\Obs.ps1' -Functions 'Get-ObsGameWindowSpec' `
+    -Gen { param($r) @{ title = 'Spyro', 'Spyro: copy b', 'a:b:c' | Select-Object -Index $r.Next(0, 3) } } -Check {
+        param($c)
+        $ObsGameExe = 'Spyro.exe'
+        function Find-ObsGameWindow { [pscustomobject]$c }
+        $parts = (Get-ObsGameWindowSpec).Split(':')
+        if ($parts.Count -ne 3 -or $parts[0].Replace('#3A', ':') -ne $c.title) { throw ($parts -join '|') }
+    } -Breaks @{ Old = '($title -replace '':'', ''#3A'')'; New = '$title' }
+
+Remove-Item (Join-Path ([IO.Path]::GetTempPath()) "toolsprops_$PID") -Recurse -Force -ErrorAction SilentlyContinue
+Complete-Properties

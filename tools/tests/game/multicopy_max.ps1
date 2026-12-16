@@ -1,13 +1,8 @@
 <#
 .SYNOPSIS
-    Game-test script: how many games can run at once? Caps the coordinator's game at 30, then starts game
-    copies one at a time (each into a level, capped at 30) and after each one measures every running game's
-    framerate from the probe's frame counter, the free RAM and the GPU memory in use. Stops at the first
-    copy that fails to reach a level, a game that dies, or a game that can no longer hold 30 FPS. Saves a
-    desktop screenshot (build\multicopy\max_<time>.png), closes the copies and removes the ones it made
-    (a and b are kept).
-
-    The default names are covered by tools\Add-GameCopyFirewallRules.ps1, so Windows does not ask about them.
+    Game-test script: how many games can run at once? Starts copies one at a time until one fails to load, dies or no
+    longer holds 30 FPS, and prints every game's framerate and the memory in use.
+    The copies' names must be covered by tools\Add-GameCopyFirewallRules.ps1, or Windows asks about them.
 #>
 param([string[]] $Copies = @('a', 'b', 'c', 'd', 'e'), [int] $Window = 10, [double] $MinFps = 28)
 $ErrorActionPreference = 'Stop'
@@ -35,7 +30,6 @@ function Get-Frame([string] $dir) {
 }
 function Get-Shipping([string] $dir) { @(Get-GameProcesses -Dir $dir -Names 'Spyro-Win64-Shipping') }
 
-# Every running game's framerate over the same $Window seconds.
 function Measure-All([string[]] $dirs) {
     $a = @{}; foreach ($d in $dirs) { $a[$d] = Get-Frame $d }
     Start-Sleep -Seconds $Window

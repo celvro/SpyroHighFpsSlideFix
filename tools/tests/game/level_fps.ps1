@@ -1,33 +1,16 @@
 <#
 .SYNOPSIS
-    Game-test script (queue -Exclusive, -Level <first level of the list>): every level's own framerate, standing
-    at its start uncapped, one level after another in one launch. docs/findings/frame-rate-ceiling.md.
-
+    Game-test script (queue -Exclusive, -Level <first level of the list>): every level's own framerate, standing at its
+    start uncapped, in one launch. docs/findings/frame-rate-ceiling.md.
 .DESCRIPTION
-    For each of -Levels (all in the game -Level loaded; travel can't cross games): `mode full`, travel, settle,
-    then `mode off` (the probe's command channel only) and `cap 0`, wait -Settle s and measure -Seconds s:
-    the game's own FPS (the probe's frame counter, `ping`, before and after), CPU time per game frame of the
-    game thread (the process's first thread) and the render thread (the busiest other one), and from PresentMon
-    (one capture for the whole run, split by QPC time) its FPS, CPUBusy/GPUBusy and present mode. After the window, how many actors, skeletal mesh components
-    and particle system components are loaded (FindAllOf, outside the measured window).
-
-    The game window is made topmost for the run (unless -NoTopmost), so no other window can cover it and every
-    frame is presented directly ("Hardware: Independent Flip"). A covered window is composed ("Composed: Flip"):
-    the game runs as fast, but PresentMon then misses half or more of its presents and reports a framerate far
-    too low (fps_limits.ps1, 2026-12-13). It is put back at the end.
-
-    A level that does not settle (a cutscene or text box still up, Spyro falling, another level) is not measured:
-    it is listed as INVALID and the run fails. So is one that is no longer settled when its window ends. Spyro 2
-    and 3 boss arenas are marked 'boss, measured idle': their boss does not move until Spyro walks forward.
-    No level is started once -Budget s have gone by (the coordinator stops an exclusive test at 420 s, and a
-    stopped run saves nothing); the ones left are listed as not reached.
-
-    Prints one line per level and a table sorted slowest first; appends each level to
-    build\levelfps\results.jsonl (with the fix mod's state, read from the deployed config.lua).
+    -Levels must all be in the loaded game: travel can't cross games. The window is made topmost (unless -NoTopmost): a
+    covered one is composed and PresentMon misses presents. A level that is not settled before and after its window is
+    INVALID and the run fails. No level is started once -Budget s have gone by.
+    Prints a table, slowest first, and appends to build\levelfps\results.jsonl.
 #>
 param([string[]] $Levels, [int] $Seconds = 4, [double] $Settle = 1.5, [switch] $NoTopmost, [int] $TravelTimeout = 90, [int] $SettleTimeout = 60, [int] $VSync = 0, [int] $Budget = 300)
 $scriptStart = Get-Date
-# Spyro 2 and 3 boss arenas: the boss stays idle until Spyro walks or charges forward, so standing measures it idle.
+# Spyro 2 and 3 boss arenas: the boss stays idle until Spyro walks or charges forward.
 $bossLevels = 'LS208', 'LS219', 'LS227', 'LS308', 'LS317', 'LS326', 'LS335', 'LS338'
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\..\..\Config.ps1"
@@ -53,8 +36,7 @@ $fixConfig = Join-Path $GameDir 'Falcon\Binaries\Win64\ue4ss\Mods\HighFpsSliding
 $fixOn = @(Select-String -LiteralPath $fixConfig -Pattern '^\s*FIX_\w+\s*=\s*true' -ErrorAction SilentlyContinue).Count
 $fixAll = @(Select-String -LiteralPath $fixConfig -Pattern '^\s*FIX_\w+\s*=' -ErrorAction SilentlyContinue).Count
 $fixState = "$fixOn of $fixAll fixes on"
-# Shadows: the coordinator sets sg.ShadowQuality 0 for tests (-Shadows player keeps the player's 3), worth 12-32% in
-# the render-bound levels, so a row is comparable only with rows at the same value.
+# Rows are comparable only at the same shadow quality.
 $shadowQuality = ((Probe "eval local ok, v = pcall(function() return UEHelpers.GetKismetSystemLibrary():GetConsoleVariableIntValue(pc, 'sg.ShadowQuality') end) return ok and v or '?'").Text -replace '^ok:\s*', '').Trim()
 if ($shadowQuality -notmatch '^\d+$') { $shadowQuality = $null }
 Write-Output "sg.ShadowQuality $(if ($null -ne $shadowQuality) { $shadowQuality } else { 'unreadable' }) (coordinator shadows: $(if ($env:SPYRO_GAMETEST_SHADOWS) { $env:SPYRO_GAMETEST_SHADOWS } else { 'not set' }))"
@@ -67,7 +49,7 @@ function Get-ThreadTimes {
     foreach ($t in $game.Threads) { try { $h[$t.Id] = $t.TotalProcessorTime.TotalMilliseconds } catch { } }
     $h
 }
-# Other processes' CPU (% of the machine): a trace decode beside the run read 12-24% low on Spyro 1 (2026-12-13).
+# Other processes' CPU (% of the machine).
 function Get-CpuTimes { $h = @{}; foreach ($p in Get-Process) { if ($p.CPU) { $h[$p.Id] = @{ n = $p.ProcessName; c = $p.CPU } } }; $h }
 function Format-Others($before, [double] $secs) {
     $now = Get-CpuTimes; $cores = [Environment]::ProcessorCount
@@ -104,7 +86,7 @@ try {
         if (-not $st.Ok) { Write-Output "$level INVALID, not measured: $($st.Text)"; $bad++; continue }
         $null = Probe 'mode off'
         $null = Probe 'cap 0'
-        $null = Probe "console r.VSync $VSync"   # the player's vsync (on) holds a level at the 320 Hz refresh: the Steam overlay waits for vblank in Present
+        $null = Probe "console r.VSync $VSync" # the player's vsync (on) holds a level at the refresh rate
         Start-Sleep -Milliseconds ([int]($Settle * 1000))
         $o0 = Get-CpuTimes; $a = Get-ThreadTimes; $q0 = Get-QpcMs; $f0 = Get-Frame; $p0 = Get-QpcMs
         Start-Sleep -Seconds $Seconds

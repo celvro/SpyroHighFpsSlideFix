@@ -1,19 +1,10 @@
 <#
 .SYNOPSIS
-    Game-test script (queue it -Exclusive): prototype of "load several copies at once, freeze the waiting ones,
-    run each test alone at full framerate". Answers: does a frozen copy cost the running one anything, and does
-    a copy frozen for minutes run a replay correctly once thawed?
-
+    Game-test script (queue -Exclusive): prototype of loading several copies at once, freezing the waiting ones and
+    running each test alone. Does a frozen copy cost anything, and does it replay correctly once thawed?
 .DESCRIPTION
-    Uses spare copies only (not coordinator slots): -Measured (default h, its own settings) and -Frozen (default
-    e, f; low graphics). All of them are restarted at once into their takes' levels. Then:
-      1. the frozen copies are suspended (NtSuspendProcess, every thread of the process);
-      2. the measured copy replays its take at cap 320 -Repeat times (fps= is its framerate: compare 243-247
-         alone and 153-157 next to two busy copies, docs/multicopy.md);
-      3. each frozen copy in turn is resumed, its probe timed until it answers, the level checked, and its take
-         replayed at 320, as the next test would be.
-    Prints memory per copy while frozen, the freeze lengths, each replay's answer and how long each step took.
-    The main game (the coordinator's) waits at 30 meanwhile.
+    Spare copies only: -Measured replays its take at cap 320 -Repeat times while the -Frozen ones are suspended, then
+    each of those is thawed and replays its own. docs/multicopy.md.
 #>
 param(
     [string] $Measured = 'h',
@@ -72,7 +63,6 @@ try {
         & (Join-Path $RepoRoot 'tools\New-GameCopy.ps1') -Name $c.Name -Refresh:$exists -Graphics $c.Graphics 2>&1 | Out-Null
         foreach ($p in Get-GameProcesses -Dir $c.Dir) { $null = $p.CloseMainWindow(); if (-not $p.WaitForExit(20000)) { Stop-Process -Id $p.Id -Force } }
     }
-    # 1. Load every copy at once: one Restart-Game per copy, in parallel.
     $sw = [Diagnostics.Stopwatch]::StartNew()
     $jobs = foreach ($c in $copies) {
         Write-NoBom (Join-Path $c.Dir 'Falcon\Binaries\Win64\ue4ss\Mods\SpyroFpsProbe\resume.txt') "$($c.Level) $($c.GameIndex) 0`r`n"
@@ -90,7 +80,6 @@ try {
     }
     Say ("loaded {0} copies at once in {1:N0} s" -f $copies.Count, $sw.Elapsed.TotalSeconds)
 
-    # 2. Freeze the waiting copies.
     foreach ($c in $copies | Select-Object -Skip 1) {
         $null = Invoke-In $c.Dir 'mode replay actors=off' 10
         $c.Pid = @(Get-GameProcesses -Dir $c.Dir -Names 'Spyro-Win64-Shipping')[0].Id
@@ -106,7 +95,6 @@ try {
         Say ("  copy {0}: working set {1:N2} GB, private {2:N2} GB, CPU {3:N0} ms in 2 s" -f $c.Name, ($p.WorkingSet64 / 1GB), ($p.PrivateMemorySize64 / 1GB), ($p.TotalProcessorTime.TotalMilliseconds - $cpu0))
     }
 
-    # 3. The measured copy, alone among frozen ones.
     $m = $copies[0]
     $null = Invoke-In $m.Dir 'mode replay actors=off' 10
     for ($n = 1; $n -le $Repeat; $n++) {
@@ -115,7 +103,6 @@ try {
     }
     foreach ($p in Get-GameProcesses -Dir $m.Dir) { $null = $p.CloseMainWindow(); if (-not $p.WaitForExit(20000)) { Stop-Process -Id $p.Id -Force } }
 
-    # 4. Thaw each frozen copy in turn and run its test, as the next test would be.
     foreach ($c in $copies | Select-Object -Skip 1) {
         $frozenFor = ((Get-Date) - $c.FrozenAt).TotalSeconds
         $t = [Diagnostics.Stopwatch]::StartNew()

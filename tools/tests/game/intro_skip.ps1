@@ -1,10 +1,7 @@
 <#
 .SYNOPSIS
-    Game-test script: a restart that resumes into a Spyro 2 level skips the level's entry cutscene, which plays
-    before Spyro exists (lib/resume.lua, "pressing Space (skip)"). Queue it with -Level LS213: the coordinator
-    then restarts the game straight into Zephyr. Reads this launch's UE4SS.log and reports the time from the
-    game pick to Spyro standing in the level. Before the skip that took ~31 s; pass if it is under -MaxLoad.
-
+    Game-test script: a restart that resumes into a Spyro 2 level skips its entry cutscene (lib/resume.lua). Passes if
+    the time from the game pick to Spyro standing in the level, read from UE4SS.log, is under -MaxLoad.
 .EXAMPLE
     .\tools\Request-GameTest.ps1 -Script tools\tests\game\intro_skip.ps1 -Level LS213 -Timeout 300
 #>

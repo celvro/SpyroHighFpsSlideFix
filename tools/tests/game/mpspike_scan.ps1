@@ -1,22 +1,10 @@
 <#
 .SYNOPSIS
-    Offline part of the multiplayer spike (not a game test; docs/findings/multiplayer-spike.md): how bosses and
-    minigames find the player, and what starts each boss fight.
-
+    Offline, 3-5 minutes (not a game test; docs/findings/multiplayer-spike.md): how bosses and minigames find the
+    player, and what starts each boss fight. Writes build\mpspike\scan.txt.
 .DESCRIPTION
-    1. Census. Every cooked asset whose name table imports GameplayStatics' GetPlayerCharacter, GetPlayerPawn,
-       GetPlayerController or GetPlayerCameraManager (a byte search over the .uasset headers of the unpacked
-       chunks), disassembled with AssetDump --code: each call, and whether its player index is the constant 0.
-       Counted for all of them, for the boss Blueprints (Plugins/Characters/Boss) and boss level maps, and for
-       the minigame Blueprints the defeat matrix names (build\coverage\defeats.json, column "evidence").
-    2. Native targeting. Bosses and enemies run the game's native state machine (FalconEnemyComponent with one
-       FalconEnemyStateComponent per state). Each state's triggers are data: a bit mask of trigger types
-       (EFalconTriggerType, bit order as the names appear in the exe) and a target per kind (DistanceTarget,
-       CollisionVolumeTarget, SightTarget: EFalconTargetType Player / Target / Myself / Origin / Waypoint).
-       "Player" has no index. For each boss: the initial state, the triggers that leave it (the fight's start
-       condition) and how many trigger conditions in all its states read "the player".
-
-    Writes build\mpspike\scan.txt (and prints it). About 3-5 minutes, most of it the byte search.
+    1. Census: every Blueprint call of GameplayStatics' GetPlayer*, and whether its player index is the constant 0.
+    2. Native targeting: per boss, the triggers that leave the initial state of its FalconEnemyComponent state machine.
 #>
 param([string] $OutDir, [switch] $SkipCensus)
 $ErrorActionPreference = 'Stop'
@@ -64,7 +52,6 @@ function Get-Calls([string] $file) {
     [pscustomobject]@{ File = $file; Calls = @($calls) }
 }
 
-# --- 1. census
 $minigameClasses = @()
 $defeats = Join-Path $BuildDir 'coverage\defeats.json'
 if (-not (Test-Path $defeats)) {   # a worktree: the main checkout's build\ has it (tools\Get-DefeatMatrix.ps1)
@@ -102,7 +89,6 @@ if (-not $SkipCensus) {
     $other | Select-Object -First 40 | ForEach-Object { Out-Line "  $_" }
     $byFn = $results | ForEach-Object { $_.Calls } | Group-Object Fn | ForEach-Object { "$($_.Name) $($_.Count)" }
     Out-Line "by function: $($byFn -join ', ')"
-    # Minigame classes the defeat matrix names, and whether each calls GetPlayer* at all.
     if ($minigameClasses.Count) {
         $withCalls = @($results | Where-Object { $minigameClasses -contains [IO.Path]::GetFileNameWithoutExtension($_.File) -and $_.Calls.Count } |
             ForEach-Object { '{0} ({1})' -f [IO.Path]::GetFileNameWithoutExtension($_.File), $_.Calls.Count })
@@ -112,7 +98,6 @@ if (-not $SkipCensus) {
     }
 }
 
-# --- 2. boss state machines
 $triggerNames = 'Timer', 'DistanceLessThan', 'DistanceGreaterThan', 'MontageDone', 'MoveDone', 'CausedDamage', 'ReceivedDamage',
     'AnyInWatchListDestroyed', 'AllInWatchListDestroyed', 'WatchCountLessThan', 'WatchCountGreaterThan', 'CollisionVolume',
     'CollisionVolumeExit', 'TargetVisible', 'TargetNotVisible', 'HitPointsEqual', 'OnScreenFoV', 'OffScreenFoV', 'SignalReceived',

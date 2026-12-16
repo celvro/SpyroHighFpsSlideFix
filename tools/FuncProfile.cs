@@ -1,9 +1,5 @@
-// Function-level view of stack samples of the game (tools\tests\game\func_profile.ps1 records them,
-// tools\Analyze-FuncProfile.ps1 reports them). No symbols: every function's bounds come from the exe's .pdata
-// (x64 unwind table; a chained entry is followed to the function it belongs to), and names come from what the
-// running game told us (UFunction native thunks, class default objects' vtables, GNatives, UE4SS's anchors) plus a
-// hand-kept list (tools\funcprofile-names.tsv). A leaf function has no .pdata entry: its start is found in the
-// decrypted .text, after the int3 padding before it, when the exe given has a readable .text.
+// Function-level view of the stack samples func_profile.ps1 records, for tools\Analyze-FuncProfile.ps1. Function bounds come from
+// the exe's .pdata; a leaf has no entry, so its start is found after the int3 padding, which needs a decrypted .text.
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -110,7 +106,7 @@ public class FuncProfile
         return o;
     }
 
-    // Names by RVA: hand-kept first, then the runtime sources, best first.
+    // Names by RVA, best source first.
     public Dictionary<uint, string> Names = new Dictionary<uint, string>();
     public void AddName(uint rva, string name, bool replace)
     {
@@ -118,8 +114,7 @@ public class FuncProfile
         if (replace || !Names.ContainsKey(rva)) Names[rva] = name;
     }
 
-    // Vtables: class -> (super, slots). A function's virtual name is the class highest up that has it at a slot
-    // its super class has something else at (the class that introduced or overrode it there).
+    // A function's virtual name is the class highest up whose slot differs from its super class's.
     public class VTable { public string Class, Super; public uint[] Slots; }
     public void AddVTables(List<VTable> tables)
     {
@@ -149,7 +144,7 @@ public class FuncProfile
         return (leaf ? "leaf_" : "sub_") + rva.ToString("X");
     }
 
-    // Analysis of one thread's samples. Frames: [0] the instruction pointer, [1..] return addresses.
+    // Frames: [0] the instruction pointer, [1..] return addresses.
     public class Node { public uint Fn; public int Count; public Dictionary<uint, Node> Kids = new Dictionary<uint, Node>(); }
     public int Samples, Truncated;
     public Dictionary<string, int> LeafModule = new Dictionary<string, int>();
@@ -169,7 +164,6 @@ public class FuncProfile
         {
             Samples++;
             if (s.Length >= maxFrames) Truncated++;
-            // Each frame: exe function (or 0) and its module name.
             var fns = new uint[s.Length]; var mods = new string[s.Length];
             for (int i = 0; i < s.Length; i++)
             {

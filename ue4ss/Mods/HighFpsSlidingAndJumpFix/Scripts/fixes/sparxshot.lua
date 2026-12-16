@@ -1,21 +1,4 @@
--- Sparx's shot in Spyro 3's top-down shooter levels (LS309 Crawdad Farm, LS318 Spider Town, LS327 Starfish
--- Reef, LS336 Bugbot Factory) fires faster at high FPS.
---
--- The shot is native: SP3_SparxComponent's m_attack.m_level[i] holds each weapon's m_cycleDelay (default
--- shot 0.12 s, sweeper 0, rocket / sea mine / ricochet 0.5), and the weapon fires again one frame after the
--- delay has run out in whole frames, so the spacing is (ceil(m_cycleDelay / dt) + 1) frames. Measured
--- 2026-12-13 in LS309 with the fire button held (tools/tests/game/char_sparx.ps1, docs/findings/char-sparx.md):
--- 30 FPS 0.1667 s (5 frames, 6 shots/s), ~230 FPS 0.127 s (7.9 shots/s), 31% more shots; fast taps fire on
--- 5 of 10 presses at 30 and 7 of 10 at 320.
---
--- The fix keeps the 30 FPS spacing, T30 = (ceil(d / (1/30)) + 1) / 30, by writing a shorter delay while a
--- frame is shorter than 1/30 s: d' = T30 - 1.5 * dt, so (ceil(d' / dt) + 1) * dt lands on T30 give or take
--- half a frame. dt is smoothed over a few frames (a shot spans dozens of them) so the delay is not rewritten
--- every frame. At 30 FPS and below the original delays are put back.
---
--- The originals are read from the component the first time it is seen. A component whose delays no longer
--- hold what this fix wrote last is a new one (a level load, or the address reused), and its delays are read
--- again.
+-- Sparx's shot waits its delay in whole frames and one more: set for the 30 FPS gap (docs/findings/char-sparx.md).
 
 local config = require("config")
 local log = require("lib.log")

@@ -1,13 +1,4 @@
--- Drives the probe's lib/playerready.lua (the level-start events the level replay's sublevel reload
--- skips) against fake actors: PlayerReady only on IGC_Selector_C and its subclasses, GameStateChange
--- (with the game state's current and previous state) only on Spyro_IGC_Base_C and its subclasses, both
--- only in the level's reloaded sublevels. Other classes (Zoe, which has PlayerReady too), other levels,
--- art sublevels and freed actors are not called, a call that raises is reported, and with no game state
--- to read no GameStateChange is sent.
---
---   lua tools\tests\playerready_test.lua
---
--- Exits non-zero on a failure.
+-- The probe's lib/playerready.lua (the level-start events a sublevel reload skips) against fake actors.
 local here = debug.getinfo(1, "S").source:match("^@(.*)[/\\]tools[/\\]tests[/\\]") or "."
 package.path = here .. "\\ue4ss\\DevMods\\SpyroFpsProbe\\Scripts\\?.lua;" .. package.path
 
@@ -151,7 +142,6 @@ check(line:find("1 other level%-start actor") ~= nil, "the log line counts the w
 check(line:find("BP_Whirlwind_Raises") ~= nil, "the log line names a failed Begin")
 check(line:find("Raises_DoEvent") ~= nil and line:find("IGC_Selector_Raises") ~= nil, "the log line names failures")
 
--- No game state to read: PlayerReady still goes out, GameStateChange does not.
 states = {}
 FindFirstOf = function() return nil end
 r = playerready.notify("LS213")

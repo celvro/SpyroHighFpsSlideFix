@@ -73,7 +73,7 @@ nothing. Wait and retry once.
 
 ## 4. Confirm the boot is healthy
 
-A verified good boot (2026-11-16, via Steam): `loaded; trackers on:` ~15 s after launch,
+A verified good boot (via Steam): `loaded; trackers on:` ~15 s after launch,
 `resume: armed` 2 s later, `resume: back in LS102 after 13 s`. If `loaded;` has not appeared
 within ~60 s, or appeared but no `resume: armed` follows within ~30 s, the boot is bad: one
 observed failure mode is the DRM race below (no mods at all), another was a boot that loaded mods,

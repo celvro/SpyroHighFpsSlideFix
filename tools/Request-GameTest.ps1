@@ -6,10 +6,8 @@
     For sessions working in their own worktree while other sessions share the one game (docs/gametest.md).
     Don't deploy (Install-UE4SS.ps1) or restart the game yourself while the coordinator runs: queue a test.
     When its turn comes the coordinator closes the game, deploys THIS checkout's mods (fix mod and probe),
-    starts the game, waits for the level (the probe's resume, or -Level), then runs -Script from this
-    checkout with the working directory at its root and $env:SPYRO_GAMETEST_ID set, so the script may use
-    tools\Invoke-Probe.ps1 freely. Everything the script prints is saved and printed back here, together
-    with the UE4SS.log lines written during the test.
+    starts the game, waits for the level, then runs -Script from this checkout with the working directory
+    at its root, so the script may use tools\Invoke-Probe.ps1 freely. What it prints is printed back here.
 
     Exit code: the script's own exit code; 2 when no result came within -Wait; 3 when the test itself
     timed out or the game crashed (see the printed result).
@@ -31,32 +29,22 @@
     build\gametest\priorities.json (docs/gametest.md).
 
 .PARAMETER Exclusive
-    Run with every other game copy closed (docs/multicopy.md): for anything framerate-sensitive, such as high
-    caps, cap sweeps and frame-time measurements. The coordinator waits for the running tests to finish,
-    closes the copies' games and runs this one alone in the main game (the Steam install).
-    In frozen batch mode (docs/multicopy.md) the coordinator may run it in a game copy instead, with the other
-    games frozen; pass -Main as well when the test must measure the main game itself.
+    Run with nothing beside it (docs/multicopy.md): for cap sweeps, frame-time measurements and video. It may
+    run in a game copy with the other games frozen; pass -Main as well to run it in the main game.
 
 .PARAMETER Main
-    With -Exclusive: run in the main game (the Steam install, the player's own graphics and window), never in
-    a copy. For framerate measurements meant to describe the game as the player runs it: the copies run low
-    graphics in a composed window (docs/findings/frame-rate-ceiling.md).
+    With -Exclusive: run in the main game (the Steam install), never in a copy.
 
 .PARAMETER VSync
-    off (default): the coordinator sets r.VSync 0 at runtime once the level has settled, so the test isn't held at
-    one frame per 320 Hz refresh (CLAUDE.md: tests run with vsync off). on: r.VSync 1, as the player has it, for a
-    bug a player reported (test those both ways). Runtime only: the player's GameUserSettings.ini is never written,
-    and the coordinator fails a test that changes it.
-
+    off (default): the coordinator sets r.VSync 0 at runtime, so the test isn't held at the monitor's refresh.
+    on: r.VSync 1, for a bug a player reported (test those both ways). GameUserSettings.ini is never written.
 
 .PARAMETER Worker
     A name for this request in the queue listing (default: this checkout's folder name).
 
 .PARAMETER HighCap
-    The test needs a high framerate (uncapped or 320 FPS replays, cap checks) but not frame-time precision: it runs
-    in the main game while the copies go on with ordinary tests, one high-cap test at a time. The copies' tests,
-    mostly at 30 FPS, cost it some framerate (316 with one copy at 30, ~260-275 with four: docs/multicopy.md), so
-    report the framerate the test reached. Frame-time measurements, cap sweeps and video stay -Exclusive.
+    The test needs a high framerate (uncapped or 320 FPS replays) but not frame-time precision: it runs in
+    the main game while the copies go on with ordinary tests, so report the framerate the test reached.
 
 .PARAMETER Async
     Queue and return the request id without waiting.
@@ -137,7 +125,6 @@ if (-not $Worker) { $Worker = Split-Path -Leaf $RepoRoot }
 
 $queue = Get-GameTestPath 'queue'
 New-Item -ItemType Directory -Force $queue | Out-Null
-# Sortable by time, so the coordinator serves requests in order.
 $safe = $Worker -replace '[^\w-]', ''
 if ($safe.Length -gt 24) { $safe = $safe.Substring(0, 24) }
 $id = '{0}_{1}' -f (Get-Date -Format 'yyyyMMdd_HHmmss_fff'), $safe

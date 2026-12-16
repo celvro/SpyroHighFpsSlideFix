@@ -1,14 +1,7 @@
 <#
 .SYNOPSIS
-    Game-test script (queue it -Exclusive with tools\Request-GameTest.ps1): two exclusive requests back to back
-    through a private coordinator from this checkout, with frozen batch mode on (the second loads and is frozen
-    while the first loads and runs) or off (-Baseline: -PreloadMax 0, each loaded in turn). Prints the wall time.
-
-.DESCRIPTION
-    Like highcap_proof.ps1, the run uses game copies only, so the queueing coordinator's games are never touched
-    (its main game is capped at 30 meanwhile). The private coordinator's "main" slot is copy -MainCopy (own
-    settings kept), its copies are -Copies (low graphics). Each request is highcap_replay.ps1: a replay at 320
-    printing fps=. Compare the "wall" line of a run with -Baseline against one without.
+    Game-test script (queue -Exclusive): the wall time of two exclusive requests through a private coordinator over
+    game copies only, with frozen batch mode on, or off with -Baseline (-PreloadMax 0).
 #>
 param(
     [string] $MainCopy = 'h',

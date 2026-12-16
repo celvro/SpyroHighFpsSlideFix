@@ -1,9 +1,4 @@
--- Offline check of fixes/byrdjump.lua against a model of Byrd's native flappy jump (docs/findings/char-byrd.md):
--- the launch frame sets vz to 120 less a frame of gravity at 743.4/s, each later frame with Space held adds 5
--- (no gravity) up to 120, above 30 FPS the first frame after the last thrust keeps its speed, and later frames lose 238.9/s. Moves as measured: the launch frame at the mean of
--- 120 and its end speed, a thrust frame at its new speed, a gravity frame at the mean of old and new. Prints the tap
--- and hold peaks at 30, 120 and 320 FPS with the fix off and on; exits non-zero when a fixed peak is more than
--- 2% from 30 FPS's. Run: lua tools\tests\byrdjump_test.lua
+-- fixes/byrdjump.lua against a model of Byrd's native flappy jump (docs/findings/char-byrd.md): peaks within 2% of 30 FPS.
 local root = (arg[0]:gsub("[^/\\]+$", "")) .. "../../ue4ss/Mods/HighFpsSlidingAndJumpFix/Scripts/"
 package.path = root .. "?.lua;" .. package.path
 package.preload["config"] = function() return { FIX_BYRD_JUMP_RAMP = true } end
@@ -36,16 +31,16 @@ local function run(fps, hold, useFix)
             if held and not launched then
                 launched = true
                 state.mode, vz = 3, 120 - 743.4 * dt
-                state.z = state.z + (120 + vz) / 2 * dt -- the launch frame moves at the mean of 120 and its end speed (measured)
+                state.z = state.z + (120 + vz) / 2 * dt -- the launch frame moves at the mean of 120 and its end speed
                 state.launchFrame = true
             end
         elseif held then
             state.thrustFrames = (state.thrustFrames or 0) + 1
-            -- at ~300 FPS the ability skips a thrust frame now and then (measured 2026-12-14): every 9th here
+            -- at ~300 FPS the ability skips a thrust frame now and then
             if not (fps >= 200 and state.thrustFrames % 9 == 0) then vz = math.min(vz + 5, 120) end
-            state.z = state.z + vz * dt -- a thrust frame moves at its new speed (measured)
+            state.z = state.z + vz * dt -- a thrust frame moves at its new speed
         elseif state.thrusted and dt < 1 / 30 - 1e-4 then
-            -- above 30 FPS the first frame after the last thrust keeps its speed (measured at 120 and 293)
+            -- above 30 FPS the first frame after the last thrust keeps its speed
             state.z = state.z + vz * dt
         else
             local old = vz
@@ -78,7 +73,7 @@ for _, case in ipairs({ { "tap 0.1 s", 0.1 }, { "tap 0.2 s", 0.2 }, { "hold 1 s"
     end
     print(line)
 end
--- A harder launch off the ground (a jump pad or knockback, 400 up) is not the flappy jump: the fix leaves its speed alone.
+-- A harder launch (a jump pad or knockback) is not the flappy jump: the fix leaves its speed alone.
 for _, fps in ipairs({ 120, 320 }) do
     fix.reset()
     local vel = vec(0, 0, 0)

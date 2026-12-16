@@ -1,25 +1,14 @@
 <#
 .SYNOPSIS
-    Game-test script (queue -Exclusive -Main -Level LS102, once as is and once with -VSync on): does the vsync state
-    the coordinator set hold for the whole test, and what does it do to a light level's framerate?
-
+    Game-test script (queue -Exclusive -Main -Level LS102, once as is and once with -VSync on): does the vsync state the
+    coordinator set hold for the whole test? Exit 1 when a window has under 95% of presents at the expected SyncInterval.
 .DESCRIPTION
-    The coordinator sets r.VSync 0 (or 1 for Request-GameTest.ps1 -VSync on) once the level has settled and says
-    which in SPYRO_GAMETEST_VSYNC. PresentMon reports each present's SyncInterval, which follows r.VSync in this
-    game (0 with tearing allowed when it is off, 1 when it is on), so it reads the cvar from outside; each window
-    also asks KismetSystemLibrary's GetConsoleVariableIntValue through eval. Standing in -Level with the probe in
-    `mode off`, the game window topmost:
-      delivered     as the coordinator left it, t.MaxFPS 0 (what a light level reaches)
-      cap320        the probe's `cap 320` (a high-cap test's framerate)
-      cap0          the probe's `cap 0` again
-      applysettings GameUserSettings ApplyNonResolutionSettings, as the game's menu calls it (not saved): a
-                    console-set r.VSync must outrank the game setting
-      travel <lvl>  after travelling to -TravelTo and settling, then back to -Back
-      replay        after a cap-320 replay of -Take (probe `mode replay actors=off`), in -Back
-    Each window reports the game's own FPS (the probe's frame counter, ping to ping), PresentMon's FPS and the share
-    of presents at the expected SyncInterval. -Set off|on sets r.VSync itself first, as the coordinator would (for a
-    coordinator that predates the vsync setting; without either the player's vsync on is expected). Exit 1 when
-    any window has under 95% of them at it. Leaves r.VSync as the coordinator set it; restores `mode full`, cap 30.
+    PresentMon's SyncInterval follows r.VSync in this game, so it reads the cvar from outside. Windows:
+      delivered, cap320, cap0   as the coordinator left it, then the probe's caps
+      applysettings             after GameUserSettings ApplyNonResolutionSettings, as the game's menu calls it
+      travel <lvl>              after travelling to -TravelTo, then back to -Back
+      replay                    after a cap-320 replay of -Take
+    -Set off|on sets r.VSync itself first, for a coordinator without the vsync setting.
 #>
 param([string] $Take = 'LS102_20261116_223337', [string] $TravelTo = 'LS103', [string] $Back = 'LS102', [double] $Seconds = 3, [double] $Settle = 1.5,
       [ValidateSet('', 'on', 'off')] [string] $Set = '')

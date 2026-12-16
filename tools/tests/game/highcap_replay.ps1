@@ -1,7 +1,5 @@
-# Game-test script: replays one level replay take at 320 FPS -Repeat times (queue with -Level set to the take's
-# level, -HighCap). Prints each run's answer, whose fps= is the framerate it reached, between "run <n> start/end <time>"
-# lines (affinity_proof.ps1 lines them up with what the other games were doing). Used by highcap_proof.ps1 and
-# affinity_proof.ps1. -Mode switches the probe first (e.g. 'replay actors=off', CLAUDE.md) and back to full after.
+# Game-test script: replays one take at 320 FPS -Repeat times. Queue: -HighCap, -Level <the take's level>.
+# -Mode switches the probe first (e.g. 'replay actors=off') and back to full after.
 param([Parameter(Mandatory)] [string] $Take, [int] $Repeat = 1, [string] $Mode)
 $probe = "$PSScriptRoot\..\..\Invoke-Probe.ps1"
 $bad = 0
