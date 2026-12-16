@@ -36,6 +36,28 @@ Property 'the same path at two framerates has no gap (regression suite)' -Script
         Near (Get-MaxGap (New-Trace $c.fps 1 $path) (New-Trace 30 1 $path) 0 0.9).gap 0 0.01 'gap'
     } -Breaks @{ Old = '$f = if ($span -gt 0) { ($t - $tr.t[$i]) / $span } else { 0 }'; New = '$f = 0' }
 
+Property 'the same turn past 180 degrees at two framerates has no yaw gap, and a late one has its size' -Script 'tools\RegressionMeasures.ps1' -Cases 5 -Setup $helpers `
+    -Gen $fpsCase -Functions 'Find-TimeIndex', 'Get-AngleDiff', 'Get-YawAt', 'Get-YawGaps' -Check {
+        param($c)
+        function Turn([double] $fps, [double] $late) {
+            $tr = New-Trace $fps 1 { param($t) 0, 0, 0, 0, 0, 1 }
+            $tr.yaw = Doubles ($tr.t | ForEach-Object { $y = 150 + 90 * $_ - $late; if ($y -gt 180) { $y - 360 } else { $y } })
+            $tr
+        }
+        Near @(Get-YawGaps (Turn 30 0) (Turn $c.fps 0) @(, @(0.1, 0.8)))[0].gap 0 0.01 'gap'
+        Near @(Get-YawGaps (Turn 30 0) (Turn $c.fps 7) @(, @(0.1, 0.8)))[0].gap 7 0.01 'gap'
+    } -Breaks @{ Old = 'if ($d -gt 180) { $d -= 360 }'; New = 'if ($false) { }' }
+
+Property 'a reference that stands still gives no yaw gap, so a dead take cannot pass' -Script 'tools\RegressionMeasures.ps1' -Cases 5 -Setup $helpers `
+    -Gen $fpsCase -Functions 'Find-TimeIndex', 'Get-AngleDiff', 'Get-YawAt', 'Get-YawGaps' -Check {
+        param($c)
+        $still = { param($t) 0, 0, 0, 0, 0, 1 }
+        $ref = New-Trace 30 1 $still; $ref.yaw = Doubles ($ref.t | ForEach-Object { 45 })
+        $run = New-Trace $c.fps 1 $still; $run.yaw = Doubles ($run.t | ForEach-Object { 45 })
+        $gap = @(Get-YawGaps $ref $run @(, @(0.1, 0.8)))[0].gap
+        if ($null -ne $gap) { throw "gap $gap" }
+    } -Breaks @{ Old = 'if ($turn -lt 1) { $max = $null }'; New = '' }
+
 Property 'a jump rises from the last grounded frame, the same at every framerate' -Script 'tools\RegressionMeasures.ps1' -Functions 'Get-Jumps' `
     -Cases 5 -Setup $helpers -Gen $fpsCase -Check {
         param($c)

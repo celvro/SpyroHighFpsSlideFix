@@ -16,7 +16,7 @@ Fixed and verified: see the table in `CLAUDE.md`. Still open:
 | Area | Doc | What is left |
 |---|---|---|
 | Charge camera | `charge-turn-camera.md` | a charge restarted within ~0.5 s of stopping, steered by mouse at ~210 deg/s |
-| Walk-off turn snap | `sliding-walking.md` | 8-way snap below 75% walk speed decided per frame; measured, not fixed |
+| Walk-off turn snap | `sliding-walking.md` | heading fixed 2026-12-16 (`FIX_WALK_OFF_TURN`, regression `walk-off-turn`); 0-12 units of path are left: the extra walking frame on releasing W/S and the first frames from rest |
 | NPC stalls from rest | `npc-stalls.md` | general case (low-acceleration walkers); fixed per class so far |
 | Tour charge cluster | `tour-2026-11.md`, `s3-tour-2026-12.md` | 13 cross-checked charge findings (LS322/1556 first); with the probe sending buttons first a ~10 deg first-frame turn at 30 FPS is left (Spyro 3: LS321/1509, LS314/1369, LS321/1518, LS304/1151) |
 | Spyro 3 reports | `s3-reports-2026-11.md` | Lost Fleet skateboard wipeouts and laps (wait on hand takes); Hunter sliding fixed 2026-12-13; Spooky Swamp gem rocks explained |

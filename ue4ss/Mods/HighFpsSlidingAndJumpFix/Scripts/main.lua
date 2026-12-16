@@ -30,6 +30,7 @@ local levelFixes = {
 local pawnFixes = {
     require("fixes.flame"),
     require("fixes.walking"),
+    require("fixes.walkoff"),
     require("fixes.readjust"),
     require("fixes.jump"),
     require("fixes.subjump"),

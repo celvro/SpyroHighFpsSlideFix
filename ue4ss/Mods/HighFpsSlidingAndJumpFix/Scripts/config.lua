@@ -31,6 +31,7 @@ return {
     FIX_SUBCHAR_HELD_JUMP = true, -- false: Bentley, Agent 9 and Sheila jump higher with the button held at high FPS
     FIX_SUBCHAR_MELEE = true, -- false: Sheila's kick and Bentley's club end early at high FPS
     FIX_BYRD_JUMP_RAMP = true,            -- false: Sgt. Byrd's tap jump going about 25% higher at high FPS (Spyro 3)
+    FIX_WALK_OFF_TURN = true, -- false: walking off from a standstill turns differently above 30 FPS
 
     PROFILE = false,                     -- log the fixes' per-frame cost to UE4SS.log
     PROFILE_INTERVAL = 10,                -- seconds between profile log lines

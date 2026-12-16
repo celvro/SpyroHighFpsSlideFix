@@ -36,6 +36,24 @@ H.property {
 }
 
 H.property {
+    name = "every fix that waits for the same Blueprint gets lookups when it loads",
+    world = "mod", cases = 5,
+    gen = function(r) return { states = r:int(2, 4) } end,
+    check = function(w, c)
+        M.mod(w)
+        local lookup, states = w.require("lib.lookup"), {}
+        for i = 1, c.states do
+            states[i] = { lookups = 0, retryIn = 0 }
+            lookup.watch("/Script/X", "A_C", states[i])
+        end
+        lookup.start()
+        w.created["/Script/X"](M.object({}, "A_C"))
+        for i, state in ipairs(states) do assert(state.lookups > 0, "fix " .. i .. " was forgotten") end
+    end,
+    breaks = { { file = LOOKUP, old = "    states[#states + 1] = state\n", new = "    states[1] = state\n" } },
+}
+
+H.property {
     name = "a level function is hooked once per load, and a RegisterHook that fails while loading is tried again",
     world = "mod", cases = 30,
     gen = function(r) return { loads = r:int(1, 4), failures = r:int(0, 5) } end,
