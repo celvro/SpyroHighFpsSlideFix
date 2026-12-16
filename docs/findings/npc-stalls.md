@@ -262,13 +262,21 @@ The class list (Tub, the rams, Gulp, each added after a take) is gone. `npcwalk.
 `PhasmidCharacter` from `NotifyOnNewObject` and decides per character, from its own values, whether a
 frame can stall it:
 
-- **At risk** when its first frame from rest moves under `RISK_STEPS` (2) position steps:
-  `MaxAcceleration·dt² < 2·step`, the step being the float spacing of its coarser horizontal coordinate,
-  read where it stands when a move starts. With step 1/32 that is above √(16·a) FPS: rams and Gulp ~90,
-  sheep 139, the default 2048 at 181. It starts below the predictor's onset (√(45·a), where the first step
-  rounds to nothing) because a slow start begins earlier, and it covers Tub's edge (measured from 220 FPS).
-  Logged once per class (`... (acceleration 512, step 1/32) corrected above 91 FPS`).
-- **Below its cap** a walker costs one comparison every 0.25 s. Frames of 1/30 s or longer are never touched.
+- **At risk** when its first frame from rest moves under `RISK_STEPS` (2) position steps
+  (`MaxAcceleration·dt² < 2·step`), or when rounding can shift the moment it reaches its speed by more than half a
+  30 FPS frame (`MaxWalkSpeed / (2·MaxAcceleration·steps) > 1/60`). The step is the float spacing of its coarser
+  horizontal coordinate, read where it stands when a move starts. With step 1/32 that is 181 FPS for a default 2048
+  walker at 100 units/s (Tub), 88 for sheep (1200/200), 39 for the rams (512/180), and any framerate above 30 for Gulp
+  (500/530) and the diving duck (100/67). Logged once per class.
+  - The second half was added 2026-12-16, when main's property for the class list was run on the rule. With the first
+    half alone, Hunter (650/600) reached 90% of his speed in 0.753 s at 85 FPS against 0.831 at 30: each frame's gain is
+    rounded the same way, so a slow accelerator drifts ahead or behind long before a frame rounds to nothing.
+  - Acceleration and speed are read again at every look (2026-12-16). Before that, a walker once judged safe stayed
+    judged, even when its Blueprint changed both.
+- **Below its cap** a walker costs a look every 0.25 s: two floats and its request. One that is asked to walk and is
+  under a quarter of the asked speed is watched every frame for 0.25 s, so an edge that blocks short moves (Tub's
+  turret) still gets the 30 FPS portions at 60-180 FPS, as with the class list. Frames of 1/30 s or longer are never
+  touched.
 - **Left out**: classes another fix owns (`fix.OWNED_ELSEWHERE`: Sheila in Buzz's fight, Buzz, the lava
   lizard) and the possessed pawn (`walking.lua`). Flying, Swimming and Custom mode are not corrected.
 - **Cruising** (new): once a walker moves at 98% of the requested speed and its acceleration wins a frame's

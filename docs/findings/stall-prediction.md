@@ -40,7 +40,8 @@ TraverseWaypoints*, ReturnToOrigin*), set velocity through acceleration, and hav
 (default 360). It leaves out base classes that levels only reference (casts in level scripts). The "covered"
 column follows `fixes/npcwalk.lua`'s own rule (2026-12-13, no class list): `npcwalk>N` for a class that
 walks (not Flying or Swimming) through acceleration, N being the framerate above which the fix corrects it,
-`sqrt(a / (RISK_STEPS * step))` read from the module (91 for the rams, 181 for the default 2048). Classes in
+`sqrt(a / (steps * step))`, with steps the larger of `RISK_STEPS` and `speed / (2 * a / 60)` and never under 30 FPS (39 for the
+rams, 181 for a default 2048 walker at 100 units/s). Classes in
 the module's `OWNED_ELSEWHERE` name their own fix (`sheila.lua`, `buzz.lua`, `lizard.lua`), playable
 characters name `walking.lua` (it fixes the possessed pawn), and the rest say `no (flying)` or `no
 (swimming)`.
@@ -70,28 +71,28 @@ can happen below onset for any class that walks over a lip.
 
 | class | accel | speed | land | onset / all | levels | moving states | status |
 |---|---|---|---|---|---|---|---|
-| `BP_LS207_Fish_C` | 25 | 600 | (Walking) | 34 / 40 | LS207 | Traverse, Wander | npcwalk >20 |
-| `BP_CFS3339_DivingDuck_C` | 100 | 67 | NavWalking | 67 / 80 | LS305 | Flee, TraverseLooped, Wander | npcwalk >40, **fix measured 2026-12-13** (regression `diving-duck`) |
-| `BP_CFS3339_DivingDuck_Swimmer_C` | 100 | 133 | NavWalking | 67 / 80 | LS305 | Flee, Traverse(Reverse)Looped, Wander | npcwalk >40 |
+| `BP_LS207_Fish_C` | 25 | 600 | (Walking) | 34 / 40 | LS207 | Traverse, Wander | npcwalk >30 |
+| `BP_CFS3339_DivingDuck_C` | 100 | 67 | NavWalking | 67 / 80 | LS305 | Flee, TraverseLooped, Wander | npcwalk >30, **fix measured 2026-12-13** (regression `diving-duck`) |
+| `BP_CFS3339_DivingDuck_Swimmer_C` | 100 | 133 | NavWalking | 67 / 80 | LS305 | Flee, Traverse(Reverse)Looped, Wander | npcwalk >30 |
 | `BP_CES3023_Octopus_C` | 400 | 200 | Flying | 135 / 160 | LS305 LS329 | TraverseOnce | not covered (Flying) |
 | `BP_CES3024_SwimmingRhynoc_C` | 400 | 200 | Flying | 135 / 160 | LS305 | TraverseOnce | not covered (Flying) |
 | `BP_CES3024_SwimmingRhynoc_Tube_C` | 400 | 900 | Flying | 135 / 160 | LS305 | TraverseOnce | not covered (Flying) |
-| `BP_CBS2002_Gulp_C` | 500 | 530 | Walking | 150 / 179 | LS219 | Seek, ReturnToOrigin | npcwalk >89, measured |
-| `CNS2133B_MrBones_C` | 500 | 100 | (Walking) | 150 / 179 | LS212 | TraverseOnce | npcwalk >89 |
-| `BP_CES1015_Ram_C` | 512 | 180 | NavWalking | 152 / 181 | LS102 | Seek | npcwalk >91, measured (regression `rams`) |
-| `BP_CES2019_WaterWorker_B_C` | 512 | 90 | NavWalking | 152 / 181 | LS207 | Seek | npcwalk >91; stall measured, fix not yet |
-| `BP_CES2047_YoungEarthshaper_C` | 512 | 350 | NavWalking | 152 / 181 | LS217 | Flee | npcwalk >91 |
+| `BP_CBS2002_Gulp_C` | 500 | 530 | Walking | 150 / 179 | LS219 | Seek, ReturnToOrigin | npcwalk >30, measured |
+| `CNS2133B_MrBones_C` | 500 | 100 | (Walking) | 150 / 179 | LS212 | TraverseOnce | npcwalk >52 |
+| `BP_CES1015_Ram_C` | 512 | 180 | NavWalking | 152 / 181 | LS102 | Seek | npcwalk >39, measured (regression `rams`) |
+| `BP_CES2019_WaterWorker_B_C` | 512 | 90 | NavWalking | 152 / 181 | LS207 | Seek | npcwalk >56; stall measured, fix not yet |
+| `BP_CES2047_YoungEarthshaper_C` | 512 | 350 | NavWalking | 152 / 181 | LS217 | Flee | npcwalk >30 |
 | `BP_CES3365_RhynocWaverunner_C` | 540 | 270 | Swimming | 156 / 186 | LS333 | TraverseLooped | not covered (Swimming) |
-| `BP_CNS3706_Hunter_C` (+ `_StoneFeet`, `HunterSkater`, `_LS302`) | 650 | 400 | (Walking) | 172 / 204 | LS216 LS301 LS302 LS307 LS310 LS316 LS320 LS325 LS334 LS337 | TraverseOnce/Looped | npcwalk >102 |
-| `BP_CES3016_RhynocSpearmen_C` (+ `_Trigger`) | 680 | 170 | NavWalking | 175 / 209 | LS302 | Seek, ReturnToOrigin | npcwalk >104; stall measured, fix not yet |
-| `BP_CES3017_CowardRhynoc_C` and 6 `BP_CowardRhynoc_*` | 680 | 340 | NavWalking | 175 / 209 | LS302 | TraverseLooped/Once | npcwalk >104 |
-| `BP_CES3035_CatHockeyRhynoc_C` | 780 | 260 | NavWalking | 188 / 223 | LS321 | Seek, TraverseLooped | npcwalk >112 |
-| `BP_CBS1000_Toasty_C` | 800 | 310 | NavWalking | 190 / 226 | LS106 | Flee, Seek, TraverseOnce | npcwalk >113 |
+| `BP_CNS3706_Hunter_C` (+ `_StoneFeet`, `HunterSkater`, `_LS302`) | 650 | 400 | (Walking) | 172 / 204 | LS216 LS301 LS302 LS307 LS310 LS316 LS320 LS325 LS334 LS337 | TraverseOnce/Looped | npcwalk >34 |
+| `BP_CES3016_RhynocSpearmen_C` (+ `_Trigger`) | 680 | 170 | NavWalking | 175 / 209 | LS302 | Seek, ReturnToOrigin | npcwalk >54; stall measured, fix not yet |
+| `BP_CES3017_CowardRhynoc_C` and 6 `BP_CowardRhynoc_*` | 680 | 340 | NavWalking | 175 / 209 | LS302 | TraverseLooped/Once | npcwalk >38 |
+| `BP_CES3035_CatHockeyRhynoc_C` | 780 | 260 | NavWalking | 188 / 223 | LS321 | Seek, TraverseLooped | npcwalk >50 |
+| `BP_CBS1000_Toasty_C` | 800 | 310 | NavWalking | 190 / 226 | LS106 | Flee, Seek, TraverseOnce | npcwalk >47 |
 | `BP_CES3062_CatWitch_C` | 900 | 450 | Flying | 202 / 240 | LS323 (spawned) | Seek, Traverse* | not covered (Flying) |
-| `BP_CES1009_Goon_C` | 1000 | 220 | NavWalking | 213 / 253 | LS101 | ReturnToOrigin, TraverseOnce | npcwalk >126 |
+| `BP_CES1009_Goon_C` | 1000 | 220 | NavWalking | 213 / 253 | LS101 | ReturnToOrigin, TraverseOnce | npcwalk >70 |
 | `BP_CES3038_FlyingGecko_C` (+ `_StartAir`, `_StartPatrol`) | 1024 | 250 | Flying | 215 / 256 | LS312 | Flee, Wander, ... | not covered (Flying) |
 | `BP_CES3043_Mosquito_C` | 1024 | 125 | Flying | 215 / 256 | LS313 | Seek, TraverseLooped | not covered (Flying) |
-| `BP_CFS1166_Sheep_C` (+ `_Stone`), `BP_CFS3321_Sheep_C` | 1200 | 200 | NavWalking | 233 / 277 | LS101 LS102 LS201 LS210 LS224 LS226 LS301 LS312 | Flee | npcwalk >139 |
+| `BP_CFS1166_Sheep_C` (+ `_Stone`), `BP_CFS3321_Sheep_C` | 1200 | 200 | NavWalking | 233 / 277 | LS101 LS102 LS201 LS210 LS224 LS226 LS301 LS312 | Flee | npcwalk >88 |
 
 Not yet confirmed for any of the unmeasured rows: whether the native state modes move them through
 acceleration (`TraverseWaypoints*` may use Phasmid spline or custom mode, which is exempt). The Flying

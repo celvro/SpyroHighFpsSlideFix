@@ -133,17 +133,16 @@ The wander moves are fed as before, with two changes:
 - The request's length is rescaled to the frame time, as the AI's own is (walk speed over frame time:
   2,001 at 30 FPS, 13,700-20,100 at ~250), so it changes every frame at a high cap and npcwalk's
   live-request test still sees the move.
-- The direction is interpolated between recorded frames.
-- **Not above npcwalk's cap.** Both mods run once a frame from `LoopInGameThreadAfterFrames`, and the fix
-  mod loads first (alphabetically; neither is in `mods.txt`). Above the framerate where `fixes/npcwalk.lua`
-  corrects a class (`sqrt(16 * MaxAcceleration)` on the 1/32 grid: 40 FPS for the duck, 181 for a cowlek),
-  npcwalk would correct the walk for the AI's own request, and the feed would then swap in another
-  direction.
-  - With the wander fed at ~200 FPS, the duck was at 20-51 units/s after 0.5 s and topped out at 49-67.
-  - With it not fed, it was at 43-51 units/s and reached 67 every time; 30 FPS gives 43-54.
-  - So above the cap the wander is not fed: `replay: npc moves: Duck_02's wander not fed above 40 FPS`.
-    The choices are still fed, so moves still start at the recorded times; only the walk's direction is
-    the AI's own.
+- **Not for a walker npcwalk steers the whole way.** Both mods run once a frame from `LoopInGameThreadAfterFrames`, and
+  the fix mod loads first (alphabetically; neither is in `mods.txt`). npcwalk corrects the walk for the AI's own
+  request, and the feed would then swap in another direction.
+  - With the wander fed at ~200 FPS, the duck was at 20-51 units/s after 0.5 s and topped out at 49-67. With it not
+    fed, it was at 43-51 units/s and reached 67 every time; 30 FPS gives 43-54.
+  - npcwalk lets go of a walker once it is at speed, unless its acceleration cannot win a frame's rounding back
+    (`MaxAcceleration * dt^2` under half a step). Only those are left unfed: above 80 FPS for the duck, 362 for a cowlek.
+    The first version (2026-12-13) stopped at npcwalk's own cap, 181 FPS for a cowlek, which would have let the cowleks
+    wander freely again in every uncapped run.
+  - The choices are still fed to all of them, so moves start at the recorded times; only the walk's direction is the AI's.
   - Making the probe load before the fix mod would remove the conflict, but it would change what every
     probe tracker reads (Spyro's velocity before the fix mod's writes), so it was not done.
 
