@@ -82,6 +82,7 @@ local routes = require("tools.routes")
 local scan = require("tools.scan")
 local scansweep = require("tools.scansweep")
 local replaytest = profile.wrap("replay", require("tools.replay"))
+require("tools.tickwatch") -- tickwatch command (docs/scanners.md)
 local padtake = profile.wrap("padtake", require("tools.padtake")) -- gamepad takes, any character (virtual pad playback)
 local originTool = require("tools.origin") -- world-origin rebasing experiment: origin/originreport/origincheck commands
 local playas = require("lib.playas")

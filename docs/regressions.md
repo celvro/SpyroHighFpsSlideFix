@@ -100,6 +100,11 @@ last full-speed frame since the release reaches the game a frame or two late at 
 held-jump fix as first merged (the held double jump added 121.5 at 320 against 56.0) and passes since its correction
 (`char-bentley.md`, "Double jumps").
 
+`tools/tests/game/tickwatch_regression.ps1` is a ready-made one for a per-second rate the probe's `tickwatch`
+reads (`docs/scanners.md`): `Setup` and `Measure` commands, the `Field` to judge, its 30 FPS value `Expect` (off by
+more than 5%: ERROR, the probe missed its target) and `MaxRatio` (default 1.1). Entries: `falling-rocks` (Dino Mines)
+and `rocket-camera` (Spyro 3 rocket).
+
 ## Proven (2026-12-12, through the coordinator)
 
 | test id | fix mod | result |

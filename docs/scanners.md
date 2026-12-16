@@ -106,11 +106,11 @@ by kind as well as by rank.
 The druid montage is the only **logic** notify in any montage's first post-blend-out frame; the other 29
 `notify-at-blend-out` rows are sounds and particle puffs.
 
-## New candidates (not yet measured)
+## New candidates
 
 Steps, best row per asset, known cases left out. Rows 3, 6, 18 and 19 were read in the bytecode around the
-offset; the rest are as the scanner reports them (the literal steps are visible in the evidence itself). None
-has been measured in game yet.
+offset; the rest are as the scanner reports them (the literal steps are visible in the evidence itself). What
+has been measured or read since is in "In-game checks" below.
 
 | # | Asset | What runs per tick | Note |
 |---|---|---|---|
@@ -131,7 +131,7 @@ has been measured in game yet.
 | 15 | `/GameplayCommon/Cinematics/Util/NPC_IGC_Trigger` | `LootActor.K2_SetActorLocation(... + LootTraversal track)` | loot handed over in a cutscene |
 | 16 | `/GameplayCommon/LevelMechanics/CampfireWood/BP_BigShip` | `SetActorLocation(z + this.OffsetZ)` per `Timeline_0__UpdateFunc` | |
 | 17 | `/GameplayCommon/.../BP_Collectible_Dragon_LeaveFX` | `VectorField.K2_AddLocalRotation` per timeline update | freed-dragon leave effect |
-| 18 | `/GameplayCommon/.../S3RocketTransporter` | `SpringArm_0` yaw + 0.5 per `Timeline_0_0__UpdateFunc` | **the balloon camera bug in the Spyro 3 rocket transporter; `fixes/balloon.lua` does not cover it** |
+| 18 | `/GameplayCommon/.../S3RocketTransporter` | `SpringArm_0` yaw + 0.5 per `Timeline_0_0__UpdateFunc` | the balloon camera bug in the Spyro 3 rocket transporter; fixed 2026-12-13 in `fixes/balloon.lua` |
 | 19 | `/GameplayCommon/.../PortalTransporter` | `SetActorRotation(yaw + 180, -pitch, -roll)` in `UpdatePortalOrientation` | probably a one-off flip (false positive) |
 | 20 | `/GameplayCommon/LevelMechanics/Loot/...` and `TreasureChest/...` | gem, key, orb, talisman and chest gem spins (3 to 10 deg per tick) | cosmetic, many assets |
 
@@ -144,17 +144,59 @@ Events, besides the known two:
 | 3 | `/LS330_DesertRuins/Blueprints/BP_LS330_SinkingPlatform` | `VFX_Warning` respawned in `PlatformSinkTimeline__UpdateFunc > VFX_State` |
 | 4 | `/CharacterCommon/Components/SuperchargeManager` | `ActiveParticle` respawned via `ReceiveTick > UpdateParticles > NewActiveParticle` |
 | 5 | `/GameplayCommon/LevelMechanics/Trolly/Trolly` | wheel sparks respawned from the movement axis event |
-| 6 | `/LS308_BuzzsDungeon`, `/LS317_SpikesArena`, `/LS326_ScorchsPit`, `/LS335_SorceressLair` level Blueprints | a looping 0.01 s timer: runs once per frame up to 100 FPS, so whatever it drives runs 3x more often at 100+ FPS than at 30 |
+| 6 | `/LS308_BuzzsDungeon`, `/LS317_SpikesArena`, `/LS326_ScorchsPit`, `/LS335_SorceressLair` level Blueprints | a looping 0.01 s timer; read 2026-12-13: it only polls for the battle start (see In-game checks) |
 | 7 | `/CharacterCommon/BaseClasses/BP_Base_Fodder` | looping 0.03 s timer (every fodder creature) |
 
 The `delay-under-frame` rows (71) are mostly `Delay(0.01 .. 0.03)` used as "wait a frame"; they matter only
 where the wait gates something that also moves.
 
+## In-game checks (2026-12-13)
+
+Each candidate gets one test per framerate through the coordinator (`tools\tests\game\tickwatch.ps1`, which
+sets the cap and runs probe commands): the probe's `tickwatch` command (`tools/tickwatch.lua` in the probe)
+samples the flagged transform every frame and reports the change per second and per changed frame. A fixed
+step per tick shows as the same step per frame at both caps and a per-second rate that follows the framerate.
+`goto=` puts Spyro next to the actor, `start=` plays the flagged timeline, `call=` runs a trigger event, and
+`forcetick=1` keeps the actor at a 0 s tick interval (far actors get 0.1 s).
+
+| Candidate | Level | How | 30 FPS | High cap | Verdict |
+|---|---|---|---|---|---|
+| Dino Mines falling rocks (`BP_CES3332_FallingRock_Base`, steps #12) | LS332 | Spyro 800 away, `call=TriggerAvalanche` | 13 u/frame, 988 u in 2.53 s (390 u/s) | 13 u/frame, 988 u in 0.24 s (4049 u/s) at 314 FPS | **real at high FPS, gameplay**; fixed 2026-12-13 (`fixes/rockfall.lua`, 396 u/s at 285 FPS) (`docs/findings/dino-mines-rocks.md`) |
+| Spyro 3 rocket camera (`S3RocketTransporter`, steps #18) | LS319 | `start=Timeline_0_0` | 0.5 deg/frame, 15.0 deg/s | 0.5 deg/frame, 142.3 deg/s at 285 FPS | **real at high FPS**, camera; fixed 2026-12-13 (`fixes/balloon.lua`, 15.2 deg/s at 286 FPS) (`docs/findings/balloon-camera.md`) |
+| Charmed Ridge windmill (`SM_LS323_Windmill_A_BP`, steps #9) | LS323 | `goto=600`, then `forcetick=1` | ~100 deg/s | ~930 deg/s at 286-300 FPS | real at high FPS, cosmetic (tickwatch smoke test) |
+| Haunted Tomb boulder roll (`BP_LS331_FallingBoulder`, steps #10) | LS331 | Spyro into the `BP_BoulderManager` box | not caught: the boulders near Spyro were idle or back in the pool at the origin (Capsule rotation change 0) | same | **code-confirmed, not measured**: the `Rolling` branch adds `RollRotation` (0, 10, 0) to `Capsule` per tick while its travel is `RollSpeed` (500) x dt, the bamboo barrel bug (`fixes/barrelspin.lua`); cosmetic. A retry that watches three boulders twice after standing in the manager box is queued (`20261213_022953_061`/`_187_awesome-pike-d5b0ec`) |
+
+Read in the bytecode, not measured:
+
+| Candidate | Verdict |
+|---|---|
+| Sunny Flight planes (`105_Plane`, steps #3) | the per-tick offsets run only after `Hit`: a shot-down plane's fall drifts faster. Cosmetic; flying planes move on a spline timeline |
+| Evening Lake Moneybags lowering (`LS319LowerMoneybags`, steps #8) | **not a step**: the tick moves him 3 units once and then disables its own tick (ubergraph 10) |
+| Breeze Harbor fan (`T_LS214_FanJump_2_Blueprint`, steps #6) | per-tick spin once `MissionAlert` (which takes arguments) switches it on; the jump does not use the rotation. Cosmetic |
+| Spyro `FlyPitchInput -= 0.3` (steps #14) | only while diving near the ground, and the pitch axis event overwrites `FlyPitchInput` each frame, so it does not accumulate; `docs/findings/flight.md` measured flight speed as matching 30 FPS |
+| Boss level 0.01 s looping timers (events #6) | **not a bug**: all four (`LS308`, `LS317`, `LS326`, `LS335`) drive `OnBattleStartCheck`, a poll for the battle to start |
+
+Can't reach unattended (hand recordings or a later pass): the Haunted Tomb boulder roll until the queued retry reports, robot Gulp's fire worms and orb (steps #1, #2: a
+boss fight), the flight levels' success spin (#4, #7: finishing a flight level), the Super Bonus Round saucer
+sink (#13), the emitter respawns (events #1-#5: visual, need eyes or a particle count, as the charge dust
+did), and the gem, key, orb, talisman and chest gem spins (#20: cosmetic, same kind as the windmill).
+
+Hand recordings that would settle the rest (one take each, played at 30 and again at 320, or one take
+replayed at both through the `level-replay` skill):
+
+| Level | Start | What to do | Look for |
+|---|---|---|---|
+| Haunted Tomb (LS331) | the boulder corridor | walk into the boulder zone and let three or four boulders roll past | the boulders' spin against their travel (about 10x faster at 320) |
+| Evening Lake (LS319) | Moneybags' rocket | ride the rocket to its destination | the camera circling (measured 15 vs 142 deg/s with the timeline started by hand) |
+| Spyro 2 boss, robot Gulp | arena start | fight until the fire worms and the orb appear | how far and fast the worms and orb travel |
+| Any Spyro 1 flight level | level start | finish it | the success spin's speed and length |
+| Super Bonus Round (Spyro 3) | the saucer | play until the saucer sinks | how fast it sinks |
+
 ## Checking a candidate
 
 1. Read the code at the row's offset: `build\AssetDump\AssetDump.exe <file.uasset> --code --no-props` and find
    `<function>` / `<offset>`; read backwards to the block's condition to see whether it runs every tick or once.
-2. Measure it at 30 and 320 the usual way: a replay take (`level-replay` skill) or the animation test room
+2. Measure it at 30 and 320: the probe's `tickwatch` through `tools\tests\game\tickwatch.ps1` (In-game checks), a replay take (`level-replay` skill) or the animation test room
    (`tools/Test-EnemyAnims.ps1`) for notifies; a far actor ticks every 0.1 s, so stand next to it.
 3. Fix it with the Blueprint hook recipe (CLAUDE.md), and add the asset to the scripts' `$known` list so the
    scanner keeps being checked against it.

@@ -1,8 +1,9 @@
 -- The fixes for NPCs, enemies and level objects: docs/findings/npc-stalls.md, sheila-buzz-walk.md, buzz-charge-run.md,
--- skelos-badlands.md, bamboo-barrels.md, balloon-camera.md, frozen-altars-lasers.md, gem-thief-anim.md
+-- skelos-badlands.md, bamboo-barrels.md, balloon-camera.md, frozen-altars-lasers.md, gem-thief-anim.md, dino-mines-rocks.md
 local H = require("harness")
 local M = require("engine_model")
 local NPC, LIZARD, LASER = "mod:fixes/npcwalk.lua", "mod:fixes/lizard.lua", "mod:fixes/rooflaser.lua"
+local ROCK = "mod:fixes/rockfall.lua"
 local PHASMID = "/Script/Phasmid.PhasmidCharacter"
 
 local function highFps(r) return r:int(60, 500) end
@@ -345,6 +346,91 @@ H.property {
         { file = "mod:fixes/balloon.lua", old = "rotation.Yaw - SPIN_PER_UPDATE + SPIN_PER_UPDATE * dt", new = "rotation.Yaw + SPIN_PER_UPDATE * dt" },
         { file = "mod:fixes/balloon.lua", old = "if lastFrame == engine.frame and lastActor == address then return end", new = "" },
         { file = "mod:fixes/balloon.lua", old = "util.clearHit(SWEEP_HIT)", new = "SWEEP_HIT" },
+    },
+}
+
+H.property {
+    name = "the rocket camera turns 15 deg/s at every framerate above 30, on its own arm and timeline",
+    world = "mod",
+    gen = function(r) return { fps = r:int(32, 500), dilation = r:pick { 0.5, 1 } } end,
+    check = function(w, c)
+        M.mod(w)
+        w.require("fixes.balloon").update()
+        local hook
+        for path, callback in pairs(w.hooks) do
+            if path:find("S3RocketTransporter_C:Timeline_0_0__UpdateFunc", 1, true) then hook = callback end
+        end
+        assert(hook, "the rocket's timeline is not hooked")
+        local function arm()
+            local a = { RelativeRotation = { Pitch = -20, Yaw = 0, Roll = 0 } }
+            a.K2_SetRelativeRotation = M.mover(function(self, r) self.RelativeRotation = { Pitch = r.Pitch, Yaw = r.Yaw, Roll = r.Roll } end)
+            return a
+        end
+        local turning, other = arm(), arm()
+        local rocket = M.object { SpringArm_0 = turning, SpringArm = other, CustomTimeDilation = c.dilation }
+        local context = { get = function() return rocket end }
+        for _ = 1, c.fps do
+            w.frame(1 / c.fps)
+            turning.RelativeRotation.Yaw = turning.RelativeRotation.Yaw + 0.5
+            hook(context)
+            hook(context)
+        end
+        H.near(turning.RelativeRotation.Yaw, 15 * c.dilation, 0.01, "degrees in a second")
+        assert(other.RelativeRotation.Yaw == 0, "the wrong arm was turned")
+    end,
+    breaks = {
+        { file = "mod:fixes/balloon.lua", old = 'class = "S3RocketTransporter_C",\n        arm = "SpringArm_0"', new = 'class = "S3RocketTransporter_C",\n        arm = "SpringArm"' },
+        { file = "mod:fixes/balloon.lua", old = "S3RocketTransporter_C:Timeline_0_0__UpdateFunc", new = "S3RocketTransporter_C:Timeline_0__UpdateFunc" },
+        { file = "mod:fixes/balloon.lua", old = " * transporter.CustomTimeDilation", new = "" },
+        { file = "mod:fixes/balloon.lua", old = "arm:K2_SetRelativeRotation(ROTATION, false, util.clearHit(SWEEP_HIT), false)", new = "" },
+    },
+}
+
+H.property {
+    name = "Dino Mines rocks fall 390 units/s at every framerate, and 30 FPS and landed rocks are left alone",
+    world = "mod",
+    gen = function(r) return { fps = r:pick { 20, 30, r:int(32, 500) }, rocks = r:int(1, 3) } end,
+    check = function(w, c)
+        M.mod(w)
+        local fix = w.require("fixes.rockfall")
+        fix.update()
+        local dt, rocks = 1 / c.fps, {}
+        for i = 1, c.rocks do
+            local root = { z = 600, moves = 0 }
+            root.K2_AddRelativeLocation = M.mover(function(self, offset) self.z, self.moves = self.z + offset.Z, self.moves + 1 end)
+            rocks[i] = M.object { DefaultSceneRoot = root, exploded = false, CustomTimeDilation = 1 }
+        end
+        -- The Blueprint's update: 13 down while above the ground, else it explodes.
+        local function update(rock)
+            local root = rock.DefaultSceneRoot
+            if root.z > 0 then root.z = root.z - 13 else rock.exploded = true end
+            w.callHook(rock)
+            w.callHook(rock)
+        end
+        local frames = c.fps // 2
+        for _ = 1, frames do
+            w.frame(dt)
+            for _, rock in ipairs(rocks) do update(rock) end
+        end
+        local want = c.fps > 30 and 390 * frames * dt or 13 * frames
+        for _, rock in ipairs(rocks) do H.near(600 - rock.DefaultSceneRoot.z, want, 0.01, "units fallen") end
+        for _ = 1, 3 * c.fps do
+            w.frame(dt)
+            for _, rock in ipairs(rocks) do update(rock) end
+        end
+        for _, rock in ipairs(rocks) do
+            local root = rock.DefaultSceneRoot
+            assert(rock.exploded and root.z <= 0 and root.z > -13.01, "a landed rock moved to " .. root.z)
+            assert(c.fps > 30 or root.moves == 0, "moved at 30 FPS or below")
+        end
+        assert(not fix.failed, "the fix gave up")
+    end,
+    breaks = {
+        { file = ROCK, old = "OFFSET.Z = STEP * (1 - dt * util.REFERENCE_FPS)", new = "OFFSET.Z = 0" },
+        { file = ROCK, old = "if handled[address] == engine.frame then return end", new = "" },
+        { file = ROCK, old = "if rock.exploded then return end", new = "" },
+        { file = ROCK, old = "if not util.aboveReferenceFps(dt) then return end", new = "" },
+        { file = ROCK, old = "util.clearHit(HIT)", new = "HIT" },
     },
 }
 

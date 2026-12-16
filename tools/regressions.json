@@ -72,6 +72,37 @@
         { "kind": "spyroGap", "at": 3.0, "max": 25, "why": "fixed runs match 30 FPS within ~15 units at 3.0 s" }
       ]
     },
+    {
+      "name": "falling-rocks",
+      "fix": "rockfall.lua (FIX_FALLING_ROCKS)",
+      "doc": "docs/findings/dino-mines-rocks.md",
+      "switch": "FIX_FALLING_ROCKS",
+      "script": "tools/tests/game/tickwatch_regression.ps1",
+      "level": "LS332",
+      "scriptArgs": {
+        "Setup": "tickwatch class=BP_CES3332_FallingRock_Base_C goto=800 seconds=0",
+        "Measure": "tickwatch class=BP_CES3332_FallingRock_Base_C comp=DefaultSceneRoot what=relloc call=TriggerAvalanche forcetick=1 seconds=3.5",
+        "Field": "activePerSec",
+        "Expect": 390
+      },
+      "what": "Dino Mines: Spyro 800 units from the first rock row, the nearest rock's TriggerAvalanche called; its fall speed while it moves (no replay: the avalanche box is walked into, and a rock touching Spyro resets the tunnel)",
+      "why": "13 units per tick: 390 u/s at 30 FPS, 4049 at 314 unfixed; fixed within 10% of the 30 FPS run"
+    },
+    {
+      "name": "rocket-camera",
+      "fix": "balloon.lua (FIX_BALLOON_CAMERA_SPIN), S3RocketTransporter_C",
+      "doc": "docs/findings/balloon-camera.md",
+      "switch": "FIX_BALLOON_CAMERA_SPIN",
+      "script": "tools/tests/game/tickwatch_regression.ps1",
+      "level": "LS319",
+      "scriptArgs": {
+        "Measure": "tickwatch class=S3RocketTransporter_C comp=SpringArm_0 what=relrot start=Timeline_0_0 forcetick=1 seconds=3",
+        "Field": "absPerSec",
+        "Expect": 15
+      },
+      "what": "Evening Lake home: Moneybags' rocket's camera timeline started by hand, the spring arm's yaw rate (no replay: the ride is a cutscene and a load)",
+      "why": "0.5 deg per tick: 15 deg/s at 30 FPS, 142.3 at 285 unfixed; fixed within 10% of the 30 FPS run"
+    },
 
     { "name": "sparx-shot", "fix": "sparxshot.lua (FIX_SPARX_SHOT_RATE)", "doc": "docs/findings/char-sparx.md", "switch": "FIX_SPARX_SHOT_RATE",
       "script": "tools/tests/game/char_sparx.ps1", "level": "LS309", "scriptArgs": { "Regression": true },

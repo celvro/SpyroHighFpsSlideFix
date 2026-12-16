@@ -25,6 +25,7 @@ return {
     FIX_BARREL_SPIN = true,               -- false: Bamboo Terrace's rolling boulders and barrels spinning per frame
     FIX_READJUST_WALK = true, -- false: Spyro 3 quest walks stop short at high FPS
     FIX_SAND_BLOCK_FALL = true, -- false: Seashell Shore sand blocks drop into a stomped gap three times faster at high FPS
+    FIX_FALLING_ROCKS = true,             -- false: Dino Mines tunnel rocks falling about ten times faster at high FPS
     FIX_SP3_GUN_RATE = true,              -- false: Agent 9's blaster firing about 10% faster when held at high FPS
     FIX_SPARX_SHOT_RATE = true,           -- false: Sparx's shot (shooter levels) firing about a third faster at high FPS
     FIX_SUBCHAR_HELD_JUMP = true, -- false: Bentley, Agent 9 and Sheila jump higher with the button held at high FPS

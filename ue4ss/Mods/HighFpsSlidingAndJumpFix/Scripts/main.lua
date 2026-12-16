@@ -22,6 +22,7 @@ local levelFixes = {
     require("fixes.barrelspin"),
     require("fixes.rooflaser"),
     require("fixes.sandblock"),
+    require("fixes.rockfall"),
     require("fixes.animspeed"),
     require("fixes.lizard"),
 }

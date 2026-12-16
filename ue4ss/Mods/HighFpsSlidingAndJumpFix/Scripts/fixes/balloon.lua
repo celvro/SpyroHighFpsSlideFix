@@ -1,4 +1,4 @@
--- The balloonist's balloon turns its camera 0.5 deg per tick: turned into 15 deg/s (docs/findings/balloon-camera.md).
+-- The balloonist's balloon and Moneybags' rocket turn their camera 0.5 deg per tick: turned into 15 deg/s (docs/findings/balloon-camera.md).
 
 local config = require("config")
 local engine = require("lib.engine")
@@ -6,7 +6,7 @@ local log = require("lib.log")
 local lookup = require("lib.lookup")
 local util = require("lib.util")
 
-local SPIN_PER_UPDATE = 0.5 -- deg the Timeline_0 update adds to SpringArm's yaw
+local SPIN_PER_UPDATE = 0.5 -- deg the timeline update adds to the arm's yaw
 
 local ROTATION = { Pitch = 0, Yaw = 0, Roll = 0 }
 local SWEEP_HIT = {}
@@ -21,40 +21,47 @@ local fix = {
 local targets = {
     {
         class = "BalloonTransporter_C",
+        arm = "SpringArm",
         path = "/GameplayCommon/LevelMechanics/LevelStreaming/Actors/BalloonTransporter.BalloonTransporter_C:Timeline_0__UpdateFunc",
     },
     {
         class = "S3BalloonTransporter_C",
+        arm = "SpringArm",
         path = "/GameplayCommon/LevelMechanics/LevelStreaming/Actors/S3BalloonTransporter.S3BalloonTransporter_C:Timeline_0__UpdateFunc",
     },
+    {
+        class = "S3RocketTransporter_C",
+        arm = "SpringArm_0",
+        path = "/GameplayCommon/LevelMechanics/LevelStreaming/Actors/S3RocketTransporter.S3RocketTransporter_C:Timeline_0_0__UpdateFunc",
+    },
 }
-for _, target in ipairs(targets) do
-    target.hooked, target.failures, target.retryIn, target.lookups = nil, 0, 0, 1
-end
 
 local lastFrame, lastActor = -1, nil -- the timeline updates once per tick: correct each call once
 
 -- Runs after the update's body with this UE4SS build (see CLAUDE.md), so the 0.5 is already added.
-local function onSpinUpdate(context)
+local function onSpinUpdate(context, armName)
     local transporter = context:get()
     local address = transporter:GetAddress()
     if lastFrame == engine.frame and lastActor == address then return end
     lastFrame, lastActor = engine.frame, address
     local dt = engine.worldDeltaSeconds(transporter) * transporter.CustomTimeDilation
     if not util.aboveReferenceFps(dt) then return end
-    local arm = transporter.SpringArm
+    local arm = transporter[armName]
     local rotation = arm.RelativeRotation
     ROTATION.Pitch, ROTATION.Roll = rotation.Pitch, rotation.Roll
     ROTATION.Yaw = rotation.Yaw - SPIN_PER_UPDATE + SPIN_PER_UPDATE * dt * util.REFERENCE_FPS
     arm:K2_SetRelativeRotation(ROTATION, false, util.clearHit(SWEEP_HIT), false)
 end
 
-local function onSpinUpdateGuarded(context)
-    if fix.failed then return end
-    local ok, err = pcall(onSpinUpdate, context)
-    if not ok then
-        fix.failed = true
-        log("balloon camera spin fix disabled after hook error: %s", tostring(err))
+for _, target in ipairs(targets) do
+    target.hooked, target.failures, target.retryIn, target.lookups = nil, 0, 0, 1
+    target.callback = function(context)
+        if fix.failed then return end
+        local ok, err = pcall(onSpinUpdate, context, target.arm)
+        if not ok then
+            fix.failed = true
+            log("balloon camera spin fix disabled after hook error: %s", tostring(err))
+        end
     end
 end
 
@@ -64,7 +71,7 @@ local function hookTarget(target)
     local address = fn:GetAddress()
     if address == target.hooked then target.lookups = 0 return end
     target.lookups = math.max(target.lookups, 1)
-    local ok, result = pcall(lookup.registerOnce, target.path, onSpinUpdateGuarded)
+    local ok, result = pcall(lookup.registerOnce, target.path, target.callback)
     if ok then
         target.hooked = address
         target.lookups = 0
