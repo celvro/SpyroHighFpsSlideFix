@@ -374,7 +374,7 @@ local function writeTraceRow(file, t, r, pawn, origin)
     local evt = string.format("x:%s;y:%s",
         table.concat(eventCalls.InputAxisLeftStickX, "/"), table.concat(eventCalls.InputAxisLeftStickY, "/"))
     eventCalls.InputAxisLeftStickX, eventCalls.InputAxisLeftStickY = {}, {}
-    file:write(string.format("%.5f,%.5f,%.3f,%.3f,%.3f,%.2f,%.3f,%.3f,%.3f,%.2f,%d,%d,%s,%s,%s,%.4f,%.3f,%.2f,%.4f,%.4f,%s,%s\n",
+    file:write(string.format("%.5f,%.5f,%.3f,%.3f,%.3f,%.5f,%.3f,%.3f,%.3f,%.2f,%d,%d,%s,%s,%s,%.4f,%.3f,%.2f,%.4f,%.4f,%s,%s\n",
         t, num(r.dt), num(r.x) - origin.x, num(r.y) - origin.y, num(r.z), num(r.yaw),
         num(r.vx), num(r.vy), num(r.vz), num(r.speed), num(r.mode), num(r.customMode),
         tostring(r.charging), tostring(r.pressedJump), s.montage, s.position, num(r.camYaw),

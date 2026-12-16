@@ -26,6 +26,8 @@ Fixes (numbers were recorded in game at 30 FPS and at 144 FPS, before and after 
 - Speeding up: Spyro gains speed unevenly, faster in some directions and slower in others.
     Speed gained per second:  30 FPS 1000  |  144 FPS before about 650 or 1300  |  after 1000
     Charge from a standstill to speed 400:  30 FPS 0.40 s  |  144 FPS after 0.40 s
+- Walking off: setting off from a standstill, Spyro turns differently, most of all when he turns right around.
+    Furthest from the 30 FPS heading:  ~300 FPS before 20 deg  |  after 2 deg
 - Charge turning: Spyro's path swings wider in a charge turn than at 30 FPS.
     How far his path lags behind where he faces:  30 FPS 9.4 deg  |  144 FPS before 12.1-12.5 deg  |  after 9.4-9.5 deg
 - Mouse charge steering: moving the mouse at the same speed turns a charging Spyro much less.

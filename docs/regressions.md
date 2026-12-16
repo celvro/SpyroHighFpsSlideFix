@@ -56,6 +56,7 @@ the take), unless marked absolute.
 | `spyroMinSpeed` | `from`, `to`, `min`, `charging` | absolute: Spyro's slowest speed in the window (charging frames only with `charging`); a stall |
 | `spyroJumps` | `until`, `maxRiseDiff` | each jump's rise (highest z minus the last grounded frame's), paired in order; also fails when the number of jumps differs |
 | `spyroStops` | `until`, `minTop`, `maxDiff` | each stop on the ground from at least `minTop` to a standstill: its braking distance (from the last frame at 99.5% of the top speed, so input latency is left out), paired in order; also fails when the number of stops differs |
+| `spyroYawGap` | `windows` (list of `[from, to]`), `max` | the largest difference of his yaw in any window; ERROR when the 30 FPS run turns less than 1 deg in a window, since a take that moves nobody proves nothing |
 | `actorT90` | `class`, `maxSlower`, `until` | time from a standstill to 90% of top speed (`Compare-ReplayActors.ps1`'s definition), paired per character whose class (or name) contains `class`: its n-th start (before `until`) at each cap, when they begin within 0.5 s. Value: the worst pair. ERROR when no pair |
 | `actorPosition` | `class`, `at` (default the end), `max`, `minRefTravel`, `runMustMove` | where the first such character is; ERROR when it moved less than `minRefTravel` at 30 FPS, or (`runMustMove`) not at all in the other run: nothing sent it off, which is the harness, not the stall |
 

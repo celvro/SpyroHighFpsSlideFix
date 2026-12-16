@@ -1,5 +1,5 @@
 -- Walking off from a standstill turns as at 30 FPS (docs/findings/sliding-walking.md): the Blueprint's choice between the
--- 8-way snapped push and the smooth turn is made once per 1/30 s, and the smooth turn runs at the 30 FPS rate.
+-- 8-way snapped push and the smooth turn is made once per 1/30 s, and the smooth turn after it starts at the 30 FPS rate.
 
 local config = require("config")
 local engine = require("lib.engine")
@@ -14,6 +14,8 @@ local REFERENCE_DT = util.REFERENCE_DT
 local STICK_DEAD_ZONE = 0.1  -- the slow branch adds nothing unless |X| or |Y| is above this
 local FAST_INTERP_SPEED = 5  -- RequestGroundMovement's MoveAlongActorForwardVector(X, Y, 0, 5, ctrl, false)
 
+local SMOOTH_TURN_TIME = 0.3   -- s after the last snapped push: from then on the Blueprint's own smooth turn runs
+
 local fix = { name = "walk-off turn fix", enabled = config.FIX_WALK_OFF_TURN }
 
 local requestHook = { registered = false, failed = false, retryIn = 0, lookups = 1 }
@@ -27,6 +29,7 @@ local s = {
     windowFrame = -1,  -- engine.frame that opened the current 1/30 s window
     windowStart = 0,   -- clock at that frame
     held = nil,        -- the window's choice: true fast, false slow
+    slowUntil = 0,     -- clock at the last frame that took or held the snapped push
     speedFrame = -1,   -- engine.frame of the last speed reading
     speed = 0,         -- his 2D speed at that frame's start
     speedRate = nil,   -- its change per second over the frame before (nil: unknown)
@@ -167,7 +170,9 @@ local function onRequest(context)
     end
     -- The window's first frame takes the choice 30 FPS makes; the rest of the window keeps it.
     if frame == s.windowFrame then s.held = sampledChoice(component, pawn, x, y, fast, s.clock - s.windowStart) end
-    if fast or s.held then swapInput(component, pawn, x, y, fast, s.held) end
+    if not (fast and s.held) then s.slowUntil = s.clock end
+    -- Not while he runs on: his velocity turns more slowly above 30 FPS too, and a faster smooth turn leads him off his path.
+    if (fast or s.held) and s.clock - s.slowUntil <= SMOOTH_TURN_TIME then swapInput(component, pawn, x, y, fast, s.held) end
 end
 
 -- A hook error would repeat every frame, so the first one turns the fix off.

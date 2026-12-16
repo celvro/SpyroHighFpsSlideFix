@@ -13,13 +13,13 @@ local function newSpyro(w, facing)
     M.mod(w)
     local walking, walkoff = w.require("fixes.walking"), w.require("fixes.walkoff")
     local body, cmc = M.walker(w, M.SPYRO, M.FAR, "Spyro")
-    local p = { yaw = facing, added = 0, cmc = cmc }
+    local p = { yaw = facing, added = 0, cmc = cmc, camera = 0 }
     local ix, iy = 0, 0
     function body:GetVelocity() return cmc.Velocity end
     function body:K2_GetActorRotation() return { Pitch = 0, Yaw = p.yaw, Roll = 0 } end
     function body:AddMovementInput(v, scale) ix, iy, p.added = ix + v.X * scale, iy + v.Y * scale, p.added + 1 end
     function body:INotifyForwardVectorMovement() end
-    local pc = M.object { GetControlRotation = function() return { Pitch = CTRL_PITCH, Yaw = 0, Roll = 0 } end }
+    local pc = M.object { GetControlRotation = function() return { Pitch = CTRL_PITCH, Yaw = p.camera, Roll = 0 } end }
     local c = M.object { InputAxisLeftStickX = 0, InputAxisLeftStickY = 0, ControlledPawn = body, PlayerController = pc, DeltaSeconds = 0 }
     local ctx = { pc = pc, pawn = body, cmc = cmc }
     function pc:GetComponentByClass() return nil end
@@ -29,7 +29,7 @@ local function newSpyro(w, facing)
     end
     local function request(dt)
         local x, y = c.InputAxisLeftStickX, c.InputAxisLeftStickY
-        local a, stick, length = math.rad(p.yaw), math.atan(x, y), math.sqrt(x * x + y * y)
+        local a, stick, length = math.rad(p.yaw), math.atan(x, y) + math.rad(p.camera), math.sqrt(x * x + y * y)
         local v, fx, fy = cmc.Velocity, math.cos(a), math.sin(a)
         local facingStick = math.cos(math.rad(CTRL_PITCH)) * (math.cos(stick) * fx + math.sin(stick) * fy) >= -0.25
         if M.speed(cmc) >= 0.75 * MAX_WALK and v.X * fx + v.Y * fy >= 0.9 and facingStick then
@@ -38,7 +38,9 @@ local function newSpyro(w, facing)
             call("MoveAlongActorForwardVector", param(c), param(x), param(y), param(0), param(5), param({}), param(false))
         elseif math.abs(x) > 0.1 or math.abs(y) > 0.1 then
             local n = math.sqrt(sign(x) ^ 2 + sign(y) ^ 2)
-            ix, iy = ix + sign(y) / n * length, iy + sign(x) / n * length
+            local cam = math.rad(p.camera)
+            local cs, sn = math.cos(cam) * length / n, math.sin(cam) * length / n
+            ix, iy = ix + cs * sign(y) - sn * sign(x), iy + sn * sign(y) + cs * sign(x)
         end
         call("RequestGroundMovement", param(c))
     end
@@ -111,6 +113,29 @@ H.property {
     },
 }
 
+H.property {
+    name = "the walk-off fix leaves a run with the camera turning to the Blueprint, and acts again on a reversal",
+    world = "mod", cases = 20,
+    gen = function(r) return { fps = r:pick { 60, 144, 240, 320 }, rate = r:float(40, 120) * r:pick { -1, 1 } } end,
+    check = function(w, c)
+        local p, dt = newSpyro(w, 0), 1 / c.fps
+        local function run(y, seconds)
+            for _ = 1, math.floor(seconds * c.fps) do
+                p.camera = p.camera + c.rate * dt
+                p.frame(0, y, dt)
+            end
+            return p.added
+        end
+        local walkedOff = run(1, 0.6)
+        assert(walkedOff > 0, "never acted")
+        assert(run(1, 1) == walkedOff, "added input while he runs on")
+        assert(run(-1, 0.5) > walkedOff, "left a reversal alone")
+    end,
+    breaks = {
+        { file = WALKOFF, old = " and s.clock - s.slowUntil <= SMOOTH_TURN_TIME then", new = " then" },
+        { file = WALKOFF, old = "    if not (fast and s.held) then s.slowUntil = s.clock end", new = "    if s.slowUntil == 0 then s.slowUntil = s.clock end" },
+    },
+}
 H.property {
     name = "the walk-off fix adds nothing at 30 FPS or with the stick let go, so a stop brakes as without it",
     world = "mod", cases = 30,

@@ -17,7 +17,7 @@ Above ~80 FPS, Spyro keeps sliding at a constant low speed after a short step. T
 - **Stuck from a standstill at high FPS (reported 2026-09-16 at 320 FPS: Spyro turns but doesn't move; fixed and verified at 320 FPS).** The first frame's move from rest is MaxAcceleration·dt² per unit of heading: 0.048 at 144 FPS but 0.0098 at 320. That's under half the 1/32 spacing, so it rounds to 0 and velocity resets to 0 every frame. With full input it starts at ~253 FPS; with partial stick it happens at lower rates (e.g. 30% stick at ~140 FPS). Whether the unmodded game does it too is untested (the player suspects it may not have, so it isn't listed in the READMEs or Nexus description). `fixWalkingVelocity` returned early at zero velocity to save engine calls, so it never predicted from rest. Now it returns early only when acceleration is also zero.
 
 
-## Walking off from rest turns differently above 30 FPS (level replay, 2026-11-16; fix written 2026-12-13, `FIX_WALK_OFF_TURN`)
+## Walking off from rest turns differently above 30 FPS (level replay, 2026-11-16; fixed and measured in game 2026-12-16, `FIX_WALK_OFF_TURN`)
 
 Found by replaying 30 FPS takes uncapped (~250 FPS) with `tools/replay.lua`. The stick and camera are identical at every timestamp in both runs, so this is the game, not the harness (`docs/probe.md`, level replay).
 
@@ -38,7 +38,8 @@ Found by replaying 30 FPS takes uncapped (~250 FPS) with `tools/replay.lua`. The
 - **A second framerate dependence: the fast branch's `RInterpTo`** closes 5 x dt of the gap a call, 1/6 a frame at 30 FPS (an effective ~5.5/s) but 5/s at high FPS, so he also turns toward the stick later once he is in the fast branch.
 - **Knife edge on keys.** From rest on a key his speed is 33.3 x n after n 30 FPS frames: 200.0 after six, 1.4 under 201.375, so 30 FPS pushes along the snap for a seventh frame. A high-FPS frame that starts 1.4 ms after that 30 FPS frame's start already sees the fast branch. A reversal on S then ends 17 deg apart (in-game, 144 FPS, first fix version).
 - **Fix (`fixes/walkoff.lua`, `FIX_WALK_OFF_TURN`).** Above 30 FPS, the choice is sampled like 30 FPS: 1/30 s windows counted from the frame the stick leaves the dead zone. The window's first frame decides, with the speed test redone at the 30 FPS frame's start (speed extrapolated by its rate over the last frame); the rest of the window keeps the choice, and a frame whose Blueprint went the other way has its input swapped for the held branch's vector (`AddMovementInput(wanted - taken)`, `INotifyForwardVectorMovement` resent). The fast vector closes 1 - (5/6)^(30 dt) of the gap, 30 FPS's rate. Hooks `RequestGroundMovement` and `MoveAlongActorForwardVector` (filtered to the ground call: scale 0, speed 5, no geo check). `lib/lookup.lua`'s `watch` now keeps a list of states per class, since `fixes/charge.lua` watches the same component.
-- **Model** (`lua tools\tests\walkoff_test.lua`: both branches, the hooks, UE 4.19 walking at 750 deg/s; yaw over 0.5 s against 30 FPS, limit 2 deg):
+- **Only the walk-off (2026-12-16).** The smooth turn runs at 30 FPS's rate until 0.3 s after the last snapped push, then the Blueprint's own takes over. Left on for the whole run, the `braking` take (a run with the camera turning) ended 23-32 units off at 320, against 10-11.5 without the fix. Why is not settled: giving his velocity 30 FPS's friction turn as well did not help (below).
+- **Model** (`tools/tests/props/mod_walkoff_props.lua`: both branches, the hooks, UE 4.19 walking at 750 deg/s; yaw over 0.5 s against 30 FPS, limit 2 deg):
 
   | walk-off | 144 off | 144 on | 320 off | 320 on |
   |---|---|---|---|---|
@@ -50,5 +51,31 @@ Found by replaying 30 FPS takes uncapped (~250 FPS) with `tools/replay.lua`. The
 
   Without the speed test at the 30 FPS frame's start the reversal stays at 19.3 at 144. The rest at 144 is the window grid: a window opens up to half a 7 ms frame off 30 FPS's, 2.6 deg of turning.
 - **In game, first version** (no speed test at the frame start; take `LS102_20261213_120000`, eight walk-offs in a row, 2026-12-13): fixed 0.2-7 deg against unfixed 1.6-157. The 30 FPS repeat matched itself within 0.1 deg. Two flaws of that take: each walk-off started from the facing the last one left, so offsets carried over and late reversals turned the other way.
-- **Take `LS102_20261213_130000`** (`lua tools\tests\game\walkoff_take.lua` writes it; camera at yaw 45): ten walk-offs (analog and keys, 5 to 180 deg), each after a 1 s walk on W or S that leaves him facing exactly 45 or -135. The check is `tools\tests\game\walkoff_turn.ps1` (queue `-Level LS102 -Exclusive -Timeout 420`): 30 twice, 144, 320; worst yaw gap per walk-off over its first 0.5 s. **Not yet run in game**: the coordinator was paused when it was queued.
+- **Take `LS102_20261213_130000`** (`lua tools\tests\game\walkoff_take.lua` writes it; camera at yaw 45, 50 for the two reversals): ten walk-offs (analog and keys, 5 to 175 deg), each after a 1 s walk on W or S. The check is `tools\tests\game\walkoff_turn.ps1` (queue `-Level LS102 -Exclusive -Main -Timeout 410`). A run before 2026-12-16 passed for nothing: the take left the raw stick columns `rlx,rly` at 0, so Spyro never moved. The generator writes them now, and a reference that does not turn gives no result.
+- **In game (2026-12-16, vsync off, worst yaw gap to 30 FPS over the first 0.5 s of any walk-off):**
+
+  | | 144 | 320 (reached) |
+  |---|---|---|
+  | fix off | 21.0, 19.4 | 19.5 (314), 19.8 (304) |
+  | fix on (as shipped) | 2.4 | 2.2 (297) |
+
+  Limits: `walkoff_turn.ps1` defaults to 2 deg. An earlier version of the fix reached 2.7 at 144, so it was then run with 3: half a 144 FPS frame at 750 deg/s is 2.6. The regression entry `walk-off-turn` allows 5, since one 25 ms machine stall on the deciding frame cost 4.9.
+- **Where he ends up**: units from the 30 FPS run 0.95 s after the walk-off starts (each run measured from its own start; fix off twice, on once):
+
+  | walk-off | 144 off | 144 on | 320 off | 320 on |
+  |---|---|---|---|---|
+  | W reversal | 22.2, 20.7 | 9.0 | 21.6, 22.5 | 11.7 |
+  | S reversal | 21.0, 20.9 | 11.9 | 21.2, 20.8 | 11.4 |
+  | analog -0.048,0.895 | 7.8, 9.7 | 9.8 | 9.4, 9.5 | 11.5 |
+  | analog 0.9,0.3 | 2.5, 2.8 | 5.3 | 4.1, 4.0 | 5.1 |
+  | analog -0.9,-0.3 | 4.1, 2.4 | 5.3 | 4.7, 3.9 | 4.9 |
+  | analog -0.5,0.75 | 6.0, 7.9 | 6.9 | 7.2, 6.6 | 6.6 |
+  | W+D | 3.9, 2.0 | 0.3 | 0.3, 0.3 | 0.3 |
+  | S+A | 10.5, 10.4 | 9.9 | 11.7, 11.4 | 11.5 |
+  | D | 4.8, 4.8 | 4.8 | 4.0, 4.1 | 3.8 |
+
+  Reversals end about 10 units closer. Three small analog turns end up to 3 units further away; the slower friction turn below explains about a quarter of that in the model, the rest is open. Analog 0.5,0.75 is left out: that walk-off starts 26 units behind and runs into a wall, fix on or off.
+- **What is left of the path gap** (a model that comes close to these paths): letting go of W or S walks him one more frame, since the X event still sees last frame's Y (~8 units at 30 FPS, under 1 at 320); from rest, 30 FPS moves each whole frame at its end speed (~4 units); friction turns his velocity less in many small steps than in one (`GroundFriction` 8: 26.7% per 1/30 s in one step, ~23.4% in many; under 1 unit in a walk-off). The first two are not fixed: they need walking itself stepped at 30 Hz.
+- **Tried and dropped: correcting the friction turn** (velocity turned by the missing share in `fixes/walking.lua`, smooth turn at 30 FPS's rate for the whole run). Walk-offs moved by under 2 units either way, and the `braking` regression failed in all three runs (24.7 at 144, 46.5 and 40.7 at 320, limit 20; 4.0-4.6 with the fix as shipped).
+- **An exact 180 deg reversal is a tie.** His facing is then within 0.00005 deg of the exact opposite, and rounding picks the side. 30 FPS goes either way depending on the camera angle (9 settled reversals: 4 one way, 5 the other), and 60, 144 and 320 took its side in all 18 reversals of `LS102_20261216_030000` (`walkoff_reverse.ps1`, run on the version without the 0.3 s limit). But for one input repeated on its own, 30 FPS went the same way 3 times of 3, and the others differed from it in 1 of 2 runs at 60, 3 of 4 at 144 and 1 of 3 at 320. So the fix cannot promise the side there; the take's reversals are 175 deg for that reason.
 - **Not fixed: releasing a diagonal.** On the release frame the X event still sees last frame's Y (the stick is (0, Y) for one call), and in the fast branch that one call turns him 1/6 of the way toward pure Y at 30 FPS (-6 deg) but 1/64 at 320 (-1 deg). It changes where he faces when he stops, not the walk-off.
