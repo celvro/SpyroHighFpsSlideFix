@@ -1,15 +1,4 @@
--- Switching the playable character for a test: into Sheila's, Sgt Byrd's, Bentley's or Agent 9's minigame,
--- or back out to Spyro (tools/Invoke-Probe.ps1 play-as <name>; tools/replay.lua before a take recorded as
--- someone else).
---
--- Into a minigame: the route's entry stop for that character in this level (routes.txt notes the NPC's class,
--- e.g. BP_Sheila_SP3NPC_LS302_C), Spyro put on it as tools/minigame.lua does, then walked in with the world
--- tour's enterPlay inputs (stick forward; from 2.5 s also Jump tapped once a second, which closes the
--- conversation) until a pawn of that family holds the controller. Seashell Shore, 2026-11-20: Sheila
--- (BP_CPS3339_Sheila_LS305_C) took over 0.7 s into the walk.
--- Out again: lib/subworld.lua's Exit Area through the pause menu.
---
---   "play-as" lines  what it is switching to, and how it ended
+-- Switches the playable character: into a minigame through its routes.txt entry stop, out through the pause menu.
 local UEHelpers = require("UEHelpers")
 local input = require("lib.input")
 local levels = require("lib.levels")
@@ -19,7 +8,7 @@ local subworld = require("lib.subworld")
 
 local playas = {}
 
--- Name families: the word in both the NPC's class (the route's note) and the playable pawn's class.
+-- The word in both the NPC's class (the route's note) and the playable pawn's class.
 local FAMILIES = { "Sheila", "SgtByrd", "Byrd", "Bentley", "Agent9" }
 local SPYRO = "CPS1999"           -- every Spyro pawn class (BP_CPS1999_Playable_C)
 local WALK_TIMEOUT = 15           -- seconds of walking in before giving up
@@ -38,7 +27,6 @@ local function familyOf(name)
 end
 playas.familyOf = familyOf
 
--- The family of whoever holds the controller ("Spyro", "Sheila", ...), or the raw class name.
 function playas.current(pawn)
     local class = subworld.character(pawn)
     return familyOf(class) or class, class
@@ -100,8 +88,7 @@ end
 function playas.running() return state ~= nil end
 function playas.result() return result end
 
--- Every frame, paused or not (main.lua calls it before its pause check): leaving a minigame goes through
--- the pause menu, which stops game time, so the switch keeps its own clock.
+-- Every frame, paused or not: leaving goes through the pause menu, so the switch keeps its own clock.
 function playas.update(pawn, pc, cmc)
     if not state then return end
     local now = os.clock()

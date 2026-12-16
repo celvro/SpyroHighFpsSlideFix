@@ -330,3 +330,29 @@ Presets 1-4 at three runs each, `FIX_STUCK_CAMERA` on (37 `stuck camera release`
 **So the mouse rate alone does not explain the complaint.** With both camera fixes on, a cold charge at 210 deg/s tracks correctly. That leaves the stop-and-restart state as the remaining suspect, which is the case where the latch can be skipped and a stale `scale` carried over.
 
 **The restart preset did not complete**: it was armed twice and cancelled both times. One attempt got as far as `first turn done: gap 52.8 deg, camera rate 209.1 deg/s` (tracking correctly through the first charge) before being cancelled. With one key, R is also cancel, so the 3 s window was too tight to let go of charge and press it again without touching anything else. Fixed: `RESTART_WINDOW` 3 -> 8 s, the prompt now says explicitly not to press R, and **the restart preset is now first in the cycle** so one press arms it.
+
+### The fix took its own value for the game's when Spyro went away (fixed and verified 2026-12-15)
+
+Found while turning comments into tests. On any frame without a pawn, `main.lua` resets the pawn fixes, and `camera.lua` forgot each camera's original `m_ctrInterp` and `m_ctrDecelAngleTurnModifier` without putting them back. When the same camera came back it still held the scaled values, which became the new base and were scaled again.
+
+Now the base is kept per component address, with the value we wrote. A value that differs from what we wrote (a settings blend, or a new camera at an old address) is a new base, as before. Only the stuck-camera gap starts over.
+
+`tools/tests/game/camera_reset.ps1`, LS102, vsync off: the controller lets go of Spyro for 5 frames and takes him back, six times per cap (the game's own value is 5 for both):
+
+| at cap 320, `m_ctrInterp` / turn modifier | before | after the fix |
+|---|---|---|
+| start | 5.89 / 53.3 | 5.89 / 53.3 |
+| return 1 | 7.16 / 569 | 5.89 / 53.3 |
+| return 3 | 12.6 / 64,719 | 5.89 / 53.3 |
+| return 6 | 320 (snaps behind Spyro in one frame) / 569 | 5.89 / 53.3 |
+| then cap 30 | 51.7 / 53.3 | 5.00 / 5.00 |
+
+At cap 30 nothing was ever scaled, before or after.
+
+**Not seen in ordinary play.** With the old code, a watcher counting frames without a pawn saw none that brought the same camera back in: level changes (LS102, LS103, LS204, LS202), a game swap, a level reload, replays `LS102_20261116_230304` and `LS213_20261117_161516` (Sergeant Tub's conversation), and becoming Sheila in LS305 (her own camera; Spyro's pawn is gone while she plays). Not tried: freeing a dragon, dying, the balloonist, vehicle minigames. So the absence above is forced by the test, and no clip was made.
+
+`charge.lua` has the same pattern for `GroundFriction` (`fix.reset`), reachable only if the pawn goes away mid-charge; not fixed.
+
+After the fix, a charge turned at 130.8 deg/s for 3 s from a 33 deg start (`camrepro`, `FIX_STUCK_CAMERA` on) still ends with the camera trailing 33.0 deg at 30 FPS and 33.0, 33.0 and 33.1 at cap 320. Regression suite: rams, braking, jump-height, tub, step-up and camera-reset pass.
+
+Two crashes during these runs. One is the known native `+0x115F48B` (a travel right after a game swap). The other, in LS224 as a replay started, was `UE4SS.dll+0x3DA2AD` (`UObject::GetPathName`, a script reading a freed object) while the test's watcher was still running with a controller kept across levels. The watcher now stops with the test and looks the controller up safely; three more passes of the same replays did not crash. The cause is not proven.

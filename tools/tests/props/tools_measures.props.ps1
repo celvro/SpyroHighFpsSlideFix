@@ -1,0 +1,184 @@
+# What the replay, sweep and trace measurements must get right whatever the framerate.
+$ErrorActionPreference = 'Stop'
+. "$PSScriptRoot\Harness.ps1"
+
+$helpers = {
+    $inv = [Globalization.CultureInfo]::InvariantCulture
+    function Doubles($v) { , [Collections.Generic.List[double]][double[]]@($v) }
+    function Ints($v) { , [Collections.Generic.List[int]][int[]]@($v) }
+    function Near($got, $want, $tol, $what) { if ($null -eq $got -or [Math]::Abs($got - $want) -gt $tol) { throw "${what}: $got, want $want" } }
+    # One path sampled at $fps; $at returns x, y, z, horizontal speed, vertical speed, movement mode.
+    function New-Trace([double] $fps, [double] $length, $at) {
+        $t = @(for ($i = 0; $i / $fps -le $length; $i++) { $i / $fps })
+        $p = @($t | ForEach-Object { , @(& $at $_) })
+        @{ t = Doubles $t; dt = Doubles ($t | ForEach-Object { 1 / $fps }); x = Doubles ($p | ForEach-Object { $_[0] })
+           y = Doubles ($p | ForEach-Object { $_[1] }); z = Doubles ($p | ForEach-Object { $_[2] })
+           speed = Doubles ($p | ForEach-Object { $_[3] }); s = Doubles ($p | ForEach-Object { $_[3] })
+           vz = Doubles ($p | ForEach-Object { $_[4] }); mode = Ints ($p | ForEach-Object { $_[5] }); m = Ints ($p | ForEach-Object { $_[5] }) }
+    }
+}
+$fpsCase = { param($r) @{ fps = $r.Next(90, 330); speed = $r.Next(200, 600) } }
+
+Property 'the sample for a moment is the last one at or before it' -Script 'tools\RegressionMeasures.ps1' -Functions 'Find-TimeIndex' -Setup $helpers `
+    -Gen { param($r) @{ times = @(1..$r.Next(1, 30) | ForEach-Object { $r.Next(0, 40) } | Sort-Object -Unique); t = $r.Next(-2, 42) } } `
+    -Check {
+        param($c)
+        $want = @($c.times | Where-Object { $_ -le $c.t }).Count - 1
+        $got = Find-TimeIndex (Doubles $c.times) $c.t
+        if ($got -ne $want) { throw "index $got, want $want" }
+    } -Breaks @{ Old = 'if ($list[$mid] -le $t)'; New = 'if ($list[$mid] -lt $t)' }
+
+Property 'the same path at two framerates has no gap (regression suite)' -Script 'tools\RegressionMeasures.ps1' -Cases 5 -Setup $helpers -Gen $fpsCase `
+    -Functions 'Find-TimeIndex', 'Get-PositionAt', 'Get-Distance', 'Get-MaxGap' -Check {
+        param($c)
+        $path = { param($t) ($c.speed * $t), 0, 0, $c.speed, 0, 1 }
+        Near (Get-MaxGap (New-Trace 30 1 $path) (New-Trace $c.fps 1 $path) 0 0.9).gap 0 0.01 'gap'
+        Near (Get-MaxGap (New-Trace $c.fps 1 $path) (New-Trace 30 1 $path) 0 0.9).gap 0 0.01 'gap'
+    } -Breaks @{ Old = '$f = if ($span -gt 0) { ($t - $tr.t[$i]) / $span } else { 0 }'; New = '$f = 0' }
+
+Property 'the same turn past 180 degrees at two framerates has no yaw gap, and a late one has its size' -Script 'tools\RegressionMeasures.ps1' -Cases 5 -Setup $helpers `
+    -Gen $fpsCase -Functions 'Find-TimeIndex', 'Get-AngleDiff', 'Get-YawAt', 'Get-YawGaps' -Check {
+        param($c)
+        function Turn([double] $fps, [double] $late) {
+            $tr = New-Trace $fps 1 { param($t) 0, 0, 0, 0, 0, 1 }
+            $tr.yaw = Doubles ($tr.t | ForEach-Object { $y = 150 + 90 * $_ - $late; if ($y -gt 180) { $y - 360 } else { $y } })
+            $tr
+        }
+        Near @(Get-YawGaps (Turn 30 0) (Turn $c.fps 0) @(, @(0.1, 0.8)))[0].gap 0 0.01 'gap'
+        Near @(Get-YawGaps (Turn 30 0) (Turn $c.fps 7) @(, @(0.1, 0.8)))[0].gap 7 0.01 'gap'
+    } -Breaks @{ Old = 'if ($d -gt 180) { $d -= 360 }'; New = 'if ($false) { }' }
+
+Property 'a jump rises from the last grounded frame, the same at every framerate' -Script 'tools\RegressionMeasures.ps1' -Functions 'Get-Jumps' `
+    -Cases 5 -Setup $helpers -Gen $fpsCase -Check {
+        param($c)
+        # A straight climb to a held top, so only the choice of the first frame can change the rise.
+        $jump = { param($t) if ($t -lt 0.5) { 0, 0, 0, 0, 0, 1 } elseif ($t -lt 1.5) { 0, 0, [Math]::Min(80, 400 * ($t - 0.5) + 10), 0, 400, 3 } else { 0, 0, 0, 0, 0, 1 } }
+        foreach ($fps in 30, $c.fps) {
+            $j = @(Get-Jumps (New-Trace $fps 2 $jump))
+            if ($j.Count -ne 1) { throw "$($j.Count) jumps" }
+            Near $j[0].rise 80 0.01 "rise at $fps"
+        }
+    } -Breaks @{ Old = '$z0 = $tr.z[$i - 1]'; New = '$z0 = $tr.z[$i]' }
+
+Property 'a stop is measured from the slowdown, not from the steady run before it' -Script 'tools\RegressionMeasures.ps1' -Functions 'Get-Stops' `
+    -Cases 8 -Setup $helpers -Gen { param($r) @{ fps = $r.Next(30, 330); steady = $r.NextDouble() * 0.5 + 0.1 } } -Check {
+        param($c)
+        $v = 300; $brake = 0.2; $from = 0.2 + $c.steady
+        $run = { param($t)
+            $s = if ($t -lt 0.2) { 0 } else { [Math]::Max(0.0, $v * [Math]::Min(1.0, 1 - ($t - $from) / $brake)) }
+            $b = [Math]::Min($brake, [Math]::Max(0.0, $t - $from))
+            ($v * [Math]::Max(0.0, [Math]::Min($t, $from) - 0.2) + $v * ($b - $b * $b / 2 / $brake)), 0, 0, $s, 0, 1 }
+        $stops = @(Get-Stops (New-Trace $c.fps 1.2 $run) 150)
+        if ($stops.Count -ne 1) { throw "$($stops.Count) stops" }
+        Near $stops[0].distance 30 ($v / $c.fps + 0.1) 'braking distance'
+    } -Breaks @{ Old = 'while ($top -gt $k + 1 -and $tr.speed[$top] -lt 0.995 * $peak)'; New = 'while ($top -gt $k + 1)' }
+
+foreach ($s in @(@{ Script = 'tools\RegressionMeasures.ps1'; Find = 'Find-TimeIndex' }, @{ Script = 'tools\Compare-ReplayActors.ps1'; Find = 'Find-Index' })) {
+    Property "a leap is not the top speed of the walk before it ($($s.Script))" -Script $s.Script -Functions $s.Find, 'Get-Starts' `
+        -Cases 8 -Setup $helpers -Gen { param($r) @{ fps = $r.Next(30, 330); leap = $r.Next(80, 190) / 100 } } -Check {
+            param($c)
+            $ram = { param($t) if ($t -lt 0.5) { 0, 0, 0, 0, 0, 1 } elseif ($t -lt 0.5 + $c.leap) { 0, 0, 0, [Math]::Min(150, 300 * ($t - 0.45)), 0, 1 } else { 0, 0, 0, 457, 300, 3 } }
+            $starts = @(Get-Starts (New-Trace $c.fps 3 $ram))
+            Near $starts[0].peak 150 0.01 'top speed'
+        } -Breaks @{ Old = 'if ($a.m[$k] -ne $a.m[$i - 1]) { $end = $k - 1; break }'; New = '' }
+}
+
+$checks = 'Find-TimeIndex', 'Get-PositionAt', 'Get-Distance', 'Get-Jumps', 'Format-Num', 'New-CheckResult', 'Get-Prop', 'Invoke-Check'
+Property 'a run that does not exercise the fix is neither a pass nor a fail' -Script 'tools\RegressionMeasures.ps1' -Functions $checks -Cases 6 -Setup $helpers `
+    -Gen { param($r) @{ still = 'ref', 'run', 'jump' | Select-Object -Index $r.Next(0, 3); far = $r.Next(50, 500); max = $r.Next(1, 1000) } } -Check {
+        param($c)
+        function New-Actor($d) { $a = New-Trace 30 2 { param($t) ($d * $t), 0, 0, $d, 0, 1 }; $a.class = 'Tub'; @{ Tub_1 = $a } }
+        $check = [pscustomobject]@{ kind = 'actorPosition'; class = 'Tub'; max = $c.max; minRefTravel = 40; runMustMove = $true }
+        $ctx = @{ refActors = New-Actor $(if ($c.still -eq 'ref') { 1 } else { $c.far }); runActors = New-Actor $(if ($c.still -eq 'run') { 0 } else { $c.far }) }
+        if ($c.still -eq 'jump') {
+            $check = [pscustomobject]@{ kind = 'spyroJumps'; maxRiseDiff = $c.max }
+            $flat = New-Trace 30 1 { param($t) 0, 0, 0, 0, 0, 1 }
+            $ctx = @{ ref = $flat; run = $flat }
+        }
+        $r = Invoke-Check $check $ctx
+        if ($null -ne $r.pass) { throw "pass = $($r.pass)" }
+    } -Breaks @(
+        @{ Old = 'if ($travel -lt $minTravel)'; New = 'if ($false)' }
+        @{ Old = 'if ($moved -lt 1)'; New = 'if ($false)' }
+        @{ Old = 'if ($rj.Count -eq 0)'; New = 'if ($false)' })
+
+Property 'the first failing cap is the lowest with any failing run, and uncapped is the highest' -Script 'tools\Sweep-ReplayCaps.ps1' `
+    -Functions 'Get-CapKey', 'Get-CapSummary', 'Find-Threshold' `
+    -Gen { param($r) @{ from = 1 + $r.Next(0, 5); good = $r.Next(0, 2) } } -Check {
+        param($c)
+        $caps = 30, 60, 120, 240, 320, 0
+        $results = for ($i = 0; $i -lt $caps.Count; $i++) {
+            foreach ($k in 0, 1) { $f = $i -ge $c.from -and $k -ne $c.good; [pscustomobject]@{ cap = $caps[$i]; error = $null; value = [double] $f; fail = $f; ran = 100 } }
+        }
+        $th = Find-Threshold
+        if ($th.firstFail.cap -ne $caps[$c.from]) { throw "first fail $($th.firstFail.cap), want $($caps[$c.from])" }
+        if ($th.lastPass.cap -ne $caps[$c.from - 1]) { throw "last pass $($th.lastPass.cap)" }
+    } -Breaks @(
+        @{ Old = 'if ($cap -le 0) { [int]::MaxValue } else { $cap }'; New = '$cap' }
+        @{ Old = '$_.fails -gt 0 -and'; New = '$_.fails -eq $_.runs -and' })
+
+Property 'a run that missed its cap is labelled with the framerate it reached' -Script 'tools\Sweep-ReplayCaps.ps1' -Functions 'Get-CapLabel' `
+    -Gen { param($r) @{ cap = 0, 60, 320 | Select-Object -Index $r.Next(0, 3); ran = $r.Next(40, 330) } } -Check {
+        param($c)
+        $said = (Get-CapLabel $c) -match "ran $($c.ran)"
+        if ($said -ne ($c.cap -eq 0 -or $c.ran -lt 0.95 * $c.cap)) { throw (Get-CapLabel $c) }
+    } -Breaks @{ Old = '$r.ran -gt 0 -and ($r.cap -le 0 -or $r.ran -lt 0.95 * $r.cap)'; New = '$r.cap -le 0' }
+
+Property 'acceleration and braking leave out the input latency' -Script 'tools\Compare-CharSeq.ps1' -Functions 'Get-Metrics' -Cases 5 `
+    -Gen { param($r) @{ lag = $r.Next(1, 12) / 60 } } -Check {
+        param($c)
+        # 0.25 s up to 300, held to 1 s, 0.2 s down, all shifted by the lag; the key itself is held from 0 to 1 s.
+        function New-Seq([double] $lag) {
+            $x = 0.0
+            for ($i = -2; $i -le 120; $i++) {
+                $t = $i / 60; $u = $t - $lag
+                $v = if ($u -le 0) { 0 } elseif ($u -lt 1) { [Math]::Min(300, 1200 * $u) } else { [Math]::Max(0.0, 300 - 1500 * ($u - 1)) }
+                $x += $v / 60
+                [pscustomobject]@{ t = $t; dt = 1 / 60; x = $x; y = 0.0; z = 0.0; vx = $v; vy = 0.0; vz = 0.0; yaw = 0.0; mode = 1; keys = $(if ($t -ge 0 -and $t -lt 1) { 'W' } else { '' }); extra = '' }
+            }
+        }
+        $a = Get-Metrics @(New-Seq 0); $b = Get-Metrics @(New-Seq $c.lag)
+        foreach ($m in 'accel90', 'dMove@0.4', 'brakeDist') { if ([Math]::Abs($a[$m] - $b[$m]) -gt 0.01) { throw "${m}: $($a[$m]) and $($b[$m])" } }
+    } -Breaks @(
+        @{ Old = '$m.t90 - $first.t'; New = '$m.t90' }
+        @{ Old = '$i = [array]::IndexOf($run, $slow) - 1'; New = '$i = $lastHeld' })
+
+Property 'an animation state seen at one cap only is a difference' -Script 'tools\Compare-CharSeq.ps1' -Functions 'Test-Diff' `
+    -Gen { param($r) @{ s = $r.Next(2, 20) / 10 } } -Check {
+        param($c)
+        foreach ($d in (Test-Diff 'state:Land' $null $c.s 30), (Test-Diff 'state:Land' $c.s $null 30)) { if ($d -notmatch '^[+-]\d') { throw "'$d'" } }
+        if (Test-Diff 'state:Land' $null 0.01 30) { throw 'a state shorter than a frame is flagged' }
+    } -Breaks @{ Old = "if (`$name -like 'state:*')"; New = 'if ($false)' }
+
+Property 'a segment played twice is judged by its last attempt' -Script 'tools\Compare-PadRun.ps1' -Functions 'Read-Trace' -Cases 10 -Setup $helpers `
+    -Gen { param($r) @{ cut = $r.Next(1, 8); full = $r.Next(2, 12) } } -Check {
+        param($c)
+        $f = [IO.Path]::GetTempFileName()
+        try {
+            [IO.File]::WriteAllLines($f, [string[]](@('seg,t,x,y,z') + @(0..$c.cut | ForEach-Object { "3,$_,999,0,0" }) + @(0..$c.full | ForEach-Object { "3,$_,1,0,0" })))
+            $rows = (Read-Trace $f)[3]
+        } finally { Remove-Item $f }
+        if ($rows.Count -ne $c.full + 1 -or @($rows | Where-Object { $_[1] -ne 1 }).Count) { throw "$($rows.Count) rows, want $($c.full + 1)" }
+    } -Breaks @{ Old = '$segs[$s].Clear()'; New = '' }
+
+Property 'the position step is the float32 spacing, the coarser of the two level origins' -Script 'tools\Predict-Stalls.ps1' -Functions 'Get-Spacing', 'Get-AxisStep' `
+    -Gen { param($r) @{ v = [Math]::Pow(2, $r.Next(0, 31)); w = 1 + $r.NextDouble() * 600000; local = ($r.NextDouble() - 0.5) * 500000 } } -Check {
+        param($c)
+        function Ulp([double] $v) { $f = [float][Math]::Abs($v); [BitConverter]::ToSingle([BitConverter]::GetBytes([BitConverter]::ToInt32([BitConverter]::GetBytes($f), 0) + 1), 0) - $f }
+        foreach ($v in $c.v, [Math]::Floor($c.w)) { if ((Get-Spacing $v) -ne (Ulp $v)) { throw "$v steps by $(Get-Spacing $v)" } }
+        $l = [Math]::Floor($c.local)
+        if ((Get-AxisStep $l) -ne [Math]::Max((Ulp (300000 + $l)), (Ulp (300000 - $l)))) { throw "axis step at $l" }
+    } -Breaks (
+        @{ Old = '[math]::Max((Get-Spacing (300000 + $local)), (Get-Spacing (300000 - $local)))'; New = 'Get-Spacing (300000 + $local)' })
+
+Property 'a montage advances at the same rate however its samples fall on frames' -Script 'tools\Compare-Anims.ps1' -Functions 'Get-Advance' -Cases 20 `
+    -Gen { param($r) @{ rate = 0.5 + $r.NextDouble(); dt = 0.031 + $r.NextDouble() * 0.006; every = 0.08 + $r.NextDouble() * 0.02 } } -Check {
+        param($c)
+        $steps = [Collections.Generic.List[double]]::new(); $last = 0
+        for ($k = 1; $k -le 60; $k++) { $pos = [Math]::Floor($k * $c.every / $c.dt) * $c.dt * $c.rate; $steps.Add($pos - $last); $last = $pos }
+        $runs = @{ a = @{ Steps = $steps } }
+        $ratio = (Get-Advance 'a') / ($c.rate * $c.every)
+        if ([Math]::Abs($ratio - 1) -gt 0.05) { throw "ratio $ratio" }
+    } -Breaks @{ Old = 'return $sum / $run.Steps.Count'; New = 'return @($run.Steps | Sort-Object)[[int]($run.Steps.Count / 2)]' }
+
+Complete-Properties

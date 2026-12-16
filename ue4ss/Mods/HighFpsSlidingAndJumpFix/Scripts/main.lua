@@ -1,19 +1,5 @@
--- High FPS Gameplay Fixes: runtime fixes for framerate-dependent gameplay bugs in Spyro Reignited
--- Trilogy (UE 4.19). The game was tuned at 30 FPS, so every fix reproduces what 30 FPS does and
--- leaves 30 FPS and lower alone (the stuck camera fix is the one exception, see fixes/camera.lua).
--- The folder and log prefix keep the original name (HighFpsSlidingAndJumpFix) so updates replace
--- older installs instead of loading alongside them.
---
--- Scripts/
---   config.lua    on/off switches for every fix and for profiling
---   lib/          shared helpers: logging, engine handles, object lookups, the UE movement math
---   fixes/        one module per fix, each headed by the findings that explain it
---   profiler.lua  per-frame cost logging (config.PROFILE)
---
--- A fix module returns { name, enabled, update(ctx) [, reset()] [, disable(ctx, err)] }. This file
--- reads what every fix needs once per frame into `ctx`, runs them in order, and takes a fix that
--- errors out of the rotation (calling its disable to put back whatever it changed in the engine)
--- instead of repeating the error every frame.
+-- Runs each fix once per frame. A fix module returns { name, enabled, update(ctx) [, reset()] [, disable(ctx, err)] }.
+-- The folder and log prefix keep the mod's first name, so an update replaces older installs.
 
 local config = require("config")
 local engine = require("lib.engine")
@@ -25,8 +11,7 @@ local VERSION = "1.6.0" -- tools/Package-Release.ps1 names the release zip from 
 
 local camera = require("fixes.camera")
 
--- Fixes that patch level assets or register hooks as levels load: they only need the controller,
--- so they also run while there is no pawn.
+-- These also run while there is no pawn.
 local levelFixes = {
     require("fixes.druid"),
     require("fixes.dragon"),
@@ -47,9 +32,14 @@ local pawnFixes = {
     require("fixes.walkoff"),
     require("fixes.readjust"),
     require("fixes.jump"),
+    require("fixes.subjump"),
     require("fixes.glide"),
     require("fixes.dust"),
     require("fixes.charge"),
+    require("fixes.sp3gun"),
+    require("fixes.sparxshot"),
+    require("fixes.submelee"),
+    require("fixes.byrdjump"),
     camera.centering,
     camera.switch,
 }
@@ -69,8 +59,6 @@ local function run(fix)
     if not ok then failed(fix, err) end
 end
 
--- With allocation profiling on, each fix is charged the Lua garbage its update makes (the plain
--- `run` above is used otherwise, so the extra clock calls cost nothing in a normal build).
 if config.PROFILE and config.GC_PROFILE then
     run = function(fix)
         if not fix.enabled or fix.failed then return end
@@ -102,8 +90,7 @@ local function tick()
     ctx.pawn, ctx.cmc = pawn, cmc
     ctx.dt = engine.worldDeltaSeconds(pawn)
     engine.dt = ctx.dt
-    -- Read once and shared: the mode and velocity of the frame that just finished. Everything a fix
-    -- writes here (velocity, gravity scale, friction, camera speeds) applies to the next frame.
+    -- The frame that just finished; what a fix writes applies to the next one.
     ctx.mode = cmc.MovementMode
     ctx.vel = cmc.Velocity
     for _, fix in ipairs(pawnFixes) do run(fix) end

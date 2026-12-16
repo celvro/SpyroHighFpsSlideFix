@@ -1,10 +1,7 @@
-﻿# Reads a running game's memory (read-only) for disassembly work:
-#  - prints the PE section table of the loaded exe,
-#  - reads the vtables of the given objects (name -> object address, e.g. class default objects the probe
-#    logs) and prints every slot where they differ, as exe RVAs (virtual address = 0x140000000 + RVA),
-#  - with -OutExe, copies the exe and writes the decrypted .text (SteamStub encrypts it on disk) into the copy,
-#    so dumpbin /DISASM /RANGE can read it.
-# Example: tools/Read-GameVtables.ps1 -ProcessId (Get-Process Spyro-Win64-Shipping).Id -OutExe build/exe/decrypted.exe -Cdos @{ Base = 0x19AF6A82440; Attractor = 0x19AF69E2300 }
+﻿# Usage: tools/Read-GameVtables.ps1 -ProcessId <pid> [-OutExe <path>] [-Cdos @{ Base = 0x...; Derived = 0x... }]
+# Reads the running game's memory (read-only): prints the exe's section table and every vtable slot where
+# the given objects differ, as RVAs (virtual address = 0x140000000 + RVA).
+# -OutExe writes a copy of the exe with the decrypted .text (SteamStub encrypts it on disk) for dumpbin.
 param([int]$ProcessId, [string]$OutExe, [hashtable]$Cdos, [int]$Slots = 110)
 Add-Type @"
 using System;
@@ -24,7 +21,6 @@ $proc = Get-Process -Id $ProcessId
 $base = $proc.MainModule.BaseAddress.ToInt64()
 "base 0x{0:X}" -f $base
 
-# Section table from the in-memory PE header.
 $hdr = [Mem]::Read($h, $base, 0x1000)
 $pe = [BitConverter]::ToInt32($hdr, 0x3C)
 $nsec = [BitConverter]::ToUInt16($hdr, $pe + 6)

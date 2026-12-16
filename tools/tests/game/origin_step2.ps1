@@ -1,9 +1,5 @@
-# World-origin rebasing, step 2 (docs/findings/origin-recenter.md): replay a Stone Hill take uncapped with
-# and without the world rebased onto the level (the probe's `originfollow` mode, which goes back to zero while
-# levels stream), and compare Spyro and the rams with the 30 FPS recording; then a reload and a travel away
-# and back under follow mode. Switch the rounding fixes OFF in this checkout before queueing (fixes/walking.lua
-# `enabled = false`, config.lua `FIX_NPC_WALK = false`) and back on after: the 2026-12-12 run did.
-#   .\tools\Request-GameTest.ps1 -Script tools\tests\game\origin_step2.ps1 -Timeout 1500
+# World-origin rebasing (docs/findings/origin-recenter.md): a Stone Hill take uncapped with and without `originfollow`. Queue: -Timeout 1500.
+# Switch the rounding fixes off in this checkout first (fixes/walking.lua `enabled = false`, FIX_NPC_WALK = false).
 param(
     [string] $Take = 'LS102_20261116_233040',
     [int] $Cap = 320
@@ -26,8 +22,7 @@ function Read-Trace([string] $path) {
     }
 }
 
-# Spyro in a run against the recording, matched by time: largest and final horizontal gap, when the gap
-# first passed 5 units, and the frames spent creeping (0 < speed < 20 on the ground: the braking slide).
+# Spyro against the recording, matched by time: horizontal gaps, and the time spent creeping (0 < speed < 20 on the ground).
 function Compare-Spyro([string] $refPath, [string] $runPath) {
     $ref = @(Read-Trace $refPath); $run = @(Read-Trace $runPath)
     $j = 0; $max = 0; $tMax = 0; $first = $null; $creep = 0; $creepRef = 0

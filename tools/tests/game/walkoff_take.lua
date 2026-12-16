@@ -1,11 +1,5 @@
--- Writes the synthetic walk-off take tools\takes\replay_LS102_20261213_130000_inputs.csv
--- (lua tools\tests\game\walkoff_take.lua). Camera held at pitch -9, yaw 45 throughout.
---
--- Each segment first walks 1 s on a plain key (W or S, alternating so he ends near where he started):
--- a single key's walk ends facing exactly along it (yaw 45 or -135), so every walk-off starts from a
--- known facing whatever the earlier ones did. Then a 1 s rest, the walk-off itself for 0.6 s, and a
--- 1 s rest. Printed: the walk-off start times, for tools\tests\game\walkoff_turn.ps1 and the
--- regression entry.
+-- Usage: lua tools\tests\game\walkoff_take.lua writes the take walkoff_turn.ps1 replays, and prints its walk-off times.
+--   Each walk-off follows 1 s on W or S, which leaves him facing exactly 45 or -135, and a 1 s rest.
 
 local DT = 1 / 30
 local START = "# v1|level=LS102|cap=30|origin=-300000.0,-300000.0|start=-1829.406,2043.250,330.815|rot=0.000,45.000,0.000|ctrl=-9.000,45.000"

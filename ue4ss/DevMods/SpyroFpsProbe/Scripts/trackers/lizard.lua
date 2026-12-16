@@ -1,26 +1,9 @@
--- Skelos Badlands (LS212) lava lizards, the "dinosaurs" of the orb mission: they walk to the caveman
--- babies (`FalconEnemyState_WalkToGuy`, MovementMode TraverseWaypointsOnce, montage AM_CES2031_Walk) and
--- eat them. Reported: at high FPS one of them cannot climb two steps near the end of its route and only
--- gets up after many tries. That is the blocked-frame family of `docs/findings/charge-wall-stall.md`: at
--- MaxWalkSpeed 143 a frame's move is 4.8 units at 30 FPS but 0.45 at 320, so a sweep that blocks at
--- Time 0 leaves no displacement and PhysWalking resets Velocity to 0.
---
--- Blueprint defaults (BP_LavaLizard, chunk1 CES2031_LavaLizard): MaxStepHeight 50, MaxWalkSpeed 143,
--- MaxAcceleration 2048 (inherited), capsule radius 23.49 half-height 40, DefaultLandMovementMode Walking,
--- WalkableFloorAngle 50. `MyMaxStepHeight` is the Blueprint's own copy, saved at BeginPlay and written
--- back to `CharacterMovement.MaxStepHeight` on a mission reset.
---
---   lizard_<stamp>.csv       one row per frame per active lizard (header below)
---   lizard_hits_<stamp>.csv  every blocking hit of a lizard's own moves, from lib/enemyhits.lua (the
---                            shared hook on BP_Base_Enemy's capsule hit event): what was hit, the
---                            normals, the sweep and its Time
---   "lizardstall" lines   a stretch in a moving state that got nowhere: duration, still frames, where it
---                         stood, z gained, the velocity and request it had, the hits that blocked it
---                         (normals and how many at Time 0), and what ended it
---   "lizardstep" lines    a climb: the z gain, the dt of the frame that managed it against the running
---                         average, and how long and how many blocked frames it took to get up
---   "lizardsummary" lines per lizard when it leaves a moving state: time, distance, stalled time, climbs
---   "lizardcmc" dump      every reflected movement-component property, once, for the first lizard found
+-- Log lines: Skelos Badlands (LS212) lava lizards; docs/findings/skelos-badlands.md.
+--   lizard_<stamp>.csv, lizard_hits_<stamp>.csv  a row per frame per active lizard; its blocking hits (lib/enemyhits.lua)
+--   "lizardstall"    a stretch in a moving state that got nowhere: where, velocity, request, the hits (T0 = Time 0), what ended it
+--   "lizardstep"     a climb: z gain, its frame's dt against the average, how long and how many blocked frames it took
+--   "lizardsummary"  per moving state: time, distance, stalled time, climbs
+--   "lizardcmc" dump every movement component property, once
 local dump = require("lib.dump")
 local enemyhits = require("lib.enemyhits")
 local log = require("lib.log")
@@ -74,9 +57,6 @@ local function add(actor)
     actors[#actors + 1] = actor
 end
 
--- Hits of the lizards' own moves, from the hook shared with the other enemy trackers (lib/enemyhits.lua).
--- The engine calls it for the step-up and slide sweeps too, which is what tells a blocked climb from a
--- lizard that never tried.
 local function onHit(actor, entry)
     local address = actor:GetAddress()
     local list = pending[address]
@@ -217,7 +197,6 @@ local function updateActor(actor, r, dt)
     local wants = MOVING_STATES[stateName] or velSpeed > 0 or reqSpeed > 0 or accelSpeed > 0
     local active = wants or disp > STILL or hits > 0
 
-    -- One run per moving state, so a summary line lands when it gives up or arrives.
     if stateName ~= e.stateName then
         endStall(e, "state")
         logSummary(e, stateName)
@@ -274,8 +253,6 @@ local function updateActor(actor, r, dt)
         if run then run.stalls = run.stalls + 1 end
     end
 
-    -- A climb: one frame's z gain over a step. Its dt against the running average says whether only a
-    -- long frame gets him up.
     if dz >= STEP_MIN then
         e.climbs = e.climbs + 1
         if run then run.climbs = run.climbs + 1 end
@@ -357,7 +334,6 @@ function lizard.onNewObject(object)
     end
 end
 
--- A level load or a respawn replaces them, and a hot reload starts with none known.
 function lizard.pawnChanged()
     actors, entries, pending = {}, {}, {}
     lookup.lookups, lookup.nextLookup = util.NEW_OBJECT_LOOKUPS, 0

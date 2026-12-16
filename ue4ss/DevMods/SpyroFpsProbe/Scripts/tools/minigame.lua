@@ -1,33 +1,9 @@
--- Recording a minigame by hand.
---
--- The scripted tour cannot play a minigame. It teleports in front of a character and walks into them,
--- which starts the ones that hand a character over (Sheila, Sgt Byrd, Bentley, Agent 9) but does nothing
--- at all for the ones you board -- the Spyro 2 trolley, the shark and its boat -- and even where it does
--- get in, forward-and-jump is not playing a minigame in any sense that would show a bug up.
---
--- So this does the part a program is good at and leaves the rest alone: it travels to the level, puts
--- Spyro on the recorded spot, walks him into whoever starts it, and then LETS GO. From there it is your
--- controller. Press M and it records everything, the same way the tour samples a stop and into the same
--- CSV shape, so tools/Compare-Anims.ps1 reads a hand-played take at 30 and at 320 exactly as it reads
--- the tour's stops.
---
---   M   start or stop recording (a take)
---   F1  mark this moment: something went wrong just now
---   F2  retry -- put me back at the start of this minigame
+-- Usage: records a minigame played by hand; tools/Compare-Anims.ps1 compares a take at 30 with one at a high cap.
+--   M   start or stop a take
+--   F1  mark this moment (minigame_notes_<stamp>.txt)
+--   F2  back to the start of this minigame
 --   C   drop into the next minigame on the list
---
--- Every drop-in and every retry tops the purse up, so Moneybags is never the reason a take cannot be
--- repeated, and nothing walks Spyro anywhere: he is put on the spot facing the right way and the rest
--- is yours.
---
--- minigame.txt in this mod folder does the same from outside: a level name (LS305), "next", or "list".
---
--- Takes are numbered within a run and every row carries the framerate cap, so playing one minigame at 30
--- and then the same one at 320 gives two takes that line up. A retry is just another take. Marks go to
--- minigame_notes_<stamp>.txt with the take, the time into it, the cap and the montage that was playing,
--- which is enough to say afterwards which moment a glitch was.
---
---   "minigame" lines  which one, who is holding the controller, and every mark
+-- minigame.txt in the mod folder does the same: a level name (LS305), "next" or "list".
 local UEHelpers = require("UEHelpers")
 local anim = require("lib.anim")
 local igc = require("lib.igc")
@@ -53,8 +29,7 @@ local SAMPLE = 0.1       -- seconds of game time between rows, as the tour uses
 local SETTLE = 1.0   -- standing still after the teleport before you get the controller
 local GEMS = 30000   -- topped up on every drop-in, so Moneybags is never what stops a take
 
--- The characters whose conversation hands the controller over, and the things you board. Everything on
--- this list gets an entry; whether it takes over by itself is worked out at the time.
+-- The characters whose conversation hands the controller over, and the things you board.
 local ENTRIES = { "Sheila", "SgtByrd", "Bentley", "Agent9", "SharkSub", "PlaneThief", "Trolley" }
 
 local state = nil   -- { list, index, phase, take, ... } while the tool is running
@@ -70,8 +45,7 @@ local function isEntry(note)
     return false
 end
 
--- One entry per (level, character): the route has a walk, a flame and a charge stop at most of them and
--- they are all the same spot.
+-- One entry per (level, character): the route's stops there are all the same spot.
 local function buildList()
     local list, seen = {}, {}
     for index, stop in ipairs(routes.all()) do
@@ -152,7 +126,6 @@ local function flush()
     if animCsv then animCsv:flush() end
 end
 
--- Puts him on the stop, facing the way it was recorded, with the camera behind him.
 local function place(pawn, pc, cmc, stop)
     local level, origin = levels.current(pawn)
     if level ~= stop.level or not origin then return false end
@@ -192,11 +165,7 @@ local function startEntry(pawn, pc, cmc)
     log("minigame: %s, %s -- putting you on the spot", stop.level, stop.note)
 end
 
--- Hand the controller back and say what to do with it.
--- Moneybags gates half the minigames and the most expensive thing he sells is 1000-odd gems, so top
--- up to well past that on every drop-in and every retry -- paying him should never be the reason a take
--- cannot be repeated. FalconGameState has the developers own switch for it: "debug - add treasure"
--- (count, clear count first); the false keeps what is already in the purse rather than resetting it.
+-- "debug - add treasure"(count, clear count first), so paying Moneybags never stops a take.
 local function giveGems(pc)
     local ok = pcall(function()
         local gs = UEHelpers.GetGameplayStatics():GetGameState(pc)
@@ -209,8 +178,7 @@ end
 local function handOver(pawn, pc, why)
     input.clear(pawn, pc)
     giveGems(pc)
-    -- Nothing else: the level came in through the game's own load, so the controls, the HUD and any
-    -- conversation are the game's. Reaching into them from here is what lost input and hid text boxes.
+    -- Nothing else: reaching into the controls or the HUD from here loses input and hides text boxes.
     igc.forget()
     state.phase = "ready"
     local level, note = label()
@@ -230,19 +198,9 @@ function minigame.retry() pending = "retry" end
 function minigame.running() return state ~= nil end
 function minigame.recording() return state ~= nil and state.recording == true end
 
--- What the UI is doing right now. A text box that never appears is either not being created at all (the
--- trigger did not fire) or created and not drawn (its parent is hidden), and those want opposite fixes,
--- so the mark says which. UI_DialogueFrame_C is the text box; UI_Main_C is the HUD it hangs off, and a
--- hidden parent takes every child with it -- which is a real possibility in a subworld, because the
--- minigame's own HUD is exactly what takes UI_Main out of its normal visibility.
--- Rather than guess class names (UI_Main_C and UI_DialogueFrame_C are created by GameHud but neither
--- exists by those names at runtime), walk every UserWidget there is. FindAllOf on the native base
--- returns the Blueprint subclasses too, so this is the whole UI as the game actually built it.
+-- Every UserWidget: a missing text box is either not created, or created under a hidden parent.
 local function uiReport(pc)
-    -- Tallied per class, not listed per instance: the UI keeps over a thousand widgets alive and most
-    -- are pooled spares that have never been shown. What matters is which classes have an instance that
-    -- is actually drawn, and -- for a text box that is missing -- whether a dialogue class exists at all
-    -- while none of its instances is visible.
+    -- Per class: most of the thousand widgets are pooled spares.
     local widgets = FindAllOf("UserWidget") or {}
     local kinds, order = {}, {}
     for _, widget in ipairs(widgets) do
@@ -343,8 +301,7 @@ local function handle(pawn, pc, cmc)
     end
 
     if what == "mark" then
-        -- Worth pressing whether or not a take is running: outside one there is no time to write down,
-        -- but the picture of what the UI was doing is the half that matters when a text box is missing.
+        -- Marks outside a take too.
         if minigame.recording() then
             doMark(pawn)
         else
@@ -385,7 +342,6 @@ local function handle(pawn, pc, cmc)
         return
     end
 
-    -- Anything else is taken as a level name: start the list there.
     local list = buildList()
     for i, entry in ipairs(list) do
         if entry.stop.level == what then
@@ -408,8 +364,7 @@ local function readTrigger()
     return line ~= "" and line or nil
 end
 
--- The trigger file is looked for every TRIGGER_POLL_FRAMES frames, not every frame: a failed fopen is
--- ~11 us, which is all this costs per frame when no minigame is running (2026-11-19).
+-- A failed fopen costs ~11 us, so not every frame.
 local TRIGGER_POLL_FRAMES = 10
 local triggerPoll = 0
 
@@ -435,9 +390,6 @@ function minigame.update(pawn, pc, cmc, r, fpsCap)
         input.hold(NO_AXES)
         input.apply(pawn, pc)
         if state.waited >= SETTLE then
-            -- No walking in. Being put on the spot, facing the right way, with the gems to pay for it is
-            -- the whole job; walking him forward from there only ever guessed at what starts a minigame,
-            -- and guessed wrong for every one you board.
             handOver(pawn, pc, "on the spot")
         end
         return

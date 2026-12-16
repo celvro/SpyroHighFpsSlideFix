@@ -1,22 +1,12 @@
--- World-origin rebasing experiment (docs/findings/origin-recenter.md). Command-channel verbs only, no keys:
---
+-- Commands (docs/findings/origin-recenter.md):
 --   origin                     the world origin and Spyro's position
 --   origin level               rebase the world onto the current level's LevelTransform (x, y; z stays 0)
---   origin set <x> <y> [z]     rebase onto an absolute point (integers; UWorld::OriginLocation is an FIntVector)
+--   origin set <x> <y> [z]     rebase onto an absolute point (integers)
 --   origin reset               back to (0, 0, 0)
---   originreport               what a rebase can break, now: Spyro's mode and floor, the camera, every
---                              character's distance from Spyro and how many are falling
---   origincheck [walk=1.5]
---                              the whole step 1 check in one command (started/done): characters watched
---                              for 3 s, the rebase, watched again for 3 s, then Spyro walks forward for
---                              `walk` seconds and stops. Answers with one line of measurements per phase.
---   originfollow [on|off]      keep the world rebased onto Spyro's level, back at zero while any level
---                              streams (a plain rebase breaks every level streamed in after it); counters
---
--- UGameplayStatics::SetWorldOriginLocation only *requests* the move (UWorld::RequestNewWorldOrigin); the
--- world applies it at the start of its next tick (SetNewWorldOrigin), shifting every loaded level's actors,
--- the physics scene and the navigation data by the difference. LevelTransform on the streaming levels is
--- not changed, so lib/levels.lua subtracts the origin when it works out level-relative positions.
+--   originreport               Spyro's mode and floor, the camera, the characters' distances and how many fall
+--   origincheck [walk=1.5]     watches 3 s, rebases, watches 3 s, walks Spyro and stops him
+--   originfollow [on, off]     keeps the world rebased onto Spyro's level, at zero while any level streams
+-- SetWorldOriginLocation only requests the move: the world applies it at the start of its next tick.
 local UEHelpers = require("UEHelpers")
 local cmd = require("lib.cmd")
 local input = require("lib.input")
@@ -169,13 +159,7 @@ cmd.register("origin", function(ctx, args)
 end, { pawn = true, help = "origin [get|level|set x y [z]|reset] - rebase the world origin (tools/origin.lua)" })
 
 -- ---------------------------------------------------------------- follow mode
--- A rebased world breaks every level streamed in afterwards: UE 4.19 offsets a newly added level by the
--- world origin only through WorldComposition, which this game does not use, so the level's actors come in
--- at their LevelTransform as if the origin were zero (measured: all 45 characters ~424,000 units away
--- after a probe reload in a rebased Cloud Temples). So follow mode goes back to (0, 0, 0) while any
--- streaming level is on its way in or out, and rebases onto the level Spyro is in once streaming has been
--- quiet for QUIET seconds. The scan is every frame (a hidden level that is already loaded can be made
--- visible in one tick). Counters go into the `origin follow` answer.
+-- The engine does not offset a level streamed into a rebased world, so the origin is zero while any level streams.
 local QUIET = 0.2
 local follow = { on = false, quietSince = nil, toZero = 0, toLevel = 0, scanTime = 0, scans = 0 }
 
@@ -231,7 +215,6 @@ cmd.register("originreport", function(ctx)
     return "ok", origin.report(ctx.pawn, ctx.pc)
 end, { pawn = true, help = "originreport - Spyro, camera and characters after a world rebase (tools/origin.lua)" })
 
--- The step-1 check as one started command (see the header).
 cmd.register("origincheck", function(ctx, args)
     local walk = tonumber(args.walk) or 1.5
     local phase, t0, out = "watch0", os.clock(), {}

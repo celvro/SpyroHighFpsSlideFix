@@ -4,10 +4,8 @@
 
 .DESCRIPTION
     tools/animtest.lua plays every character animation at each framerate cap in turn, from the same
-    standstill. An animation is the same asset at every framerate, so at 320 FPS it should take the same
-    time, move the character the same distance with its root motion, and fire its notifies the same
-    number of times as at 30. This joins the passes on the montage's asset path and lists the ones that
-    differ, worst first.
+    standstill. This joins the passes on the montage's asset path and lists the ones whose time, root
+    motion or notifies differ, worst first.
 
     Flags per montage and cap:
       duration   one pass through the montage took more than -TimeTolerance seconds longer or less
@@ -49,7 +47,6 @@ $caps = $rows | ForEach-Object { [int] $_.cap } | Sort-Object -Unique
 if ($caps -notcontains $Baseline) { throw "No $Baseline FPS pass in this run (caps: $($caps -join ', '))." }
 Write-Host "Caps: $($caps -join ', '); baseline $Baseline"
 
-# One baseline row per montage asset. A montage measured in several levels is kept once: the first row.
 $base = @{}
 foreach ($r in $rows) {
     if ([int] $r.cap -ne $Baseline) { continue }
@@ -70,8 +67,7 @@ foreach ($r in $rows) {
     $dAudio = [int] $r.audio - [int] $b.audio
 
     $resultText = if ($r.result -eq $b.result) { $r.result } else { "$($b.result)->$($r.result)" }
-    # A montage looping faster than one frame reads as standing still at the lower framerate and as
-    # wrapping at the higher one, so its duration and verdict say more about the sampling than the game.
+    # A montage looping within a frame: its duration and verdict only reflect the sampling.
     $subFrame = $r.result -eq 'sub-frame loop' -or $b.result -eq 'sub-frame loop'
     $looping = @('looped', 'sub-frame loop')
     $flags = @()

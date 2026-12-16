@@ -1,32 +1,5 @@
--- Walk-off turn fix (FIX_WALK_OFF_TURN)
---
--- On the ground, each left stick event calls CharacterInputComponent_Spyro.RequestGroundMovement
--- (Ubergraph 29530-32320), which picks one of two ways to turn the stick into movement input:
---   * fast: moving forward at 0.75 x MaxWalkSpeed (201) or more, with the stick within ~105 deg of
---     his facing: MoveAlongActorForwardVector pushes along his facing turned toward the stick with
---     RInterpTo at speed 5.
---   * slow: anything else: AddMovementInput(Normal(fwd * sign(Y) + right * sign(X)), |stick|), the
---     stick snapped to 8 ways by the signs of its axes.
--- Both only add input; his facing follows the acceleration (bOrientRotationToMovement). The choice is
--- made per frame from the velocity at the frame's start, so at 30 FPS a frame that starts at 190 u/s
--- pushes along the snapped diagonal for a whole 33 ms, while above 30 FPS the switch comes within a few
--- ms of crossing 201, and walking off from a standstill turns differently (14 deg apart within one
--- 30 FPS frame in take LS102_20261116_233040, docs/findings/sliding-walking.md).
---
--- Above 30 FPS this samples the choice the way 30 FPS does: the Blueprint's own choice on the first
--- frame of each 1/30 s window (counted from the frame the stick leaves the dead zone) is held for the
--- rest of the window, and a later frame whose Blueprint chose the other way has its input swapped for
--- the held way's (the same vector the Blueprint would have added). The window's first frame starts up to
--- half a frame off the 30 FPS frame's start, and walking off on keys reaches 200.0 u/s after six 30 FPS
--- frames, 1.4 short of 201.375: a frame starting 1.4 ms late already sees the fast branch where 30 FPS
--- pushes along the snap for one more frame (a reversal on S then ends 17 deg apart). So the speed test
--- is redone at the 30 FPS frame's start, the speed extrapolated by its rate over the last frame.
---
--- The fast branch's RInterpTo is per call too: 30 FPS closes 1/6 of the gap to the stick each frame
--- (~5.5/s), high FPS 5 x dt a frame (5/s), so he also turns toward the stick a little later. Its vector
--- is replaced with one that closes 1 - (5/6)^(30 dt), 30 FPS's rate. In a model of both branches and the
--- walking physics (tools/tests/walkoff_test.lua) walk-offs end 1-20 deg from 30 FPS within 0.5 s unfixed,
--- and within 1.7 deg at 144 FPS, 0.6 at 320 fixed. At 30 FPS or lower it changes nothing.
+-- Walking off from a standstill turns as at 30 FPS (docs/findings/sliding-walking.md): the Blueprint's choice between the
+-- 8-way snapped push and the smooth turn is made once per 1/30 s, and the smooth turn runs at the 30 FPS rate.
 
 local config = require("config")
 local engine = require("lib.engine")
@@ -43,7 +16,6 @@ local FAST_INTERP_SPEED = 5  -- RequestGroundMovement's MoveAlongActorForwardVec
 
 local fix = { name = "walk-off turn fix", enabled = config.FIX_WALK_OFF_TURN }
 
--- One lookup state per hooked function (lookup.registerBlueprintHook keeps its bookkeeping on it).
 local requestHook = { registered = false, failed = false, retryIn = 0, lookups = 1 }
 local moveHook = { registered = false, failed = false, retryIn = 0, lookups = 1 }
 
@@ -64,13 +36,12 @@ local thresholdLogged = false
 
 local INPUT = { X = 0, Y = 0, Z = 0 }
 
--- RequestGroundMovement's slow-branch vector (already scaled by |stick|).
+-- RequestGroundMovement's slow branch: the stick snapped to 8 ways by the signs of its axes, at length |stick|.
 local function slowVector(x, y, ctrlYaw)
     local sy = y > 0 and 1 or (y < 0 and -1 or 0)
     local sx = x > 0 and 1 or (x < 0 and -1 or 0)
     local r = math.rad(ctrlYaw)
     local c, sn = math.cos(r), math.sin(r)
-    -- forward (c, sn) * sign(Y) + right (-sn, c) * sign(X)
     local vx, vy = c * sy - sn * sx, sn * sy + c * sx
     local n = math.sqrt(vx * vx + vy * vy)
     if n < 1e-8 then return 0, 0 end
@@ -78,8 +49,7 @@ local function slowVector(x, y, ctrlYaw)
     return vx / n * len, vy / n * len
 end
 
--- The share of the gap to the stick's yaw that RInterpTo closes in one call: the Blueprint's (speed 5 x dt),
--- and what 30 FPS closes, spread over a frame of dt (1/6 per 1/30 s frame, compounded).
+-- The share of the gap to the stick's yaw that one RInterpTo call closes: the Blueprint's, and 30 FPS's spread over dt.
 local function blueprintFraction(dt)
     return math.min(math.max(FAST_INTERP_SPEED * dt, 0), 1)
 end
@@ -87,8 +57,7 @@ local function referenceFraction(dt)
     return 1 - (1 - FAST_INTERP_SPEED * REFERENCE_DT) ^ (dt / REFERENCE_DT)
 end
 
--- MoveAlongActorForwardVector's vector (CheckForGeo false, Ubergraph 9740): his yaw RInterpTo'd toward
--- the stick's world yaw by `fraction` of the gap, at length |stick|.
+-- The fast branch: his yaw turned toward the stick's world yaw by `fraction` of the gap, at length |stick|.
 local function fastVector(x, y, ctrlYaw, actorYaw, fraction)
     local target = ctrlYaw + math.deg(math.atan(x, y))
     local delta = util.wrapDegrees(target - actorYaw)
@@ -120,8 +89,8 @@ local function readSpeed(pawn)
     s.speedFrame, s.speed, s.velX, s.velY = frame, speed, v.X, v.Y
 end
 
--- The choice 30 FPS makes at the start of its frame, `lead` seconds before this frame starts: the
--- Blueprint's, unless his speed crosses 0.75 x MaxWalkSpeed in between.
+-- The choice 30 FPS makes `lead` seconds before this frame: the Blueprint's, unless his speed crosses the threshold between.
+-- Keys reach 200.0 of the 201.375 on a 30 FPS frame's start, so a frame 2 ms late would choose differently.
 local function sampledChoice(component, pawn, x, y, fast, lead)
     if lead == 0 or s.speedRate == nil then return fast end
     local threshold = 0.75 * pawn.CharacterMovement.MaxWalkSpeed
@@ -132,8 +101,7 @@ local function sampledChoice(component, pawn, x, y, fast, lead)
     local atStart = s.speed - s.speedRate * lead
     if fast then return atStart >= threshold end
     if s.speed >= threshold or atStart < threshold then return false end
-    -- Crossed by the 30 FPS frame's start: the Blueprint's other two tests, moving forward (velocity
-    -- dot facing >= 0.9, the velocity not normalized) and the stick within ~105 deg of his facing.
+    -- The Blueprint's other two tests: moving forward (velocity not normalized) and the stick within ~105 deg of his facing.
     if not readAngles(component, pawn) then return fast end
     local a = math.rad(angles.actorYaw)
     local fx, fy = math.cos(a), math.sin(a)
@@ -142,8 +110,7 @@ local function sampledChoice(component, pawn, x, y, fast, lead)
     return math.cos(math.rad(angles.ctrlPitch)) * (math.cos(stick) * fx + math.sin(stick) * fy) >= -0.25
 end
 
--- Swaps the input this request added (`tookFast`: the Blueprint's choice) for the held choice's, with the
--- fast branch's turn at the 30 FPS rate.
+-- Swaps the input this request added (`tookFast`: the Blueprint's choice) for the held choice's.
 local function swapInput(component, pawn, x, y, tookFast, wantFast)
     if not readAngles(component, pawn) then return end
     local dt = component.DeltaSeconds

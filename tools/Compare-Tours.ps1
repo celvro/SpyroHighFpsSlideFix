@@ -4,24 +4,18 @@
     what is new, what is gone, what got worse or better, and which stops only one of them played.
 
 .DESCRIPTION
-    Each tour is judged on its own first, by the very tests its compare reports use, so every guard they
-    have holds here too: the repeat pass at the baseline framerate as the stop's own noise floor, the fast
-    passes having to agree with each other (spread), two frames of walking as the smallest drift that
-    counts, a baseline pass that has to have moved, and the damage-count guard that holds back a stop
-    where Spyro was hit a different number of times in different passes (Cupid, docs/findings/
-    tour-2026-11.md). Those verdicts come from tools/Compare-Autotest.ps1 -OutCsv and tools/
-    Compare-Anims.ps1 -OutCsv (findings-autotest.csv and findings-anims.csv in the tour folder). A tour
-    from before those existed has them generated here from its CSVs, once, and kept in its folder.
+    Each tour is judged on its own first by tools/Compare-Autotest.ps1 and tools/Compare-Anims.ps1
+    (-OutCsv: findings-autotest.csv and findings-anims.csv in the tour folder, made here when missing).
+    Only those verdicts are compared.
 
     Stops are keyed on level + route stop number + script (+ who, for animations), and a stop whose
     target class changed between the runs is a different stop: the route was rebuilt under it.
 
-      NEW       a finding in -New that -Old did not have. "regression?" when -Old measured the stop and
+      NEW       a finding in -New that -Old did not have. "regression?" when -Old judged the stop and
                 found it quiet; "newly measured" when -Old could not judge it (no repeat pass, never
                 moved).
-      GONE      a finding in -Old that -New does not have. "fixed?" only when -New measured it and found
-                it quiet; otherwise the category it moved to says why it is not a finding any more (held
-                back by a hit, fast passes now disagree, did not play) and it is not evidence of a fix.
+      GONE      a finding in -Old that -New does not have. "fixed?" only when -New judged it quiet;
+                otherwise the verdict names the category it moved to, which is no evidence of a fix.
       WORSE /   a finding in both whose least convinced fast pass moved by more than the tolerance: the
       BETTER    largest of -Tolerance, -Relative of the old value, and either run's own noise floor.
       ROUTE     stops only one run played, in levels and scripts both runs covered. A level or script
@@ -83,8 +77,7 @@ function Test-Tour([string] $dir) {
     return $false
 }
 
-# Tour folders are named by their start time, so the name sorts them. A folder with no CSVs is a run that
-# never played a stop, and comparing against it would report the whole route as gone.
+# Tour folders sort by name, their start time; one without CSVs never played a stop.
 if (-not $New -or -not $Old) {
     if (-not (Test-Path $TourRoot)) { throw "No tours in $TourRoot; pass -Old and -New." }
     $tours = @(Get-ChildItem $TourRoot -Directory | Where-Object { Test-Tour $_.FullName } |
@@ -106,9 +99,7 @@ if (-not $OutCsv) { $OutCsv = Join-Path $New 'compare-tours.csv' }
 Write-Host "Old: $Old"
 Write-Host "New: $New"
 
-# The verdicts of one tour: the compare script's -OutCsv, made now if the tour predates it.
-# Returns the rows and, when there are none, why: a tour with no CSV, or one whose compare judged
-# nothing (no pass above the baseline, or no baseline pass at all).
+# Rows is empty when Why says why: no CSV, or no pass to judge.
 function Get-Verdicts([string] $dir, [string] $kind) {
     $file = Join-Path $dir "findings-$kind.csv"
     if ($Refresh -or -not (Test-Path $file)) {
@@ -118,12 +109,9 @@ function Get-Verdicts([string] $dir, [string] $kind) {
         }
         $script = Join-Path $PSScriptRoot $(if ($kind -eq 'autotest') { 'Compare-Autotest.ps1' } else { 'Compare-Anims.ps1' })
         Write-Host "  judging $source (once; kept as $(Split-Path $file -Leaf))"
-        # The report itself is not wanted here, only the table; a large tour takes minutes.
         Remove-Item $file -ErrorAction SilentlyContinue
         try { & $script -Path $source -Baseline $Baseline -OutCsv $file *> $null }
         catch { Write-Host "    could not: $($_.Exception.Message)" }
-        # Export-Csv writes nothing at all for no rows; an empty file keeps that verdict from being
-        # worked out again next time.
         if (-not (Test-Path $file)) { [IO.File]::WriteAllText($file, '') }
     }
     $rows = @(Import-Csv $file)
@@ -136,7 +124,6 @@ function ConvertTo-Number($v) {
     return [double] $v
 }
 
-# A level or script is covered by a run if it judged any stop in it, whatever the verdict.
 function Get-Coverage($rows) {
     $levels = @{}; $scripts = @{}
     foreach ($r in $rows) { $levels[$r.Level] = $true; $scripts[$r.Script] = $true }
@@ -145,9 +132,7 @@ function Get-Coverage($rows) {
 
 $changes = [System.Collections.Generic.List[object]]::new()
 
-# One kind of verdict (positions, or animations) from both runs. $who adds the character to the key;
-# $ident is the column that names what the stop is about (the target for positions, the character's
-# class for animations), which is how a renumbered route is noticed.
+# $ident names what the stop is about (Note or Class), which shows a renumbered route.
 function Compare-Kind([string] $kind, $oldRows, $newRows, [string[]] $findCats, [string[]] $quietCats,
                       [double] $tol, [double] $rel, [string] $ident) {
     $keyOf = { param($r) if ($kind -eq 'anims') { "$($r.Level)|$($r.Stop)|$($r.Script)|$($r.Who)" }
@@ -176,7 +161,6 @@ function Compare-Kind([string] $kind, $oldRows, $newRows, [string[]] $findCats, 
             Delta = $null; Threshold = $null
         }
         if (-not $a -or -not $b) {
-            # A stop the other run had no chance to play is its filter, not a route change.
             $other = $(if ($a) { $nc } else { $oc })
             if (-not $other.Levels.ContainsKey($r.Level) -or -not $other.Scripts.ContainsKey($r.Script)) {
                 if ($a) { $uncovered.Old++ } else { $uncovered.New++ }
@@ -279,16 +263,11 @@ function Write-Kind([string] $kind, [string] $title, $summary, [string] $unit) {
     }
 }
 
-# --- positions ------------------------------------------------------------------------------------
 $oldPos = Get-Verdicts $Old 'autotest'
 $newPos = Get-Verdicts $New 'autotest'
-# --- animations -----------------------------------------------------------------------------------
 $oldAnim = Get-Verdicts $Old 'anims'
 $newAnim = Get-Verdicts $New 'anims'
 
-# Findings, and what counts as having been measured and found quiet. "granular" is quiet too: it beat
-# the floor by less than two frames of walking, which is the harness. A "fought" stop is not quiet: the
-# hit decided it, so whether the framerate still moves it is unknown.
 $posFind = 'crossed', 'single'
 $posQuiet = 'quiet', 'granular'
 foreach ($pair in @(
@@ -305,8 +284,6 @@ foreach ($pair in @(
     Write-Kind $pair.Kind $pair.Title $summary $pair.Unit
 }
 
-# Every stop judged in both runs or played in only one, SAME included, so a later look can follow one
-# finding across several tours.
 if ($changes.Count -gt 0) {
     $changes | Export-Csv -Path $OutCsv -NoTypeInformation -Encoding UTF8
     Write-Host ''

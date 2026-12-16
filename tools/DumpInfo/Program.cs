@@ -2,11 +2,8 @@ using System.IO.MemoryMappedFiles;
 using System.Text;
 
 // Usage: DumpInfo <file.dmp> [maxFrames] [--threads]
-// Prints the exception from a Windows minidump, the module it happened in, and a heuristic stack:
-// every value on the crashing thread's captured stack that points into a loaded module.
-// A dump with no exception (a hang, written with `rundll32 comsvcs.dll, MiniDump <pid> <file> full`),
-// or --threads, prints every thread instead: its RIP and the same heuristic stack, so a thread spinning
-// in a loop shows where. The file is memory-mapped, so full dumps over 2 GB read too.
+// Prints a minidump's exception, its module and a heuristic stack: every value on the thread's stack that points into a module.
+// --threads (the default without an exception, i.e. a hang dump): every thread's RIP and heuristic stack.
 if (args.Length == 0)
 {
     Console.Error.WriteLine("Usage: DumpInfo <file.dmp> [maxFrames] [--threads]");

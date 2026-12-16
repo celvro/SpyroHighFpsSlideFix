@@ -1,44 +1,5 @@
--- Walking velocity fix (sliding and acceleration)
---
--- Levels sit ~300,000 units from the world origin, where float32 positions have a 1/32 unit
--- spacing. UE 4.19's PhysWalking resets Velocity to (actual displacement / dt) after every
--- move, so velocity is quantized to multiples of (1/32)/dt: 4.5 at 144 FPS, 0.94 at 30.
---   * braking: above ~80 FPS a frame's braking removes less than half of that step, the
---     rounded move restores the old speed, and Spyro slides forever at a constant low speed.
---   * accelerating: a frame's 1000 * dt (6.9 at 144 FPS) of acceleration lands on 4.5 or 9, so
---     speeding up (e.g. starting a charge) runs at ~650 or ~1300 per second instead of 1000.
---   * scripted walks: path following (SimpleMoveToLocation, e.g. walking Spyro up to a freed
---     dragon) accelerates him through RequestedVelocity with no input. At ~500 FPS its first step
---     rounds to nothing and the walk starts late, then crawls at 100-200 instead of 268.
--- While walking without root motion, this keeps the unquantized velocity (same formula as
--- UCharacterMovementComponent::CalcVelocity, including ApplyRequestedMove while the controller's
--- PathFollowingComponent is moving) and writes it back whenever the engine's value only differs
--- by quantization. At low framerates the difference is negligible.
---
--- Wall slide (FIX_WALL_SLIDE)
---
--- Sliding along a wall at high FPS, a frame's move is under a unit, and rounding it to the 1/32
--- lattice can leave the move and its slide both pointing into the wall: every sweep blocks at the
--- start, the displacement is 0, and PhysWalking sets Velocity to 0. From 0, each move is too short to
--- get anywhere, so Spyro stalls or locks against the wall until he turns away (charging, 2.3-35% of
--- wall frames at 320 FPS, none at 30). At 30 FPS the same move slides along the wall and keeps the
--- velocity's component along it. So above 30 FPS, when the engine leaves him slower than the predicted
--- velocity projected along the walls he hit this frame (from a ReceiveHit hook), that projection is
--- written instead.
---
--- Step-up onto bevelled edges (FIX_STEP_UP)
---
--- UE 4.19's StepUp lifts the capsule by MaxStepHeight (16), moves it forward by what is left of the
--- frame's move, then sweeps down, and reverts the whole step when that lands on an unwalkable surface
--- facing it. A step whose top edge is bevelled (Cloud Temples' ramp beam: a ~2.5 unit chamfer with
--- normal z 0.71, under WalkableFloorZ 0.819) is only climbed when the forward move carries the capsule
--- past the bevel: 3 units or more lands on the flat top, 2 or less lands on the bevel. At 30 FPS a
--- charge frame moves 15; above ~180 FPS it moves under 2.5, every step is reverted, the slide along
--- the edge leaves nothing, and Spyro stands charging against a lip half his capsule's radius high
--- (docs/findings/charge-wall-stall.md). So above 30 FPS, when a walking move heads into an unwalkable
--- surface it hit low enough to step onto, the step is tried again with forward moves doubling from this
--- frame's up to a 30 FPS frame's, and the first that lands on walkable floor is kept, as the 30 FPS move
--- would have. Nothing it lands on is kept: a failed retry puts him back where the engine left him.
+-- Keeps Spyro's unrounded velocity; also 30 FPS braking, sliding along walls and stepping onto bevelled edges
+-- (docs/findings/sliding-walking.md, braking.md, charge-wall-stall.md).
 
 local config = require("config")
 local log = require("lib.log")
@@ -48,6 +9,7 @@ local util = require("lib.util")
 
 local MIN_TICK_TIME = util.MIN_TICK_TIME
 local MOVE_WALKING = util.MOVE_WALKING
+local REFERENCE_DT = util.REFERENCE_DT
 local HIT_FUNCTION = "/CharacterCommon/BaseClasses/BP_Base_Playable.BP_Base_Playable_C:ReceiveHit"
 local MAX_WALL_HITS = 8     -- wall normals kept per frame
 local WALL_MAX_NZ = 0.7     -- steeper than this counts as a wall (walkable floors are nz >= ~0.71)
@@ -61,16 +23,13 @@ local walls = {
     registered = false, failed = false, retryIn = 0, lookups = 1,
 }
 
--- Unwalkable surfaces the same moves hit, for the step-up: like `walls`, but up to WalkableFloorZ
--- (0.819 for Spyro) rather than WALL_MAX_NZ, since a bevelled edge is often between the two (0.707 on
--- Cloud Temples' beam), plus the lowest impact point among them.
+-- As `walls`, up to WalkableFloorZ: a bevelled edge is too steep to walk on but no wall.
 local steps = { normals = {}, count = 0, lowestZ = math.huge, walkableZ = 0.7 }
 
--- The unquantized velocity carried from the previous frame, as scalars: this is set every frame
--- Spyro moves, and a table per frame is garbage for the collector to sweep up later. `tracked` is
--- false while there is nothing carried over (including after a move that ended at a standstill);
--- standing still ready to move is tracked at zero.
+-- The unrounded velocity of the previous frame.
 local tracked, tx, ty, tz = false, 0, 0, 0
+-- The current 1/30 s braking step: its velocity and the time left in it.
+local b30 = { on = false, x = 0, y = 0, left = 0 }
 -- Written into by-value struct properties and out-params; reused for the same reason.
 local VELOCITY = { X = 0, Y = 0, Z = 0 }
 local REQUEST = { X = 0, Y = 0, Z = 0 }
@@ -84,16 +43,10 @@ local function track(x, y, z)
     tracked, tx, ty, tz = true, x, y, z
 end
 
--- Path following (scripted walks): the controller's PathFollowingComponent and its class, whether a move
--- was active last frame (for the log), and failed after an error.
+-- The controller's PathFollowingComponent.
 local path = { component = nil, class = nil, active = false, failed = false }
 
--- RequestedVelocity while the player controller's path following is moving Spyro (SimpleMoveToLocation,
--- e.g. walking him up to a freed dragon), else nil. The engine leaves RequestedVelocity set after the
--- move ends, so the path status decides; it's only queried while RequestedVelocity is nonzero.
--- Asking the status first instead was tried on 2026-09-19 to save the struct read on every walking
--- frame, and measured no better: a UFunction call costs about what a struct read does (see
--- docs/ue4ss.md), so the cheap nonzero test stays in front.
+-- RequestedVelocity while path following moves him, else nil. It stays set after the move, so the status decides.
 local function readPathRequest(pc, cmc)
     local request = cmc.RequestedVelocity
     if request.X == 0 and request.Y == 0 and request.Z == 0 then return nil end
@@ -104,8 +57,6 @@ local function readPathRequest(pc, cmc)
     end
     -- EPathFollowingAction: 0 Error, 1 NoMove (idle), 2 DirectMove, 3 PartialPath, 4 PathToGoal.
     if not path.component or path.component:GetPathActionType() < 2 then return nil end
-    -- Copied out of the engine's struct into a table of ours: the prediction reads it after other
-    -- engine calls, and the reused table keeps that copy free of garbage.
     REQUEST.X, REQUEST.Y, REQUEST.Z = request.X, request.Y, request.Z
     return REQUEST
 end
@@ -126,9 +77,7 @@ local function pathRequest(pc, cmc)
     return result
 end
 
--- Hooked on BP_Base_Playable's ReceiveHit, which the engine calls for every blocking hit of a move
--- (the move itself, step-up and slide sweeps). Only records normals (and the step-up's lowest impact
--- point); the update uses them.
+-- Called for every blocking hit of a move, step-up and slide sweeps included.
 local function onHit(context, myComp, other, otherComp, selfMoved, hitLocation, hitNormal)
     if not selfMoved:get() then return end
     if context:get():GetAddress() ~= walls.pawn then return end
@@ -162,8 +111,7 @@ local function onHitGuarded(...)
     end
 end
 
--- The predicted velocity with its component into each wall hit this frame removed, the way
--- SlideAlongSurface redirects a move. Still into an earlier wall afterwards means a corner: 0.
+-- Still into an earlier wall afterwards is a corner: 0.
 local function slideAlongWalls(vx, vy, count)
     local normals = walls.normals
     for i = 1, count * 2, 2 do
@@ -191,9 +139,7 @@ local function sweepTo(pawn, x, y, z, sweep)
     return STEP_HIT
 end
 
--- Tries StepUp's lift, forward move and step-down with forward moves doubling from `first` to `last`
--- along (dx, dy), for hits whose lowest impact point was at height `lowest`. Keeps the first that lands
--- on walkable floor within MaxStepHeight and returns true; otherwise puts him back and returns false.
+-- StepUp with forward moves doubling from `first` to `last`; keeps the first that lands on walkable floor, else puts him back.
 local function retryStepUp(pawn, cmc, dx, dy, first, last, lowest)
     local address = pawn:GetAddress()
     if capsule.pawn ~= address then
@@ -207,9 +153,7 @@ local function retryStepUp(pawn, cmc, dx, dy, first, last, lowest)
     -- Only a lip he could step onto: above his feet, below MaxStepHeight.
     if lowest <= floorZ or lowest - floorZ > stepHeight then return false end
     local rim = math.max(capsule.radius - STEP_EDGE_REJECT, STEP_EDGE_REJECT)
-    -- Sweep results are judged by Time, not the flags: bBlockingHit and bStartPenetrating are one-bit
-    -- fields sharing a byte, and this UE4SS build reads each as the whole byte, so any blocking hit also
-    -- reads as penetrating. Time is 1 for a clear sweep and 0 for one that starts inside something.
+    -- Judged by Time: this UE4SS build reads bBlockingHit and bStartPenetrating as the whole byte.
     local d = first
     while true do
         local up = sweepTo(pawn, x0, y0, z0 + stepHeight, true)
@@ -264,6 +208,8 @@ function fix.update(ctx)
         -- Registered as both the pre and the post callback: this UE4SS build only calls one for Blueprints.
         lookup.registerBlueprintHook(walls, HIT_FUNCTION, onHitGuarded, onHitGuarded, "wall slide")
     end
+    local brakingOn = b30.on -- each path below that keeps the model on says so again
+    b30.on = false
     if ctx.mode ~= MOVE_WALKING then tracked = false return end
     local vel = ctx.vel
     local vx, vy, vz = vel.X, vel.Y, vel.Z
@@ -275,13 +221,8 @@ function fix.update(ctx)
     end
     local accel = cmc:GetCurrentAcceleration()
     local braking = accel.X == 0 and accel.Y == 0 and accel.Z == 0
-    -- Path following moves Spyro through RequestedVelocity with zero input acceleration, which isn't braking:
-    -- predicting braking held him in place (at 144 FPS the first step is 4.5 per axis, within the tolerance
-    -- of 0). The engine's own path move breaks down at high FPS too: at ~550 FPS its first step rounds to
-    -- nothing and its velocity locks to the position lattice, so predict it like input acceleration.
+    -- Path following has no input acceleration, but isn't braking.
     local request = braking and config.FIX_WALKING_ACCELERATION and pathRequest(ctx.pc, cmc) or nil
-    -- Zero velocity with input still has to be predicted: above ~250 FPS the first frame's move
-    -- (MaxAcceleration * dt^2) rounds to nothing, the engine resets velocity to 0, and Spyro never starts moving.
     if stopped and braking and not request then
         track(0, 0, 0)
         return
@@ -321,8 +262,7 @@ function fix.update(ctx)
         end
     end
 
-    -- Hit a wall above 30 FPS: slide the prediction along it, and keep that unless the engine's
-    -- velocity is already faster (a hit late in the frame, which moved him most of the way).
+    -- Keep the engine's velocity when it is already faster: a hit late in the frame.
     if wallCount > 0 and config.FIX_WALL_SLIDE and util.aboveReferenceFps(dt) then
         local sx, sy = slideAlongWalls(bx, by, wallCount)
         local slower = vx * vx + vy * vy < sx * sx + sy * sy
@@ -335,7 +275,43 @@ function fix.update(ctx)
         end
     end
 
-    if math.abs(vx - bx) <= tolerance and math.abs(vy - by) <= tolerance and math.abs(vz - bz) <= tolerance then
+    local quantized = math.abs(vx - bx) <= tolerance and math.abs(vy - by) <= tolerance and math.abs(vz - bz) <= tolerance
+
+    -- unbrake inverts a single engine braking step, so longer frames are left to the engine.
+    if config.FIX_BRAKING_30FPS and quantized and braking and not request and wallCount == 0
+        and util.aboveReferenceFps(dt) and dt <= movement.MAX_BRAKING_STEP then
+        if not brakingOn then
+            -- This frame already moved at the engine's speed: cut the step short by the extra distance.
+            b30.x, b30.y = movement.brake(cmc, px, py, REFERENCE_DT)
+            b30.left = REFERENCE_DT
+            local first = math.sqrt(b30.x * b30.x + b30.y * b30.y)
+            if first > 0 then
+                b30.left = b30.left - (math.sqrt(bx * bx + by * by) / first - 1) * dt
+            end
+        end
+        b30.left = b30.left - dt
+        while b30.left <= 0 and (b30.x ~= 0 or b30.y ~= 0) do
+            -- The part of this frame past the step's end went at the old speed.
+            local over = -b30.left
+            local old = math.sqrt(b30.x * b30.x + b30.y * b30.y)
+            b30.x, b30.y = movement.brake(cmc, b30.x, b30.y, REFERENCE_DT)
+            b30.left = b30.left + REFERENCE_DT
+            local new = math.sqrt(b30.x * b30.x + b30.y * b30.y)
+            if new > 0 then b30.left = b30.left - (old - new) * over / new end
+        end
+        if b30.x == 0 and b30.y == 0 then
+            if vx ~= 0 or vy ~= 0 or vz ~= 0 then setVelocity(cmc, 0, 0, 0) end
+            track(0, 0, 0)
+            return
+        end
+        local wx, wy = movement.unbrake(cmc, b30.x, b30.y, dt)
+        setVelocity(cmc, wx, wy, 0)
+        track(wx, wy, 0)
+        b30.on = true
+        return
+    end
+
+    if quantized then
         if vx ~= bx or vy ~= by or vz ~= bz then
             setVelocity(cmc, bx, by, bz)
         end

@@ -1,5 +1,4 @@
--- Generated 2026-09-19 from every spawntest_*.csv: types that never asked to move and never went more than 50
--- units in any spawn test run (they wait for their own level's triggers). tools/spawntest.lua skips them.
+-- Generated: types that never asked to move in a spawn test (they wait for their own level's triggers); tools/spawntest.lua skips them.
 return {
     ["229_ScarletLizard_C"] = true,
     ["BP_BoxTurtle_Spawned_C"] = true,

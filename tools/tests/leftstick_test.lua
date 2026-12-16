@@ -1,19 +1,5 @@
--- Checks lib/input.lua's input.sendLeftStick against a model of how Spyro's walking consumes the left
--- stick, so the replay's input ordering can be changed without a game restart to find out it broke.
---
--- The model is CharacterInputComponent_Spyro's bytecode (docs/probe.md, level replay, 2026-11-16): on the
--- ground each stick event stores its axis and calls RequestGroundMovement, which adds ONE vector from both
--- stored axes -- Normal(fwd * sign(Y) + right * sign(X)) at length |(X, Y)|, skipped when both are <= 0.1.
--- The engine fires X then Y once per input tick with the hardware value.
---
--- A recorded frame k is: engine X(x_k), engine Y(y_k). A replayed frame k is: Lua input.sendLeftStick at
--- the end of frame k-1, then engine X(0), engine Y(0) (no hardware stick during a replay). The test feeds
--- both the same stick sequence -- keys, simultaneous changes, analog ramps -- and requires every frame's
--- consumed input vector to match.
---
---   lua tools\tests\leftstick_test.lua
---
--- Exits non-zero on a failure.
+-- lib/input.lua's input.sendLeftStick against a model of Spyro's ground movement Blueprint: each stick event adds one vector from both
+-- stored axes. A replayed frame (Lua sends, then the engine fires 0, 0) must consume what the recorded frame did.
 local here = debug.getinfo(1, "S").source:match("^@(.*)[/\\]tools[/\\]tests[/\\]") or "."
 package.path = here .. "\\ue4ss\\DevMods\\SpyroFpsProbe\\Scripts\\?.lua;" .. package.path
 
@@ -22,8 +8,7 @@ FindAllOf = function() error("the test hands input.lua its component through the
 
 local function sign(v) return v > 0 and 1 or (v < 0 and -1 or 0) end
 
--- A fake input component that adds to a pending vector the way RequestGroundMovement does.
--- Camera yaw 0: forward is +X, right is +Y.
+-- Adds to a pending vector the way RequestGroundMovement does. Camera yaw 0: forward is +X, right is +Y.
 local function makeComponent()
     local c = { InputAxisLeftStickX = 0, InputAxisLeftStickY = 0, pending = { 0, 0 } }
     local function requestGroundMovement(self)
@@ -55,8 +40,7 @@ local function makeComponent()
     return c
 end
 
--- The cache input.lua keeps is keyed on the controller and the pawn class; fake both so find() returns
--- our component without a FindAllOf walk. The first call has to search, so prime it through FindAllOf.
+-- input.lua's cache is keyed on the controller and the pawn class; the first call primes it through FindAllOf.
 local function fakeObject(address)
     return {
         IsValid = function() return true end,
@@ -122,8 +106,7 @@ check("analog ramp (LS102_20261115_160013)", {
     {-0.7909, 0.6131}, {-0.4667, 0.9686}, {-0.2157, 1}, {0, 0.3412}, {0, 0}, {0.4771, 0.0065}, {0, 0} })
 check("analog under the 0.1 dead zone", { {0, 0}, {0.05, 0.08}, {0.2, 0.05}, {0.05, 0.3}, {0, 0} })
 
--- The same sequences with tools/replay.lua's stored-stick hook on, as every replayed frame has it: the
--- consumed input must not change, and the stored stick must read the take's after the input tick.
+-- With tools/replay.lua's stored-stick hook on, as every replayed frame has it.
 check("hook: A release and W press on one frame", { {-1, 0}, {-1, 0}, {0, 1}, {0, 1}, {0, 0} }, true)
 check("hook: diagonal on and off", { {0, 0}, {1, 1}, {1, 1}, {0, 1}, {0, 0} }, true)
 check("hook: analog ramp", { {0, 0}, {-0.1425, 0}, {-0.4562, 0}, {-1, 0.0588}, {-0.4667, 0.9686}, {0, 0.3412}, {0, 0} }, true)

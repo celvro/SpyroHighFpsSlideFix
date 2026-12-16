@@ -1,17 +1,9 @@
-# Samples Spyro's flame breath particles straight from game memory (read-only) while the game runs.
-# Needs the SpyroFpsProbe build that logs "flame component found: ... at 0x<address>" to UE4SS.log.
-#
-# For every new flame ParticleSystemComponent in the log it finds the component's EmitterInstances array
-# (a TArray whose first element's Component pointer, +0x18, points back at the component), then polls each
-# emitter instance's particles as fast as it can and writes one CSV row per particle per poll.
-#
-# FParticleEmitterInstance offsets (UE 4.19, from the disassembly of ParticleModuleAttractorPoint::Update):
-#   +0x18 Component, +0xF0 ParticleData, +0xF8 ParticleIndices (uint16), +0x114 ParticleStride,
-#   +0x118 ActiveParticles, +0x12C EmitterTime.
+# Usage: samples Spyro's flame breath particles from the running game's memory (read-only), one CSV row per particle per poll.
+# Needs the probe's "flame component found: ... at 0x<address>" lines in UE4SS.log. A row can catch a particle mid-update.
+# FParticleEmitterInstance (UE 4.19): +0x18 Component, +0xF0 ParticleData, +0xF8 ParticleIndices (uint16),
+#   +0x114 ParticleStride, +0x118 ActiveParticles, +0x12C EmitterTime.
 # FBaseParticle: +0x00 OldLocation, +0x0C RelativeTime, +0x10 Location, +0x1C OneOverMaxLifetime,
 #   +0x20 BaseVelocity, +0x30 Velocity, +0x50 Size, +0x5C Flags.
-#
-# Polls aren't synchronized with game frames, so a row can occasionally catch a particle mid-update.
 param(
     [int]$Seconds = 180,
     [string]$OutCsv = "$PSScriptRoot\..\build\probe\flame_particles.csv"

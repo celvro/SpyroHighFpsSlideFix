@@ -1,15 +1,5 @@
--- Slide pose for screenshots (J): starts Spyro's steep-slope slide wherever he stands, and ends it
--- on the next press.
---
--- GA_Spyro_SlideDown triggers on the gameplay event Character.Event.SlideDown.Start and ends on
--- Character.Event.SlideDown.End (its AbilityActionDispatcher). While active it loops
--- AM_CPS1999_SlideDownLoop, spawns the charge dust trail and camera wind lines, and applies
--- GE_SpyroSlideDown; it owns the tag Character.MoveState.SlideDown, which this tool reads to decide
--- whether the press starts or ends the slide. It can't start while charging, swimming, climbing,
--- skateboarding or firing (the ability's BlockAbilitiesWithTag).
---
---   "slide" lines  the start/end request, then whether the tag appeared, and how long the slide
---                  lasted if something other than J ended it (e.g. the game's slope check on flat ground).
+-- Slide pose for screenshots (J): starts Spyro's steep-slope slide, and ends it on the next press.
+-- Not while charging, swimming, climbing, skateboarding or firing (GA_Spyro_SlideDown's BlockAbilitiesWithTag).
 local log = require("lib.log")
 
 local SLIDE_TAG = "Character.MoveState.SlideDown"

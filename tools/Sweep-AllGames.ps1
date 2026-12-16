@@ -3,20 +3,10 @@
     Runs a scan sweep over all three games with nobody watching, restarting the game when it dies.
 
 .DESCRIPTION
-    tools/scansweep.lua covers one game per run, because "start game" does nothing from inside a
-    level: what gets into another game is the menu lib/resume.lua drives after a restart. And UE4SS
-    gets unstable over a long run of level travels -- two access violations inside UE4SS.dll in the
-    first trilogy sweep, neither reproducible on its own. Both of those turn an overnight sweep into
-    an afternoon of restarting the game by hand, which is what this script is for.
-
-    Per game it closes the game, points resume.txt at that game's first level, starts it with
-    Restart-Game.ps1, drops a scansweep.txt trigger, and follows UE4SS.log. If the sweep finishes it
-    moves on; if the game dies or stops making progress it restarts and drops the trigger again
-    without "restart", so scansweep_progress.txt picks the run up at the level it had reached. Stops
-    are pulled into the repo after every game, so a run that is abandoned half way still leaves
-    everything it recorded (Sync-Routes.ps1).
-
-    Nothing here needs the game to be in any particular state to begin with.
+    tools/scansweep.lua covers one game per run. Per game this closes the game, points resume.txt at that
+    game's first level, starts it, drops a scansweep.txt trigger and follows UE4SS.log. If the game dies or
+    stops making progress it restarts and resumes from scansweep_progress.txt. Stops are pulled into the
+    repo after every game (Sync-Routes.ps1). sweepall.stop in the probe folder ends it.
 
 .PARAMETER Games
     Which games to sweep, in order. Default 1, 2, 3.
@@ -89,23 +79,17 @@ function Stop-Game {
         Stop-Process -Force -ErrorAction SilentlyContinue
 }
 
-# resume.txt is "<level> <game index> <save slot>". The probe rewrites it every few seconds while the
-# game runs, so it can only be set with the game closed -- Stop-Game first, always.
+# "<level> <game index> <save slot>". The probe rewrites it while the game runs: set it with the game closed.
 function Set-Resume([string] $level, [int] $gameIndex) {
     Set-Content -Path (Join-Path $ProbeDir 'resume.txt') -Value "$level $gameIndex 0" -Encoding ascii
 }
 
-# Not Set-Content -Encoding utf8: in Windows PowerShell 5.1 that writes a BOM, and those three bytes
-# stick to the first option in the file, which is then silently dropped (docs/probe.md).
 function Write-Trigger([string] $options) {
     [IO.File]::WriteAllText((Join-Path $ProbeDir 'scansweep.txt'), $options, [Text.UTF8Encoding]::new($false))
 }
 
 function Start-Game {
-    # Restart-Game.ps1 reports with Write-Host, which does not go to the success stream, so capturing
-    # its output and matching on it finds nothing however well the restart went. Let it print, and ask
-    # the log instead: UE4SS starts UE4SS.log over on every launch, so a resume line in it now belongs
-    # to this launch.
+    # Restart-Game.ps1 reports with Write-Host, so ask the log, not its output.
     & (Join-Path $PSScriptRoot 'Restart-Game.ps1') -Wait 300
     if (-not (Get-Process -Name 'Spyro-Win64-Shipping' -ErrorAction SilentlyContinue)) {
         Write-Step '  the game is not running after the restart'
@@ -120,8 +104,7 @@ function Start-Game {
     return $false
 }
 
-# Follows the log until the sweep ends, the game dies or it stops making progress. Returns
-# done / crash / stall / stopped.
+# Returns done / crash / stall / stopped.
 function Watch-Run {
     $seen = 0                       # UE4SS starts the log over each launch, so count from zero
     $lastProgress = Get-Date
@@ -199,7 +182,6 @@ foreach ($game in $Games) {
     }
     Write-Step "Spyro ${game}: $outcome, $($after - $before) new stop(s)"
 
-    # After every game, not just at the end: a run abandoned half way still leaves its stops in the repo.
     & (Join-Path $PSScriptRoot 'Sync-Routes.ps1') | Out-Null
     Write-Step "  stops pulled into the repo ($after in all)"
 

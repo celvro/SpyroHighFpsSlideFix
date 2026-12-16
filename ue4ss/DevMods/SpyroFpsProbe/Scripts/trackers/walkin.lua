@@ -1,10 +1,5 @@
--- Freed dragon walk-in (Collectable_Dragon): SimpleMoveToLocation walks Spyro to `Walk to Target Point`,
--- Delay 1 s, then while he's < 50 away (3D) StopMovement and the turn montage (after 0.2 s); otherwise it
--- re-checks every 0.25 s. Its Level Sequence plays alongside and later hides and teleports him.
---
---   "walkin" lines  one per path following move: timing from the move request, the walk, the wait after
---                   arrival, how it ended (turn, teleport, input, timeout), frame hitches, and the sequence
---                   position at each step.
+-- Freed dragon walk-in (Collectable_Dragon); docs/findings/freed-dragon-walkin.md.
+--   "walkin"  a path following move: timing from the request, walk, wait, how it ended, hitches, sequence position at each step
 local log = require("lib.log")
 local state = require("lib.state")
 
@@ -32,8 +27,7 @@ local function pathMoveActive(pc, cmc)
     return path.component ~= nil and path.component:GetPathActionType() >= 2
 end
 
--- The Collectable_Dragon running its walk-in (CutsceneActive), nearest to Spyro. FindAllOf scans the object
--- array, so this only runs once per walk-in.
+-- FindAllOf scans the object array, so this only runs once per walk-in.
 local function findWalkinDragon(r)
     local best, bestDist
     for _, dragon in ipairs(FindAllOf("Collectable_Dragon_C") or {}) do
@@ -105,7 +99,6 @@ local function update(pc, cmc, r, prev)
         if r.speed > 1 and not e.moveAt then e.moveAt = r.time end
         if r.speed == 0 then e.stalledFrames = e.stalledFrames + 1 end
         if e.arriveAt then
-            -- The Blueprint re-issues the move every 0.25 s while he's still >= 50 away.
             e.arriveAt, e.arriveX, e.seqArrive = nil, nil, nil
             e.restarts = (e.restarts or 0) + 1
         end

@@ -1,24 +1,4 @@
--- Buzz charge run fix
---
--- Buzz (Spyro 3 boss, Buzz's Dungeon) runs at Spyro in his ChargeRun state (also RollAttack and
--- RollRetreat) with PhasmidCharacterMovement's native car movement: each frame his current Velocity
--- turns with his body and gains MaxAcceleration * dt (2048/s) along his facing, up to MaxWalkSpeed
--- (600). The direction is carried in Velocity, so rounding can lock it too: a first move rounded to
--- pure +Y stayed (0, 10) for 0.7 s while he faced 46 degrees. His arena sits near (-299,700, -299,800),
--- where float32 positions have a 1/32 spacing, and walking (NavWalking during ChargeRun, Walking during
--- the rolls) resets Velocity to (displacement / dt) after every move. From a standstill the
--- first move is 2048 * dt^2: 0.006 at 570 FPS, under half a step, so it rounds to nothing, Velocity
--- goes back to 0 and he plays the run montage in place. A long frame (a hitch) gets him going, but then
--- each move rounds to one step and his speed locks to (1/32) / dt (about 16) until the next hitch.
--- Measured uncapped: 0.15-0.54 s before the first move and 240-740 units per 2 s run; at 320 FPS one
--- run never moved and another crawled at 18/s; at 30 FPS every run moves on its second frame and
--- covers ~1000-1100 units.
--- While his car movement is on, this keeps the unrounded velocity (same model) and writes it back
--- whenever the engine's velocity differs from it only by that rounding, like the walking fix does
--- for Spyro. When the car movement ends (after a roll) he brakes normally, without input, and at high FPS
--- the last of that braking is under half a step: he slid on after rolls. So the same tracking carries on
--- through that braking (the walking fix's CalcVelocity model) until he stops or something else moves
--- him. Frames of 1/30 s or longer are left alone.
+-- Keeps Buzz's unrounded velocity during his car movement and the braking after it (docs/findings/buzz-charge-run.md).
 
 local config = require("config")
 local engine = require("lib.engine")
@@ -32,8 +12,7 @@ local MOVE_WALKING, MOVE_NAV_WALKING = util.MOVE_WALKING, util.MOVE_NAV_WALKING
 
 local fix = { name = "Buzz charge run fix", enabled = config.FIX_BUZZ_CHARGE_RUN, failed = false }
 
--- The Buzz Blueprint and its LS326 subclass, which overrides ReceiveTick. Each is looked up and
--- hooked again when its class is created, since the function object is replaced when the level loads.
+-- The LS326 subclass overrides ReceiveTick.
 local hooks = {
     { class = "BP_CBS3002_Buzz2_C",
       path = "/CBS3002_Buzz/Blueprints/BP_CBS3002_Buzz2.BP_CBS3002_Buzz2_C:ReceiveTick" },
@@ -44,7 +23,7 @@ for _, hook in ipairs(hooks) do
     hook.hooked, hook.failures, hook.retryIn, hook.lookups = nil, 0, 0, 1
 end
 
-local tracked = {}   -- Buzz address -> { x, y, yaw, stats }: unrounded velocity and facing from the previous frame
+local tracked = {} -- Buzz address -> { x, y, yaw, stats } of the previous frame, unrounded
 local handled = {}   -- Buzz address -> engine.frame of the last correction (both hooks can fire)
 local VELOCITY = { X = 0, Y = 0, Z = 0 }
 
@@ -96,8 +75,7 @@ local function correct(buzz)
 
     local px, py
     if car then
-        -- The last move: the velocity turned with his body, then MaxAcceleration * dt along his facing,
-        -- capped at MaxWalkSpeed.
+        -- Velocity turns with his body, then accelerates along his facing.
         local yaw = math.rad(yawDeg)
         local turn = math.rad(util.wrapDegrees(yawDeg - t.yaw))
         local c, sn = math.cos(turn), math.sin(turn)
@@ -128,8 +106,6 @@ local function correct(buzz)
     if not car and t.x == 0 and t.y == 0 then endStint(address, t) end
 end
 
--- Registered as both the pre and the post callback (this UE4SS build calls only one for Blueprints),
--- so it acts once per frame per Buzz. An error would repeat every frame, so the first one stops it.
 local onTick = profiler.wrapHook("buzz", function(context)
     if fix.failed then return end
     local ok, err = pcall(correct, context:get())

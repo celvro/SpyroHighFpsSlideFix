@@ -1,11 +1,6 @@
--- Blocking hits during ground charges, from a hook on BP_Base_Playable's ReceiveHit (the engine calls it
--- for every blocking hit of Spyro's own moves, including step-up and slide sweeps).
---
---   hits_<stamp>.csv    one row per hit while charging on the ground: the frame's time, what was hit, the
---                       hit and impact normals, the sweep (TraceStart -> TraceEnd, Time) and penetration.
---   "chargestall" lines a ground charge frame whose speed dropped below STALL_KEEP of the last frame's
---                       (from at least STALL_MIN_SPEED): position, displacement, speeds, and the hits that
---                       arrived since the previous sample. At most STALL_LOG_MAX per charge; the CSV has all.
+-- Log lines: Blocking hits during ground charges, from BP_Base_Playable's ReceiveHit; docs/findings/charge-wall-stall.md.
+--   hits_<stamp>.csv  a row per hit, step-up and slide sweeps included: what was hit, normals, sweep and Time, penetration
+--   "chargestall"     a frame whose speed fell below STALL_KEEP of the last one's, with the hits since (STALL_LOG_MAX per charge)
 local log = require("lib.log")
 local paths = require("lib.paths")
 local state = require("lib.state")
@@ -70,7 +65,7 @@ function hits.register()
             log("hit hook error: %s", tostring(err))
         end
     end
-    -- A Blueprint hook here only calls the pre callback (after the body), so register it as both.
+    -- A Blueprint hook only calls the pre callback (after the body), so register it as both.
     local ok, err = pcall(RegisterHook, HIT_FUNCTION, guarded, guarded)
     if ok then
         registered = true

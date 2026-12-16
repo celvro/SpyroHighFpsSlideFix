@@ -1,40 +1,5 @@
--- NPC walk fix (requested moves from rest)
---
--- In Zephyr (Spyro 2, LS213) Sergeant Tub stands on the cannon at the level start. When his first
--- conversation ends, his controller (BP_LS213_TubController) sends him into his Move state, which walks
--- him off the cannon along PhasmidPatrolPath_1 so the next conversations happen down by the turret. His
--- AI requests each move directly, the same way as Sheila's (fixes/sheila.lua): RequestedVelocity with
--- bRequestedMoveUseAcceleration, accelerating at MaxAcceleration (2048) up to MaxWalkSpeed (100), in
--- Walking mode. The level sits on the 300,000 grid (1/32 position steps on both axes) and walking resets
--- Velocity to (displacement / dt), so at high FPS each frame's first step from rest rounds to nothing.
--- Measured (2026-11-18, his move started by the controller's MissionAlert, which is what the end of the
--- conversation sends):
---   30 FPS       100 units/s from the first half second, ~300 units in 3 s, then Idle at the bottom.
---   220-300 FPS  0-8 units/s, ~10 units in 4 s, then the Move state gives up and he is Idle on the
---                cannon for good.
--- Two things stop him, and this handles both, per actor, from the mod's tick:
---   rounding  While such an NPC walks, this keeps its unrounded velocity with the walking fix's model
---             (the requested move while its AI requests one, else input acceleration or braking) and
---             writes it back whenever the engine's velocity differs only by rounding, as the walking fix
---             does for Spyro.
---   the edge  Recorded frame by frame at 320 FPS (2026-11-18): after one 4.4-unit move he sat at exactly
---             the same position for 720 frames with his AI requesting the move all along, the front of
---             his 34-unit capsule at the edge of the turret's top. Every 0.03-unit move was blocked; a
---             30 FPS move of 2-3 units carries him over it. Rounding the velocity cannot help a move
---             the sweep refuses (in other runs he crept sideways along the edge one 1/32 step a frame
---             until his Move state gave up), so once a walker that has been asked to walk for 0.1 s
---             covers under a quarter of the asked speed for a few frames in a row, its time is given in
---             30 FPS portions -- the Skelos Badlands lizard's fix
---             (fixes/lizard.lua): CustomTimeDilation gives one tick in every 1/30 s a whole 30 FPS frame
---             of time and the ticks in between almost none, so it asks for the 30 FPS move, and the total
---             time it gets is unchanged. Each portion starts at the asked walking speed, as 30 FPS
---             arrives at the edge already walking. Normal time comes back as soon as its portions move it.
--- Frames of 1/30 s or longer are left alone.
---
--- WALKERS lists the classes it covers: Tub, and Stone Hill's rams (the same slow start from rest, without
--- an edge). Sheila keeps her own module (her jump is moved by script). Other NPCs with the same stall are
--- listed in docs/findings/npc-stalls.md; add a class here once a stall of that class has been measured --
--- a level replay plus tools/Compare-ReplayActors.ps1 shows it as a longer t90 at high FPS.
+-- Keeps the listed NPCs' unrounded velocity, and gives one that an edge blocks its time in 30 FPS portions
+-- (docs/findings/npc-stalls.md).
 
 local config = require("config")
 local engine = require("lib.engine")
@@ -53,8 +18,7 @@ local MOVED_SHARE = 0.25       -- share of a 30 FPS move a portion must cover to
 local GOOD_PORTIONS = 2        -- moving portions in a row that give normal time back
 local JUDGE_FRAMES = 2         -- frames a portion is given to show up as displacement
 local MAX_STEPPING = 10        -- seconds of portions before giving its time back anyway
--- How long an idle walker goes between looks: a quarter of a 30 FPS frame, so a move start is still
--- seen inside the 30 FPS frame it falls in. Frames of 1/30 s or longer are looked at every frame.
+-- Short enough to see a start inside the 30 FPS frame it falls in.
 local IDLE_RECHECK = util.REFERENCE_DT / 4
 
 local fix = { name = "NPC walk fix", enabled = config.FIX_NPC_WALK, failed = false }
@@ -62,15 +26,12 @@ local fix = { name = "NPC walk fix", enabled = config.FIX_NPC_WALK, failed = fal
 -- Classes whose walks are corrected (exact class names).
 fix.WALKERS = {
     CNS2140_SergeantTub_C = true, -- Zephyr, walking off the cannon after his first conversation
-    -- Spyro 1 rams (Stone Hill): MaxAcceleration 512, MaxWalkSpeed 180, NavWalking on the 300,000 grid.
-    -- Time to 90% of walking speed from rest: 30 FPS 0.33 s, ~250 FPS 0.44-0.46 s unfixed, 0.32 s with
-    -- this (2026-11-19, docs/findings/npc-stalls.md).
+    -- Stone Hill rams
     BP_CES1015_Ram_C = true,
-    -- Spyro 2 boss Gulp (Gulp's Overlook): MaxAcceleration 500, MaxWalkSpeed 530 (ramped up to ~800 by his
-    -- own Blueprint during a charge), Walking on the 300,000 grid. From a fresh level load (2026-11-19):
-    -- 30 FPS 1445 units of walking and charging in 30 s; ~400 FPS 126 units, then 35 s standing still
-    -- with his AI requesting a move every frame (docs/findings/npc-stalls.md).
+    -- Gulp
     BP_CBS2002_Gulp_C = true,
+    -- Hunter on the skateboard: slides on after braking
+    BP_CNS3707_HunterSkater_C = true,
 }
 
 local entries = {} -- actor address -> { actor, class, tracked = { x, y, stats } | nil, last = { X, Y, Z } }
@@ -87,9 +48,7 @@ local function endStint(e)
         fix.name, e.class, s.time, s.frames, s.requested, s.written, s.followed)
 end
 
--- RequestedVelocity while the NPC's AI is moving it, else nil. The AI requests the move every frame,
--- aimed to reach the next path point in one frame, so a live request changes every frame; a request
--- equal to last frame's is left over.
+-- The AI requests every frame and frame times differ, so an unchanged request is left over.
 local function liveRequest(e, cmc)
     local request = cmc.RequestedVelocity
     local x, y, z = request.X, request.Y, request.Z
@@ -100,19 +59,12 @@ local function liveRequest(e, cmc)
     return request
 end
 
--- The speed a requested move asks for: MaxWalkSpeed, or less when the request itself is shorter
--- (UE 4.19 ApplyRequestedMove without bRequestedMoveWithMaxSpeed).
 local function requestedSpeed(cmc, request)
     local size = math.sqrt(request.X * request.X + request.Y * request.Y)
     return math.min(cmc.MaxWalkSpeed, size)
 end
 
--- The speed 30 FPS would have reached by now: the asked speed, or less while it is still accelerating
--- from rest at MaxAcceleration. Both the "blocked" test and a portion's starting speed use it. Without the
--- cap, Gulp (500 / 530, ~1 s to full speed) counted as blocked on every start, since after 0.1 s he is
--- meant to be at only 50, and each portion then launched him at full speed: 530-600 from the first frame
--- against 30 FPS's 0.4-1.0 s to 200-440 (2026-11-19). Tub (2048 / 100) is at full speed by 0.05 s, so the
--- cap never bites for him.
+-- What 30 FPS would have reached by now, accelerating from rest.
 local function expectedSpeed(asked, cmc, speed)
     return math.min(speed, cmc.MaxAcceleration * math.max(asked, util.REFERENCE_DT))
 end
@@ -135,8 +87,7 @@ local function step(e, actor, cmc, moved, dt)
         return release(e)
     end
     s.time = s.time + dt
-    -- It is the tick after a portion was written that spends it, so the displacement is looked for over
-    -- the next JUDGE_FRAMES frames.
+    -- The tick after a portion was written spends it.
     if s.judge > 0 then
         if moved >= MOVED_SHARE * util.REFERENCE_DT * cmc.MaxWalkSpeed then
             s.judge, s.good, s.moved = 0, s.good + 1, s.moved + 1
@@ -153,15 +104,10 @@ local function step(e, actor, cmc, moved, dt)
         s.owed = math.max(s.owed - util.REFERENCE_DT, 0)
         scale = util.REFERENCE_DT / dt
         s.portions, s.judge = s.portions + 1, JUDGE_FRAMES
-        -- A portion from a standstill covers only MaxAcceleration * (1/30)^2 (2.3 units for Tub), while
-        -- 30 FPS reaches the obstacle already walking (3.3): a run whose 211 portions all started from 0
-        -- never got past the turret's edge (2026-11-18). So each portion starts at the asked speed, in
-        -- the direction of the AI's last request, which is what 30 FPS carries there.
+        -- A portion from a standstill is too short to clear the edge: start it at the walking speed.
         local rx, ry = e.last.X, e.last.Y
         local size = math.sqrt(rx * rx + ry * ry)
         if size > 0 then
-            -- Asked time from when the portions began, plus the time since: on the near-frozen ticks in
-            -- between, the AI's request can look unchanged, which resets e.asked.
             local speed = expectedSpeed(s.asked + s.time, cmc, math.min(cmc.MaxWalkSpeed, size))
             VELOCITY.X, VELOCITY.Y = rx / size * speed, ry / size * speed
             cmc.Velocity = VELOCITY
@@ -172,12 +118,7 @@ local function step(e, actor, cmc, moved, dt)
     s.written = actor.CustomTimeDilation
 end
 
--- The walker's CharacterMovement, kept once it is settled: the object property read costs ~1 us and
--- some garbage per walker per frame. Not from the first frame: a Tub streamed back in by a probe reset
--- had his component replaced after he was registered, and the one read on his first frame stayed valid
--- at mode 0 with no velocity, so he looked idle for good and never left the cannon (2026-11-19). So the
--- property is read every frame until the walker has existed for CMC_SETTLE and the component has a
--- movement mode.
+-- A streamed-in walker's component can be replaced after its first frame, so it is cached only later.
 local CMC_SETTLE = 0.5 -- seconds
 
 local function movementOf(e, realDt)
@@ -189,8 +130,7 @@ local function movementOf(e, realDt)
     return cmc
 end
 
--- One NPC, once per frame. The rounding model and thresholds are fixes/sheila.lua's correct().
--- realDt is the frame's world delta, read once for every walker (they share the world).
+-- realDt: the frame's undilated length.
 local function correct(e, realDt)
     local actor = e.actor
     local cmc = movementOf(e, realDt)
@@ -200,15 +140,9 @@ local function correct(e, realDt)
         e.x, e.idleWait = nil, 0
         return endStint(e)
     end
-    -- Standing still with nothing going on, which is most walkers most of the time: property reads only
-    -- (~2.5 us), before the UFunction calls below (5-12 us each, ~38 us a frame in all, measured
-    -- 2026-11-19 in docs/findings/frame-rate-ceiling.md). The outcome is the same as the full path's
-    -- "standing still" return: no request, no velocity, no input acceleration (the Acceleration property
-    -- holds what GetCurrentAcceleration returns).
+    -- Most walkers stand still: property reads only, before the dearer function calls.
     local request, requestRead = nil, false
     if not e.tracked and not e.stepping and e.blocked == 0 then
-        -- Each struct read is a new Lua table (~260 B), so an idle walker is only looked at again every
-        -- IDLE_RECHECK: 8 idle rams read every frame were still 6.2 KB of garbage a frame at 320 FPS.
         if e.idleWait > 0 then
             e.idleWait = e.idleWait - realDt
             return
@@ -246,9 +180,7 @@ local function correct(e, realDt)
         e.tracked = nil -- carry on from whatever velocity the engine has now
     elseif request and util.aboveReferenceFps(realDt) and actor.CustomTimeDilation == 1 and moved
         and e.asked > ASKED_BEFORE_JUDGING and moved < MOVED_SHARE * expectedSpeed(e.asked, cmc, requestedSpeed(cmc, request)) * realDt then
-        -- Asked to walk for a while, and covering under a quarter of the asked speed: count it; a few
-        -- in a row start the portions. Not "no displacement at all": at the turret's edge he crept
-        -- sideways one 1/32 step a frame (vy -9) until his Move state timed out (2026-11-18).
+        -- He may creep along the edge, so any slow frame counts, not only still ones.
         e.blocked = e.blocked + 1
         if e.blocked >= BLOCKED_FRAMES then
             e.blocked = 0
@@ -303,8 +235,7 @@ local function correct(e, realDt)
     if px == 0 and py == 0 and not request and ax == 0 and ay == 0 then endStint(e) end
 end
 
--- New characters are only queued by the notification (the engine is still building them); the class
--- is checked on the tick, once per character.
+-- Off the tick: the engine is still building a new actor.
 local function resolve()
     for i = #pending, 1, -1 do
         local actor = pending[i]
@@ -320,10 +251,7 @@ end
 
 function fix.update(ctx)
     if #pending > 0 then resolve() end
-    -- The frame's world delta, read once from the player controller, which lives in the persistent
-    -- level. Not from the first walker: after a probe reset the streamed-out Tub stayed valid for a
-    -- while with a world delta of 0, and sharing that 0 held the new Tub's idle wait for good, so he
-    -- never left the cannon (2026-11-19). Without a controller, each walker reads its own.
+    -- From the controller: a streamed-out walker can stay valid with no time passing.
     local pc = ctx and ctx.pc
     local shared = pc and pc:IsValid() and engine.worldDeltaSeconds(pc) or nil
     for address, e in pairs(entries) do
@@ -336,8 +264,6 @@ function fix.update(ctx)
     end
 end
 
--- Velocity writes need no undoing (the engine recomputes it every frame), but a time scale does. The
--- NPCs are dropped so a disabled fix stops holding them.
 function fix.disable()
     for _, e in pairs(entries) do pcall(release, e) end
     entries, pending = {}, {}

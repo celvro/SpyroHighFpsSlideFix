@@ -1,23 +1,4 @@
--- Charge turn slip fix
---
--- While charging, Spyro's facing turns at a framerate-independent rate (131 deg/s at full lock).
--- Each walking frame, CalcVelocity pulls velocity towards the facing by GroundFriction * dt of the
--- angle, and adding MaxAcceleration * dt along the facing closes a bit more. Velocity keeps
--- R = (1 - friction * dt) / (1 + accel * dt / speed) of its lag per frame, so a steady turn
--- leaves it w * dt * R / (1 - R) behind the facing. That is 9.4 deg at 30 FPS but 12.1 at
--- 144 FPS, so Spyro looks like he turns wider. While charging on the ground this raises
--- GroundFriction until that steady lag matches 30 FPS (friction 8 -> 10.7 at 144 FPS).
--- At 30 FPS or lower it changes nothing.
---
--- Mouse charge steering fix
---
--- With keyboard and mouse, the charge steers from the mouse X axis, which is the mouse movement
--- of that frame (CharacterInputComponent_Spyro.GetChargeMovementValueOnPC). Each frame turns
--- 6 * atan(min(0.5 * mouse, 1) * 0.7) deg/s, so the same hand movement split over 4.8x more
--- frames turns Spyro far less at 144 FPS. While charging (or charge jumping) with the mouse,
--- this replaces the stored axis value with the mouse movement of the last 1/30 s, which is
--- what 30 FPS sees. Mouse camera look doesn't use this value and is unaffected.
--- At 30 FPS or lower it changes nothing.
+-- Charge turn slip and mouse charge steering (docs/findings/charge-turn-camera.md).
 
 local config = require("config")
 local engine = require("lib.engine")
@@ -50,9 +31,7 @@ local mouse = {
 }
 local chargeQueryErrorLogged = false
 
--- GroundFriction that leaves velocity the same steady angle behind a steadily turning facing at
--- this dt as `friction` does at 30 FPS. Per frame velocity keeps R = keepFriction * keepAccel of
--- that angle, and a facing turning at w per second leaves it w * dt * R / (1 - R) behind.
+-- The friction that leaves velocity behind a turning facing by the 30 FPS angle at this dt.
 local function referenceFriction(friction, accel, speed, dt)
     local refDt = util.REFERENCE_DT
     local keepRef = (1 - math.min(friction * refDt, 1)) / (1 + accel * refDt / speed)
@@ -61,8 +40,6 @@ local function referenceFriction(friction, accel, speed, dt)
     return (1 - keep * (1 + accel * dt / speed)) / dt
 end
 
--- Runs before each world tick, so a GroundFriction written here applies to the next frame's move;
--- that frame is assumed to be as long as the one that just finished.
 local function fixChargeTurnSlip(cmc, dt, vel, charging)
     local speed = charging and math.sqrt(vel.X * vel.X + vel.Y * vel.Y) or 0
     charging = charging and speed >= CHARGE_MIN_SPEED
@@ -81,8 +58,7 @@ local function fixChargeTurnSlip(cmc, dt, vel, charging)
     slip.written = cmc.GroundFriction -- read back: the property stores a float
 end
 
--- Mouse X movement over the last 1/30 s, from the per-frame samples (the oldest frame in the
--- window counts in proportion to how much of it falls inside).
+-- Mouse movement over the last 1/30 s, the oldest frame in proportion.
 local function mouseReferenceValue()
     local window = util.REFERENCE_DT
     local sum, covered = 0, 0
@@ -97,8 +73,6 @@ local function mouseReferenceValue()
     return sum
 end
 
--- Hooked around InputAxis_RightStick_X, where the Blueprint stores the axis value for this frame.
--- It takes one raw sample per frame and, while mouse steering a charge, replaces the stored value.
 local function onMouseAxis(context, axisValue)
     local raw = axisValue:get()
     if mouse.frame ~= engine.frame then
@@ -116,8 +90,6 @@ local function onMouseAxis(context, axisValue)
     end
 end
 
--- A hook error would repeat every frame, so the first one turns the mouse fix off (the slip fix,
--- which doesn't depend on the hook, keeps running).
 local function onMouseAxisGuarded(context, axisValue)
     if mouse.failed then return end
     local ok, err = pcall(onMouseAxis, context, axisValue)
@@ -129,16 +101,10 @@ local function onMouseAxisGuarded(context, axisValue)
 end
 
 local function registerMouseHook()
-    -- Registered as both the pre and the post callback: whichever runs after the Blueprint stored
-    -- the value replaces it (onMouseAxis checks the stored value first).
     lookup.registerBlueprintHook(mouse, MOUSE_AXIS_FUNCTION, onMouseAxisGuarded, onMouseAxisGuarded, "mouse charge steering")
 end
 
--- CharacterInputComponent_Spyro.IsKeyboardMouseAndUsingMouseCheckingXAxis, the same test the
--- Blueprint uses to steer the charge with the mouse: keyboard/mouse input, mouse steering enabled
--- in the settings, and no keyboard steering this frame.
--- Asked every frame of a charge, so the out-param table is reused and the call is a named function
--- rather than a closure: both would otherwise be garbage every frame.
+-- The Blueprint's own test for mouse steering.
 local steeringOut = {}
 local function readMouseSteering(component)
     local out = steeringOut
@@ -159,8 +125,6 @@ local function usingMouseSteering()
     return false
 end
 
--- Both charge fixes only act above 30 FPS while charging: the slip fix on the ground, mouse
--- steering also during charge jumps (the Blueprint steers those the same way).
 function fix.update(ctx)
     if config.FIX_MOUSE_CHARGE_STEERING then registerMouseHook() end
 

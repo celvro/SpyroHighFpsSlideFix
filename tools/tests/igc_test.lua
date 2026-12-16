@@ -1,18 +1,5 @@
--- Drives the probe's lib/igc.lua against stubbed modules and fake actors, so the thing that cost the
--- world tour every unattended run is checked without the game: a cinematic actor that the level freed
--- while igc.lua still held it must never be touched again.
---
--- The fake actors are the point. An actor marked `freed` records any access as a VIOLATION and then
--- raises. In the game that access is not a Lua error at all -- it is an access violation inside UE4SS.dll
--- that takes the process down, and the pcall around it catches nothing -- so the raise is only there to
--- make a failure loud. The assertion is that `violations` is empty: nothing asked a freed actor anything.
---
--- igc.lua is testable this way because it reaches the game through two globals (FindAllOf, FName) and two
--- modules (lib.dialogue, lib.log), all stubbed below.
---
---   lua tools\tests\igc_test.lua
---
--- Exits non-zero on a failure.
+-- The probe's lib/igc.lua against fake actors. In the game, touching a freed actor is an access violation no pcall catches, so any
+-- access to one here is recorded in `violations`, which must stay empty.
 local here = debug.getinfo(1, "S").source:match("^@(.*)[/\\]tools[/\\]tests[/\\]") or "."
 package.path = here .. "\\ue4ss\\DevMods\\SpyroFpsProbe\\Scripts\\?.lua;" .. package.path
 
@@ -59,7 +46,6 @@ local dragonClass = makeClass("Collectable_Dragon_C", actorClass)
 local movieClass = makeClass("BP_SP3_CinematicActor_C", actorClass)
 local sceneryClass = makeClass("BP_Rock_C", actorClass)
 
--- An actor that answers like a UObject wrapper and remembers how it was treated.
 local function makeActor(name, class, props)
     local at = address()
     local actor = { name = name, freed = false, presses = 0 }
@@ -67,15 +53,13 @@ local function makeActor(name, class, props)
     api.GetAddress = function() return at end
     api.GetClass = function() return class end
     api.GetFullName = function() return "x " .. name end
-    -- The one skip event name that works on this class, as a cutscene actor binds it.
     api.InpActEvt_SkipCutscene_K2Node_InputActionEvent_0 = function(_, key)
         assert(key and key.KeyName, "the skip press must carry a key")
         actor.presses = actor.presses + 1
     end
     return setmetatable(actor, {
         __index = function(t, key)
-            -- IsValid is the one question that is safe to ask a wrapper that has gone dead: UE4SS
-            -- answers it from its own bookkeeping without dereferencing the pointer.
+            -- IsValid is the one question that is safe to ask a dead wrapper.
             if key == "IsValid" then return function() return not t.freed end end
             if t.freed then
                 violations[#violations + 1] = string.format("%s was asked %q after it was freed",
@@ -126,7 +110,6 @@ local function reset(actors)
     igc.forget()
 end
 
--- 1. The sweep finds cinematics by class chain, ignores scenery, and says nothing is running.
 local idleTalker = makeActor("idleTalker", igcLevel, { CurrentlyActiveIGC = false })
 local fairy = makeActor("fairy", fairyClass, { CurrentlyActiveIGC = false })
 local rock = makeActor("rock", sceneryClass, {})
@@ -134,13 +117,11 @@ reset({ idleTalker, fairy, rock })
 check("nothing running to start with", igc.active("LS201") == false)
 check("the sweep logs what it found", countLogged("^igc: ") > 0)
 
--- 2. One of them starts talking.
 local talker = makeActor("talker", igcLevel, { CurrentlyActiveIGC = true })
 reset({ talker, fairy, rock })
 check("a running cinematic is seen", igc.active("LS201") == true)
 
--- 3. THE REGRESSION. The level streams a sublevel out and frees the actor that was talking, while the
---    cache still holds it. Nothing may touch it, and the answer must be "nothing is running".
+-- The level streams a sublevel out and frees the talking actor while the cache still holds it.
 talker.freed = true
 clock = 1.7 -- inside CACHE_SECONDS, so the cache is reused rather than re-swept
 local stillActive = igc.active("LS201")
@@ -148,7 +129,6 @@ check("a freed cinematic is never touched", untouched())
 check("a freed cinematic does not count as running", stillActive == false)
 check("the drop is logged", countLogged("were freed since the sweep") == 1)
 
--- 4. It is dropped, not re-checked: more questions, still no touch, and the line is logged once.
 clock = 2.0
 igc.active("LS201")
 clock = 2.1
@@ -156,7 +136,6 @@ igc.active("LS201")
 check("a dropped cinematic stays dropped", untouched())
 check("the drop line is logged once per sweep", countLogged("were freed since the sweep") == 1)
 
--- 5. A live one next to the freed one is still answered.
 local liveFairy = makeActor("liveFairy", fairyClass, { CurrentlyActiveIGC = true })
 local deadTalker = makeActor("deadTalker", igcLevel, { CurrentlyActiveIGC = true })
 reset({ deadTalker, liveFairy, rock })
@@ -166,21 +145,18 @@ clock = 1.0
 check("a live cinematic is still seen with a freed one beside it", igc.active("LS201") == true)
 check("and the freed one was not touched", untouched())
 
--- 6. The skip press goes to the live one only.
 clock = 2.0
 igc.close(nil, nil, "LS201")
 check("the skip press reached the live cinematic", liveFairy.presses == 1,
     "presses=" .. tostring(liveFairy.presses))
 check("no press reached the freed one", untouched())
 
--- 7. An actor already freed when the sweep runs is not added to the list at all.
 local bornDead = makeActor("bornDead", igcLevel, { CurrentlyActiveIGC = true })
 bornDead.freed = true
 reset({ bornDead, rock })
 check("an actor freed before the sweep is skipped", igc.active("LS201") == false)
 check("and it was not touched during the sweep", untouched())
 
--- 8. Kinds: a Spyro 1 dragon statue reads CutsceneActive, a Spyro 3 movie reads Started/Finished.
 local dragonProps = { CutsceneActive = true, CurrentlyActiveIGC = false }
 local dragon = makeActor("dragon", dragonClass, dragonProps)
 reset({ dragon })
@@ -195,7 +171,6 @@ check("a started movie counts as running", igc.active("LS301") == true)
 movieProps.Finished = true
 check("a finished movie does not", igc.active("LS301") == false)
 
--- 9. A new level sweeps again rather than answering from the last level's actors.
 local other = makeActor("other", igcLevel, { CurrentlyActiveIGC = true })
 reset({ other })
 check("the new level's cinematic is found", igc.active("LS202") == true)
@@ -203,7 +178,6 @@ world.actors = {}
 check("the same level still answers from the cache", igc.active("LS202") == true)
 check("a different level sweeps again and finds nothing", igc.active("LS203") == false)
 
--- 10. The cache expires after CACHE_SECONDS, so a cinematic that loaded after the sweep is found.
 reset({})
 check("nothing in the level yet", igc.active("LS204") == false)
 world.actors = { other }
@@ -211,14 +185,12 @@ check("still nothing while the sweep is fresh", igc.active("LS204") == false)
 clock = 6 -- past CACHE_SECONDS
 check("the expired cache is swept again", igc.active("LS204") == true)
 
--- 11. forget() drops the cache even inside CACHE_SECONDS.
 reset({ other })
 check("found before forget", igc.active("LS202") == true)
 world.actors = {}
 igc.forget()
 check("forget re-sweeps", igc.active("LS202") == false)
 
--- 12. A text box takes priority over the actor sweep: igc.close returns at once.
 reset({ liveFairy })
 liveFairy.presses = 0
 dialogueUp = true

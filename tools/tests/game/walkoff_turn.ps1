@@ -1,8 +1,5 @@
-# Walk-off turn check (fixes/walkoff.lua, docs/findings/sliding-walking.md): replays the synthetic take
-# tools\takes\replay_LS102_20261213_130000_inputs.csv (written by walkoff_take.lua: camera held at yaw
-# 45; ten walk-offs from a standstill, 0.6 s each, every one after a 1 s walk on W or S that sets his
-# facing to 45 or -135: analog and keyboard, turns of 5 to 180 deg) at 30 twice and at each other cap, and prints Spyro's largest yaw difference from the first 30 FPS run over the first
-# 0.5 s of each walk-off. Queue it -Exclusive with -Level LS102. The traces are copied to build\walkoff\.
+# Walk-offs from a standstill (docs/findings/sliding-walking.md): Spyro's yaw against 30 FPS over each one's first 0.5 s.
+# Queue with -Level LS102, high caps -Exclusive -Main. Traces go to build\walkoff\.
 param([string] $Caps = '30,144,320', [double] $Max = 2.0)
 
 $ErrorActionPreference = 'Stop'
@@ -20,6 +17,7 @@ $probe = Join-Path $RepoRoot 'tools\Invoke-Probe.ps1'
 $out = Join-Path $RepoRoot ("build\walkoff\{0:yyyyMMdd_HHmmss}" -f (Get-Date))
 New-Item -ItemType Directory -Force $out | Out-Null
 
+Write-Output "mode: $((& $probe -Quiet -Timeout 60 'mode replay actors=off' 2>&1) -join ' ')"
 $runs = [ordered]@{}
 foreach ($cap in @(30) + $capList) {
     $text = (& $probe -Quiet -Timeout 240 replay "take=$take" "cap=$cap" 2>&1 | ForEach-Object { "$_" }) -join "`n"
@@ -28,7 +26,8 @@ foreach ($cap in @(30) + $capList) {
     $key = if ($runs.Contains("$cap")) { "${cap}b" } else { "$cap" }
     Copy-Item $path (Join-Path $out "run$key.csv")
     $runs[$key] = Import-SpyroTrace $path
-    Write-Output "cap $cap -> $(Split-Path -Leaf $path)"
+    $t = $runs[$key].t
+    Write-Output ("cap {0}: {1:0} FPS reached -> {2}" -f $cap, (($t.Count - 1) / ($t[$t.Count - 1] - $t[0])), (Split-Path -Leaf $path))
 }
 
 $ref = $runs['30']

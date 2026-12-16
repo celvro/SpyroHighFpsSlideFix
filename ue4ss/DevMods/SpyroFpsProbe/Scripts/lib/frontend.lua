@@ -1,21 +1,5 @@
--- Getting through the front-end menu the way a player does (lib/resume.lua after a restart).
---
--- How the menu is built (AssetDump --code of GameHud, UI_Title and UI_Main, 2026-09-22):
---   GameHud creates ONE UI_GenericFullScreenContainer_C, its "hud widget", and AddToViewport(5)s it.
---   Every screen goes inside it: the title, the game select, the pause menu, the gameplay HUD and the
---   NPC text boxes.
---   Title:        Confirm runs "handle activate"(the focused button); the first button is Continue
---                 whenever a save slot is in use, and it is the one focused when the title comes up.
---                 Continue removes the title and calls GameHud."Show Main Menu"(true).
---   Game select:  a game's button runs UI_Main."handle activate"(game index), gated on active and not
---                 GameChosen, which calls the game state's "start game"(game, active slot).
---
--- Nothing here removes, hides or re-adds a widget. It used to close the menu by taking the container out
--- of the viewport, and "a container is in the viewport" was its test for the menu being open -- after the
--- level loads, that container is the gameplay HUD. With it gone an NPC's text box was created and never
--- drawn. Pressed through like this the menu goes away by itself.
---
---   "frontend" lines  each button pressed
+-- Presses through the title and game select as a player does: docs/restart-loop.md.
+-- Never remove the container widget: after the load it is the gameplay HUD.
 local log = require("lib.log")
 
 local frontend = {}
@@ -30,7 +14,6 @@ local function valid(obj)
     return not name:match("^Default__")
 end
 
--- A screen of this class that is in the container and drawn.
 local function shown(class)
     for _, widget in ipairs(FindAllOf(class) or {}) do
         if valid(widget) then
@@ -44,13 +27,11 @@ local function shown(class)
     return nil
 end
 
--- The title screen, while it is up.
 function frontend.title() return shown("UI_Title_C") end
 
--- The game select (Spyro 1/2/3) screen, while it is up.
 function frontend.main() return shown("UI_Main_C") end
 
--- Presses Continue on the title, once it is ready for a press. Returns true once pressed.
+-- Returns true once pressed; false until the title is ready.
 function frontend.continue()
     local title = frontend.title()
     if not title then return false end
@@ -65,7 +46,7 @@ function frontend.continue()
     return ok
 end
 
--- Picks a game on the game select screen, once it is ready for it. Returns true once the pick is made.
+-- Returns true once the pick is made.
 function frontend.pickGame(game)
     local main = frontend.main()
     if not main then return false end
@@ -80,7 +61,6 @@ function frontend.pickGame(game)
     return chosen
 end
 
--- True while a front-end screen is still drawn.
 function frontend.open()
     for _, class in ipairs(SCREENS) do
         if shown(class) then return true end

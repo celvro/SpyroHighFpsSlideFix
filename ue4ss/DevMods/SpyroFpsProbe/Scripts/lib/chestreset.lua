@@ -1,22 +1,4 @@
--- Puts back the chests, baskets and jars a take broke, for a replay or a PgUp reset (tools/replay.lua,
--- config REPLAY_CHEST_RESET).
---
--- The replay's sublevel reload recreates every chest, but a chest whose gems were collected comes back
--- broken: BP_TreasureChest_BASE's "restore save data" asks the save system for "<chest name>_gem_<i>" and
--- goes straight to State_Death when any is found. A gem collected this session is held in a native store
--- the probe cannot see or clear (docs/probe.md, "What a reload resets"), so the records cannot be undone.
--- What can be done is a chest with another name: a freshly spawned one of the same class at the same
--- transform has no records, so it loads whole. So:
---   noteBroken    when a take is recorded: the chests already broken then (replay_<take>_chests.txt), which
---                 stay broken. Takes without the file treat every chest as whole at their start.
---   clearSpawned  before the reload: the chests spawned for the last replay are destroyed. They live in the
---                 persistent level, which the reload does not touch, and would stand beside the originals.
---   respawn       after the reload: each chest in a reloaded sublevel that is broken but was not broken at
---                 the take's start is destroyed and spawned again, fresh.
--- What a fresh chest cannot copy: whatever the level's designer set on that one instance (its gem
--- contents), so it holds the class's default loot. Its gems are recorded under the new name when collected.
---
---   "replay: chests" lines  how many were respawned, and anything that failed
+-- A chest whose gems were collected reloads broken, so a replay spawns a fresh one under a new name: docs/probe.md.
 local UEHelpers = require("UEHelpers")
 local log = require("lib.log")
 local paths = require("lib.paths")
@@ -25,8 +7,9 @@ local chestreset = {}
 
 local CHEST_CLASS = "BP_TreasureChest_BASE_C"
 local DEATH = "State_Death"
-local ALWAYS_SPAWN = 2 -- ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn
--- The sublevels the replay reloads (tools/quicksave.lua's RELOAD_SUFFIXES): only their chests come back.
+-- ESpawnActorCollisionHandlingMethod::AlwaysSpawn
+local ALWAYS_SPAWN = 1
+-- Keep in step with tools/quicksave.lua's RELOAD_SUFFIXES.
 local RELOADED = { design = true, enemy = true, loot = true, cinematics = true }
 
 local spawned = {} -- { actor, level } for each chest spawned since the last reset
@@ -45,7 +28,6 @@ local function stateName(chest)
     return state:GetFName():ToString()
 end
 
--- The level's chests in the reloaded sublevels: { actor, name } each.
 local function chestsIn(level)
     local list = {}
     for _, chest in ipairs(FindAllOf(CHEST_CLASS) or {}) do
@@ -63,7 +45,6 @@ local function filePath(takeId)
     return string.format("%s\\replay_%s_chests.txt", paths.modDir, takeId)
 end
 
--- When a take starts recording: which chests are broken already (they stay broken in its replays).
 function chestreset.noteBroken(takeId, level)
     local file = io.open(filePath(takeId), "w")
     if not file then
@@ -82,7 +63,7 @@ function chestreset.noteBroken(takeId, level)
     log("replay: chests: %d already broken at the start of %s", broken, takeId)
 end
 
--- The chests broken at a take's start, as a set; empty (every chest whole) for takes without the file.
+-- A set; empty for takes without the file, which count every chest as whole.
 function chestreset.read(takeId)
     local set = {}
     local file = io.open(filePath(takeId), "r")
@@ -94,7 +75,6 @@ function chestreset.read(takeId)
     return set, true
 end
 
--- Before a reload (and whenever the level changes): the chests spawned for the last replay go.
 function chestreset.clearSpawned()
     local removed = 0
     for _, entry in ipairs(spawned) do
@@ -107,7 +87,7 @@ function chestreset.clearSpawned()
     return removed
 end
 
--- FRotator (degrees) to FQuat, as UE4's FRotator::Quaternion does it.
+-- FRotator (degrees) to FQuat
 local function quat(rot)
     local half = math.pi / 360
     local sp, cp = math.sin(rot.Pitch * half), math.cos(rot.Pitch * half)
@@ -137,7 +117,6 @@ local function respawnOne(pawn, chest)
     return fresh
 end
 
--- After the reload: every chest broken now that was not broken at the take's start is spawned fresh.
 function chestreset.respawnAndLog(level, brokenAtStart, hadFile, pawn)
     local done, failed, kept = 0, 0, 0
     for _, c in ipairs(chestsIn(level)) do
@@ -161,8 +140,7 @@ function chestreset.respawnAndLog(level, brokenAtStart, hadFile, pawn)
         hadFile and "" or " (take has no chest list: every chest counted as whole at its start)")
 end
 
--- Spawned chests belong to the persistent level, so travelling away would leave them standing in the
--- world. Called now and then with the current level; clears them once Spyro is somewhere else.
+-- Spawned chests sit in the persistent level, which neither a reload nor a travel clears.
 function chestreset.update(level)
     if #spawned == 0 or not level then return end
     local old = spawned[1].level

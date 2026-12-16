@@ -4,21 +4,16 @@
 
 .DESCRIPTION
     OBS is driven over its websocket API (tools\Obs.ps1) with a profile and scene collection of its own,
-    "SpyroClips" (window capture of the game, the game's audio, NVENC, 1080p60, mkv), made on first use; the
-    user's own profile and scenes are switched back afterwards and never edited. An OBS this script started
-    is closed again when the clip is done. docs\video.md has the setup (the websocket server must be on once).
+    "SpyroClips", made on first use; the user's own are switched back afterwards. An OBS this script
+    started is closed again when the clip is done. docs\video.md has the setup.
 
-    -Replay plays one take through the probe (`replay take=<id> cap=<fps> record=1`). The probe marks the
-    frame the take starts playing (replay time 0, after the level reload and settle) and the frame it ends
-    in record_marks.txt; this script reads OBS's recording time at each mark and cuts the raw recording to
-    that span with ffmpeg, so the clip is the replayed part only. Without ffmpeg the raw mkv is kept and
-    the span is in the metadata.
+    -Replay plays one take through the probe. The probe marks the frames the take starts and ends in
+    record_marks.txt, and the raw recording is cut to that span with ffmpeg. Without ffmpeg the raw mkv is
+    kept and the span is in the metadata.
 
-    Every clip gets <clip>.json: take, cap, the frame rate the run reached (frames / game time, from the
-    probe), the span cut, OBS's settings, and with -Baseline the recording's frame-time cost.
-
-    Recording costs frame time on the same GPU and CPU (window capture, compositing, NVENC): a clip's own
-    frame rate is not the game's. -Baseline plays the replay once more without OBS first and puts both
+    Every clip gets <clip>.json: take, cap, the frame rate the run reached, the span and OBS's settings.
+    Recording costs frame time, so a clip's own frame rate is not the game's: -Baseline plays the replay
+    once more without OBS first and puts both frame rates in the metadata.
     frame rates in the metadata.
 
 .PARAMETER Start
@@ -49,7 +44,7 @@
     With -Replay: play the take once without recording first, and record both frame rates.
 
 .EXAMPLE
-    .\tools\Record-Clip.ps1 -Replay -Take LS224_20261212_210309 -Cap 320 -Out ramp_320.mp4 -Label 'fix on' -Baseline
+    .\tools\Record-Clip.ps1 -Replay -Take <id> -Cap 320 -Out ramp_320.mp4 -Label 'fix on' -Baseline
 
 .EXAMPLE
     .\tools\Record-Clip.ps1 -Start -Out build\video\by_hand.mp4
@@ -96,12 +91,10 @@ function Resolve-ClipPath([string] $path, [string] $default) {
     return [IO.Path]::GetFullPath($path)
 }
 
-# OBS's recording time in seconds (outputDuration counts the frames handed to the encoder).
 function Get-RecordSeconds($ws) { [double](Invoke-Obs $ws 'GetRecordStatus').outputDuration / 1000.0 }
 
 function Start-ClipRecording([string] $outPath) {
-    # Every game copy's window has the same title, class and exe, so OBS could capture any of them: record
-    # only with one game running (a coordinator test requested with -Exclusive, docs/multicopy.md).
+    # OBS can't tell the game copies' windows apart.
     $games = @(Get-Process ($ObsGameExe -replace '\.exe$') -ErrorAction SilentlyContinue)
     if ($games.Count -gt 1) { throw "$($games.Count) games are running and OBS cannot tell their windows apart; request the test with -Exclusive" }
     $launched = Start-ObsIfNeeded
@@ -109,7 +102,8 @@ function Start-ClipRecording([string] $outPath) {
     try {
         $status = Invoke-Obs $ws 'GetRecordStatus'
         if ($status.outputActive) { throw 'OBS is already recording; not touching it' }
-        $before = Use-ObsClips $ws $rawDir $Fps 1280 720
+        $canvas = Get-ObsCanvasSize 720 # the game window's aspect: no bars in the clip or its sheet
+        $before = Use-ObsClips $ws $rawDir $Fps $canvas.width $canvas.height
         Start-Sleep -Milliseconds 500 # the window capture's first frames after a collection switch are black
         Invoke-Obs $ws 'StartRecord' | Out-Null
         $deadline = (Get-Date).AddSeconds(10)
@@ -123,7 +117,7 @@ function Start-ClipRecording([string] $outPath) {
                 capture = 'window_capture, Windows Graphics Capture'; width = $video.outputWidth; height = $video.outputHeight
                 fps = [double]$video.fpsNumerator / $video.fpsDenominator } }
     } catch {
-        # Put the user's profile back and close an OBS we started (a failed start leaves a modal dialog in it).
+        # A failed start leaves a modal dialog in OBS.
         $err = $_
         try { if ($before) { Restore-ObsUser $ws $before } } catch { }
         Disconnect-Obs $ws
@@ -132,7 +126,6 @@ function Start-ClipRecording([string] $outPath) {
     }
 }
 
-# Stops OBS's recording, restores the user's profile, closes an OBS we started. Returns the raw file.
 function Stop-ClipRecording($rec) {
     $ws = $rec.ws
     $raw = $null
@@ -150,9 +143,7 @@ function Stop-ClipRecording($rec) {
     return $raw
 }
 
-# The raw recording to the deliverable clip: cut to [from, from + length] (re-encoded, so the cut is frame
-# exact), small (-ClipHeight lines, -ClipFps, H.264 at -Crf, no audio: a few hundred KB for a 10 s replay),
-# plus a contact sheet (tools\Make-ContactSheet.ps1). The raw recording is deleted unless -KeepRaw.
+# Re-encoded, so the cut is frame exact.
 function Write-Clip([string] $raw, [string] $outPath, $from, $length) {
     $ffmpeg = Find-Ffmpeg
     if (-not $ffmpeg) {
@@ -200,8 +191,7 @@ function Read-Marks {
     return $marks
 }
 
-# One replay through the probe (Invoke-Probe in a job, so this thread can watch the marks). With $ws the
-# marks are timed against OBS's recording clock. Returns the marks, OBS times and the probe's answer.
+# Invoke-Probe runs in a job, so this thread can watch the marks. With $ws they get OBS's recording time.
 function Invoke-MarkedReplay($ws) {
     [IO.File]::WriteAllText($marksFile, '', $noBom)
     $command = "replay take=$Take cap=$Cap record=1"
@@ -264,7 +254,6 @@ if ($Stop) {
     exit 0
 }
 
-# -Replay
 $stamp = Get-Date -Format 'yyyyMMdd_HHmmss'
 $outPath = Resolve-ClipPath $Out (Join-Path $videoDir ("{0}_cap{1}_{2}.mp4" -f $Take, $Cap, $stamp))
 $meta = [ordered]@{ kind = 'replay'; take = $Take; cap = $Cap; label = $Label; recorded = (Get-Date).ToString('o') }

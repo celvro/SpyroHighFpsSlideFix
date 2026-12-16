@@ -1,13 +1,4 @@
--- Keeps Spyro alive while the probe runs (enemies attack him while he stands still): every REFILL_INTERVAL
--- it sets the life count to 99 and tops Sparx up to full by applying the game's GE_BasicHeal (+1 HealthCurrent, the butterfly heal) once
--- per missing point, read from his PhasmidHealthSystemAttributeSet (HealthCurrent/HealthMax). He still takes
--- hits and knockback.
---
--- Tried first (2026-09-19), both dropped: GE_Invincibility (DamageSystem.CannotTakeDamage) didn't stop hits
--- or knockback (the GA_Spyro_Damage_* knockbacks are triggered straight by gameplay events, and DamageLibrary
--- MakeInvulnerable(Force) strips every effect granting the tag); a "ghost" Spyro (collision off, held in
--- Flying) slowly rose through the air every few seconds.
--- Call update(pawn) every frame while wanted; clear() when done.
+-- Keeps Sparx full and the life count up, so a death never ends a run; Spyro still takes hits and knockback.
 local UEHelpers = require("UEHelpers")
 local log = require("lib.log")
 
@@ -15,9 +6,7 @@ local invuln = {}
 
 local HEAL = "/CharacterCommon/Abilities/GameplayEffects/GE_BasicHeal.GE_BasicHeal_C"
 local REFILL_INTERVAL = 2 -- seconds
--- Deaths still happen (a test walks him into enemies and off ledges), and running out of lives ends the
--- run on the game-over screen, so the life count is kept topped up. EIT_Life is 18 in EInventoryType
--- (listed with tools/dumpstate.lua, 2026-09-20); the game state's own setter is what the pickups call.
+-- EInventoryType::EIT_Life
 local LIFE_ITEM = 18
 local LIVES = 99
 
@@ -36,7 +25,6 @@ local function loadClass(path)
     error("can't load " .. path)
 end
 
--- His health attribute set: a subobject of the pawn. Looked up once per pawn (FindAllOf scans every object).
 local function healthSet(pawn)
     local address = pawn:GetAddress()
     if attrs and attrs.pawnAddress == address and attrs.set:IsValid() then return attrs.set end
@@ -50,8 +38,7 @@ local function healthSet(pawn)
     error("no PhasmidHealthSystemAttributeSet on Spyro")
 end
 
--- These attributes are plain floats in this game (2026-09-19: "attempt to index a number value"), not
--- FGameplayAttributeData; accept either.
+-- Plain floats in this game, not FGameplayAttributeData; accept either.
 local function attribute(v)
     if type(v) == "number" then return v end
     return v.CurrentValue
@@ -67,7 +54,6 @@ local function refill(pawn)
     log("invulnerable: Sparx topped up %.0f -> %.0f (now %.0f)", current, max, attribute(set.HealthCurrent))
 end
 
--- Sparx's health now and at full, for the death check in the world tour (tools/worldtour/play.lua).
 function invuln.health(pawn)
     local ok, current, max = pcall(function()
         local set = healthSet(pawn)
@@ -77,11 +63,7 @@ function invuln.health(pawn)
     return current, max
 end
 
--- Writes only when the count is off, and never asks for a settings update (the setter's last argument):
--- each update re-runs the pawn's UpdateSettingsSpyro3, whose CheckSparxCollectRangePowerup multiplies
--- Sparx's gem pickup sphere by 1.5 every time instead of setting it. Writing with `true` every 2 s grew
--- that sphere from 100 to 5e18 units in a 10-minute session (2026-11-19), so Sparx pulled gems from
--- across the screen once Spyro 3's gem collect range power was owned. The lives count needs no update.
+-- The setter's last argument re-runs UpdateSettingsSpyro3, which grows Sparx's pickup sphere every time.
 local LIVES_OUT = {}
 local function topUpLives(pawn)
     local gs = UEHelpers.GetGameplayStatics():GetGameState(pawn)

@@ -1,14 +1,5 @@
--- Optional per-tracker profiling (config.PROFILE): times each tracker's share of the frame and logs
--- a ranked summary every config.PROFILE_INTERVAL seconds, so the switches in config.lua can be set
--- from measurements rather than guesses.
---
--- The engine's clock is used rather than os.clock, which only has 1 ms resolution on Windows - a
--- whole frame at 320 FPS is 3.1 ms. Each timed call costs two clock reads, and the frame's own clock
--- cost is measured and subtracted, so the numbers are the trackers' and not the timer's. It is still
--- a measurement run: leave PROFILE off for anything that cares about the framerate it is measuring.
---
--- The window covers the sampled part of the frame: the registration calls at the top of sample()
--- (mouse, hits, glide, resume, dumpstate) run before the clock starts, so they are not in the total.
+-- Times each tracker's share of the frame (config.PROFILE), net of the clock reads themselves.
+-- Uses the engine's clock: os.clock has 1 ms resolution on Windows.
 local config = require("config")
 local log = require("lib.log")
 
@@ -26,9 +17,6 @@ local frames, frameTime, probeCost, maxCost, windowStart = 0, 0, 0, 0, nil
 local frameStart, framePairs, clockCost = nil, 0, 0
 local statics, context, failed
 
--- UE4SS fills out-params into the passed tables keyed by parameter name; in practice the second one
--- does not always land in its own table, so accept either field from either (as the fix mod's
--- profiler does). Reused at module level: two tables a read is garbage this is trying to measure.
 local secondsOut, partialOut = {}, {}
 local function accurateSeconds()
     secondsOut.Seconds, secondsOut.PartialSeconds = nil, nil
@@ -68,8 +56,6 @@ local function logWindow(now)
     frames, frameTime, probeCost, maxCost, windowStart = 0, 0, 0, 0, now
 end
 
--- Called at the top of a sampled frame, before any timed call: the clock needs a UObject context,
--- and two back-to-back reads give this frame's cost for one read.
 function profile.beginFrame(pc, gameplayStatics)
     if failed then return end
     context, statics = pc, gameplayStatics
@@ -85,12 +71,9 @@ function profile.beginFrame(pc, gameplayStatics)
     frameStart, framePairs = t1, 0
 end
 
--- Called at the end of a sampled frame with the frame's delta time.
 function profile.endFrame(dt)
     if failed or not frameStart then return end
     local now = accurateSeconds()
-    -- Everything the probe did this frame, less the clock reads made inside it (two per timed call,
-    -- plus this one).
     local cost = math.max(0, (now - frameStart) - clockCost * (framePairs * 2 + 1))
     frames, probeCost = frames + 1, probeCost + cost
     frameTime = frameTime + (type(dt) == "number" and dt or 0)
@@ -100,9 +83,7 @@ function profile.endFrame(dt)
     if now - windowStart >= config.PROFILE_INTERVAL and frames > 0 then logWindow(now) end
 end
 
--- Returns a stand-in for `module` whose functions are timed into one bucket named `name`. Returns at
--- most three values (trackers return none or, for supercharge.stage, two), and copies everything
--- that isn't a function straight across, so constants like stalls.CLASS still read as themselves.
+-- A stand-in for `module` with its functions timed into one bucket. Returns at most three values.
 function profile.wrap(name, module)
     local bucket = { calls = 0, cost = 0 }
     buckets[name] = bucket

@@ -1,39 +1,5 @@
--- Free phase of a test room run (tools/animtest.lua with spawn=): the montage phase pins the character
--- and plays its montages in place, so the animations the character's AnimGraph picks from its movement
--- (walk and run blends, flee, being launched) never play there. This lets it loose instead: a fresh copy
--- of the character is spawned for every trial, Spyro does one thing to it (stands still, walks up, flames,
--- charges), and what the character does is recorded, at each framerate cap in turn.
---
--- Some characters only show their reactions to a powered-up Spyro: a Cowlek is launched by a super flame,
--- some enemies only fall to a super charge. A trial can give Spyro a powerup first, the same way the
--- game's own pickups do:
---   * the powerup gates (GameplayCommon/LevelMechanics/AbilityGate/AbilityGate_*) call one interface on
---     the player, IForceCharacterAbilities: IForceAbility:SuperFire(true), :SuperFly, :Invincibility,
---     :IceBreath, :SuperJump, :SuperCharge(true, true); false takes it away again;
---   * super charge comes from a BP_SuperChargeVolume, so one is spawned over the arena, pointing from
---     Spyro at the character. Applying its GE_SpyroSuperChargeEnabled straight to Spyro crashed the game
---     (2026-11-14, an access violation in a physics query under a Blueprint hook): the volume first calls
---     SuperchargeBeginOverlap on Spyro's SuperchargeManager component, and only applies the effect while
---     he faces along it (dot >= 0.8). Destroying the volume runs its own end-overlap code, which removes
---     the effect and calls SuperchargeEndOverlap.
--- Any other gameplay effect can be given by its class path, and any other IForceAbility function as
--- "iface:<Name>". A raw effect skips whatever the game normally does around it, as the super charge one
--- showed, so read what applies it in the game first (AssetDump --code) and prefer that.
---
--- Acts (the "act=" option; each can name its own powerup):
---   idle         Spyro stands still: what the character does on its own (patrol, seek, flee)
---   approach     Spyro walks up to it and stops 150 away
---   flame        walks to 140 away and breathes fire once
---   charge       charges at it from where he stands and runs through it
---   superflame   flame with IForceAbility:SuperFire (a fireball)
---   supercharge  charge with GE_SpyroSuperChargeEnabled, from 3000 away so the stages have time to build
---   icebreath    flame with IForceAbility:IceBreath
---   superjump    flame after IForceAbility:SuperJump has been given (what a gate does before a jump)
--- "power=" adds powerups to every act: a name from POWERS, "iface:<Function>" or a gameplay effect path.
---
---   animtest_free_<stamp>.csv     one row per trial: what the character did (see HEADER)
---   animtest_freesamples_<stamp>.csv  one row every SAMPLE seconds of a trial: where it is, its state and montage
---   "freetest" lines              each trial's summary, and every powerup given or refused
+-- Free phase of a test room run (tools/animtest.lua, spawn=): a fresh character per trial is let loose while Spyro does one act (ACTS).
+-- Writes animtest_free_<stamp>.csv (a row per trial, HEADER) and animtest_freesamples_<stamp>.csv (a row every SAMPLE s).
 local UEHelpers = require("UEHelpers")
 local anim = require("lib.anim")
 local input = require("lib.input")
@@ -60,7 +26,7 @@ local SUPERCHARGE_VOLUME = "/GameplayCommon/LevelMechanics/Spyro_SuperCharge/BP_
 local VOLUME_EXTENT = { X = 4500, Y = 4500, Z = 400 } -- covers a supercharge's 3000 run-up and the far side
 local ALWAYS_SPAWN = 2
 
--- How each named powerup is given and taken away.
+-- By IForceCharacterAbilities, as the game's powerup gates do. Super charge needs its volume: applying the effect to Spyro crashes.
 local POWERS = {
     superflame  = { iface = "SuperFire", on = { true }, off = { false } },
     superfire   = { iface = "SuperFire", on = { true }, off = { false } },
@@ -71,7 +37,6 @@ local POWERS = {
     supercharge = { volume = SUPERCHARGE_VOLUME },
 }
 
--- What each act does: its script and the powerups it needs.
 local ACTS = {
     idle        = { script = "idle" },
     approach    = { script = "approach" },
@@ -105,8 +70,7 @@ local function list(text)
     return out
 end
 
--- The trials to run, in order: every act at the first cap, then every act at the next.
--- Returns nil and the reason for an act or a powerup it does not know.
+-- Every act at the first cap, then at the next; nil and the reason for an unknown act or powerup.
 function freetest.plan(caps, options)
     local acts = list(options.act or freetest.DEFAULT_ACTS)
     local extra = list(options.power)
@@ -223,7 +187,6 @@ local function newTrial(trial)
     trial.step, trial.stepT = "start", 0
 end
 
--- Spyro, fresh character, powerups: everything a trial starts from.
 local function setUp(pawn, pc, room, trial)
     if room.actor and room.actor:IsValid() then pcall(function() room.actor:K2_DestroyActor() end) end
     room.actor = nil
@@ -231,8 +194,7 @@ local function setUp(pawn, pc, room, trial)
     local start = trial.recipe.start or room.distance
     local rad = math.rad(room.yaw)
     local spot = { X = room.centre.X - math.cos(rad) * start, Y = room.centre.Y - math.sin(rad) * start, Z = room.spyro.Z }
-    -- Powerups first: a volume has to be there before Spyro is teleported into it, so the move starts
-    -- the overlap the way walking in would.
+    -- Before Spyro moves: he has to enter a volume for its overlap to begin.
     trial.powered = true
     for _, name in ipairs(trial.powers) do power(pawn, name, true, room, trial) end
     pawn:K2_TeleportTo(spot, { Pitch = 0, Yaw = room.yaw, Roll = 0 })
@@ -245,7 +207,7 @@ local function setUp(pawn, pc, room, trial)
     newTrial(trial)
 end
 
--- One frame of Spyro's act. Returns nothing; trial.attackAt is when the act reached the character.
+-- trial.attackAt is when the act reached the character.
 local function drive(pawn, pc, trial, dt, enemyLoc)
     local script = trial.recipe.script
     local me = pawn:K2_GetActorLocation()
@@ -327,7 +289,7 @@ local function sample(pawn, trial, dt, level)
         trial.seenMontage[s.montage] = true
         trial.montages[#trial.montages + 1] = s.montage
     end
-    -- The anim Blueprint's own Speed, where it has one: the gem thief's went NaN (docs/findings/gem-thief-anim.md).
+    -- The anim Blueprint's own Speed, which can be NaN (docs/findings/gem-thief-anim.md).
     if trial.animSpeedOk ~= false then
         local ok, value = pcall(function() return anim.instance(actor).Speed end)
         if ok and type(value) == "number" then
@@ -386,8 +348,7 @@ local function finish(pawn, pc, trial, level, arena)
         table.concat(trial.montages, ">"))
 end
 
--- Runs the trials one after another. Call every frame; returns true once they are all done.
--- ctx: { trials, room, path, class, level, arena, setFpsCap, capNow }
+-- Call every frame; true once all trials are done. ctx: { trials, room, path, class, level, arena, setFpsCap, capNow }
 function freetest.update(pawn, pc, r, ctx)
     local trial = ctx.trials[ctx.index or 1]
     ctx.index = ctx.index or 1
@@ -429,7 +390,6 @@ function freetest.update(pawn, pc, r, ctx)
         if trial.wait <= 0 then trial.phase = "run" end
         return false
     end
-    -- run
     trial.t = trial.t + r.dt
     trial.frames, trial.dtSum = trial.frames + 1, trial.dtSum + r.dt
     local loc = sample(pawn, trial, r.dt, ctx.level)
@@ -441,7 +401,6 @@ function freetest.update(pawn, pc, r, ctx)
     return false
 end
 
--- Puts everything back when a run stops part way through a trial.
 function freetest.abort(pawn, pc, ctx)
     local trial = ctx and ctx.trials[ctx.index or 1]
     if not trial then return end

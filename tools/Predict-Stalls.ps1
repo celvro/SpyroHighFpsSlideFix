@@ -4,33 +4,22 @@ Predicts, from the cooked assets alone, which characters stall when they start m
 high FPS, and from which framerate.
 
 .DESCRIPTION
-The cause (docs/findings/npc-stalls.md): in Walking, NavWalking, Flying and Swimming UE 4.19 resets
-Velocity to displacement / dt after each move. Levels stream onto the 300,000 grid, where a float32
-position moves in steps of 1/32. A character starting from rest moves min(a*dt, speed)*dt on its first
-frame (lib/movement.lua, calcRequestedWalkingVelocity from rest); when that is under half a step on
-every axis it rounds to nothing, its velocity is reset to 0, and the next frame starts from rest again.
+UE 4.19 resets Velocity to displacement / dt after each move (docs/findings/npc-stalls.md), and float32
+positions on the 300,000 grid move in steps of 1/32. A first step from rest, min(a*dt, speed)*dt, under
+half a position step on every axis rounds to nothing, so the next frame starts from rest again.
 
-For every character Blueprint this reads the movement component's defaults through the parent chain
-(MaxAcceleration, MaxWalkSpeed/FlySpeed/SwimSpeed, BrakingDecelerationWalking, DefaultLandMovementMode,
-bRequestedMoveUseAcceleration, spline and car movement) and its FalconEnemyStateComponent movement
-modes. For every level it reads which classes the level's maps reference and where the placed ones
-stand (their root component's RelativeLocation, relative to the level's LevelTransform). With the
-position step there, it gives two caps per class:
+Reads each character Blueprint's movement defaults through the parent chain, and from the level maps
+which classes they reference and where the placed ones stand. Two caps per class:
 
-  onset  the lowest framerate at which some heading's first step from rest rounds to zero
-         (the heading whose two axis components sit at the same fraction of their step):
+  onset  the lowest framerate at which some heading's first step from rest rounds to zero:
          fps > min( sqrt(a / T), speed / T ),  T = sqrt(sx^2 + sy^2) / 2
   all    every heading rounds to zero:  T = min(sx, sy) / 2
-         With sx = sy = 1/32 these are sqrt(45 a) and sqrt(64 a), the table in npc-stalls.md.
 
-The X origin of a level differs between loads (0 or +-300000; LS204 has streamed at y +300000 and
--300000), so the step is the worst case over origins of +-300000 on both axes at the actor's local
-position. A class referenced by a level but not placed in it (spawned) gets that worst case at the
-level origin, 1/32. Measured symptoms between onset and all range from a slow start to standing still.
+The position step is the worst case over the level origins a load can give (0 or +-300000 on both axes).
+A class referenced but not placed (spawned) gets the worst case at the level origin.
 
 Output, in build\predict-stalls\: stalls.csv (every character class), stalls.txt (the ranked table and
-the validation against measured cases). Dumps are cached in build\predict-stalls\dumps; -Refresh
-redoes them.
+the check against known cases). Dumps are cached in build\predict-stalls\dumps; -Refresh redoes them.
 
 .EXAMPLE
 .\tools\Predict-Stalls.ps1
@@ -38,7 +27,7 @@ redoes them.
 #>
 param(
     [int]$Top = 30,          # rows of the ranked table printed to the console
-    [double]$MaxCap = 360,   # rank only classes whose onset cap is below this (uncapped is ~320 here)
+    [double]$MaxCap = 360,   # rank only classes whose onset cap is below this
     [switch]$Refresh,        # redo the AssetDump dumps
     [int]$Threads = 8,
     [string]$AssetDump       # path to AssetDump.exe (default: build\AssetDump, else the main checkout's)
@@ -55,7 +44,6 @@ $Routes = Join-Path $RepoRoot 'ue4ss\DevMods\SpyroFpsProbe\routes.txt'
 if (-not $AssetDump) {
     $AssetDump = Join-Path $BuildDir 'AssetDump\AssetDump.exe'
     if (-not (Test-Path $AssetDump)) {
-        # A worktree has no build\ of its own: use the main checkout's build if there is one.
         $common = (& git -C $RepoRoot rev-parse --git-common-dir 2>$null)
         if ($common) {
             if (-not [IO.Path]::IsPathRooted($common)) { $common = Join-Path $RepoRoot $common }
@@ -71,8 +59,6 @@ if (-not (Test-Path $AssetDump)) {
 }
 New-Item -ItemType Directory -Force $DumpDir | Out-Null
 
-# ---------------------------------------------------------------------------------------------------
-# Known results (docs/findings/*.md). Measured: 'stall' / 'no stall' / 'not the bug', with where.
 $Measured = @{
     'CNS2140_SergeantTub_C'           = 'stall 220-300 FPS, mostly a blocked edge (npc-stalls.md, Zephyr)'
     'BP_CES1015_Ram_C'                = 'stall: slow start at ~250 FPS (npc-stalls.md, Stone Hill)'
@@ -100,11 +86,9 @@ if (Test-Path $NpcWalk) {
     foreach ($m in [regex]::Matches($block, '(?m)^\s*(\w+_C)\s*=\s*true')) { $NpcWalkClasses[$m.Groups[1].Value] = $true }
 }
 
-# ---------------------------------------------------------------------------------------------------
-# Game paths: /<Plugin>/<path under Content>/<Asset> -> file. chunk0 holds Falcon/Plugins/..., chunk1/2 Plugins/...
+# Game paths: /<Plugin>/<path under Content>/<Asset> -> file.
 $PluginRoots = @("$Paks\chunk0\Falcon\Plugins", "$Paks\chunk1\Plugins", "$Paks\chunk2\Plugins")
-# Plugins are nested in category folders (Characters\Enemy\CES1015_Ram, Levels\LS213_Zephyr): a plugin is
-# a folder with a Content folder, found up to three levels down.
+# Plugins nest in category folders: a plugin is a folder with a Content folder, up to three levels down.
 $PluginDirs = @{}   # plugin name -> list of folders (one per chunk)
 foreach ($root in $PluginRoots) {
     if (-not (Test-Path $root)) { continue }
@@ -133,7 +117,6 @@ function Get-DumpPath([string]$file) {
     Join-Path $DumpDir "$rel.txt"
 }
 
-# Dumps files in parallel (AssetDump takes ~0.15 s a file).
 function Invoke-Dumps([string[]]$files) {
     $todo = @($files | Where-Object { $Refresh -or -not (Test-Path -LiteralPath (Get-DumpPath $_)) } | Select-Object -Unique)
     if ($todo.Count -eq 0) { return }
@@ -153,7 +136,6 @@ function Invoke-Dumps([string[]]$files) {
 }
 function Read-Dump([string]$file) { [IO.File]::ReadAllLines((Get-DumpPath $file)) }
 
-# Parses an AssetDump listing into imports, exports and per-export top-level properties.
 function Parse-Dump([string[]]$lines) {
     $imports = New-Object System.Collections.Generic.List[object]
     $exports = New-Object System.Collections.Generic.List[object]
@@ -177,9 +159,6 @@ function Get-TopProps($lines) {
     $h
 }
 
-# ---------------------------------------------------------------------------------------------------
-# Classes: every Blueprint in the Characters/CharacterCommon plugins that names the movement component,
-# plus whatever the levels reference (resolved lazily through the parent chain below).
 Write-Host "Listing character Blueprints..."
 $latin1 = [Text.Encoding]::GetEncoding(28591)
 $charFiles = foreach ($root in $PluginRoots) {
@@ -192,7 +171,6 @@ $charFiles = foreach ($root in $PluginRoots) {
     }
 }
 
-# Levels: every map of LS### except the ones that never hold characters.
 $mapFiles = foreach ($root in $PluginRoots) {
     $dir = Join-Path $root 'Levels'
     if (-not (Test-Path $dir)) { continue }
@@ -202,7 +180,6 @@ $mapFiles = foreach ($root in $PluginRoots) {
 }
 Invoke-Dumps (@($charFiles) + @($mapFiles))
 
-# Position step (float32 spacing) at magnitude v.
 function Get-Spacing([double]$v) {
     $v = [math]::Abs($v)
     if ($v -lt 1) { return [math]::Pow(2, -24) }
@@ -210,7 +187,6 @@ function Get-Spacing([double]$v) {
     if ([math]::Pow(2, $e + 1) -le $v) { $e++ } elseif ([math]::Pow(2, $e) -gt $v) { $e-- }
     [math]::Pow(2, $e - 23)
 }
-# Worst case over the level's possible origins (+-300000 on the axis).
 function Get-AxisStep([double]$local) { [math]::Max((Get-Spacing (300000 + $local)), (Get-Spacing (300000 - $local))) }
 
 Write-Host "Reading levels..."
@@ -247,8 +223,6 @@ foreach ($map in $mapFiles) {
     }
 }
 
-# ---------------------------------------------------------------------------------------------------
-# Class data through the parent chain.
 $classInfo = @{}   # class -> merged record, or $null for non-characters
 $fileByClass = @{}
 foreach ($f in $charFiles) { $fileByClass[[IO.Path]::GetFileNameWithoutExtension($f) + '_C'] = $f }
@@ -270,7 +244,6 @@ function Get-ClassRecord([string]$class, [string]$gamePath, [int]$depth = 0) {
         if (-not $parent) { $classInfo[$class] = $null; return $null }
         $rec = @{ Cmc = $parent.Cmc.Clone(); Modes = @{} + $parent.Modes; Native = $parent.Native; Parent = $super }
     } else {
-        # Native parent: only characters are of interest.
         if ($super -notmatch 'Character$') { $classInfo[$class] = $null; return $null }
         $rec = @{ Cmc = @{}; Modes = @{}; Native = $super; Parent = $super }
     }
@@ -294,7 +267,6 @@ Write-Host "Resolving classes..."
 foreach ($c in @($fileByClass.Keys)) { [void](Get-ClassRecord $c $null) }
 foreach ($c in @($classLevels.Keys)) { if ($classPaths[$c]) { [void](Get-ClassRecord $c $classPaths[$c]) } }
 
-# ---------------------------------------------------------------------------------------------------
 $MovingModes = 'SeekPlayer', 'FleeFromPlayer', 'Wander', 'TraverseWaypointsOnce', 'TraverseWaypointsLooped',
     'ReverseTraverseWaypoints', 'ReverseTraverseWaypointsLooped', 'ReturnToOrigin', 'ReturnToOriginWithoutFacing'
 function Num($h, [string]$k, [double]$default) { if ($h.ContainsKey($k)) { [double]($h[$k] -replace '[^\d.eE+-]', '') } else { $default } }
@@ -303,9 +275,7 @@ function Get-Cap([double]$a, [double]$speed, [double]$t) {
     [math]::Min([math]::Sqrt($a / $t), $speed / $t)
 }
 
-# Playable characters (Spyro, Bentley, Sheila, Sgt. Byrd, Agent 9...) walk from input, and fixes/walking.lua
-# acts on whichever pawn is possessed. Their abilities can set MaxAcceleration at run time (Spyro's CDO says
-# 2048, he walks at 1000), so their caps here are only the defaults.
+# Fixed by fixes/walking.lua; abilities set their MaxAcceleration at run time, so these caps are defaults only.
 function Test-Playable([string]$class) {
     for ($i = 0; $i -lt 20 -and $class; $i++) {
         if ($class -eq 'BP_Base_Playable_C') { return $true }
@@ -336,7 +306,6 @@ $rows = foreach ($c in $classInfo.Keys) {
         foreach ($k in $lv.Keys) {
             $placed += $lv[$k].Placed
             foreach ($s in $lv[$k].Steps) {
-                # Worst (coarsest) placement decides the cap: the lowest framerate at which it stalls.
                 if (-not $have -or [math]::Max($s[0], $s[1]) -gt [math]::Max($sx, $sy)) { $sx = $s[0]; $sy = $s[1]; $have = $true }
             }
         }
@@ -360,8 +329,7 @@ $rows = foreach ($c in $classInfo.Keys) {
 $rows = @($rows | Sort-Object { if ($_.Onset) { $_.Onset } else { 1e9 } }, Class)
 $rows | Export-Csv (Join-Path $OutDir 'stalls.csv') -NoTypeInformation -Encoding UTF8
 
-# Ranked: in a level, a moving state, not exempt, onset below MaxCap. A base class that levels only
-# reference (casts in level scripts) and that other characters derive from is left out.
+# Leaves out a base class that levels only cast to and other characters derive from.
 $parents = @{}
 foreach ($r in $classInfo.Values) { if ($r) { $parents[$r.Parent] = $true } }
 $ranked = @($rows | Where-Object {

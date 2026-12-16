@@ -16,10 +16,9 @@
     The CSV. Without it, the newest autotest_*.csv in the deployed probe folder.
 
 .PARAMETER OutCsv
-    Also write one row per stop (level, stop, script) with the category the report put it in -- crossed
-    or single (a finding), fought (held back by the hit count), wandered, granular, quiet, still,
-    unmeasured or nofloor -- and the numbers behind it. tools/Compare-Tours.ps1 reads it to compare two
-    tours without parsing this report.
+    Also write one row per stop (level, stop, script) with its category and the numbers behind it, for
+    tools/Compare-Tours.ps1: crossed or single (a finding), fought (decided by a hit), wandered, granular,
+    quiet, still, nofloor or unmeasured.
 
 .EXAMPLE
     .\tools\Compare-Autotest.ps1 -Tolerance 20
@@ -48,18 +47,8 @@ Write-Host "Reading $Path"
 
 $rows = Import-Csv $Path
 
-# A run whose samples were taken before he was placed is thrown away, not compared.
-#
-# The teleport does not always take effect in the second play.lua spends settling: in the 2026-11-04
-# trilogy run, 349 of 3733 runs (9%) spent their first second or so still standing where the last stop
-# left them, 3000-odd units away, with the camera not yet placed anywhere near him (camDist in the
-# hundreds of thousands, against about 150 in gameplay). The stop's origin is taken at the start of the
-# script, so that whole run is offset by the distance between the two places, and the input was driven
-# at the old one. Nothing in it can be repaired: the drift it reports is the teleport, and the samples
-# are of the wrong place. It showed up as the loudest findings in the report (17 of the 21 stops in the
-# first table), and because the number of frames the teleport takes depends on the framerate -- 11% of
-# the 30 FPS runs against 7% of the 160 FPS ones -- it looked exactly like a framerate difference.
-$PLACED_CAM = 1000      # units from him the camera can be before he is clearly not placed yet
+# A run sampled before the teleport landed is dropped whole: its origin and input are another place's.
+$PLACED_CAM = 1000      # units; farther, and he is not placed yet
 $unplaced = @{}
 foreach ($r in $rows) {
     if ([double] $r.camDist -gt $PLACED_CAM) { $unplaced["$($r.pass)|$($r.stop)|$($r.script)"] = $true }
@@ -74,10 +63,6 @@ if ($unplaced.Count -gt 0) {
         (($spots | Select-Object -First 10) -join ', '))
 }
 
-# The cap is not an identity: a run asked for caps=30,30,60,160 has two passes that both say 30, and the
-# second one is the point -- it is how far a stop lands from ITSELF, the noise floor every other pass has
-# to beat to be a finding. The `pass` column tells them apart; a CSV written before that column existed
-# (before 2026-11-04) has one pass per cap, so the cap stands in for it.
 $hasPass = $null -ne $rows[0].PSObject.Properties['pass']
 if (-not $hasPass) {
     Write-Host 'This CSV has no pass column (written before 2026-11-04); treating each cap as one pass.'
@@ -94,13 +79,11 @@ $basePass = $basePass[0].Pass
 Write-Host ("Passes: {0}; baseline is pass {1} at {2} FPS" -f `
     (($passes | ForEach-Object { "$($_.Pass)=$($_.Cap)FPS" }) -join ', '), $basePass, $Baseline)
 
-# Key every baseline sample by stop and time, so the other passes can look their own sample up.
 $base = @{}
 $baseMove = @{}
 foreach ($r in $rows) {
     if ($r.pass -ne $basePass) { continue }
     $base["$($r.stop)|$($r.script)|$($r.t)"] = $r
-    # Positions are relative to the stop, so this is simply how far the baseline pass got.
     $d = [math]::Sqrt([math]::Pow([double] $r.x, 2) + [math]::Pow([double] $r.y, 2) + [math]::Pow([double] $r.z, 2))
     $mk = "$($r.stop)|$($r.script)"
     if (-not $baseMove.ContainsKey($mk) -or $d -gt $baseMove[$mk]) { $baseMove[$mk] = $d }
@@ -118,7 +101,6 @@ foreach ($group in $rows | Where-Object { $_.pass -ne $basePass } | Group-Object
         $d = [math]::Sqrt([math]::Pow([double] $r.x - [double] $b.x, 2) +
                           [math]::Pow([double] $r.y - [double] $b.y, 2) +
                           [math]::Pow([double] $r.z - [double] $b.z, 2))
-        # Angles wrap: 359 and 1 are two degrees apart.
         $dy = [math]::Abs((([double] $r.camYaw - [double] $b.camYaw) + 540) % 360 - 180)
         $dp = [math]::Abs((([double] $r.camPitch - [double] $b.camPitch) + 540) % 360 - 180)
         if ($d -gt $maxDist) { $maxDist = $d }
@@ -144,55 +126,21 @@ foreach ($group in $rows | Where-Object { $_.pass -ne $basePass } | Group-Object
 
 $results | Sort-Object MaxDist -Descending | Select-Object -First $Top | Format-Table -AutoSize
 
-# The findings, and the only part of this worth reading first.
-#
-# A stop's own noise floor is what the SECOND pass at the baseline framerate did on it: the same input
-# script at the same framerate, so whatever distance it covers is the stop failing to repeat itself. One
-# number for the whole run is the wrong instrument, because the stops do not share a floor -- a charge in
-# LS101 wandered 2436 units at the SAME framerate while a walk in LS102 repeated to within 182, so a
-# run-wide 95th percentile of 775 called the first one normal and the second one quiet, and both readings
-# were wrong.
-#
-# But a floor is not enough on its own, because most stops repeat EXACTLY: over the trilogy run of
-# 2026-11-04 the median floor was 0. Dividing by it makes every drift over the tolerance a finding at a
-# huge ratio -- 426 of 962 pairs, which is not a list anybody can work through.
-#
-# What separates a framerate difference from a stop that merely wandered is that the FAST PASSES AGREE
-# WITH EACH OTHER. 60 and 160 are both wrong in the same way if the cause is the framerate, and wrong in
-# unrelated ways if the cause is a charge compounding a small difference in facing. So a finding has to
-# clear three bars: every fast pass is over the stop's own floor, the baseline pass actually went
-# somewhere, and the fast passes land near one another compared with how far they are from 30 FPS. That
-# is what cuts the same data to 67 findings, and it drops the loudest entry in the table above.
 $floorOf = @{}
 foreach ($r in $results) {
     if ($r.Cap -ne $Baseline) { continue }     # the repeat pass at the baseline framerate
     $key = "$($r.Stop)|$($r.Script)"
     if (-not $floorOf.ContainsKey($key) -or $r.MaxDist -gt $floorOf[$key]) { $floorOf[$key] = $r.MaxDist }
 }
-$MIN_BASE_MOVE = 10   # units the baseline pass must cover for a stop to have measured anything at all
-# Low on purpose. It is there to tell a stop that never played from one that did, and a standstill is
-# essentially zero -- while a hop's whole travel is only about 40 units, so a bar of 50 hid every
-# jump-height difference there is. A flame, which does not move him at all, is still excluded, and
-# tools/Compare-Anims.ps1 is what measures those.
-$AGREE = 0.5   # the fast passes may be this much of their own drift apart and still count as agreeing
+$MIN_BASE_MOVE = 10   # units the baseline pass must cover; a hop covers ~40
+$AGREE = 0.5   # the fast passes may differ by this share of their own drift
 
-# Two frames of walking, in units, measured from this run. It is the floor under the whole method, and
-# nothing smaller than it means anything: the script presses and releases the stick on a frame boundary,
-# so the same walk ends up to a frame further on at 30 FPS than at 160, with no bug involved. At the
-# 268 units/s the trilogy run of 2026-11-04 measured, one 30 FPS frame is 8.9 units -- and 44 of that
-# run's 68 cross-checked findings sat between 10 and 50 units, clustered tightly around 16. That is this
-# artefact, not 44 bugs, and it was reported as findings until the bar was raised to clear it.
+# Two frames of walking: the script presses and releases on a frame boundary, so less means nothing.
 $moving = @($rows | Where-Object { [double] $_.speed -gt 50 } | ForEach-Object { [double] $_.speed } | Sort-Object)
 $frameUnits = $(if ($moving.Count -gt 0) { $moving[[int] ($moving.Count / 2)] / $Baseline } else { 0 })
 $floorUnits = [math]::Max($Tolerance, 2 * $frameUnits)
 
-# How far the fast passes are from EACH OTHER, per stop: every fast sample against the first fast pass's
-# sample at the same time. One reference is enough -- if two fast passes both sit near it they sit near
-# each other.
 $firstFast = @($passes | Where-Object { $_.Cap -ne $Baseline } | Select-Object -First 1)
-# Every pass at the baseline framerate, not just the one used as the baseline: the repeat pass is also
-# 30 FPS, and letting it into this comparison made the spread enormous for every stop and the findings
-# nil, since the repeat pass is exactly what the fast ones are supposed to differ from.
 $isBaseCap = @{}
 foreach ($p in $passes) { if ($p.Cap -eq $Baseline) { $isBaseCap[$p.Pass] = $true } }
 $spreadOf = @{}
@@ -214,23 +162,6 @@ if ($firstFast.Count -gt 0) {
     }
 }
 
-# How many times Spyro was hit, per stop and pass, read from the animation CSV written beside this one.
-#
-# A stop where he is hit in one pass and not another is not measuring movement. The hit knocks him back
-# and cancels whatever he was doing, so the two passes are in different states from then on and the
-# distance between them is the hit, not the framerate. And it lines up with the framerate for a reason
-# that has nothing to do with physics: the stop starts a fixed number of FRAMES after the teleport, so
-# the enemy is further into its attack cycle at 30 FPS than at 160, and whether its arrow connects falls
-# on one side of that or the other. Both 30 FPS passes then agree with each other, both fast passes agree
-# with each other, and the cross-check reads it as the framerate.
-#
-# BP_CES1060_Cupid_C is the case that showed this. At LS126/361 Spyro is hit twice at 30 FPS and once at
-# 60 and 160: the second arrow cancels the charge, so he travels 54 units at 30 FPS and 810 at speed --
-# a 750-unit "finding" that is one arrow. At LS127/369 it goes the other way (no hits at 30 FPS, seven at
-# 60 and 160), which is how the direction gives it away: a framerate bug does not change sides.
-#
-# lib/invuln.lua cannot help here. It keeps him alive, and its own header says he still takes hits and
-# knockback; GE_Invincibility was tried in 2026-09 and did not stop either.
 $hitsOf = @{}
 if (-not $Anims) {
     $leaf = [IO.Path]::GetFileName($Path)
@@ -245,7 +176,6 @@ if ($Anims -and (Test-Path $Anims)) {
         if ($a.who -ne 'player') { continue }
         $id = "$($a.stop)|$($a.script)|$($a.pass)"
         $dmg = $a.montage -like '*Damage*'
-        # A new hit is a damage montage where there was none, or one that restarted from the top.
         if ($dmg -and (-not $wasHit[$id] -or [double] $a.montagePos -lt $lastPos[$id])) {
             $hitsOf[$id] = 1 + $(if ($hitsOf.ContainsKey($id)) { $hitsOf[$id] } else { 0 })
         }
@@ -257,8 +187,6 @@ if ($Anims -and (Test-Path $Anims)) {
         'decided by the framerate. Pass -Anims to get that check.')
 }
 
-# One row per stop now, not per stop and framerate: a framerate bug is a property of the stop, and
-# listing it once per cap was what made the table three times longer than the work in it.
 $byStop = @{}
 foreach ($r in $results) {
     if ($r.Cap -eq $Baseline) { continue }
@@ -274,7 +202,6 @@ foreach ($k in $byStop.Keys) {
     $least = ($fast | Measure-Object MaxDist -Minimum).Minimum   # the least convinced fast pass
     $most = ($fast | Measure-Object MaxDist -Maximum).Maximum
     $spread = $(if ($spreadOf.ContainsKey($k)) { $spreadOf[$k] } else { 0 })
-    # The hits he took in each pass that played this stop, the baseline ones included.
     $counts = @()
     foreach ($pp in $passes) {
         $id = "$($fast[0].Stop)|$($fast[0].Script)|$($pp.Pass)"
@@ -287,8 +214,6 @@ foreach ($k in $byStop.Keys) {
     $row = [pscustomobject] @{
         Level = $fast[0].Level; Stop = $fast[0].Stop; Script = $fast[0].Script; Note = $fast[0].Note
         Caps = ($fast | ForEach-Object { $_.Cap } | Sort-Object -Unique) -join '/'
-        # One fast pass cannot be cross-checked: its spread is 0 because there is nothing to spread
-        # against, so it clears the agreement bar for free and rests on the floor alone.
         Fast = @($fast | ForEach-Object { $_.Cap } | Sort-Object -Unique).Count
         BaseMove = $(if ($null -eq $moved) { 0 } else { [math]::Round($moved, 1) })
         Floor = $(if ($null -eq $floor) { $null } else { $floor })
@@ -301,17 +226,13 @@ foreach ($k in $byStop.Keys) {
                   elseif ($floor -lt 1) { [math]::Round($least, 1) }
                   else { [math]::Round($least / $floor, 1) })
     }
-    # No floor means the repeat pass never played this stop (skipped, or the level was given up on).
     if ($null -eq $floor) { $unmeasured += $row; continue }
-    # A stop only measured something if the baseline pass went somewhere. One where it did not has a
-    # floor of 0 for the dullest reason -- two passes of standing still agree perfectly -- and ranking
-    # that is how "the game took the input away" gets reported as a framerate bug.
     if ($row.BaseMove -lt $MIN_BASE_MOVE) { $still += $row; continue }
     $graded += $row
 }
 Write-Host ''
 if ($floorOf.Count -eq 0) {
-    # -f binds tighter than +, so the format arguments have to be applied to the whole joined string.
+    # -f binds tighter than +, hence the parentheses.
     Write-Host (("No per-stop noise floor: this run has only one pass at {0} FPS. Run the tour with " +
         "the baseline framerate twice (caps={0},{0},...) and the stops that cannot repeat themselves " +
         'stop looking like framerate bugs.') -f $Baseline)
@@ -336,12 +257,6 @@ if ($floorOf.Count -eq 0) {
         ("One 30 FPS frame of walking is {0:0.0} units at the {1:0} units/s this run measured, so " -f `
             $frameUnits, ($frameUnits * $Baseline)) +
         ("nothing under {0:0.0} is a finding: the script presses and releases on a frame boundary." -f $floorUnits))
-    # Two tiers, because they are not the same evidence. A stop played at two or more framerates above the
-    # baseline has been cross-checked: the fast passes agreeing is what says the framerate caused it. A
-    # stop played at only one has nothing to agree with, so all it has is its own floor, and a stop that
-    # merely wandered can sit in that list. The second tier exists because a crash costs a level its
-    # later passes, which is most of what games 2 and 3 lost in the run of 2026-11-04.
-    # A stop where the number of hits differs between passes is measuring the hit, not the framerate.
     $fought = @($found | Where-Object { $_.Fought })
     $found = @($found | Where-Object { -not $_.Fought })
     $crossed = @($found | Where-Object { $_.Fast -ge 2 })
@@ -392,8 +307,7 @@ if ($floorOf.Count -eq 0) {
     }
 }
 
-# The same verdicts as a table, one row per stop, for tools/Compare-Tours.ps1. The category is decided by
-# exactly the tests above, in the same order, so a stop's row says which part of the report it is in.
+# The same tests, in the same order, as the report above.
 if ($OutCsv) {
     $export = foreach ($row in @($graded) + @($still) + @($unmeasured)) {
         $cat = $(
@@ -423,8 +337,6 @@ Write-Host ""
 Write-Host ("{0} of {1} stop/pass pairs drift more than {2} units from the baseline run." -f `
     $bad.Count, $results.Count, $Tolerance)
 
-# What the same framerate does against itself, per pass: anything a faster pass does that is inside this
-# is the tour repeating itself, not a framerate difference. Read this before anything above.
 $floorPasses = @($passes | Where-Object { $_.Cap -eq $Baseline -and $_.Pass -ne $basePass })
 if ($floorPasses.Count -gt 0) {
     Write-Host ''
@@ -440,9 +352,6 @@ if ($floorPasses.Count -gt 0) {
         Write-Host ("  -> treat a drift under about {0} units as noise." -f $p95)
     }
 }
-# Which scripts the drift is in, counted. The ids used to be printed in full here, which ran to hundreds
-# of lines of "LS103/35@60, LS103/38@60, ..." three times over and buried everything below it -- and the
-# findings table above already names the stops worth opening.
 foreach ($g in $bad | Group-Object Script | Sort-Object Count -Descending) {
     $spots = @($g.Group | ForEach-Object { "$($_.Level)/$($_.Stop)@$($_.Cap)" })
     Write-Host ("  {0}: {1} ({2}{3})" -f $g.Name, $g.Count,

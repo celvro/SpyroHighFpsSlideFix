@@ -1,5 +1,4 @@
--- Lua mirrors of the UE 4.19 walking movement math (UCharacterMovementComponent), so the walking
--- velocity fix can work out what the engine's velocity would be without float32 quantization.
+-- UE 4.19's walking math (UCharacterMovementComponent) without the float32 rounding.
 local log = require("lib.log")
 local util = require("lib.util")
 
@@ -8,6 +7,7 @@ local BRAKE_TO_STOP_VELOCITY = 10
 local MAX_BRAKING_STEP = 1 / 33
 
 local movement = {}
+movement.MAX_BRAKING_STEP = MAX_BRAKING_STEP -- the engine brakes a longer frame in several steps
 local brakingParamsLogged = false
 
 -- Distance between adjacent float32 values at magnitude v.
@@ -62,14 +62,30 @@ local function brakingParams(cmc)
     return friction, math.max(0, cmc.BrakingDecelerationWalking)
 end
 
+function movement.brake(cmc, vx, vy, dt)
+    local friction, deceleration = brakingParams(cmc)
+    local x, y = applyBraking(vx, vy, 0, dt, friction, deceleration)
+    return x, y
+end
+
+-- The velocity that one engine braking frame (dt under MAX_BRAKING_STEP) turns into (vx, vy).
+function movement.unbrake(cmc, vx, vy, dt)
+    local size = math.sqrt(vx * vx + vy * vy)
+    if size == 0 then return 0, 0 end
+    local friction, deceleration = brakingParams(cmc)
+    local keep = 1 - friction * dt
+    if keep <= 0 then return vx, vy end
+    local k = (size + deceleration * dt) / keep / size
+    return vx * k, vy * k
+end
+
 -- FVector::IsExceedingMaxSpeed's 1% tolerance, on horizontal velocity.
 local function exceedsSpeed(vx, vy, maxSpeed)
     maxSpeed = math.max(0, maxSpeed)
     return vx * vx + vy * vy > maxSpeed * maxSpeed * 1.01
 end
 
--- Mirrors UCharacterMovementComponent::CalcVelocity (UE 4.19) for walking under player input
--- (no path following, RVO or fluid friction). PhysWalking zeroes Z beforehand, so this is 2D.
+-- CalcVelocity under player input, in 2D: PhysWalking zeroes Z beforehand.
 function movement.calcWalkingVelocity(cmc, vx, vy, ax, ay, dt)
     local zeroAccel = ax == 0 and ay == 0
     local accelSize = math.sqrt(ax * ax + ay * ay)
@@ -117,9 +133,7 @@ function movement.calcWalkingVelocity(cmc, vx, vy, ax, ay, dt)
     return vx, vy
 end
 
--- Mirrors CalcVelocity (UE 4.19) for walking under a path following request (ApplyRequestedMove), with
--- zero input acceleration. `request` is RequestedVelocity: the direction to the current path point,
--- scaled to reach it in one frame. Returns nil when the request is too small to be applied.
+-- CalcVelocity with ApplyRequestedMove; nil when the request is too small to apply.
 function movement.calcRequestedWalkingVelocity(cmc, vx, vy, request, dt)
     local rx, ry, rz = request.X, request.Y, request.Z
     local requestedSq = rx * rx + ry * ry + rz * rz

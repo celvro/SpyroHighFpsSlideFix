@@ -1,0 +1,4 @@
+{
+  "about": "Hand-checked defeats and finished minigames for tools/Get-DefeatMatrix.ps1 (docs/defeat-matrix.md): an entry per recording that is known to end in the defeat or the finish, at its cap (0 = uncapped). Fields: level (LS###), minigame (its name in the script's table) or class (a Blueprint class, e.g. BP_CBS3002_Buzz2_C), cap, take (replay take id and run) or note.",
+  "entries": []
+}

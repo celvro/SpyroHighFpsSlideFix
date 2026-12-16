@@ -1,13 +1,5 @@
--- One-shot diagnostic (an empty dumpstate.txt in this mod folder): what is on screen and what could close
--- it. Written for the title screen that stays drawn over a level loaded with FalconGameState "start game"
--- (lib/resume.lua, and the travel test in docs/probe.md saw the same thing).
---
--- It logs every UserWidget that is in the viewport (class, name, visibility), the game state's current
--- state value, and the function names of the game state, the player controller and those widgets that look
--- like they end or close something, so the right call can be picked without guessing.
---
---   "dumpstate" lines  the widgets and the candidate functions
---   camdump_*_gamestate.txt  every reflected property of the game state
+-- An empty dumpstate.txt in the mod folder logs what is on screen and the functions that could close it,
+-- and writes the game state's properties to camdump_*_gamestate.txt.
 local UEHelpers = require("UEHelpers")
 local dump = require("lib.dump")
 local log = require("lib.log")
@@ -41,7 +33,7 @@ local function interesting(fn)
     return false
 end
 
--- A function's parameters, so a call can be written without guessing: "(bool Show, out int Result)".
+-- "(bool Show, out int Result)"
 local function signature(fn)
     local parts = {}
     local ok = pcall(function()
@@ -54,7 +46,6 @@ local function signature(fn)
     return "(" .. table.concat(parts, ", ") .. ")"
 end
 
--- The function names of an object's class chain that look like they could close a menu.
 local function logFunctions(obj, label)
     local shown, class = {}, obj:GetClass()
     while class and class:IsValid() do
@@ -100,8 +91,7 @@ local function run()
     end
     log("dumpstate: %d widgets, %d in the viewport", #widgets, onScreen)
 
-    -- The front-end screens live inside the container, so they are not "in the viewport" themselves:
-    -- list every widget that has a parent and a name that sounds like a screen, with its visibility.
+    -- The front-end screens live inside the container, so they are not "in the viewport" themselves.
     local screens = 0
     for _, w in ipairs(widgets) do
         local ok = pcall(function() return w:IsValid() end) and w:IsValid()
@@ -134,8 +124,7 @@ local function run()
     end
     logFunctions(pc, "controller")
 
-    -- The inventory calls take an item-type enum ("set player inventory item count"(item type, count,
-    -- updateSettings)), and the value for lives is only knowable by name, so list the enum's entries.
+    -- The inventory calls take an item-type value, only knowable by name.
     if gs and gs:IsValid() then
         local ok, err = pcall(function()
             local fn = nil

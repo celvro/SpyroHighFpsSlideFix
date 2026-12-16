@@ -83,7 +83,6 @@ foreach ($file in Get-ChildItem $dist -Recurse -File) {
 
 New-ZipFromEntries -Path (Join-Path $BuildDir "release\$ReleaseName-$Version.zip") -Entries $entries
 
-# The mod page text carries the same build name, so fill it in from the same place.
 $descriptionOut = Join-Path $BuildDir 'release\nexus-description-ue4ss.bbcode'
 $description = (Get-Content (Join-Path $RepoRoot 'nexus-description-ue4ss.bbcode') -Raw).Replace('{{UE4SS_VERSION}}', $Version)
 Set-Content $descriptionOut $description -NoNewline

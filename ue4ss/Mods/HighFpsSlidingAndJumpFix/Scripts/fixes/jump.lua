@@ -1,14 +1,4 @@
--- Jump height fix
---
--- A jump (ground, water, charge) sets Z velocity and applies GE_SpyroJumpNoGravity, which
--- zeroes GravityScale for JumpMaxHoldTime (0.233 s). Measured in traces:
---   * full hold: gravity stays off for the frames until the effect's timer fires, plus one
---     extra frame, i.e. (ceil(H/dt) + 1) frames: 8/30 s at 30 FPS but only 35/144 s at 144 FPS.
---   * early release: gravity stays off for exactly the frames the button was held, so the
---     release is rounded up to the frame grid.
--- The game was tuned at 30 FPS, where both round to 1/30 s steps, so jumps are ~5 units higher
--- there. This keeps GravityScale at 0 after the engine restores it until the zero-gravity rise
--- time matches what 30 FPS would produce. At 30 FPS it never extends anything.
+-- Holds a jump's zero-gravity rise for as long as 30 FPS does (docs/findings/jump-glide.md).
 
 local util = require("lib.util")
 
@@ -28,9 +18,7 @@ local function setVelocity(cmc, x, y, z)
     cmc.Velocity = VELOCITY
 end
 
--- Zero-gravity rise time (seconds) that 30 FPS produces when the no-gravity effect times out.
--- The effect's timer is checked after each frame's move, so the rise lasts ceil(H * 30) frames,
--- plus `lagFrames` when the timer started counting a frame after the jump's first move (usual).
+-- lagFrames: 1 when the effect's timer started a frame after the jump's first move.
 local function referenceTimeoutRise(holdTime, lagFrames)
     return (math.ceil(holdTime * REFERENCE_FPS - 1e-4) + lagFrames) / REFERENCE_FPS
 end
@@ -40,8 +28,7 @@ local function referenceReleaseRise(releaseTime)
     return math.ceil(releaseTime * REFERENCE_FPS - 1e-4) / REFERENCE_FPS
 end
 
--- Frames of lag between the jump's first move and the no-gravity timer starting (0 or 1), or nil
--- if gravity didn't come back when a JumpMaxHoldTime-long timer would have fired.
+-- 0 or 1, or nil when something else gave gravity back.
 local function timeoutLagFrames(j, holdTime, dt)
     for lag = 1, 0, -1 do
         local elapsed = j.rise - (lag == 1 and j.firstDt or 0)
@@ -58,9 +45,7 @@ local function abandonJump(cmc)
     jump = nil
 end
 
--- Ends a rise that reached its 30 FPS target. The rise can only end on a frame boundary, so the
--- leftover time is folded into the upward speed to give exactly the 30 FPS apex height:
--- vz'^2 = vz^2 + 2 * g * jumpVz * leftover.
+-- The rise ends on a frame boundary: the time left over becomes upward speed, for the same apex.
 local function finishJump(cmc)
     local j = jump
     abandonJump(cmc)
@@ -73,8 +58,6 @@ local function finishJump(cmc)
     setVelocity(cmc, vel.X, vel.Y, math.sqrt(vz2))
 end
 
--- Runs before each world tick, so the values read describe the frame that just finished and any
--- GravityScale written here applies to the next frame's move.
 function fix.update(ctx)
     local mode = ctx.mode
     if not jump and mode ~= MOVE_FALLING then return end
@@ -83,8 +66,7 @@ function fix.update(ctx)
     local gravity = cmc.GravityScale
 
     if jump and jump.extending then
-        -- The last frame moved under our zero-gravity override. Hand control back if anything else
-        -- took over: landing, gliding, another effect changing gravity, or velocity changing.
+        -- Landing, gliding or another effect took over.
         if mode ~= MOVE_FALLING or gravity ~= 0 or math.abs(vz - jump.vz) > JUMP_VZ_EPSILON then
             abandonJump(cmc)
             return

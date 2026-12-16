@@ -6,10 +6,8 @@
     For sessions working in their own worktree while other sessions share the one game (docs/gametest.md).
     Don't deploy (Install-UE4SS.ps1) or restart the game yourself while the coordinator runs: queue a test.
     When its turn comes the coordinator closes the game, deploys THIS checkout's mods (fix mod and probe),
-    starts the game, waits for the level (the probe's resume, or -Level), then runs -Script from this
-    checkout with the working directory at its root and $env:SPYRO_GAMETEST_ID set, so the script may use
-    tools\Invoke-Probe.ps1 freely. Everything the script prints is saved and printed back here, together
-    with the UE4SS.log lines written during the test.
+    starts the game, waits for the level, then runs -Script from this checkout with the working directory
+    at its root, so the script may use tools\Invoke-Probe.ps1 freely. What it prints is printed back here.
 
     Exit code: the script's own exit code; 2 when no result came within -Wait; 3 when the test itself
     timed out or the game crashed (see the printed result).
@@ -31,12 +29,22 @@
     build\gametest\priorities.json (docs/gametest.md).
 
 .PARAMETER Exclusive
-    Run with every other game copy closed (docs/multicopy.md): for anything framerate-sensitive, such as high
-    caps, cap sweeps and frame-time measurements. The coordinator waits for the running tests to finish,
-    closes the copies' games and runs this one alone in the main game (the Steam install).
+    Run with nothing beside it (docs/multicopy.md): for cap sweeps, frame-time measurements and video. It may
+    run in a game copy with the other games frozen; pass -Main as well to run it in the main game.
+
+.PARAMETER Main
+    With -Exclusive: run in the main game (the Steam install), never in a copy.
+
+.PARAMETER VSync
+    off (default): the coordinator sets r.VSync 0 at runtime, so the test isn't held at the monitor's refresh.
+    on: r.VSync 1, for a bug a player reported (test those both ways). GameUserSettings.ini is never written.
 
 .PARAMETER Worker
     A name for this request in the queue listing (default: this checkout's folder name).
+
+.PARAMETER HighCap
+    The test needs a high framerate (uncapped or 320 FPS replays) but not frame-time precision: it runs in
+    the main game while the copies go on with ordinary tests, so report the framerate the test reached.
 
 .PARAMETER Async
     Queue and return the request id without waiting.
@@ -63,6 +71,9 @@ param(
     [int] $Timeout = 900,
     [int] $Priority = 0,
     [switch] $Exclusive,
+    [switch] $HighCap,
+    [switch] $Main,
+    [ValidateSet('on', 'off')] [string] $VSync = 'off',
     [string] $Worker,
     [switch] $Async,
     [int] $Wait = 7200,
@@ -81,8 +92,10 @@ function Show-Result([string] $id) {
     # Write-Host: anything written to the output stream would become part of the return value.
     if (Test-Path $out) { Get-Content -LiteralPath $out | ForEach-Object { Write-Host $_ } }
     Write-Host ''
-    Write-Host ("== test {0}: {1} (exit {2}, {3:N0} s{5}){4}" -f $id, $res.status, $res.exitCode, $res.seconds,
-        $(if ($res.note) { " - $($res.note)" } else { '' }), $(if ($res.slot) { ", slot $($res.slot)" } else { '' }))
+    Write-Host ("== test {0}: {1} (exit {2}, {3:N0} s{5}{6}{7}){4}" -f $id, $res.status, $res.exitCode, $res.seconds,
+        $(if ($res.note) { " - $($res.note)" } else { '' }), $(if ($res.slot) { ", slot $($res.slot)" } else { '' }),
+        $(if ($res.vsync) { ", vsync $($res.vsync)$(if ($res.vsyncSet -like 'failed*') { ' NOT SET' })" } else { '' }),
+        $(if ($res.shadows) { ", shadows $($res.shadows)$(if ($res.shadowsSet -like 'failed*') { ' NOT SET' })" } else { '' }))
     Write-Host "== UE4SS log lines from the test: $(Join-Path $dir 'ue4ss.log')"
     if ($res.status -eq 'passed' -or $res.status -eq 'failed') { return [int] $res.exitCode }
     return 3
@@ -93,13 +106,13 @@ if ($Status) {
     if ($hb) {
         Write-Output "coordinator: pid $($hb.pid), $($hb.state)$(if ($hb.current) { ", running $($hb.current)" })"
         foreach ($s in @($hb.slots)) {
-            if ($s) { Write-Output ("  slot {0,-6} {1}  {2}" -f $s.name, $(if ($s.current) { "$($s.current)$(if ($s.exclusive) { ' (exclusive)' })" } else { 'free' }), $s.gameDir) }
+            if ($s) { Write-Output ("  slot {0,-6} {1}{2}  {3}" -f $s.name, $(if ($s.current) { "$($s.current)$(if ($s.exclusive) { ' (exclusive)' } elseif ($s.highCap) { ' (high cap)' })$(if ($s.phase -eq 'preparing') { ', loading ahead' } elseif ($s.phase -eq 'ready') { ', loaded, waiting' })" } else { 'free' }), $(if ($s.frozen) { ' [frozen]' } else { '' }), $s.gameDir) }
         }
     }
     else { Write-Output 'coordinator: not running (queued tests wait until it starts)' }
     if (Test-Path (Get-GameTestPath 'pause')) { Write-Output 'paused: the pause file exists, no new test starts' }
     foreach ($q in Get-GameTestQueue) {
-        Write-Output ("queued  p{0,-4} {1}  {2}  {3}{4}" -f $q.Priority, $q.Id, $q.Request.worker, $q.Request.script, $(if ($q.Request.exclusive) { '  (exclusive)' }))
+        Write-Output ("queued  p{0,-4} {1}  {2}  {3}{4}{5}" -f $q.Priority, $q.Id, $q.Request.worker, $q.Request.script, $(if ($q.Request.exclusive) { '  (exclusive)' } elseif ($q.Request.highCap) { '  (high cap)' }), $(if ($q.Request.vsync -eq 'on') { '  (vsync on)' }))
     }
     exit 0
 }
@@ -112,7 +125,6 @@ if (-not $Worker) { $Worker = Split-Path -Leaf $RepoRoot }
 
 $queue = Get-GameTestPath 'queue'
 New-Item -ItemType Directory -Force $queue | Out-Null
-# Sortable by time, so the coordinator serves requests in order.
 $safe = $Worker -replace '[^\w-]', ''
 if ($safe.Length -gt 24) { $safe = $safe.Substring(0, 24) }
 $id = '{0}_{1}' -f (Get-Date -Format 'yyyyMMdd_HHmmss_fff'), $safe
@@ -126,6 +138,9 @@ $request = [ordered]@{
     timeout   = $Timeout
     priority  = $Priority
     exclusive = [bool] $Exclusive
+    highCap   = [bool] $HighCap -and -not $Exclusive
+    main      = [bool] $Main
+    vsync     = $VSync
     created   = (Get-Date -Format o)
 }
 Write-JsonAtomic (Join-Path $queue "$id.json") $request

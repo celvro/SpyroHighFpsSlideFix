@@ -63,9 +63,7 @@ def read_trace(path):
 def sample(rows, t):
     """The trace's state at time t: positions interpolated, the rest from the row at or before t."""
     import bisect
-    # Cached per trace by id(), holding the list itself too: an id is only unique while its object lives,
-    # and a freed run's id is handed to the next run read, so a bare id key served the next run the last
-    # one's timestamps (every run after the first in a report diverged "at 0.2 s", 2026-11-16).
+    # Holds the list itself too: an id is only unique while its object lives.
     hit = sample.cache.get(id(rows))
     if hit is None or hit[0] is not rows:
         hit = (rows, [r["t"] for r in rows])
@@ -83,11 +81,7 @@ def sample(rows, t):
     out = dict(a)
     for k in ("x", "y", "z"):
         out[k] = a[k] + (b[k] - a[k]) * f
-    # Angles too, the short way round. Taken from the row at or before t they flagged false yaw
-    # differences: a replay's timestamps run a few 1e-5 s off the recording's, so a grid point can land
-    # between the two traces' rows for the same frame, and during a turn of 25 deg a frame one trace
-    # reported frame k and the other frame k-1 (14-21 deg "off" on runs that match frame for frame to
-    # 0.02 deg, 2026-11-16). It also settles the one-sample ~100 deg camera spikes at a camera snap.
+    # Angles too, the short way round: replay timestamps are a hair off the recording's, so the row at or before t can be another frame's.
     for k in ("yaw", "cam"):
         if a[k] == a[k] and b[k] == b[k]:  # neither is NaN
             out[k] = a[k] + ((b[k] - a[k] + 180.0) % 360.0 - 180.0) * f
@@ -103,11 +97,7 @@ def yaw_diff(a, b):
 
 def airborne_segments(rows):
     """(start t, duration, apex rise) of every Falling stretch — the jump/glide/fall shape."""
-    # Measured from the last ground row before the launch: from the first Falling row, a trace at 30 FPS
-    # had already risen a whole frame (~7 units at 209 u/s) and an uncapped one under 1, so every jump
-    # compared 6 units "higher" uncapped when the probe's own apex matched to 0.04 (2026-11-16). Timed from
-    # that ground row too, since a jump launches at the start of the frame whose row first reads Falling,
-    # and to halfway between the rows either side of the landing, which happens somewhere inside a frame.
+    # Measured from the last ground row: the first Falling row has already risen by a whole frame.
     segs, start, z0, apex = [], None, 0.0, 0.0
     prev = None
     for r in rows:
@@ -187,7 +177,6 @@ def compare(ref, run, run_name, out):
         out(f"  >>> look at t={first:.1f} s in both traces: the first divergence is the finding; the rest is drift")
     aligned_until = first if first is not None else end
 
-    # Jump shape while the runs were still on the same path.
     ref_segs = [s for s in airborne_segments(ref) if s[0] + s[1] <= aligned_until]
     run_segs = [s for s in airborne_segments(run) if s[0] + s[1] <= aligned_until]
     out(f"  airborne segments while aligned (first {aligned_until:.1f} s): ref {len(ref_segs)}, run {len(run_segs)}")
@@ -197,9 +186,7 @@ def compare(ref, run, run_name, out):
         out(f"    seg {i + 1} at t={rs[0]:.1f}: duration {rs[1]:.2f} vs {qs[1]:.2f} s ({d_dur:+.2f}), "
             f"rise {rs[2]:.0f} vs {qs[2]:.0f} ({d_apex:+.0f}){flag}")
 
-    # What the movement consumed on the frames just before and at the first frame where the runs part by more
-    # than half a unit (acc = CMC acceleration, last/pend = the pawn's movement input vector lengths).
-    # Needs a ref and run recorded with the acc/last/pend columns (tools/replay.lua, 2026-11-15).
+    # Needs a ref and run recorded with the acc (CMC acceleration), last and pend (movement input lengths) columns.
     k = next((j for j in range(min(len(ref), len(run)))
               if math.dist((ref[j]["x"], ref[j]["y"]), (run[j]["x"], run[j]["y"])) > 0.5), None)
     if k is not None and ref[k]["acc"] == ref[k]["acc"]:
@@ -208,10 +195,7 @@ def compare(ref, run, run_name, out):
             a, b = ref[j], run[j]
             out(f"    #{j}: acc {a['acc']:7.1f} vs {b['acc']:7.1f}   last {a['last']:.3f} vs {b['last']:.3f}"
                 f"   pend {a['pend']:.3f} vs {b['pend']:.3f}   speed {a['speed']:.0f} vs {b['speed']:.0f}")
-    # Heading vs camera. The left stick is camera-relative, so a camera that is off by a few degrees
-    # at the start sends the walk off by the same few degrees. If the camera yaw diverges first (or at
-    # all) the replay's camera seeding / right-stick path is the cause; if Spyro's yaw diverges while
-    # the camera stays on the recording, it is input timing or the movement itself.
+    # Camera yaw off first: the replay's camera or right stick. Spyro's yaw off first: input timing or the movement.
     out(f"  Spyro yaw: first >2 deg off at "
         + (f"t={yaw_first:.1f} s" if yaw_first is not None else "never") + f", max {yaw_max:.1f} deg")
     out(f"  camera yaw: first >2 deg off at "

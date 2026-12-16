@@ -1,9 +1,5 @@
-# OBS Studio over its websocket API (obs-websocket 5, built into OBS 28+), for tools\Record-Clip.ps1.
-# Dot-source it: . "$PSScriptRoot\Obs.ps1". docs\video.md has the setup and the reasons.
-#
-# The clips use a profile and a scene collection of their own (both "SpyroClips"), made here on first use
-# through the API, so the user's own OBS profile and scenes are never edited: Use-ObsClips switches to them
-# for a clip and Restore-ObsUser switches back. The websocket password is the one in OBS's global.ini.
+# Usage: dot-source for OBS over its websocket API (obs-websocket 5), used by tools\Record-Clip.ps1 (docs\video.md).
+# The clips have their own OBS profile and scene collection, "SpyroClips"; the user's are never edited.
 
 $ObsDir = if ($env:SPYRO_OBS_DIR) { $env:SPYRO_OBS_DIR } else { 'C:\Program Files\obs-studio' }
 $ObsExe = Join-Path $ObsDir 'bin\64bit\obs64.exe'
@@ -60,7 +56,6 @@ function Send-ObsMessage($ws, $message) {
     $ws.SendAsync($seg, [Net.WebSockets.WebSocketMessageType]::Text, $true, [Threading.CancellationToken]::None).Wait()
 }
 
-# Connects and identifies; returns the socket, or throws with what to do.
 function Connect-Obs([int] $timeoutMs = 3000) {
     $cfg = Get-ObsWebSocketConfig
     $ws = New-Object Net.WebSockets.ClientWebSocket
@@ -90,8 +85,10 @@ function Disconnect-Obs($ws) {
     $ws.Dispose()
 }
 
-# One request; returns responseData. Throws on a failed request unless -AllowFail (then returns $null).
+# Throws on a failed request unless -AllowFail. Code 207 (NotReady) is retried: OBS answers before it is ready.
 function Invoke-Obs($ws, [string] $type, $data = $null, [switch] $AllowFail, [int] $timeoutMs = 15000) {
+    $readyBy = (Get-Date).AddSeconds(20)
+    :retry while ($true) {
     $id = [guid]::NewGuid().ToString('n')
     $d = @{ requestType = $type; requestId = $id }
     if ($null -ne $data) { $d.requestData = $data }
@@ -100,17 +97,18 @@ function Invoke-Obs($ws, [string] $type, $data = $null, [switch] $AllowFail, [in
         $msg = Receive-ObsMessage $ws $timeoutMs
         if ($msg.op -ne 7 -or $msg.d.requestId -ne $id) { continue }
         if (-not $msg.d.requestStatus.result) {
+            if ($msg.d.requestStatus.code -eq 207 -and (Get-Date) -lt $readyBy) { Start-Sleep -Milliseconds 250; continue retry }
             if ($AllowFail) { return $null }
             throw "OBS $type failed: $($msg.d.requestStatus.code) $($msg.d.requestStatus.comment)"
         }
         return $msg.d.responseData
     }
+  }
 }
 
 function Test-ObsRunning { [bool](Get-Process obs64 -ErrorAction SilentlyContinue) }
 
-# Starts OBS (in the tray, without the update check or the crash prompt) and waits for the websocket.
-# Returns $true when this call started it. OBS must start in its own folder to find its data.
+# $true when this call started it. OBS must start in its own folder to find its data.
 function Start-ObsIfNeeded([int] $waitSeconds = 30) {
     if (Test-ObsRunning) { return $false }
     if (-not (Test-Path -LiteralPath $ObsExe)) { throw "OBS not found: $ObsExe (set `$env:SPYRO_OBS_DIR)" }
@@ -135,13 +133,14 @@ function Initialize-ObsWin {
 [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr w, IntPtr l);
 [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr hWnd, System.Text.StringBuilder s, int n);
 [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr hWnd, System.Text.StringBuilder s, int n);
+[DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr hWnd, [Out] int[] rect);
+[DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
 public delegate bool EnumProc(IntPtr hWnd, IntPtr lParam);
 '@
     }
 }
 
-# Closes an OBS this tooling started: a window close (WM_CLOSE) lets it save and exit cleanly. A tray-only
-# OBS has no main window handle, so its windows are looked up by process.
+# WM_CLOSE lets OBS save and exit; in the tray it has no main window handle, so ask every window.
 function Stop-ObsGracefully([int] $waitSeconds = 20) {
     $p = Get-Process obs64 -ErrorAction SilentlyContinue | Select-Object -First 1
     if (-not $p) { return $true }
@@ -162,35 +161,46 @@ function Stop-ObsGracefully([int] $waitSeconds = 20) {
     return $true
 }
 
-# The window-capture source's window string, "title:class:exe" with ':' in a part written as '#3A'.
+# By class UnrealWindow: MainWindowTitle can be UE4SS's console.
+function Find-ObsGameWindow {
+    $p = Get-GameProcesses @($ObsGameExe -replace '\.exe$') | Select-Object -First 1
+    if (-not $p) { return $null }
+    Initialize-ObsWin
+    $target = [uint32]$p.Id
+    $hits = New-Object Collections.Generic.List[object]
+    [ObsWin]::EnumWindows({ param($h, $l)
+            $wpid = [uint32]0
+            [void][ObsWin]::GetWindowThreadProcessId($h, [ref]$wpid)
+            if ($wpid -eq $target -and [ObsWin]::IsWindowVisible($h)) {
+                $c = New-Object Text.StringBuilder 256
+                [void][ObsWin]::GetClassName($h, $c, 256)
+                if ($c.ToString() -eq 'UnrealWindow') {
+                    $t = New-Object Text.StringBuilder 256
+                    [void][ObsWin]::GetWindowText($h, $t, 256)
+                    $r = New-Object int[] 4
+                    [void][ObsWin]::GetClientRect($h, $r)
+                    if ($t.Length) { $hits.Add([pscustomobject]@{ title = $t.ToString(); width = $r[2] - $r[0]; height = $r[3] - $r[1] }) }
+                }
+            }
+            return $true }, [IntPtr]::Zero) | Out-Null
+    if ($hits.Count) { return $hits[0] }
+    return $null
+}
+
 function Get-ObsGameWindowSpec {
     $title = 'Spyro Reignited Trilogy'
-    # The game's own window (class UnrealWindow), not MainWindowTitle: that can be UE4SS's console, and with
-    # the console's title in the spec OBS's match ties between the two windows and may capture the console.
-    $p = Get-GameProcesses @($ObsGameExe -replace '\.exe$') | Select-Object -First 1
-    if ($p) {
-        Initialize-ObsWin
-        $target = [uint32]$p.Id
-        $titles = New-Object Collections.Generic.List[string]
-        [ObsWin]::EnumWindows({ param($h, $l)
-                $wpid = [uint32]0
-                [void][ObsWin]::GetWindowThreadProcessId($h, [ref]$wpid)
-                if ($wpid -eq $target) {
-                    $c = New-Object Text.StringBuilder 256
-                    [void][ObsWin]::GetClassName($h, $c, 256)
-                    if ($c.ToString() -eq 'UnrealWindow') {
-                        $t = New-Object Text.StringBuilder 256
-                        [void][ObsWin]::GetWindowText($h, $t, 256)
-                        if ($t.Length) { $titles.Add($t.ToString()) }
-                    }
-                }
-                return $true }, [IntPtr]::Zero) | Out-Null
-        if ($titles.Count) { $title = $titles[0] }
-    }
+    $win = Find-ObsGameWindow
+    if ($win) { $title = $win.title }
     return '{0}:{1}:{2}' -f ($title -replace ':', '#3A'), 'UnrealWindow', $ObsGameExe
 }
 
-# Switches OBS to the SpyroClips profile and scene collection, making and configuring them on first use.
+# -height lines at the game window's own aspect; 16:9 when it is not found.
+function Get-ObsCanvasSize([int] $height = 720) {
+    $win = Find-ObsGameWindow
+    $aspect = if ($win -and $win.width -gt 0 -and $win.height -gt 0) { $win.width / $win.height } else { 16 / 9 }
+    return @{ width = 2 * [int][math]::Round($height * $aspect / 2); height = $height }
+}
+
 # Returns what was current before ({ profile, collection }) for Restore-ObsUser.
 function Use-ObsClips($ws, [string] $recordDir, [int] $fps = 60, [int] $width = 1920, [int] $height = 1080) {
     $profiles = Invoke-Obs $ws 'GetProfileList'
@@ -199,10 +209,7 @@ function Use-ObsClips($ws, [string] $recordDir, [int] $fps = 60, [int] $width = 
 
     if ($profiles.profiles -notcontains $ObsClipsName) { Invoke-Obs $ws 'CreateProfile' @{ profileName = $ObsClipsName } | Out-Null }
     elseif ($before.profile -ne $ObsClipsName) { Invoke-Obs $ws 'SetCurrentProfile' @{ profileName = $ObsClipsName } | Out-Null }
-    # Simple output, NVENC at "high quality", mkv (survives a crash mid-clip). Set every time: cheap, and
-    # a profile someone changed by hand is put back.
-    # The canvas goes in the profile too: SetVideoSettings resets the video but not the outputs, and the next
-    # StartRecord then fails with only a "Starting the output failed" dialog (OBS 30.1, nothing in its log).
+    # mkv survives a crash mid-clip. The canvas goes in the profile too: SetVideoSettings alone is not enough.
     $params = @(
         @('Video', 'BaseCX', "$width"), @('Video', 'BaseCY', "$height"),
         @('Video', 'OutputCX', "$width"), @('Video', 'OutputCY', "$height"),
@@ -232,8 +239,7 @@ function Use-ObsClips($ws, [string] $recordDir, [int] $fps = 60, [int] $width = 
     return $before
 }
 
-# The collection's one scene: the game window (Windows Graphics Capture, so nothing is injected into the
-# game, which already carries UE4SS), scaled to fit the canvas, and the game's own audio only.
+# Windows Graphics Capture: nothing is injected into the game, which already carries UE4SS.
 function Initialize-ObsClipsScene($ws, [int] $width, [int] $height) {
     $scene = (Invoke-Obs $ws 'GetCurrentProgramScene').currentProgramSceneName
     $inputs = (Invoke-Obs $ws 'GetInputList').inputs

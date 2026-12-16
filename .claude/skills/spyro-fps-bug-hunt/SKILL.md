@@ -19,8 +19,8 @@ fix it"), so start at the stage that matches.
 
 ## 0. Is it already known?
 
-Read the findings table in `CLAUDE.md` and grep `docs/findings/` and the headers of
-`ue4ss/Mods/HighFpsSlidingAndJumpFix/Scripts/fixes/*.lua` for the character, level or mechanic.
+Read the findings table in `CLAUDE.md` and grep `docs/findings/` and
+`tools/tests/props/` for the character, level or mechanic.
 Plenty of symptoms are already fixed, already measured as matching 30 FPS, or already ruled out
 (thief chase: "not worth fixing"; Cupid: an arrow, not the framerate). If a doc exists, read it
 before doing anything else. It records the false positives that have already cost days.
@@ -101,7 +101,6 @@ Before a run:
   `Invoke-Probe.ps1 trigger <tool> [options]` has the probe write the file instead. Trigger files are
   still what the unattended scripts use: they are written before a restart and survive a crash.
 - Scripts are PowerShell. Python is not installed. Time with the engine's dt or world time.
-  `os.clock()` is CPU time.
 
 ## 3. Decide whether it is real
 
@@ -131,21 +130,10 @@ charge: floor 0, 858 at 60, 898 at 160, agreeing within 91, same hit count".
 
 ## 4. Fix it
 
-Follow "Hooking a Blueprint function (fix recipe)" in `CLAUDE.md`. Those steps are what a working
-fix needs. The gotchas below are the ones that have crashed the game or wrecked frame time:
-
-- `RegisterHook` on a Blueprint function only calls the pre callback, and it runs **after** the
-  body. Register the same idempotent callback as pre and post, and correct the result rather
-  than the inputs.
-- Never poll `StaticFindObject` / `FindAllOf` for something that may not exist (~10 ms per miss).
-  Use `lookup.watch` + `lookup.find`, triggered from `NotifyOnNewObject`.
-- `IsValid()` every cached object before each touch. `pcall` does not catch the access violation.
-- Empty reused struct out-param tables with `util.clearHit` before every call.
-- Use `engine.worldDeltaSeconds(actor)` for dt, and leave frames alone unless
-  `util.aboveReferenceFps(dt)`.
-- Level Blueprint functions are replaced on each level load. Use `lookup.hookLevelFunction`.
-- Add a `FIX_*` switch in `config.lua`, wrap hooks in `profiler.wrapHook`, and keep `PROFILE = false`
-  in commits.
+Follow "Hooking a Blueprint function (fix recipe)" in `CLAUDE.md`. Run `tools\Test-Rules.ps1` when it's
+written: it checks the mistakes that have crashed the game or wrecked frame time (searches that miss, hit results
+that weren't emptied, hooks outside `lib/lookup.lua`) and that the new module has a test. What it can't check is in
+`CLAUDE.md`, "Rules only you can keep".
 
 **Verify by A/B with the switch.** Measure with the fix off and on, at 30 and at a high cap. The
 fix passes when high FPS with the fix matches 30 FPS. 30 FPS must stay the same with the fix on.
@@ -156,7 +144,7 @@ fix passes when high FPS with the fix matches 30 FPS. 30 FPS must stay the same 
   `CLAUDE.md`. Include dates, caps and FPS reached, and the false leads you ruled out.
 - New doc: add a row to the findings table in `CLAUDE.md` with its status
   (`fixed, verified` / `matches 30 FPS` / `measured, not worth fixing` / `open`).
-- A new fix: a header in the fix module summarizing the cause, and a line in the mod's player-facing
+- A new fix: a property that puts the bug back (`tools/tests/props/`), the doc's path at the top of the module, and a line in the mod's player-facing
   `README.txt` once it's verified.
 - If the hunt exposed a harness artefact (the tour measuring something that isn't the game), write
   it in `docs/probe.md` and make the comparison script detect it. That's how the noise checks above

@@ -45,8 +45,7 @@ if (-not $files) { throw "No .lua files found under: $($Path -join ', ')" }
 
 $failed = 0
 foreach ($f in $files) {
-    # Run through cmd.exe: redirecting a native command's stderr inside Windows
-    # PowerShell turns each line into a NativeCommandError instead of text.
+    # Through cmd.exe: PowerShell turns a native command's redirected stderr into error records.
     $out = & cmd.exe /c "`"$luac`" -p `"$($f.FullName)`" 2>&1"
     if ($LASTEXITCODE -ne 0) {
         $failed++

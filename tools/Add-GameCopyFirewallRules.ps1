@@ -5,12 +5,11 @@
 
 .DESCRIPTION
     Windows asks "allow public and private networks?" the first time each exe path listens, and a copy's exe
-    is a new path. The tests need no incoming connections, so every copy name in -Names gets an inbound Block
-    rule for its Spyro-Win64-Shipping.exe and Spyro.exe (with a rule in place Windows no longer asks; outgoing
-    traffic, Steam included, is untouched). OBS (-ExtraPrograms) gets the same rule: the video-clip tests start it,
-    and its websocket is only reached from this machine. Rules for those paths that answering the prompt created are
-    replaced. -RemoveOthers also deletes the rules for copies under -Root that are not in -Names (left by
-    copies made and removed for experiments). The install's own rules are never touched.
+    is a new path.
+    The tests need no incoming connections, so every copy name in -Names gets an inbound Block rule for its
+    Spyro-Win64-Shipping.exe and Spyro.exe, and so does OBS (-ExtraPrograms). Outgoing traffic is untouched.
+    Rules those paths already had are replaced. -RemoveOthers also deletes the rules for copies under -Root
+    that are not in -Names. The install's own rules are never touched.
 
 .EXAMPLE
     # in an elevated PowerShell:
@@ -19,8 +18,7 @@
 param(
     [string[]] $Names = @('a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'),
     [string] $Root = $(if ($env:SPYRO_COPIES_ROOT) { $env:SPYRO_COPIES_ROOT } else { 'C:\SpyroCopies' }),
-    # Other programs the tests start that listen: OBS (video evidence clips; its websocket is reached over
-    # loopback, which inbound rules do not filter). A path that does not exist is skipped.
+    # Other programs the tests start that listen; a path that does not exist is skipped.
     [string[]] $ExtraPrograms = @('C:\Program Files\obs-studio\bin\64bit\obs64.exe'),
     [switch] $RemoveOthers
 )
@@ -33,7 +31,6 @@ foreach ($n in $Names) {
     foreach ($rel in 'Falcon\Binaries\Win64\Spyro-Win64-Shipping.exe', 'Spyro.exe') { $wanted[(Join-Path (Join-Path $Root $n) $rel).ToLowerInvariant()] = $n }
 }
 foreach ($x in $ExtraPrograms) { if (Test-Path -LiteralPath $x) { $wanted[$x.ToLowerInvariant()] = [IO.Path]::GetFileNameWithoutExtension($x) } }
-# Existing rules for programs under the copies root, or for the extra programs.
 $prefix = "$Root\".ToLowerInvariant()
 $existing = @(Get-NetFirewallApplicationFilter | Where-Object { $_.Program -and ($_.Program.ToLowerInvariant().StartsWith($prefix) -or $wanted.ContainsKey($_.Program.ToLowerInvariant())) })
 foreach ($f in $existing) {

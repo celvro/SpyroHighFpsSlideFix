@@ -39,7 +39,7 @@ if ($Name -ne '_before-restore') {
 # Remove saves the snapshot doesn't have, so a slot created after the snapshot doesn't linger.
 Get-ChildItem $SaveGamesDir -File -Filter '*.sav' | Where-Object { $files.Name -notcontains $_.Name } | Remove-Item
 $files | Copy-Item -Destination $SaveGamesDir -Force
-# Mark the restored files as new so Steam Cloud treats them as the latest local change and uploads them.
+# Marked as new, so Steam Cloud uploads them instead of putting its own back.
 Get-ChildItem $SaveGamesDir -File -Filter '*.sav' | ForEach-Object { $_.LastWriteTime = Get-Date }
 
 foreach ($f in $files) { Write-Host ("Restored {0} ({1:N0} KB, originally written {2})" -f $f.Name, ($f.Length / 1KB), $f.LastWriteTime) }

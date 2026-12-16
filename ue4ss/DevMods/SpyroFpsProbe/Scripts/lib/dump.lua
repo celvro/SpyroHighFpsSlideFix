@@ -30,7 +30,6 @@ end
 
 local dumpValue
 
--- Appends { path, value } for every reflected property of `struct` read from `container`.
 local function dumpStruct(struct, container, prefix, depth, out, seen)
     struct:ForEachProperty(function(prop)
         local name = prop:GetFName():ToString()

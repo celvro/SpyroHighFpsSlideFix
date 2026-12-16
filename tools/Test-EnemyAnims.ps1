@@ -110,7 +110,7 @@ if (-not $current) {
         if (-not $Restart) {
             throw 'The game is running with probe scripts that differ from the repo. Close it, or pass -Restart to have it closed, deployed to and started again.'
         }
-        # Deploying while the game runs reloads the mod, which can crash this UE4SS build: close it first.
+        # Deploying while the game runs reloads the mod, which can crash it.
         Write-Host 'Closing the game to deploy the probe...'
         foreach ($p in Get-Process -Name $processName, 'Spyro' -ErrorAction SilentlyContinue) {
             $null = $p.CloseMainWindow()
@@ -121,14 +121,13 @@ if (-not $current) {
     }
     & "$PSScriptRoot\Install-UE4SS.ps1" -ModsOnly -Probe
 }
-# A trigger or stop file left by an earlier attempt would start or end this run on its own.
+# Left by an earlier attempt, they would start or end this run on their own.
 Remove-Item (Join-Path $ProbeDir 'animtest.stop'), (Join-Path $ProbeDir 'animtest.txt') -ErrorAction SilentlyContinue
 if (-not $running) {
     & "$PSScriptRoot\Restart-Game.ps1"
     if (-not (Get-Process -Name $processName -ErrorAction SilentlyContinue)) { throw 'The game is not running.' }
 }
 
-# The probe writes one file of each kind per game session, named animtest[_<kind>]_<stamp>.csv.
 function Get-RunCsv([string] $kind) {
     $prefix = if ($kind) { "animtest_$($kind)_" } else { 'animtest_' }
     Get-ChildItem (Join-Path $ProbeDir "$prefix*.csv") -ErrorAction SilentlyContinue |
@@ -136,14 +135,11 @@ function Get-RunCsv([string] $kind) {
         Sort-Object LastWriteTime -Descending | Select-Object -First 1
 }
 function Read-Shared([string] $path) {
-    # The game holds both files open for writing.
     $stream = [IO.File]::Open($path, 'Open', 'Read', 'ReadWrite')
     try { (New-Object IO.StreamReader($stream)).ReadToEnd() -split "`r?`n" } finally { $stream.Dispose() }
 }
 
-# Where each file ends now, so only this run's rows are taken. Non-empty lines only: the split leaves an
-# empty string after the last newline, and counting it skipped the first row of a second run in the same
-# game session (one CSV per session, appended to).
+# Only this run's rows are taken. Non-empty lines only: the split leaves an empty string at the end.
 $kinds = @('', 'free', 'freesamples')
 $before = @{}
 foreach ($kind in $kinds) {
@@ -162,7 +158,7 @@ if ($FreeSeconds -ge 0) { $options += "free=$FreeSeconds" }
 if ($NoMontages) { $options += 'nomontages' }
 if ($Arena -ne 'sky') { $options += "arena=$Arena" }
 foreach ($o in $options) { if ($o -match '\s') { throw "Option '$o' cannot contain a space." } }
-# No BOM: Windows PowerShell's utf8 writes one, and it eats the first option (CLAUDE.md).
+# No BOM: it would eat the first option.
 [IO.File]::WriteAllText((Join-Path $ProbeDir 'animtest.txt'), ($options -join ' '), [Text.UTF8Encoding]::new($false))
 Write-Host "animtest.txt: $($options -join ' ')"
 
@@ -197,8 +193,6 @@ $label = ($Enemy -replace '^.*[/.]', '') -replace '[^\w-]', ''
 $outDir = Join-Path $BuildDir ("animtest\{0}_{1}" -f (Get-Date -Format 'yyyyMMdd_HHmmss'), $label)
 New-Item -ItemType Directory -Force $outDir | Out-Null
 
-# This run's rows of one kind of file, written next to the comparison with its header. Returns the path,
-# or nothing when the run wrote none.
 function Save-RunRows([string] $kind, [string] $name) {
     $file = Get-RunCsv $kind
     if (-not $file) { return $null }

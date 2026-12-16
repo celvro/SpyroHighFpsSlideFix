@@ -18,7 +18,7 @@ regression failure or a Nexus reply. A fix session records one with a single que
   install, and OBS keeps the encoding on the GPU (NVENC).
 - **Its own profile and scene collection, both `SpyroClips`**, made through the API on first use and set up
   again before every clip (cheap, and puts back anything changed by hand): simple output, NVENC "high
-  quality", mkv (a crash mid-clip leaves a playable file), 1280x720 at 60 FPS, one scene with the game window
+  quality", mkv (a crash mid-clip leaves a playable file), 720 lines at the game window's own aspect (960x720 for the coordinator's 640x480 window, 1280x720 for 16:9; `Get-ObsCanvasSize`) at 60 FPS, one scene with the game window
   (`window_capture` with Windows Graphics Capture, matched on the game's own window: its `UnrealWindow` title, class and exe; client area, no cursor, scaled to fit) and
   the game's own audio (`wasapi_process_output_capture`); the desktop and microphone of a new collection are
   muted. The user's profile and collection are switched back after each clip and never edited.
@@ -58,10 +58,10 @@ output gets `<out>.json` with the clips and labels.
 Video is costly to hand around and costlier to look at, so the deliverables are small and a picture of a clip
 is a single sheet (the user's rule, roadmap item 13):
 
-- **Only the replayed span** is kept (the marks above). OBS records 1280x720 at 60 FPS with NVENC (capture and
+- **Only the replayed span** is kept (the marks above). OBS records 720 lines (at the window's aspect) at 60 FPS with NVENC (capture and
   encode on the GPU, off the game thread); that raw file is deleted once cut unless `-KeepRaw` (the full
   quality original, only on request).
-- **The clip**: 854x480, 30 FPS, x264 CRF 30 `slow`, no audio (`-ClipHeight`, `-ClipFps`, `-Crf`). The
+- **The clip**: 480 lines at the window's aspect (640x480 for a 4:3 window, 854x480 for 16:9), 30 FPS, x264 CRF 30 `slow`, no audio (`-ClipHeight`, `-ClipFps`, `-Crf`). The
   side by side: 1280 wide (two 640x360 cells, three 426x240), 30 FPS, CRF 30. Encoded after the replay, between
   runs, so x264 costs the game nothing.
 - **One contact sheet per clip** (`tools/Make-ContactSheet.ps1`, written beside every clip and side by side as
@@ -76,8 +76,8 @@ is a single sheet (the user's rule, roadmap item 13):
 
 Measured on the Cloud Temples take (11.1 s replayed, 2026-12-13): the three clips are 560, 655 and 740 KB
 (854x480, 30 FPS, ~0.5-0.7 MB per 10 s), each sheet 57 KB, and the three-up side by side at half speed
-(1278x296, 22 s) 880 KB with a 61 KB sheet. The game window under the coordinator is 640x480 (4:3), so the
-16:9 canvas carries side bars; the clip is still the game window only, nothing else on the desktop.
+(1278x296, 22 s) 880 KB with a 61 KB sheet. Those clips were recorded on a 16:9 canvas with side bars around the coordinator's 640x480 (4:3) window;
+since 2026-12-13 the canvas follows the window's aspect, so a clip is 640x480 with no bars (verified 2026-12-13: `build\gametest\done\20261213_021459_290_zealous-carson-1bff1e\LS224_20261212_210309_cap320.mp4`, 640x480, 747 KB for 11.1 s, 244.8 FPS reached at cap 320; its 3x3 sheet is 964x758, 81 KB, about 975 image tokens).
 
 ## Video-verifying a fix (one command per clip)
 
@@ -90,6 +90,10 @@ From a session's own worktree, with the fix set as wanted in that checkout's `co
 - **Always `-Exclusive`.** Every game copy's window has the same title, class and exe, so OBS cannot be
   pointed at one slot's game, and `Record-Clip.ps1` refuses to record while more than one game runs. An
   exclusive request also keeps other games off the GPU and CPU while the clip records and encodes.
+  `-Exclusive` alone stopped being enough with the coordinator's frozen batch mode, which keeps the copies' games
+  open (frozen) between tests: every clip failed with "4 games are running". Since 2026-12-14 the coordinator
+  sends a request whose script or arguments mention `video` or `Record-Clip` (`Test-NeedsOnlyGame`) the way it
+  sends an old checkout's: it waits for every slot, closes the copies' games, and runs it alone in main.
 - **One clip per request** (about 1-2 minutes with the restart): the fix on at the high cap, then off (flip it
   in `config.lua`, queue, wait for the result before flipping it back: the coordinator deploys the working
   tree when the request starts), and a 30 FPS reference if the take has none. Add `-Baseline` only when the
