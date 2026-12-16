@@ -7,7 +7,7 @@ $script:inv = [Globalization.CultureInfo]::InvariantCulture
 function Install-RepoTake([string] $take) {
     $files = @(Get-ChildItem (Join-Path $RepoRoot 'tools\takes') -Filter "replay_${take}_*.csv" -ErrorAction SilentlyContinue)
     if (-not $files.Count) { return }
-    foreach ($f in $files) { $dst = Join-Path $ProbeDir $f.Name; if (-not (Test-Path $dst)) { Copy-Item $f.FullName $dst } }
+    foreach ($f in $files) { $dst = Join-Path $ProbeDir $f.Name; if (-not (Test-Path $dst) -or (Get-FileHash $dst).Hash -ne (Get-FileHash $f.FullName).Hash) { Copy-Item $f.FullName $dst -Force } }
     $list = Join-Path $ProbeDir 'replay_takes.txt'
     $line = "$($take.Substring(0, 5)) $take"
     if (-not (Test-Path $list) -or -not (Select-String -LiteralPath $list -SimpleMatch $line -Quiet)) {
@@ -125,17 +125,21 @@ function Get-YawAt($tr, [double] $t) {
 function Get-AngleDiff([double] $a, [double] $b) { $d = ($a - $b) % 360; if ($d -gt 180) { $d -= 360 } elseif ($d -le -180) { $d += 360 }; $d }
 
 # The largest yaw difference over each window [from, to]: one @{ from; gap; at } each, gap $null without an overlap.
+# A window the reference does not turn in has no gap: the take did not drive him.
 function Get-YawGaps($ref, $run, $windows) {
     foreach ($w in $windows) {
-        $from = [double]$w[0]; $to = [double]$w[1]; $max = $null; $at = $null
+        $from = [double]$w[0]; $to = [double]$w[1]; $max = $null; $at = $null; $first = $null; $turn = 0
         for ($i = 0; $i -lt $ref.t.Count; $i++) {
             $t = $ref.t[$i]
             if ($t -lt $from) { continue }; if ($t -gt $to) { break }
+            if ($null -eq $first) { $first = $ref.yaw[$i] }
+            $turn = [Math]::Max($turn, [Math]::Abs((Get-AngleDiff $ref.yaw[$i] $first)))
             $y = Get-YawAt $run $t
             if ($null -eq $y) { continue }
             $d = [Math]::Abs((Get-AngleDiff $y $ref.yaw[$i]))
             if ($null -eq $max -or $d -gt $max) { $max = $d; $at = $t }
         }
+        if ($turn -lt 1) { $max = $null }
         @{ from = $from; gap = $max; at = $at }
     }
 }
@@ -226,7 +230,7 @@ function Invoke-Check($check, $ctx) {
         'spyroYawGap' {
             $gaps = @(Get-YawGaps $ctx.ref $ctx.run @($check.windows))
             $measured = @($gaps | Where-Object { $null -ne $_.gap })
-            if ($measured.Count -lt $gaps.Count) { return New-CheckResult $null $check.max $null "no overlap in $($gaps.Count - $measured.Count) of $($gaps.Count) windows (no yaw column?)" }
+            if ($measured.Count -lt $gaps.Count) { return New-CheckResult $null $check.max $null "nothing to compare in $($gaps.Count - $measured.Count) of $($gaps.Count) windows (no turn at 30 FPS, or no overlap)" }
             $w = $measured | Sort-Object { $_.gap } -Descending | Select-Object -First 1
             $all = ($gaps | ForEach-Object { Format-Num $_.gap '0.0' }) -join ' '
             return New-CheckResult (Format-Num $w.gap '0.0') "<= $($check.max)" ($w.gap -le $check.max) ("worst at {0} s; per window: {1}" -f (Format-Num $w.at), $all)

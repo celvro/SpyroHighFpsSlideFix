@@ -34,6 +34,7 @@ $ref = $runs['30']
 Write-Output ''
 Write-Output ('{0,-22} {1,8} {2,8} {3}' -f 'walk-off (t0)', 'turn@30', 'z@30', (($runs.Keys | Where-Object { $_ -ne '30' } | ForEach-Object { '{0,8}' -f "d$_" }) -join ' '))
 $worst = @{}
+$dead = 0
 for ($w = 0; $w -lt $windows.Count; $w++) {
     $t0 = $starts[$w]
     $turn = Get-AngleDiff (Get-YawAt $ref ($t0 + 0.5)) (Get-YawAt $ref $t0)
@@ -41,17 +42,19 @@ for ($w = 0; $w -lt $windows.Count; $w++) {
     $cells = foreach ($k in $runs.Keys) {
         if ($k -eq '30') { continue }
         $g = @(Get-YawGaps $ref $runs[$k] @(, $windows[$w]))[0].gap
+        if ($null -eq $g) { $dead++; '{0,8}' -f '-'; continue }
         if ($null -eq $worst[$k] -or $g -gt $worst[$k]) { $worst[$k] = $g }
         '{0,8}' -f (Format-Num $g '0.0')
     }
     Write-Output ('{0,-22} {1,8} {2,8} {3}' -f "$($labels[$w]) ($t0)", (Format-Num $turn '0.0'), (Format-Num $z '0'), ($cells -join ' '))
 }
 Write-Output ''
-$fail = $false
+$fail = $dead -gt 0
+if ($dead) { Write-Output "FAIL: $dead walk-off(s) with no turn at 30 FPS or no overlap: the take did not drive Spyro" }
 foreach ($k in $runs.Keys) {
     if ($k -eq '30') { continue }
     $gap = Get-MaxGap $ref $runs[$k] 0 (Get-TraceEnd $ref)
-    $pass = $worst[$k] -le $Max
+    $pass = $null -ne $worst[$k] -and $worst[$k] -le $Max
     if (-not $pass -and $k -ne '30b') { $fail = $true }
     Write-Output ('{0,-5} worst yaw gap {1} deg (limit {2}), largest position gap {3} at {4} s {5}' -f $k, (Format-Num $worst[$k] '0.0'), $Max, (Format-Num $gap.gap '0.0'), (Format-Num $gap.at), $(if ($pass) { 'PASS' } else { 'FAIL' }))
 }

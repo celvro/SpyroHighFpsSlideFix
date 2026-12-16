@@ -24,7 +24,7 @@ local t = 0
 local function hold(x, y, seconds)
     local n = math.floor(seconds / DT + 0.5)
     for _ = 1, n do
-        rows[#rows + 1] = string.format("%.5f,%s,%s,0,0,0,0,0,0,0,0,0,0,0,0,0,-9.00000,45.00000", t, x, y)
+        rows[#rows + 1] = string.format("%.5f,%s,%s,0,0,0,0,0,0,0,0,0,0,0,%s,%s,-9.00000,45.00000", t, x, y, x, y)
         t = t + DT
     end
 end
