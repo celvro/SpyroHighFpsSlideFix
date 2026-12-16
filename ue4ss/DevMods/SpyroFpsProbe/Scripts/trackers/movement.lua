@@ -1,13 +1,5 @@
--- Airborne segments, drifts and zero-gravity rises.
---
---   "seg" lines    each airborne segment, from leaving the ground until landing. Segments that start
---                  during a super charge add a "seg N supercharge" line with the stage, takeoff speed,
---                  jump attributes and a gravity scale profile.
---   "drift" lines  grounded, no movement input, but horizontal speed above DRIFT_SPEED (the
---                  high-framerate sliding bug). ~0.15-0.2 s is a normal stop; multi-second drifts are the bug.
---   "rise" lines   every zero-gravity rise (the phase the jump height fix changes), with what it launched
---                  from: ground, water, glide-hover (a hover at the end of a glide) or air. apex is
---                  measured from the launch frame.
+-- Airborne segments, drifts and zero-gravity rises ("seg", "drift" and "rise" lines: docs/probe.md).
+--   "seg N supercharge"  a segment begun in a super charge: stage, takeoff speed, jump attributes, gravity scale profile
 local log = require("lib.log")
 local state = require("lib.state")
 local trace = require("lib.trace")
@@ -27,8 +19,6 @@ local function updateSegment(r, grounded)
     if not grounded then
         if not s then
             state.segmentCount = state.segmentCount + 1
-            -- Measure from the last grounded frame: the first airborne frame has already risen by
-            -- one frame of jump speed, which is 7 units at 30 FPS but only 1.5 at 144.
             s = newStats(state.prevRow or r)
             s.id = state.segmentCount
             s.maxZ, s.maxVz, s.minVz, s.horiz = r.z, r.vz, r.vz, 0
@@ -43,7 +33,6 @@ local function updateSegment(r, grounded)
         end
         addFrame(s, r)
         if s.super then
-            -- Runs of equal gravity scale: the no-gravity jump phase, ramp assist and ramp fail effects.
             local g, last = s.gravity, s.gravity[#s.gravity]
             if last and math.abs(last.scale - r.gravityScale) < 1e-4 then
                 last.time = last.time + r.dt
@@ -105,7 +94,7 @@ local function updateDrift(r, grounded)
     end
 end
 
--- Surface swimming and gliding both use MovementMode Flying; a glide sinks steadily, a swim is level.
+-- Surface swimming and gliding both use MovementMode Flying; only a glide sinks.
 local function launchKind(prev)
     if prev.mode == 1 or prev.mode == 2 then return "ground" end
     if prev.mode == 3 then return "air" end
@@ -123,7 +112,6 @@ local function isZeroGravityRise(row)
     return row.mode == 3 and row.gravityScale == 0 and row.vz > 0
 end
 
--- Tracks a zero-gravity rise from its launch frame until Spyro starts falling or changes mode.
 local function updateRise(r)
     local rise = state.rise
     if not rise then
@@ -142,7 +130,6 @@ local function updateRise(r)
     rise.frames = rise.frames + 1
     rise.dtSum = rise.dtSum + r.dt
     rise.apexZ = math.max(rise.apexZ, r.z)
-    -- Time at launch speed: the frames that moved with gravity off (ends when the speed first changes).
     if not rise.fullSpeedDone and math.abs(r.vz - rise.vz0) <= 0.05 then
         rise.fullSpeed = rise.fullSpeed + r.dt
     else

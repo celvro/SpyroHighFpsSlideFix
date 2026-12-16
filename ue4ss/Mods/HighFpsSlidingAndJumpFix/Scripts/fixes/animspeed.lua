@@ -1,24 +1,4 @@
--- NaN animation speed fix
---
--- An NPC or enemy can end up running in its idle pose for the rest of the level. The Artisans gem thief
--- (BP_CES1012_GemThief) is the reported case: his Flee state is the only one with no montage, so while
--- fleeing his pose comes only from his anim Blueprint's blendspace, and that blendspace's X is the
--- Blueprint's Speed, set every update through the shared CalculateTurnRate library as
---     Speed = Lerp(Speed, VSize2D(GetVelocity()), DeltaTime * n)
--- The accumulator is its own input, so one non-finite frame sticks for ever: Lerp(NaN, v, a) is NaN, and
--- an inf becomes NaN on the next frame (inf + a*(v - inf) = inf - inf). A NaN X reads as the blendspace's
--- idle sample at any speed, so the character glides along in its idle animation. The NaN arrives in the
--- character's Velocity when a flee starts from a standstill at high FPS (see the findings doc); at 30 FPS
--- it has never been seen.
---
--- This writes the character's own horizontal speed over a non-finite Speed, which is all the Lerp needs
--- to converge again — the fix doesn't own the value afterwards. It only writes when the velocity itself
--- is finite, since writing a NaN over a NaN achieves nothing, and the character is left alone entirely
--- while its Speed is a number, so nothing that works is touched. Verified with the probe's T test at
--- 30 and 320 FPS (docs/findings/gem-thief-anim.md).
---
--- It heals at every framerate rather than only above 30: a NaN pose is not what 30 FPS does either, and
--- the state cannot arise there, so there is nothing of the reference behaviour to preserve.
+-- Heals an anim Blueprint Speed that became NaN or infinite (docs/findings/gem-thief-anim.md).
 
 local config = require("config")
 local log = require("lib.log")
@@ -34,16 +14,12 @@ local fix = {
     enabled = config.FIX_NAN_ANIM_SPEED,
 }
 
--- One entry per character: the actor, its cached anim instance, when to read it next, and skip for the
--- ones whose anim Blueprint has no Speed at all (a state machine instead of a blendspace), which is most
--- of them and never needs reading again.
+-- skip: the anim Blueprint has no Speed.
 local entries = {}
 local order = {}
 local cursor = 1
 local pending = {}
 local time = 0        -- seconds, accumulated from the tick's dt. Level fixes run before main reads dt,
-                      -- so this is one frame behind and stands still until there is a pawn, which is
-                      -- exactly when there is nothing to heal anyway.
 local healed = 0
 
 -- A NaN compares false against everything, so every test goes through this.
@@ -59,9 +35,7 @@ local function animInstance(actor)
     return instance
 end
 
--- Characters are collected as the engine creates them (CLAUDE.md: never poll for something that may not
--- exist). The callback only appends; everything else happens on the tick, so nothing reads an actor the
--- engine is still building.
+-- Only queued: the engine is still building the actor.
 local function onNewCharacter(object)
     pending[#pending + 1] = object
 end
@@ -133,8 +107,6 @@ function fix.update(ctx)
     end
 end
 
--- Nothing of the engine's is held: the only write is a finite number over a NaN, so an error needs no
--- undoing. The characters are dropped so a disabled fix stops holding them.
 function fix.disable()
     entries, order, pending, cursor = {}, {}, {}, 1
 end

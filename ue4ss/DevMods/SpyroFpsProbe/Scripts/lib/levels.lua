@@ -1,8 +1,4 @@
--- Which level Spyro is in, from the streamed sublevels.
---
--- Every level streams into one shared persistent level (GlobalPersistentLevel) as runtime
--- LevelStreamingKismet instances placed by their LevelTransform, so the level itself is whichever
--- LS### package is streamed in (e.g. /LS107_PeacekeeperHome/Maps/LS107_design -> LS107).
+-- Which level Spyro is in: every level streams into one persistent level, placed by its LevelTransform.
 local UEHelpers = require("UEHelpers")
 local log = require("lib.log")
 local util = require("lib.util")
@@ -11,8 +7,7 @@ local asString, tryCall = util.asString, util.tryCall
 
 local levels = {}
 
--- Runtime LevelStreamingKismet instances have an empty PackageName; the package is on the loaded
--- ULevel then (e.g. Level /LS107_PeacekeeperHome/Maps/LS107_design.…).
+-- Runtime streaming instances have an empty PackageName; the package is on the loaded ULevel.
 local function streamingPackage(sl)
     local name = asString(sl.PackageNameToLoad)
     if name and name ~= "" and name ~= "None" then return name end
@@ -35,10 +30,7 @@ function levels.each(pawn, fn)
     end)
 end
 
--- How many of the world's streaming levels are still on their way: wanted loaded but not loaded yet, or
--- wanted visible but not shown yet. Returns pending, total (nil, nil when the world cannot be read).
--- `context` is anything in the world (the pawn, or the player controller before there is a pawn).
--- Levels on their way OUT are not counted: the game keeps some loaded but unwanted for a while.
+-- Streaming levels still on their way in: pending, total (nil, nil when the world can't be read).
 function levels.pending(context)
     local pending, total = nil, nil
     pcall(function()
@@ -58,9 +50,7 @@ function levels.pending(context)
     return pending, total
 end
 
--- The level prefix and sublevel suffix of a streamed package, e.g. /LS104_Townsquare/Maps/LS104_design
--- -> "LS104", "design". Anything that isn't an LS### sublevel (GlobalPersistentLevel, LS104_ART_MASTER)
--- comes back nil.
+-- "/LS104_Townsquare/Maps/LS104_design" -> "LS104", "design"; nil for anything else.
 function levels.parts(package)
     local base = package and package:match("([^/]+)$")
     if not base then return nil end
@@ -69,10 +59,7 @@ function levels.parts(package)
     return prefix, suffix
 end
 
--- The world origin (UWorld::OriginLocation, an integer vector), { X, Y, Z }; all zero unless something
--- rebased the world (SetWorldOriginLocation: fixes/recenter.lua, tools/origin.lua). Actor positions are
--- then (original - origin) while LevelTransform keeps the original placement, so every level-relative
--- position below subtracts it. Nil when it cannot be read (treated as zero).
+-- UWorld::OriginLocation: actor positions are relative to it, LevelTransform is not.
 function levels.worldOrigin(context)
     return tryCall("GameplayStatics:GetWorldOriginLocation", function()
         local o = UEHelpers.GetGameplayStatics():GetWorldOriginLocation(context)
@@ -80,7 +67,6 @@ function levels.worldOrigin(context)
     end)
 end
 
--- A streaming level's placement in the world as it is now (LevelTransform minus the world origin).
 local function levelTranslation(sl, origin)
     return tryCall("LevelStreaming.LevelTransform", function()
         local t = sl.LevelTransform.Translation
@@ -90,10 +76,7 @@ local function levelTranslation(sl, origin)
 end
 levels.translation = levelTranslation
 
--- Which level Spyro is in. Neighbouring levels keep a visible LS###_Transport sublevel (a homeworld has
--- several), so "the first visible LS### level" picks the wrong one; each level instance is placed by its
--- LevelTransform, so the level Spyro is actually in is the one he is nearest. Also returns that
--- LevelTransform translation ({ X, Y }): the same level can be placed at a different offset each load.
+-- The nearest visible level (neighbours keep a visible LS###_Transport), and its translation, which differs per load.
 function levels.current(pawn)
     local best, bestDist, bestOrigin
     tryCall("World.StreamingLevels", function()
@@ -135,9 +118,7 @@ function levels.dump(pawn)
     log("streaming levels: %d", count)
 end
 
--- The stream data table's rows (101 levels), for when the table itself can't be read: it is only there
--- once a level is loaded, so a tool that starts at the wrong moment gets nothing from it. The LS100/200/
--- 300/338 plugins are shared content, not levels.
+-- The stream data table's levels, for when the table itself can't be read. LS100/200/300/338 are shared content.
 function levels.fixedNames()
     local names = {}
     for _, range in ipairs({ { 101, 135 }, { 201, 229 }, { 301, 337 } }) do

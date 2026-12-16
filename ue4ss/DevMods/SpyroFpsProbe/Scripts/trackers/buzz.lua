@@ -1,16 +1,7 @@
--- Buzz (Spyro 3 boss, LS308 Buzz's Dungeon) and Sheila in that fight (BP_Sheila_SP3NPC_Buzz): his ChargeRun
--- state played the run montage without moving at high FPS; she walks up to him (SeekBurningBuzz) to stomp him.
---
---   "buzzrun" lines     one per moving state (Buzz: ChargeRun, RollAttack, RollRetreat; Sheila: SeekBurningBuzz,
---                       JumpOnBuzz, PatrolMoveIn/Out): duration, distance moved, average/max speed from position
---                       and from Velocity, frames with no displacement, time to 50%/90% of MaxWalkSpeed,
---                       the state it left to, and the movement settings it ran with.
---   "buzzcmc"/"sheilacmc" dump  every reflected property of the movement component, once per actor
---                       (camdump_<time>_buzzcmc.txt / _sheilacmc.txt).
---   buzz_<stamp>.csv    one row per frame per tracked actor (the buzz column names it).
---
--- ChargeRun: MovementMode SeekPlayer, the Blueprint enables PhasmidCharacterMovement.bEnableCarMovement
--- (native) and sets CarTurningRate/RotationRate from the distance to the arena centre every tick.
+-- Log lines: Buzz (Spyro 3 boss, LS308) and Sheila in that fight; docs/findings/buzz-charge-run.md, sheila-buzz-walk.md.
+--   "buzzrun"  one per moving state: duration, distance, speeds, still frames, time to 50/90% of MaxWalkSpeed, next state
+--   "buzzcmc"/"sheilacmc" dump  every movement component property, once per actor
+--   buzz_<stamp>.csv  a row per frame per tracked actor
 local dump = require("lib.dump")
 local log = require("lib.log")
 local paths = require("lib.paths")

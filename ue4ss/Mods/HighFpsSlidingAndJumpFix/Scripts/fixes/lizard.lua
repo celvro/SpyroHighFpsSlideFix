@@ -1,32 +1,4 @@
--- Skelos Badlands lava lizard step fix
---
--- The lava lizards of the Skelos Badlands orb mission walk to the caveman babies in their WalkToGuy
--- state, which is Phasmid waypoint traversal: MovementMode 6 (Custom), MaxWalkSpeed 143, and the
--- traversal asks for that speed itself (RequestedVelocity and Acceleration stay 0). Two steps near the
--- end of the long route stopped the lizard that walks it at high FPS. Measured uncapped (≈208 FPS)
--- against 30 FPS, same route: 9.75 s with 3.01 s of it standing still, against 6.94 s with none.
--- At each step every frame's swept move blocked at Hit.Time 0 against the riser face (normal z 0.00):
--- 176 of 179 frames with no displacement at all in the first stall, 401 of 445 in the second, with 178
--- of 180 and 443 of 446 blocking hits at Time 0. MaxStepHeight is already 900 during that walk, so the
--- height is not the problem: the move is. The requested move is 143 * dt, which is 4.8 units at 30 FPS
--- but 0.45 at 320, and a step-up is only accepted once the forward part of the move is big enough. It
--- cleared the step on a 10 ms frame (1.4 units) and on 30-36 ms frames (4.8), never on the 4-5 ms
--- frames in between, so the lizard only got up on a hitch. See docs/findings/skelos-badlands.md.
---
--- A second run showed the stall has two shapes: in the first the lizard kept the full 143 in `Velocity`
--- all through it, in the second (12.7 s, 2006 of 2022 frames still, 2019 of 2022 hits at Time 0, and the
--- mission gave up on it) `Velocity` sat at exactly 0 and only reached 7.1 at its best, which is the
--- (1/32)/dt lock of a restart from rest against the wall (sliding-walking.md, buzz-charge-run.md). So
--- Velocity cannot be the test for "it is trying to walk": the trigger is MovementMode 6, no
--- displacement, and the FalconEnemy state being WalkToGuy.
---
--- The fix gives a blocked lizard its time in 30 FPS portions: once it has been blocked for a few
--- frames, its CustomTimeDilation is set so that one tick in every 1/30 s gets a whole 30 FPS frame of
--- time (REFERENCE_DT / dt) and the ticks in between get almost none, which is the same trick
--- fixes/dust.lua uses on a one-tick effect. The lizard then asks for 4.8 units in that one tick, the
--- engine steps it up exactly as it does at 30 FPS, and the total time it gets is unchanged. Normal time
--- comes back as soon as its slices are moving again. Frames of 1/30 s or longer, and any lizard the
--- game is already time-dilating itself, are left alone.
+-- A lava lizard blocked at a step gets its time in 30 FPS portions, long enough to step up (docs/findings/skelos-badlands.md).
 
 local config = require("config")
 local engine = require("lib.engine")
@@ -37,8 +9,6 @@ local util = require("lib.util")
 
 local fix = { name = "lava lizard step fix", enabled = config.FIX_LIZARD_STEPS, failed = false }
 
--- The lizards load with Skelos Badlands, so the function object is replaced every time the level
--- loads and the hook is registered again (lookup.hookLevelFunction).
 local hook = {
     class = "BP_LavaLizard_C",
     path = "/CES2031_LavaLizard/Blueprints/BP_LavaLizard.BP_LavaLizard_C:ReceiveTick",
@@ -65,8 +35,7 @@ local function logStint(e)
         e.good >= GOOD_PORTIONS and "cleared" or "given up")
 end
 
--- Puts normal time back and forgets the stint. `keepEntry` keeps the position so the next frame can
--- carry on measuring displacement instead of spending a frame seeding it again.
+-- keepEntry: keep the position, to go on measuring displacement.
 local function release(address, e, keepEntry)
     if e and e.stepping then
         e.stepping = false
@@ -99,9 +68,7 @@ end
 
 local stateCheckFailed = false
 
--- Is this lizard walking its waypoint route? Only asked on a frame that is already blocked, so the call
--- costs nothing while the lizards walk normally. If it does not work in this build the fix goes ahead on
--- the movement mode alone and says so once.
+-- Asked only on blocked frames. Velocity cannot tell: it is 0 in some stalls.
 local function walkingState(lizard)
     if stateCheckFailed then return true end
     local ok, name = pcall(function() return lizard.FalconEnemy:BP_GetCurrentStateName():ToString() end)
@@ -123,11 +90,8 @@ local function correct(lizard)
 
     local cmc = lizard.CharacterMovement
     if not cmc:IsValid() then return release(address, e, false) end
-    -- Cheap scalar reads first: only a lizard walking a waypoint route can be in this stall, and
-    -- only frames shorter than a 30 FPS frame have anything to fix.
     if cmc.MovementMode ~= MOVE_CUSTOM then return release(address, e, false) end
-    -- The real length of the frame, not the lizard's own dilated tick time, because that is what the
-    -- portions are counted against (fixes/buzz.lua wants the dilated one and multiplies).
+    -- The undilated frame time, which the portions are counted in.
     local dt = engine.worldDeltaSeconds(lizard)
     if not util.aboveReferenceFps(dt) then return release(address, e, true) end
     local dilation = lizard.CustomTimeDilation
@@ -153,9 +117,7 @@ local function correct(lizard)
         end
         e.blocked = e.blocked + 1
         if e.blocked < BLOCKED_FRAMES or e.waiting then return end
-        -- Velocity is no use as the "it is trying to walk" test: one stall left it at 0.00 for 12.7 s
-        -- while another kept the full 143 throughout, so the state decides. A lizard that is just
-        -- standing about is asked once and then left alone until it moves again.
+        -- Asked once, until it moves again.
         if not walkingState(lizard) then
             e.waiting = true
             return
@@ -169,8 +131,7 @@ local function correct(lizard)
     else
         e.steppingTime = e.steppingTime + dt
         e.frames = e.frames + 1
-        -- Did the last portion move it? It is the tick after the portion was written that spends it,
-        -- so the displacement is looked for over the next JUDGE_FRAMES frames.
+        -- The tick after a portion was written spends it.
         if e.judge > 0 then
             if moved >= MOVED_SHARE * util.REFERENCE_DT * cmc.MaxWalkSpeed then
                 e.judge, e.good, e.movedPortions = 0, e.good + 1, e.movedPortions + 1
@@ -183,8 +144,6 @@ local function correct(lizard)
         if e.steppingTime > MAX_STEPPING then return release(address, e, true) end
     end
 
-    -- One tick in every 1/30 s gets a whole 30 FPS frame of time; the ones in between get almost none,
-    -- so the lizard moves in the portions the engine's step-up can act on.
     e.owed = e.owed + dt
     if e.owed >= util.REFERENCE_DT - 1e-4 then
         e.owed = math.max(e.owed - util.REFERENCE_DT, 0)
@@ -194,13 +153,10 @@ local function correct(lizard)
         e.written = SILENT_DILATION
     end
     lizard.CustomTimeDilation = e.written
-    -- Read back what the float property kept, so the "has something else taken it over" test below and
-    -- the restore in release compare exactly instead of against the unrounded double.
+    -- Read back: the property stores a float.
     e.written = lizard.CustomTimeDilation
 end
 
--- Registered as both the pre and the post callback (this UE4SS build calls only one for Blueprints),
--- so it acts once per frame per lizard. An error would repeat every frame, so the first one stops it.
 local onTick = profiler.wrapHook("lizard", function(context)
     if fix.failed then return end
     local ok, err = pcall(correct, context:get())

@@ -1,21 +1,5 @@
-// Reads the Posts and Bugs tabs of the mod's Nexus page and returns them as one JSON string.
-//
-// Run it in a browser tab that is on www.nexusmods.com (any page; signing in is not needed): paste the
-// whole file as the code of the built-in browser's javascript_tool. Plain HTTP from PowerShell gets a
-// Cloudflare 403, and neither Nexus API has mod comments or mod bug reports (v1 has no such endpoint;
-// v2 GraphQL's commentThread/searchComments only know the new comment system, and its bug reports are
-// collection bug reports), so the page's own widget endpoints, fetched from inside the page, are the
-// only source. Hand the result to tools/Get-NexusReports.ps1 -Snapshot <file>.
-//
-// Endpoints (the ones the mod page itself loads; they return a page fragment only with
-// X-Requested-With, a full page without it):
-//   GET  /Core/Libs/Common/Widgets/CommentContainer?object_id=MOD&object_type=1&thread_id=T&game_id=G&tabbed=1&page=N&skip_opening_post=0
-//        comments newest first (stickies on top), li.comment#comment-<id>, replies nested inside.
-//   GET  /Core/Libs/Common/Widgets/ModBugsTab?id=MOD&game_id=G   (10 per page, sorted by last reply)
-//        tr.mod-issue-row#issue_<id>: title, status, reply count, mod version, last post time.
-//   POST /Core/Libs/Common/Widgets/ModBugReplyList  issue_id=<id>
-//        the report (li#bug-issue-tile-<id>) followed by its replies, each li.comment.
-// The thread id is on the Posts tab (thread_id=...) and does not change.
+// Usage: paste into the built-in browser's javascript_tool on any www.nexusmods.com page (plain HTTP gets a 403, the Nexus APIs have
+// no mod comments). Returns the Posts and Bugs tabs as one JSON string for tools/Get-NexusReports.ps1 -Snapshot <file>.
 (async () => {
   const CFG = { gameId: 2943, gameDomain: 'spyroreignitedtrilogy', modId: 286, threadId: 17364786,
                 commentPages: 2, bugPages: 1 };

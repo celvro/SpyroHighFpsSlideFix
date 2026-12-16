@@ -7,19 +7,11 @@
     "Spyro Reignited Trilogy\" and the mod lands in Falcon\Binaries\Win64\ue4ss\Mods\HighFpsSlidingAndJumpFix\
     with an enabled.txt (UE4SS loads it without editing mods.txt). The version comes from the
     VERSION constant in the mod's main.lua. UE4SS itself is not included.
-    The zip is named after the mod page ($ReleaseName), but the folder keeps the original
-    $ModName so a new version overwrites an older install instead of loading next to it.
-    Files that a tagged release shipped but this version no longer has are added as a one-line comment,
-    because extracting a zip over an older install cannot delete anything (Nexus and Vortex both just
-    extract). Only tagged releases count, so files that came and went between releases are ignored.
-    vortex_override_instructions.json in the zip root switches Vortex to the "dinput" mod type.
-    Vortex's game-spyroreignitedtrilogy extension registers no mod types of its own and its
-    default path is Falcon\Content\Paks\~mods (its .pak installer skips us, so the fallback
-    installer copies every entry at its archive-relative path). The core "dinput" type
-    (extensions/modtype-dinput, shown as "Engine Injector") deploys to the game directory
-    instead, which is what these paths are relative to. The name is the type id, not the
-    loader dll: it is not tied to dinput8.dll, and its own installer (which does look for
-    that file) is bypassed. gameSupported() allows it for this game.
+    The folder keeps the original $ModName so a new version overwrites an older install instead of
+    loading next to it. Files that a tagged release shipped but this version no longer has are added as a
+    one-line comment.
+    vortex_override_instructions.json in the zip root switches Vortex to the "dinput" mod type, which
+    deploys to the game directory; this game's default is Falcon\Content\Paks\~mods.
 
 .EXAMPLE
     .\tools\Package-Release.ps1
@@ -59,13 +51,10 @@ foreach ($file in Get-ChildItem $modDir -Recurse -File) {
 }
 $entries["$prefix/enabled.txt"] = $null
 
-# Extracting a zip over an older install cannot delete anything, so a file dropped since the last
-# release would stay in the player's mod folder (and a stale Scripts file still loads). Every file any
-# released version shipped but this one doesn't gets an entry that overwrites it with a comment saying
-# it is gone. Only tagged releases count: files that came and went between them never reached anyone.
+# Extracting over an older install deletes nothing, so each file a tagged release shipped and this one
+# doesn't is overwritten with a comment.
 $released = @{}
-# Version order, so the newest tag that shipped a file is the one reported: plain `git tag` sorts
-# alphabetically, which would put 1.10.0 before 1.2.0.
+# Version order: plain `git tag` puts 1.10.0 before 1.2.0.
 $tags = @(& git -C $RepoRoot tag --sort=v:refname 2>$null)
 if ($LASTEXITCODE -ne 0) {
     Write-Warning 'git tag failed: cannot check for files retired since the last release.'

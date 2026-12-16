@@ -1,18 +1,5 @@
--- Flame breath stray lines fix
---
--- Spyro's flame breath (PS_VFX_Flame_Breath, and _Rage) has a muzzle emitter,
--- hard_flames_velocity_muzzle, of thin sprites up to ~240 units long that are aligned to their
--- movement (PSA_Velocity) but only move ~9 units/s. The renderer takes that direction from each
--- frame's change in position: ~0.3 units at 30 FPS, but only ~0.02 at 320 FPS, too small for a
--- stable direction, so a few of the sprites flip to point straight up or sideways and show as long
--- lines sticking out of the flame. Particle captures showed the emitter simulating identically at
--- both framerates. Above 30 FPS this scales the emitter's start velocity in both flame templates
--- by (1/30)/dt, so each frame moves its particles as far as at 30 FPS and the sprites keep their
--- direction. The particles drift a little farther from the mouth over their 0.2-0.3 s life (~2
--- units at 30 FPS, ~10 at 144, ~21 at 320). At 30 FPS or lower the asset's own values are kept.
---
--- Caveat: the originals are read from the live template, so a hot reload while the velocity is
--- scaled would take the scaled values as the originals and compound them. Restart the game instead.
+-- Speeds up the flame's muzzle sprites so that each frame moves them a 30 FPS step (docs/findings/flame-breath.md).
+-- A hot reload would take scaled values for the asset's own: restart the game instead.
 
 local config = require("config")
 local log = require("lib.log")
@@ -24,14 +11,12 @@ local FLAME_TEMPLATE_PATHS = {
     "/VFX_Spryo/Shared/Particles/Characters/Spyro/FlameThrower/PS_VFX_Flame_Breath_Rage.PS_VFX_Flame_Breath_Rage",
 }
 local FLAME_MUZZLE_EMITTER = "hard_flames_velocity_muzzle"
-local FLAME_VELOCITY_RESCALE = 0.1 -- rewrite the muzzle velocity when the wanted scale differs from the written one by this fraction
+local FLAME_VELOCITY_RESCALE = 0.1 -- relative change that is worth a rewrite
 
 local fix = { name = "flame muzzle lines fix", enabled = config.FIX_FLAME_MUZZLE_LINES }
 
 local avgDt = nil
--- Per template: the object, the StartVelocity lookup tables of its muzzle emitter
--- ({ values, original }) and the velocity scale written to them. Keyed by the template's object
--- name, which is what lookup.watch matches on.
+-- Template name -> { object, tables = { { values, original } }, scale }.
 local templates = {}
 for _, templatePath in ipairs(FLAME_TEMPLATE_PATHS) do
     templates[templatePath:match("%.([^.]+)$")] = { path = templatePath, lookups = 1, retryIn = 0 }
@@ -71,8 +56,6 @@ local function readMuzzleTables(template)
     return tables
 end
 
--- Scales the flame breath's hard muzzle emitter velocity above 30 FPS (see the header). The velocity
--- module reads the template's table when a particle spawns, so the change applies to new particles.
 function fix.update(ctx)
     local dt = ctx.dt
     if dt >= util.MIN_TICK_TIME then avgDt = avgDt and (avgDt * 0.9 + dt * 0.1) or dt end

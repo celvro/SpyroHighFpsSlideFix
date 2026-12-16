@@ -1,11 +1,4 @@
--- Drives the probe's command channel (lib/cmd.lua) against stubbed modules: cmd.txt parsing (ids, a
--- BOM, comments, several lines), unknown verbs, `key` pressing recorded key binds, commands that wait
--- for Spyro (and give up), the started -> done commands (travel, replay, replay-record), trigger files
--- written without a BOM, and eval.
---
---   lua tools\tests\cmd_test.lua
---
--- Exits non-zero on a failure.
+-- The probe's command channel (lib/cmd.lua) against stubbed modules.
 local here = debug.getinfo(1, "S").source:match("^@(.*)[/\\]tools[/\\]tests[/\\]") or "."
 package.path = here .. "\\ue4ss\\DevMods\\SpyroFpsProbe\\Scripts\\?.lua;" .. package.path
 
@@ -20,8 +13,6 @@ local world = {
     pawn = true, level = "LS102", travelling = false, travelTo = nil,
     replayRunning = false, recording = false, saved = nil, playRequests = {},
 }
-
--- ---------------------------------------------------------------- stubs
 
 local function valid(t) t.IsValid = function() return true end return t end
 local cmcStub = valid({ Velocity = nil })
@@ -41,8 +32,24 @@ package.preload["lib.log"] = function()
 end
 package.preload["lib.paths"] = function() return { modDir = tmp, stamp = "test" } end
 package.preload["lib.levels"] = function()
-    return { current = function() return world.level, { X = 1000, Y = 2000 } end }
+    return { current = function() return world.level, { X = 1000, Y = 2000 } end, pending = function() return 0 end }
 end
+-- settle's view of the game: the game state (nil = unreadable), igc's cinematic, a text box; and the keys it pressed.
+local scene = { state = 3, cinematic = false, box = false, orphan = false, spaces = 0, enters = 0 }
+package.preload["lib.gamestate"] = function()
+    return { IN_PLAY = 3, CUTSCENE = 5, current = function() return scene.state end }
+end
+package.preload["lib.igc"] = function() return { active = function() return scene.cinematic end } end
+package.preload["lib.dialogue"] = function()
+    return { open = function() return scene.box end, advance = function() scene.enters = scene.enters + 1 end,
+             speakerGone = function() return scene.orphan end,
+             describe = function() return 'speaker gone, reply returned true, text "Spyro, we want"' end }
+end
+package.preload["lib.realkeys"] = function()
+    return { SPACE = 32, start = function() end, ready = function() return true end,
+             tap = function() scene.spaces = scene.spaces + 1 end }
+end
+package.preload["lib.resume"] = function() return { busy = function() return false end } end
 package.preload["tools.quicksave"] = function()
     return {
         travel = function(_, level) world.travelling, world.travelTo = true, level return true end,
@@ -97,8 +104,6 @@ RegisterKeyBind(Key.F5, function() pressed[#pressed + 1] = "F5" end)
 RegisterKeyBind(Key.END, function() pressed[#pressed + 1] = "END" end)
 RegisterKeyBind(Key.O, { ModifierKey.CONTROL }, function() pressed[#pressed + 1] = "CTRL+O" end)
 
--- ---------------------------------------------------------------- helpers
-
 local failures = 0
 local function check(cond, what)
     if cond then print("ok   " .. what) else failures = failures + 1 print("FAIL " .. what) end
@@ -147,9 +152,6 @@ local function exists(path)
     return false
 end
 
--- ---------------------------------------------------------------- cases
-
--- Parsing: a BOM on the first line, an id, a comment, a blank line, an id-less line.
 write("\239\187\191@a1 ping\n# a comment\n\n   cap 144  \n")
 frames(9)
 check(#results() == 0, "cmd.txt is not read before POLL_FRAMES frames")
@@ -164,7 +166,6 @@ frames(10)
 check(last("u1").status == "error" and last("u1").text:match("unknown command"), "an unknown verb is an error")
 check(last("c1").status == "error", "cap without a number is an error")
 
--- Keys recorded on the way through RegisterKeyBind; the real one still ran.
 check(#realBinds == 3, "the real RegisterKeyBind still runs for each bind")
 write("@k1 key f5 End\n@k2 key ctrl+o\n@k3 key Q\n@k4 keys\n")
 frames(10)
@@ -173,7 +174,6 @@ check(last("k2").status == "ok" and pressed[3] == "CTRL+O", "a modifier bind is 
 check(last("k3").status == "error", "a key the probe does not bind is an error")
 check(last("k4").text:match("F5") and last("k4").text:match("CONTROL%+O"), "keys lists the binds")
 
--- A pawn command waits for Spyro, runs when he is back, and gives up after PAWN_WAIT.
 world.pawn = false
 write("@s1 state\n")
 frames(10)
@@ -194,7 +194,6 @@ frames(10)
 check(last("t1").status == "ok" and world.teleported.loc.X == 1010 and world.teleported.loc.Y == 2020
       and world.teleported.rot.Yaw == 45, "teleport rel adds the level origin and takes yaw=")
 
--- travel: started, then done when the travel ends in the right level.
 write("@v1 travel ls104\n@v2 travel LS201\n")
 frames(10)
 check(resultsFor("v1")[1].status == "started" and world.travelTo == "LS104", "travel starts the travel")
@@ -206,7 +205,6 @@ frames(1)
 check(last("v1").status == "done", "travel is done once Spyro is in the level")
 world.level = "LS102"
 
--- replay: started, then done with the finish summary; a run that never starts is an error.
 write("@r1 replay take=LS102_a cap=320\n")
 frames(10)
 check(world.playRequests[1] == "LS102_a" and capsSet[#capsSet] == 320, "replay asks for the take and sets the cap")
@@ -231,7 +229,6 @@ finishReplay({ id = "LS102_zzz", reason = "unknown take", failed = true })
 frames(1)
 check(last("r3").status == "error" and last("r3").text:match("unknown take"), "an unknown take is an error")
 
--- replay record=1: the start (replay time 0) and the end go to record_marks.txt; without it nothing does.
 local function readMarks()
     local mf = io.open(tmp .. "\\record_marks.txt", "r")
     if not mf then return {} end
@@ -264,7 +261,6 @@ finishReplay({ id = "LS102_a", cap = 30, reason = "completed", elapsed = 2.5, fr
 frames(1)
 check(#readMarks() == 0, "a replay without record=1 marks nothing")
 
--- replay-record stop answers with the saved take.
 world.recording = true
 write("@w1 replay-record stop\n")
 frames(10)
@@ -273,7 +269,6 @@ world.recording, world.saved = false, { id = "LS102_c", frames = 300, seconds = 
 frames(1)
 check(last("w1").status == "done" and last("w1").text:match("take=LS102_c"), "replay-record stop is done with the take id")
 
--- trigger writes the tool's own file without a BOM.
 write("@g1 trigger scansweep game=2 restart\n@g2 trigger evil\n")
 frames(10)
 local f = io.open(tmp .. "\\scansweep.txt", "rb")
@@ -282,14 +277,43 @@ if f then f:close() end
 check(last("g1").status == "ok" and text == "game=2 restart", "trigger writes scansweep.txt with its options and no BOM")
 check(last("g2").status == "error", "trigger refuses a tool it does not know")
 
--- eval
 write("@e1 eval 1 + 2, pawn.Name\n@e2 eval state.fpsCap = 99\n@e3 eval (\n")
 frames(10)
 check(last("e1").status == "ok" and last("e1").text == "3, spyro", "eval returns its values")
 check(last("e2").status == "ok" and state.fpsCap == 99, "eval runs a statement")
 check(last("e3").status == "error", "a syntax error is an error")
 
--- help lists every verb
+-- Space is Jump, so settle presses it only in game state 5 (cutscene), or on igc's word when the state can't be read.
+local function settleCase(id, setup, seconds, cleared)
+    scene.state, scene.cinematic, scene.box, scene.orphan, scene.spaces, scene.enters = 3, false, false, false, 0, 0
+    setup()
+    write("@" .. id .. " settle quiet=1\n")
+    frames(10)
+    frames(math.floor(seconds * 10))
+    local during = { spaces = scene.spaces, enters = scene.enters, status = last(id).status }
+    if cleared then cleared() end
+    frames(30)
+    return during, last(id)
+end
+local d, r = settleCase("q1", function() scene.state = 5 end, 4, function() scene.state = 3 end)
+check(d.status == "started" and d.spaces >= 3, "settle presses Space while the game state is 5, Spyro loaded (intro movie): " .. d.spaces)
+check(r.status == "done", "settle is done once the state is back to 3")
+d, r = settleCase("q2", function() scene.cinematic = true end, 10)
+check(d.status == "started" and d.spaces == 0, "igc alone in state 3: settle waits and presses no Space: " .. d.spaces)
+frames(150)
+check(last("q2").status == "done" and scene.spaces == 0, "igc alone in state 3 is ignored after IGC_TRUST, still no Space")
+d, r = settleCase("q3", function() scene.state, scene.cinematic = nil, true end, 3, function() scene.cinematic = false end)
+check(d.spaces >= 2 and r.status == "done", "with no readable state, igc's cinematic gets Space as before: " .. d.spaces)
+d, r = settleCase("q4", function() scene.box = true end, 3, function() scene.box = false end)
+check(d.enters >= 2 and d.spaces == 0 and r.status == "done", "a text box gets Enter, never Space")
+d, r = settleCase("q5", function() end, 0)
+check(r.status == "done" and scene.spaces == 0 and scene.enters == 0, "a quiet level settles with no key pressed")
+-- A text box whose speaker is gone never closes: an error at once, no press.
+d = settleCase("q6", function() scene.box, scene.orphan = true, true end, 0)
+check(d.status == "error" and d.enters == 0 and d.spaces == 0
+    and last("q6").text:match("^text box in LS102 will never close, its speaker is gone: speaker gone"),
+    "a box whose speaker is gone fails settle at once, without a press: " .. tostring(last("q6").text))
+
 write("@h1 help\n")
 frames(10)
 check(last("h1").text:match("replay%-record") and last("h1").text:match("eval"), "help lists the verbs")

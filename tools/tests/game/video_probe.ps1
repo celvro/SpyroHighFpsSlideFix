@@ -1,7 +1,5 @@
-# Video clips of something probe commands start (no replay take): for fixes no take can reach unattended (a trigger
-# box, a ride). Per cap: set the cap, run the -Setup probe commands, start OBS (tools\Record-Clip.ps1 -Start), run the
-# -Commands while it records, stop it. Commands are separated by ';', 'sleep <s>' waits. Always exclusive
-# (docs\video.md). Example (Dino Mines rocks, docs\findings\dino-mines-rocks.md):
+# Usage: video clips of something probe commands start, for fixes no take reaches (docs/video.md). Queue it -Exclusive.
+# Per cap: -Setup commands, recording on, -Commands, recording off, -After. ';' separates commands, 'sleep <s>' waits.
 #   .\tools\Request-GameTest.ps1 -Script tools\tests\game\video_probe.ps1 -Level LS332 -Exclusive -Timeout 300 `
 #       -Arguments '-Caps','30,320','-Name','rocks','-Label','FIX_FALLING_ROCKS on','-Setup','<cmds>','-Commands','<cmds>'
 # Clips: <Name>_cap<cap>.mp4 (+ .json, .sheet.jpg) in the test's done folder.

@@ -1,19 +1,5 @@
--- How much of the probe runs each frame. config.MODE picks it at load, and `mode <name>` in cmd.txt
--- (tools/Invoke-Probe.ps1 "mode replay") changes it at runtime, with no restart:
---
---   full    everything main.lua's sample() does: the trackers config.lua turns on, the per-frame trace,
---           every tool's update (tour, sweeps, quicksave, ...). The default.
---   replay  what a level replay needs and nothing else: the command channel, the title-screen resume,
---           Sparx kept full, quicksave's reload (a replay starts with one), the replay tool itself with
---           its actor trace, and a row cut down to the fields those read (lib/row.lua buildLite). No
---           trackers, no trace_*.csv rows, no trigger-file tools (world tour, sweeps, animtest, minigame,
---           scan, dumpstate). For replays that have to reach the real framerate cap
---           (docs/findings/frame-rate-ceiling.md, 2026-12-12).
---   off     the command channel only: the probe as close to not loaded as it gets while it can still be
---           switched back. A measurement baseline, not something to play in.
---
--- A tracker skipped by a mode keeps its state; turning full back on resumes it where it was, so a
--- measurement that straddles a switch is not to be trusted.
+-- How much of the probe runs each frame (docs/probe.md, run modes): full; replay, only what a level replay needs;
+-- off, the command channel only. A tracker skipped by a mode keeps its state, so don't measure across a switch.
 local config = require("config")
 local log = require("lib.log")
 

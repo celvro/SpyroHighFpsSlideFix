@@ -9,16 +9,14 @@
     how high it was launched and for how long it was in the air, how long it took to react, and which
     states and montages it went through.
 
-    With several tries per act the numbers are medians, and the spread between tries at the BASELINE cap
-    is printed next to them: a framerate difference smaller than that spread is not one. Gameplay is not a
-    controlled test (an AI picks its path, a launch depends on where the flame lands), so a flag here is a
-    reason to run more tries, not a result.
+    Numbers are medians over the tries of an act, with the baseline cap's own spread beside them: a difference
+    smaller than that spread is not one. A flag here is a reason to run more tries, not a result.
 
 .PARAMETER Path
     The CSV. Without it, the newest animtest_free_*.csv in the deployed probe folder.
 
 .EXAMPLE
-    .\tools\Compare-AnimFree.ps1 -Path build\animtest\20261114_160000_Cowlek\animtest_free.csv
+    .\tools\Compare-AnimFree.ps1 -Path build\animtest\<stamp>_Cowlek\animtest_free.csv
 #>
 param(
     [string] $Path,

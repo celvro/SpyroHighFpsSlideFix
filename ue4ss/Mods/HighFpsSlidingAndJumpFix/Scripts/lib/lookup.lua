@@ -1,8 +1,4 @@
--- Finding the level Blueprints, montages and particle systems the fixes patch, and hooking them.
---
--- A StaticFindObject that finds nothing scans the whole object array (~10 ms, a visible hitch), so
--- lookups must never poll. Instead each user gets a few lookups at startup and a few more whenever
--- NotifyOnNewObject reports the object being created, i.e. when the level that has it loads.
+-- Finds and hooks Blueprints and assets that load with a level. A search that finds nothing hitches (~10 ms), so none polls.
 local log = require("lib.log")
 
 local lookup = {}
@@ -11,8 +7,7 @@ local RETRY_FRAMES = 60         -- frames between looks for a (not yet loaded) B
 local NEW_OBJECT_LOOKUPS = 10   -- lookups granted when the object we want is created
 lookup.MAX_FAILURES = 200       -- failed RegisterHook calls before giving up on a level Blueprint
 
--- Spends one of `state`'s lookups every RETRY_FRAMES frames. Returns the object when a lookup
--- finds it (the caller decides whether to keep `state.lookups` for another try), else nil.
+-- Spends one of state.lookups, at most every RETRY_FRAMES frames.
 function lookup.find(state, path)
     if state.lookups <= 0 then return nil end
     if state.retryIn > 0 then
@@ -26,8 +21,7 @@ function lookup.find(state, path)
     return nil
 end
 
--- Blueprints load after the mods, so the hooked function is looked up once its class is created
--- (see lookup.watch). `state` tracks the attempts; `name` is the fix named in the log.
+-- For a Blueprint that stays loaded. `name` goes in the log.
 function lookup.registerBlueprintHook(state, path, pre, post, name)
     if state.registered or state.failed then return end
     if not lookup.find(state, path) then return end
@@ -41,11 +35,7 @@ function lookup.registerBlueprintHook(state, path, pre, post, name)
     end
 end
 
--- Hooks a function of a Blueprint that loads with a level. Its function object is replaced when the
--- level loads again, so `target` (a lookup state with `path`, `class`, `hooked`, `failures`) is hooked
--- again whenever the looked-up function's address changes. RegisterHook can fail while the level is
--- still loading (UFunction::Func 0x0), so failures are retried, up to MAX_FAILURES. Returns "hooked"
--- when it registered the hook, "failed" when it gave up, else nil.
+-- For a Blueprint that loads with a level, whose function object changes each time. Returns "hooked", "failed" or nil.
 function lookup.hookLevelFunction(target, callback, name)
     local fn = lookup.find(target, target.path)
     if not fn then return nil end
@@ -86,9 +76,7 @@ local function startLookups(state)
     state.retryIn = 0
 end
 
--- Installs the notifications, once every fix has registered what it watches for. The callback only
--- flags the state; the lookup itself runs from the tick, on the game thread, after loading has had
--- a chance to finish.
+-- The callback only grants lookups: the object is still being built.
 function lookup.start()
     for classPath, names in pairs(watched) do
         NotifyOnNewObject(classPath, function(object)

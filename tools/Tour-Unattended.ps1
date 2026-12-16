@@ -3,35 +3,18 @@
     Runs the probe's world tour to the end with nobody watching, then compares the framerate passes.
 
 .DESCRIPTION
-    The tour plays every recorded stop at every framerate in -Caps, and a full route is 1843 stops, so
-    a run is a night's work and it has to survive whatever happens to the game in that time. This
-    script starts the game, drops an autotest.txt trigger, follows UE4SS.log, and when the game dies or
-    stops making progress it restarts and drops the trigger again *without* "restart", so
-    autotest_progress.txt picks the run up at the stop it had reached.
+    The tour plays every recorded stop at every framerate in -Caps: a night's work. This starts the game,
+    drops an autotest.txt trigger and follows UE4SS.log; when the game dies or stops making progress it
+    restarts and resumes from autotest_progress.txt.
 
-    Three things it does that matter for reading the results afterwards:
-
-      * UE4SS.log is started over on every launch, so the tracker lines of each launch would be lost at
-        the next restart. Each launch's log is copied into the run folder before the game is started
-        again.
-      * The tour's CSVs are named after the launch (lib/paths.lua stamps them), so a run that restarted
-        eight times leaves nine CSVs. They have one header shape, so they are concatenated into one
-        autotest.csv and one autotest_anims.csv -- which is what Compare-Autotest.ps1 and
-        Compare-Anims.ps1 need, since each takes a single file.
-      * Both comparisons are run at the end and their reports saved next to the CSVs, worst stop first,
-        with their per-stop verdicts as findings-*.csv. When an earlier tour is in build\tour, the run
-        is then compared with the newest one by Compare-Tours.ps1 (compare-tours.txt): findings new,
-        gone, worse or better since. Read those, not the log.
-
-    Everything lands in build\tour\<stamp>\. Nothing here needs the game to be in any particular state
-    to begin with.
+    Everything lands in build\tour\<stamp>\: each launch's UE4SS.log, the launches' CSVs joined into
+    autotest.csv and autotest_anims.csv, both comparisons (compare-autotest.txt, compare-anims.txt,
+    findings-*.csv) and, when there is an earlier tour, compare-tours.txt. Read those, not the log.
+    tourall.stop in the probe folder ends it.
 
 .PARAMETER Caps
-    The framerate caps to compare, as a comma list, lowest first; the first is the baseline every other
-    pass is measured against. Default "30,30,60,160" -- 30 twice on purpose: two passes at the same cap
-    measure how much a stop differs from itself, which is the noise floor that tells a real 60/160 FPS
-    difference from a stop that never repeats. Each stop is played once per cap, so the caps multiply
-    the hours.
+    The framerate caps to compare, as a comma list; the first is the baseline. Default "30,30,60,160":
+    two passes at 30 show how much a stop differs from itself, its noise floor.
 
 .PARAMETER Scripts
     Only stops with these scripts (the tour's script= option), e.g. walk,enterPlay. Default: all of
@@ -61,10 +44,7 @@
     a run plays exactly one stop per character and script.
 
 .PARAMETER AllowTrace
-    Run even though the probe's per-frame trace CSV is switched on. It writes a row per frame per
-    character: at 160 FPS over a night that is tens of gigabytes, and it is not what the comparisons
-    read, so by default this script refuses and tells you to turn TRACE off in the deployed
-    config.lua.
+    Run even though the probe's per-frame trace CSV is on, which writes tens of gigabytes in a night.
 
 .EXAMPLE
     .\tools\Tour-Unattended.ps1
@@ -100,8 +80,6 @@ if (-not (Test-Path $ProbeDir)) {
     throw "The probe is not deployed: $ProbeDir (run tools\Install-UE4SS.ps1 -ModsOnly -Probe)."
 }
 
-# The per-frame CSV is the one thing that turns an overnight run into a disk-full crash, so it is
-# checked before anything is started rather than discovered in the morning.
 $deployedConfig = Join-Path $ProbeDir 'Scripts\config.lua'
 if (-not $AllowTrace -and (Test-Path $deployedConfig)) {
     $traceOn = Select-String -Path $deployedConfig -Pattern '^\s*TRACE\s*=\s*true' -Quiet
@@ -112,9 +90,7 @@ if (-not $AllowTrace -and (Test-Path $deployedConfig)) {
     }
 }
 
-# The tour tells "the game has taken the camera" from the camera's distance (play.lua), and that is
-# NAN with ROW_CAMERA off -- every comparison against NAN is false in Lua, so the detector would simply
-# never fire and the run would write standstills again without saying why.
+# With ROW_CAMERA off the camera's distance is NAN, and the tour can't tell when the game takes the camera.
 if (Test-Path $deployedConfig) {
     $camOff = Select-String -Path $deployedConfig -Pattern '^\s*ROW_CAMERA\s*=\s*false' -Quiet
     if ($camOff) {
@@ -126,8 +102,7 @@ if (Test-Path $deployedConfig) {
 
 $null = New-Item -ItemType Directory -Force $runDir
 $runDir = (Resolve-Path $runDir).Path
-# Both stop files: tourall.stop ends this script, autotest.stop ends the tour inside the game, and one
-# left behind by a previous run would stop this one before it played a single stop.
+# Left by a previous run, either would stop this one.
 Remove-Item $stopFile -Force -ErrorAction SilentlyContinue
 Remove-Item (Join-Path $ProbeDir 'autotest.stop') -Force -ErrorAction SilentlyContinue
 
@@ -149,26 +124,17 @@ function Stop-Game {
         Stop-Process -Force -ErrorAction SilentlyContinue
 }
 
-# resume.txt is "<level> <game index> <save slot>". The probe rewrites it every few seconds while the
-# game runs, so it can only be set with the game closed -- Stop-Game first, always. Only the first
-# launch is pointed anywhere: after a crash the probe's own resume.txt is where the run had got to,
-# which is a better place to come back to than the route's beginning.
+# "<level> <game index> <save slot>". The probe rewrites it while the game runs: set it with the game closed.
 function Set-Resume([string] $level) {
     $game = [int] ($level -replace '^LS(\d).*$', '$1') - 1
     Set-Content -Path (Join-Path $ProbeDir 'resume.txt') -Value "$level $game 0" -Encoding ascii
 }
 
-# Not Set-Content -Encoding utf8: in Windows PowerShell 5.1 that writes a BOM, and those three bytes
-# stick to the first option in the file, which is then silently dropped (docs/probe.md). tools/
-# worldtour.lua does not strip one either.
 function Write-Trigger([string] $options) {
     [IO.File]::WriteAllText((Join-Path $ProbeDir 'autotest.txt'), $options, [Text.UTF8Encoding]::new($false))
 }
 
-# UE4SS truncates its log on every launch, so each launch's lines are saved before the next one starts.
-# These hold the trackers' own findings (seg / rise / charge / turn / camlock / stall lines), which are
-# nowhere else. Numbered by the launch they belong to, and nothing is saved before the first one: the
-# log sitting there then is the previous session's.
+# UE4SS truncates its log on every launch, so each launch's is saved before the next one starts.
 $launch = 0
 function Save-Log {
     if ($launch -lt 1 -or -not (Test-Path $log)) { return }
@@ -177,10 +143,7 @@ function Save-Log {
 }
 
 function Start-Game {
-    # Restart-Game.ps1 reports with Write-Host, which does not reach the success stream, so capturing
-    # its output and matching on it finds nothing however well the restart went. Let it print, and ask
-    # the log instead: UE4SS starts UE4SS.log over on every launch, so a resume line in it now belongs
-    # to this launch.
+    # Restart-Game.ps1 reports with Write-Host, so ask the log, not its output.
     & (Join-Path $PSScriptRoot 'Restart-Game.ps1') -Wait 300
     if (-not (Get-Process -Name 'Spyro-Win64-Shipping' -ErrorAction SilentlyContinue)) {
         Write-Step '  the game is not running after the restart'
@@ -195,8 +158,7 @@ function Start-Game {
     return $false
 }
 
-# Follows the log until the tour ends, the game dies or it stops making progress. Returns
-# done / crash / stall / stopped.
+# Returns done / crash / stall / stopped / nothing.
 function Watch-Run {
     $seen = 0                       # UE4SS starts the log over each launch, so count from zero
     $lastProgress = Get-Date
@@ -206,7 +168,6 @@ function Watch-Run {
         if (Test-Path $stopFile) {
             Write-Step '  tourall.stop was set; ending the run'
             Remove-Item $stopFile -Force -ErrorAction SilentlyContinue
-            # Tell the tour to stop too, so it is not mid-stop when the game is closed.
             [IO.File]::WriteAllText((Join-Path $ProbeDir 'autotest.stop'), '', [Text.UTF8Encoding]::new($false))
             Start-Sleep -Seconds 3
             return 'stopped'
@@ -220,8 +181,6 @@ function Watch-Run {
         foreach ($line in $new) {
             if ($line -notmatch 'autotest|igc: \d+ cinematic') { continue }
             $text = ($line -split 'SpyroFpsProbe\] ')[-1]
-            # One line per stop is already a lot over a night; the level/cap headers and anything odd
-            # are printed, the per-stop lines only counted.
             if ($text -match '^autotest \d+ FPS ') {
                 $stops++
                 $lastProgress = Get-Date
@@ -231,12 +190,7 @@ function Watch-Run {
             Write-Host "    $text"
             if ($text -match '^autotest: LS\d+ at \d+ FPS') { $lastProgress = Get-Date }
             if ($text -match '^autotest: done,') { return 'done' }
-            # Matched whole, not as a prefix: drive.lua composes "autotest: stopped at the edge of a
-            # drop ..." when a walk runs out of ground, and a prefix match read that as the run ending
-            # and shut a good run down after twelve seconds.
             if ($text -eq 'autotest: stopped') { return 'stopped' }
-            # A run that has nothing to play will never have anything to play, and restarting into the
-            # stall timeout three times to find that out cost 21 minutes once. Stop at the first one.
             if ($text -match '^autotest: (no stops to run|none of the)') { return 'nothing' }
         }
         if (((Get-Date) - $lastProgress).TotalMinutes -ge $StallMinutes) {
@@ -246,20 +200,15 @@ function Watch-Run {
     }
 }
 
-# --- the run --------------------------------------------------------------------------------------
-
 Write-Step "Tour: caps $capList (baseline $baseline FPS), output in $runDir"
 if ($Scripts) { Write-Step "  scripts: $($Scripts -join ',')" }
 if ($Levels)  { Write-Step "  levels: $($Levels -join ',')" }
 
-# The CSVs this run produces: anything the probe writes from now on. Taken by time, because each
-# launch stamps its own name.
+# Taken by time, because each launch stamps its own names.
 $csvCutoff = (Get-Date).AddSeconds(-5)
 
 $attempt = 0
-# A trigger left behind by a run that was killed is read the moment the probe loads, before this
-# run's own: on 2026-11-14 a stale one asking for a script that no longer existed logged "none of the
-# stops match", and the driver took that for its own run and gave up.
+# A trigger left behind is read the moment the probe loads, before this run's own.
 Remove-Item (Join-Path $ProbeDir 'autotest.txt'), (Join-Path $ProbeDir 'review.txt') -ErrorAction SilentlyContinue
 $fresh = -not $Resume
 $outcome = 'gave up'
@@ -297,10 +246,6 @@ Save-Log
 Stop-Game
 Write-Step "$outcome after $([int]((Get-Date) - $started).TotalMinutes) min and $attempt restart(s)"
 
-# --- the results ----------------------------------------------------------------------------------
-
-# One CSV per launch, same header shape: concatenated into one file each, which is what the
-# comparisons take.
 function Join-Csvs([string] $pattern, [string] $into) {
     $files = @(Get-ChildItem (Join-Path $ProbeDir $pattern) -ErrorAction SilentlyContinue |
         Where-Object { $_.LastWriteTime -ge $csvCutoff -and $_.Length -gt 0 } |
@@ -326,10 +271,7 @@ foreach ($extra in 'autotest_deaths.txt', 'autotest_nohit.txt', 'autotest_progre
     Copy-Item (Join-Path $ProbeDir $extra) $runDir -Force -ErrorAction SilentlyContinue
 }
 
-# *>&1 merges every stream, the information stream included, before Tee-Object sees it. Both
-# comparisons report with Write-Host, which does not go to the success stream, so a plain pipe into
-# Tee-Object saved the Format-Table and dropped every finding under it -- and wrote no anims file at
-# all. (The same trap as Restart-Game.ps1's output; see CLAUDE.md.)
+# *>&1: the comparisons report with Write-Host, which Tee-Object would not see.
 if ($tourCsv) {
     Write-Step 'comparing positions and camera (Compare-Autotest.ps1)'
     & (Join-Path $PSScriptRoot 'Compare-Autotest.ps1') -Path $tourCsv -Baseline $baseline `
@@ -343,8 +285,7 @@ if ($animCsv) {
         Tee-Object -FilePath (Join-Path $runDir 'compare-anims.txt')
 }
 
-# Against the tour before this one: what is new, gone, worse or better. Only a report -- a failure here
-# must not make a finished night's run look like it failed.
+# Only a report: a failure here must not make a finished run look failed.
 $previous = @(Get-ChildItem (Split-Path $runDir) -Directory |
     Where-Object { $_.Name -lt $runStamp -and
         ((Test-Path (Join-Path $_.FullName 'autotest.csv')) -or (Test-Path (Join-Path $_.FullName 'findings-autotest.csv'))) } |
@@ -369,5 +310,4 @@ if (Test-Path (Join-Path $runDir 'compare-tours.txt')) {
 }
 Write-Host '    autotest.csv           every sample of every pass, joined'
 Write-Host '    UE4SS_launch*.log      each launch, for the trackers own lines'
-# Only a run that could not be driven is a failure: one stopped on purpose with tourall.stop is not.
 if ($outcome -eq 'gave up' -or $outcome -eq 'nothing to run') { exit 1 }

@@ -1,26 +1,22 @@
--- Quicksave testing aid (V / B / L / N). Saving the game's own state needs a restart
--- (tools/Save-GameSnapshot.ps1), so this is the fast version:
---   V  remembers where Spyro stands (one spot, kept in spots.txt so it survives restarts and redeploys)
---   B  puts him back there, travelling to the spot's level first if he is elsewhere
---   L  reloads the current level's gameplay sublevels (respawning enemies, resetting mechanisms), then
---      teleports him to the spot if it belongs to this level
---   N  dumps the GlobalTransporter actor and lists the level data tables
--- Only position, facing and camera yaw are restored, not velocity or ability state: save while standing still.
--- The spot is kept relative to its level's LevelTransform: the same level streams in at a different offset
--- (a multiple of LEVEL_OFFSET) from one load to the next.
+-- Quicksave: V saves a spot, B goes to it (travelling first), L reloads the level's gameplay sublevels, N dumps the transporter.
+-- Restores position, facing and camera only, not the velocity or the ability state.
 local UEHelpers = require("UEHelpers")
+local dialogue = require("lib.dialogue")
 local dump = require("lib.dump")
+local frontend = require("lib.frontend")
+local gamestate = require("lib.gamestate")
 local levels = require("lib.levels")
 local log = require("lib.log")
 local paths = require("lib.paths")
+local realkeys = require("lib.realkeys")
 local util = require("lib.util")
 
 local asString, tryCall, describeOut = util.asString, util.tryCall, util.describeOut
 
 local RELOAD_TIMEOUT = 60 -- seconds before a stuck reload gives up and puts everything back
 local RELOAD_SETTLE = 0.5 -- seconds after the sublevels are back (or the travel arrives) before Spyro is put down
-local TRAVEL_TIMEOUT = 90 -- seconds before a travel that never arrives is given up on (first visits play an intro cutscene)
-local IN_LEVEL_FALLBACK = 8 -- seconds in the target level, motionless, that count as arrived when he never walks (LS305)
+local TRAVEL_TIMEOUT = 90 -- seconds before a travel that never arrives is given up on
+local IN_LEVEL_FALLBACK = 8 -- seconds motionless in the target level that count as arrived
 local STREAM_DATA_TABLE = "/GameplayCommon/LevelMechanics/LevelStreaming/StreamingData/LevelStreams/SpyroStreamData.SpyroStreamData"
 local LEVEL_OFFSET = 300000 -- GlobalTransporter LevelOffset: levels are placed on this grid
 -- The sublevels L reloads. Art, lighting, audio and the Transport levels are left alone.
@@ -33,7 +29,6 @@ local travel = nil   -- a StartAtLevelCheckpoint travel in progress, waiting to 
 local reload = nil   -- a level reload in progress, waiting to teleport back to the spot
 local request = nil  -- "save", "load", "reload" or "transporter", set by a key and handled in the game thread
 
--- Loads the saved spot from spots.txt (at startup).
 function quicksave.load()
     local file = io.open(paths.spots, "r")
     if not file then return end
@@ -48,7 +43,7 @@ function quicksave.load()
         x = x, y = y, z = tonumber(fields[4]),
         pitch = tonumber(fields[5]), yaw = tonumber(fields[6]), roll = tonumber(fields[7]),
         ctrlPitch = tonumber(fields[8]), ctrlYaw = tonumber(fields[9]),
-        -- The level's LevelTransform when it was saved; older spots.txt files without it are on the grid.
+        -- Older spots.txt files have no origin: on the grid.
         originX = tonumber(fields[10]) or math.floor(x / LEVEL_OFFSET + 0.5) * LEVEL_OFFSET,
         originY = tonumber(fields[11]) or math.floor(y / LEVEL_OFFSET + 0.5) * LEVEL_OFFSET,
     }
@@ -91,7 +86,6 @@ local function teleportToSpot(pawn, pc, cmc, what, dz)
         log("%s: nothing saved yet (press V to save a spot)", what)
         return false
     end
-    -- Where the level is placed this time.
     local level, origin = levels.current(pawn)
     if level ~= spot.level or not origin then
         log("%s: can't place the %s spot (Spyro is in %s)", what, spot.level, tostring(level))
@@ -104,7 +98,6 @@ local function teleportToSpot(pawn, pc, cmc, what, dz)
         { Pitch = spot.pitch, Yaw = spot.yaw, Roll = spot.roll })
     cmc.Velocity = { X = 0, Y = 0, Z = 0 }
     pc:SetControlRotation({ Pitch = spot.ctrlPitch, Yaw = spot.ctrlYaw, Roll = 0 })
-    -- Without this the follow camera flies in from wherever it was; ResetBehind snaps it behind Spyro.
     if not tryCall("FollowCamera:ResetBehind", function() pawn.FollowCamera:ResetBehind(true) return true end) then
         tryCall("FollowCamera:SetCameraYaw", function() pawn.FollowCamera:SetCameraYaw(spot.yaw) return true end)
     end
@@ -113,16 +106,11 @@ local function teleportToSpot(pawn, pc, cmc, what, dz)
     return true
 end
 
--- Puts Spyro dz above the saved spot (same level only), for tools/glidetest.lua. Returns false if it cant.
 function quicksave.teleportAbove(pawn, pc, cmc, dz)
     return teleportToSpot(pawn, pc, cmc, "glide test", dz)
 end
 
--- RestartLevel drops to the title screen in this game (tested 2026-09-17), and the persistent level is
--- shared by every level, so L reloads the current level's gameplay sublevels instead: it clears their
--- bShouldBeLoaded/bShouldBeVisible, waits for the engine to stream them out, sets the flags again and
--- waits for them back. Spyro is held in Flying (the ground under him goes away with LS###_design) and
--- teleported to the spot at the end.
+-- RestartLevel drops to the title screen, so L streams the gameplay sublevels out and in, holding Spyro in Flying.
 local function reloadTargets(pawn, level)
     local targets = {}
     levels.each(pawn, function(sl, package)
@@ -134,8 +122,6 @@ local function reloadTargets(pawn, level)
     return targets
 end
 
--- Streamed level instances are placed by LevelTransform; if a reload comes back with a different one,
--- everything in that sublevel (enemies, gems, the floor) lands away from the art levels.
 local function logTargets(targets, when)
     for _, t in ipairs(targets) do
         local name = tryCall("LevelStreaming:GetFName", function() return t.streaming:GetFName():ToString() end)
@@ -181,8 +167,6 @@ local function requestReload(pawn)
     logTargets(targets, "before")
 end
 
--- Runs every frame while a reload is in progress: keeps Spyro up, waits out each streaming stage,
--- and puts him back on the ground at the end.
 local function updateReload(pawn, pc, cmc, r)
     local s = reload
     if not s then return end
@@ -198,7 +182,6 @@ local function updateReload(pawn, pc, cmc, r)
         cmc:SetMovementMode(1, 0)
         log("reload: %s after %.1f s", what, elapsed)
         logTargets(s.targets, "after")
-        -- Only put him on the spot if it belongs to this level; otherwise leave him where he reloaded.
         if spot and spot.level == s.level and not s.skipSpot then teleportToSpot(pawn, pc, cmc, "reload") end
         if s.onDone then
             local okDone, doneErr = pcall(s.onDone)
@@ -228,10 +211,6 @@ local function updateReload(pawn, pc, cmc, r)
     end
 end
 
--- Travelling between levels goes through the GlobalTransporter actor: QueueStream(LevelStreamingRecord,
--- TransportType, RecordType) -> ConvertStreamData -> the native latent QueueTransport, which loads the
--- level's sublevels, unloads the current ones and moves the player. N dumps the actor (and its level
--- data table rows) so the record's real field names and a level row can be read.
 local function dumpTransporter()
     local transporter = FindFirstOf("GlobalTransporter_C")
     if not transporter or not transporter:IsValid() then
@@ -267,14 +246,30 @@ local function findStreamData()
     return nil
 end
 
--- Travelling to another level (tested 2026-09-19 with a travel test, results in docs/probe.md): set the
--- game index for the target level's game (FalconGameplayStatics SetActiveGameIndex + SetGameIndex),
--- then call the game state's own portal load, BP_LoadIntoLevel(row, portal, screenType). It looks the
--- row up in its SpyroStreamData table and calls GlobalTransporter.StartAtLevelCheckpoint, then does
--- what the transporter call alone doesn't: that alone streams the level in but leaves Spyro falling in
--- a black void. This worked within a game and from Spyro 1 into Spyro 2 (the level's intro cutscene
--- plays on a first visit). Spyro1_StreamData is an older LevelStreamingData table the transporter
--- silently rejects.
+-- BP_LoadIntoLevel, not the GlobalTransporter alone, which leaves Spyro falling in a void. A conversation's box whose
+-- speaker streams out stays drawn, so it is finished first, with Enter (Space is also Jump).
+local TRAVEL_CLOSE_FOR = 10
+local TRAVEL_CLOSE_EVERY = 1 -- whole seconds
+local TRAVEL_CLOSE_QUIET = 1
+
+-- `context` is Spyro or the player controller. False (logged) when the call failed.
+local function load(context, s)
+    local game = tonumber(s.level:match("^LS(%d)"))
+    local ok, err = pcall(function()
+        local statics = StaticFindObject("/Script/Falcon.Default__FalconGameplayStatics")
+        statics:SetActiveGameIndex(context, game - 1)
+        statics:SetGameIndex(context, game - 1)
+        UEHelpers.GetGameplayStatics():GetGameState(context):BP_LoadIntoLevel(FName(s.level), FName("None"), 0)
+    end)
+    if not ok then
+        log("travel: BP_LoadIntoLevel failed: %s", tostring(err))
+        return false
+    end
+    s.started = os.clock()
+    log("travel: loading %s (game index %d)", s.level, game - 1)
+    return true
+end
+
 local function travelToLevel(pawn, level, teleport)
     local game = tonumber(level:match("^LS(%d)"))
     if not game then
@@ -282,25 +277,47 @@ local function travelToLevel(pawn, level, teleport)
         return false
     end
     if not findStreamData() then return false end -- BP_LoadIntoLevel reads it; make sure it's loaded
-    local ok, err = pcall(function()
-        local s = StaticFindObject("/Script/Falcon.Default__FalconGameplayStatics")
-        s:SetActiveGameIndex(pawn, game - 1)
-        s:SetGameIndex(pawn, game - 1)
-        UEHelpers.GetGameplayStatics():GetGameState(pawn):BP_LoadIntoLevel(FName(level), FName("None"), 0)
-    end)
-    if not ok then
-        log("travel: BP_LoadIntoLevel failed: %s", tostring(err))
-        return false
+    local s = { level = level, started = os.clock(), settled = 0, teleport = teleport }
+    local box, kind = dialogue.up()
+    if box and not dialogue.speakerGone(box) then
+        s.closing = os.clock()
+        travel = s
+        log("travel: a %s is up (%s); pressing Enter through it before loading %s", kind, dialogue.describe(box), level)
+        return true
     end
-    travel = { level = level, started = os.clock(), settled = 0, teleport = teleport }
-    log("travel: loading %s (game index %d)", level, game - 1)
+    if box then
+        log("travel: a %s is up with its speaker gone (%s); loading %s anyway, it stays drawn", kind,
+            dialogue.describe(box), level)
+    end
+    if not load(pawn, s) then return false end
+    travel = s
     return true
 end
 
--- Once the target level is up and Spyro has control, put him on the saved spot.
+local function updateTravelClose(pc, pawn, s)
+    local now = os.clock()
+    local box, kind = dialogue.up()
+    if box then
+        s.clearSince = nil
+        if now - s.closing < TRAVEL_CLOSE_FOR and not dialogue.speakerGone(box) then
+            dialogue.advance(TRAVEL_CLOSE_EVERY)
+            return
+        end
+        log("travel: the %s is still up after %.0f s (%s); loading %s anyway", kind, now - s.closing,
+            dialogue.describe(box), s.level)
+    else
+        dialogue.advance() -- nothing up: logs the box closing
+        s.clearSince = s.clearSince or now
+        if now - s.clearSince < TRAVEL_CLOSE_QUIET then return end
+        log("travel: conversation over after %.1f s; loading %s", now - s.closing, s.level)
+    end
+    s.closing = nil
+    if not load(pawn or pc, s) then travel = nil end
+end
+
 local function updateTravel(pawn, pc, cmc, r)
     local s = travel
-    if not s then return end
+    if not s or s.closing then return end
     if os.clock() - s.started > TRAVEL_TIMEOUT then
         travel = nil
         log("travel: %s never loaded (still in %s); StartAtLevelCheckpoint did nothing",
@@ -309,9 +326,6 @@ local function updateTravel(pawn, pc, cmc, r)
     end
     if levels.current(pawn) ~= s.level then return end
     s.settled = (r.mode == 1 and not r.rootMotion) and s.settled + r.dt or 0
-    -- Some level starts never put him down walking: Seashell Shore (LS305) holds him in Flying (mode 5)
-    -- at its entry, motionless, until he is moved (2026-12-13), and every travel there used to wait out
-    -- TRAVEL_TIMEOUT. In the level and motionless for IN_LEVEL_FALLBACK seconds counts as arrived too.
     local still = math.abs(r.vx or 0) + math.abs(r.vy or 0) + math.abs(r.vz or 0) < 1
     s.inLevel = still and (s.inLevel or 0) + r.dt or 0
     if s.settled < RELOAD_SETTLE and s.inLevel < IN_LEVEL_FALLBACK then return end
@@ -320,12 +334,47 @@ local function updateTravel(pawn, pc, cmc, r)
         log("travel: arrived in %s after %.1f s (not walking: mode %s, still for %.0f s)", s.level,
             os.clock() - s.started, tostring(r.mode), s.inLevel)
     else
-        log("travel: arrived in %s after %.1f s", s.level, os.clock() - s.started)
+        log("travel: arrived in %s after %.1f s (%d skip press(es))", s.level, os.clock() - s.started, s.skips or 0)
     end
     if s.teleport then teleportToSpot(pawn, pc, cmc, "quickload") end
 end
 
--- V / B / L / N: the request is handled on the next sampled frame, in the game thread.
+-- Skips an entry cutscene with real Space presses. Space is also Jump, so with a pawn only in game state 5.
+local TRAVEL_SKIP_INTRO = true
+local TRAVEL_SKIP_AFTER = 2
+local TRAVEL_SKIP_EVERY = 1
+local TRAVEL_NOTE_EVERY = 5
+function quicksave.updateTravelIntro(pc)
+    local s = travel
+    if not s then return end
+    local now = os.clock()
+    local pawn = pc:IsValid() and pc.Pawn or nil
+    local hasPawn = pawn ~= nil and pawn:IsValid()
+    if s.closing then
+        updateTravelClose(pc, hasPawn and pawn or nil, s)
+        return
+    end
+    local state = gamestate.current(pc)
+    local cutscene = state == gamestate.CUTSCENE
+    if now >= (s.nextNote or s.started + TRAVEL_NOTE_EVERY) then
+        s.nextNote = now + TRAVEL_NOTE_EVERY
+        log("travel: %.0f s into %s: pawn=%s state=%s skips=%d", now - s.started, s.level, tostring(hasPawn),
+            tostring(state), s.skips or 0)
+    end
+    if not TRAVEL_SKIP_INTRO or (hasPawn and not cutscene) then return end
+    if now - s.started < TRAVEL_SKIP_AFTER or now < (s.nextSkip or 0) then return end
+    s.nextSkip = now + TRAVEL_SKIP_EVERY
+    realkeys.start()
+    if realkeys.ready() and not frontend.open() then
+        realkeys.tap(realkeys.SPACE)
+        s.skips = (s.skips or 0) + 1
+        if s.skips == 1 then
+            log("travel: %s %.0f s into %s; pressing Space (skip) each %.0f s",
+                hasPawn and "cutscene (game state 5)" or "no Spyro", now - s.started, s.level, TRAVEL_SKIP_EVERY)
+        end
+    end
+end
+
 function quicksave.request(kind)
     request = kind
 end
@@ -334,7 +383,6 @@ local function update(pawn, pc, cmc, r, kind)
     if kind == "save" then
         saveSpot(pawn, pc, r)
     elseif kind == "load" then
-        -- B always goes to the saved spot, travelling to its level first when Spyro is elsewhere.
         if spot and spot.level ~= levels.current(pawn) then
             travelToLevel(pawn, spot.level, true)
         else
@@ -359,9 +407,7 @@ function quicksave.update(pawn, pc, cmc, r)
     end
 end
 
--- A sublevel reload for another tool (tools/replay.lua), from the game thread: no teleport to the
--- quicksave spot at the end, and onDone called once the sublevels are back (or the reload gave up).
--- False when no gameplay sublevels were found to reload.
+-- For tools/replay.lua: no teleport at the end; onDone runs once the reload ended. False: nothing to reload.
 function quicksave.reloadLevel(pawn, onDone)
     requestReload(pawn)
     if not reload then return false end
@@ -370,22 +416,11 @@ function quicksave.reloadLevel(pawn, onDone)
     return true
 end
 
--- For the world tour (call from the game thread): travel without teleporting on arrival.
 function quicksave.travel(pawn, level)
     return travelToLevel(pawn, level, false)
 end
 
--- The game state's "start game"(game index, save slot), which is what picking a game on the game select
--- screen calls (lib/frontend.lua).
---
--- **It does nothing when called from inside a loaded level** (measured 2026-11-04): the call goes
--- through and Spyro stays where he is. lib/gameswap.lua is what swaps games -- out to the title, then
--- the game select -- and lib/resume.lua only gets away with this call because it runs at the title.
--- Left here for tools/scansweep.lua's "switch" option, which exists to poke at it.
--- Travelling straight into another game's level sets the index but starts Spyro at a checkpoint of the
--- game he was in, falling through a black void (tools/worldtour/arrive.lua); "start game" loads that
--- game's own level first, and an ordinary travel goes on from there. True means the call went through,
--- not that the level is up: the caller waits for one of that game's levels to come round.
+-- "start game"(game index, save slot) does nothing from inside a loaded level; lib/gameswap.lua swaps games.
 function quicksave.startGame(pawn, game)
     local ok, err = pcall(function()
         local statics = StaticFindObject("/Script/Falcon.Default__FalconGameplayStatics")
@@ -397,7 +432,6 @@ function quicksave.startGame(pawn, game)
     return ok
 end
 
--- A sublevel reload (L) asked for or still streaming, for the world tour's refresh between stops.
 function quicksave.reloading()
     return reload ~= nil or request == "reload"
 end

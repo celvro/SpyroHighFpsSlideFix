@@ -4,10 +4,8 @@
 
 .DESCRIPTION
     Nexus has no notification for a mod's Posts or Bugs tab, and neither of its APIs serves them (v1 has
-    no comment endpoint; v2 GraphQL's comment threads are the new comment system and its bug reports
-    are collection bug reports only). The mod page's own widgets do, but Cloudflare answers plain HTTP
-    from PowerShell with 403. So reading happens in a browser and this script does the rest:
-
+    Nexus has no API for a mod's Posts and Bugs tabs and answers plain HTTP with 403, so the reading
+    happens in a browser and this script does the rest:
       1. In the built-in browser, on any www.nexusmods.com page, run tools/nexus/Read-NexusPage.js
          (paste the whole file as javascript_tool code). It returns one JSON string.
       2. Save that string to a file and run:  tools/Get-NexusReports.ps1 -Snapshot <file>
@@ -19,9 +17,8 @@
     are recorded as seen without an entry.
 
     The state is kept in docs/ (tracked), not build/, so worktrees, merges and fresh clones all see the
-    same seen-list and nothing is reported twice. -StateDir overrides it.
+    The state is kept in docs/ (tracked), so every checkout sees the same seen-list. -StateDir overrides it.
 
-    Output: one line per new item, then 'NEW comments=<n> bugs=<n> replies=<n>'. The same summary,
     with the new items, is written to build/reports/last-run.json.
 
 .PARAMETER Snapshot

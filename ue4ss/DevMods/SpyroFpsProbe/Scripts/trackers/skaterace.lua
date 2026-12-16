@@ -1,20 +1,6 @@
--- Lost Fleet (LS320) skateboard races: every checkpoint overlap the race sees, and whether it can count.
---
--- Lap counting is native, `SkateboardRaceChallenge::CheckpointOverlapBegin` (docs/findings/
--- s3-reports-2026-11.md, "Lost Fleet solo laps"): for the player it ignores the overlap while Spyro has
--- `Character.Disable.Input` or `DamageSystem.CannotTakeDamage`, and an overlap only begins once, so a
--- checkpoint crossed then is lost and with it the lap. The race Blueprint gives Spyro both after a crash
--- or a fall (ResetPlayerToTrack: GE_Invincibility until the fade-in ends, ~1.35 s of real time).
---
--- It is a native UFunction (the overlap delegate is bound to it), so it is hooked once, by path, when
--- the class's default object exists; no lookup can miss. Spyro's wipe-outs themselves are in the replay
--- trace as the crash montage, so this tracker does not count them.
---
---   "skaterace" lines   one per overlap of Spyro with a race checkpoint: time, the race controller, the
---                       checkpoint, his speed, and the two tags (ignored=1 when either is on: that
---                       checkpoint does not count, and neither does any later one until he comes round
---                       to it again).
---   "skaterace hooked"  once, when the hook is registered.
+-- Log lines: Lost Fleet (LS320) skateboard races; docs/findings/s3-reports-2026-11.md. The hooked overlap handler is a native UFunction.
+--   "skaterace"         a race checkpoint Spyro overlapped: controller, checkpoint, speed, two tags; ignored=1 when either keeps it from counting
+--   "skaterace hooked"  the hook is registered
 local log = require("lib.log")
 
 local skaterace = {}

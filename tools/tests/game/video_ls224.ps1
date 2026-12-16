@@ -1,12 +1,5 @@
-# In-game check for tools\Record-Clip.ps1 (docs\video.md): ONE clip of the Cloud Temples ramp beam take
-# (docs\findings\charge-wall-stall.md, "Bevelled step edges") per request, so a request holds the game for
-# about a minute (docs\gametest.md, "Keep tests short"). Queue as exclusive (OBS cannot tell game copies'
-# windows apart, and the encoder should not share the machine with other games):
-#   .\tools\Request-GameTest.ps1 -Script tools\tests\game\video_ls224.ps1 -Arguments '-Cap','320' -Level LS224 -Exclusive -Timeout 300
-# FIX_STEP_UP is read from this checkout's config (set it before queueing). -Baseline plays the take once
-# without OBS first, for the recording's frame-time cost. With FIX_STEP_UP off the stall at the beam is
-# intermittent above ~126 FPS (docs\cap-sweep.md): -Attempts records again until one stalls.
-# The clip goes in this test's done folder, next to its result.
+# In-game check for tools\Record-Clip.ps1: one clip of the Cloud Temples ramp beam take (docs\video.md). Queue: -Level LS224 -Exclusive -Timeout 300.
+# -Baseline plays the take once without OBS first. -Attempts records again until one stalls (with FIX_STEP_UP off the stall is intermittent).
 param([string] $Take = 'LS224_20261212_210309', [int] $Cap = 320, [switch] $Baseline, [int] $Attempts = 1)
 $ErrorActionPreference = 'Stop'
 . .\tools\Config.ps1
@@ -16,8 +9,7 @@ $on = $cfg -match 'FIX_STEP_UP\s*=\s*true'
 $fix = if ($on) { 'fixon' } else { 'fixoff' }
 Write-Output "FIX_STEP_UP in this checkout: $(if ($on) { 'on' } else { 'OFF' })"
 
-# Seconds Spyro stood (speed < 20) between replay time 1.4 and 3.5 s: the beam is at 1.6 s, and the 30 FPS
-# run charges on through that whole span.
+# Seconds Spyro stood (speed < 20) between replay time 1.4 and 3.5 s: the beam is at 1.6 s, and the 30 FPS run never stops there.
 function Get-BeamStall([string] $clip) {
     $meta = Get-Content -LiteralPath "$clip.json" -Raw | ConvertFrom-Json
     if (-not $meta.trace -or -not (Test-Path -LiteralPath $meta.trace)) { return $null }

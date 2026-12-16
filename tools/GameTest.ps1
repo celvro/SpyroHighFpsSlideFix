@@ -1,25 +1,9 @@
-# Shared by the game test coordinator (Coordinate-GameTests.ps1), its client (Request-GameTest.ps1) and the
-# scripts that touch the running game (Install-UE4SS.ps1, Restart-Game.ps1, Invoke-Probe.ps1).
-# Dot-source after Config.ps1:  . "$PSScriptRoot\GameTest.ps1"
-#
-# There is one game and several sessions (worktrees) building things that need it. The coordinator owns the
-# game while it runs: a worker queues a test, and the coordinator closes the game, deploys that worker's
-# checkout, starts the game and runs the worker's test script, one request per restart. The queue lives in
-# the MAIN checkout's build\gametest\ so every worktree finds the same one.
-#
-#   build\gametest\queue\<id>.json     waiting
-#   build\gametest\running\<id>.json   the one being tested
-#   build\gametest\done\<id>\          result.json, output.txt, ue4ss.log (the log lines written during the test)
-#   build\gametest\coordinator.json   pid, process start time, state, current id (rewritten on every change)
-#   build\gametest\priorities.json   optional { "<worker or checkout folder name>": <priority> }: a session's standing
-#                                     priority, so all its tests (already queued or not) go ahead of lower ones
-#   build\gametest\pause               while this exists no new test starts (the user wants to play)
-#   build\gametest\stop                the coordinator exits after the current test
+# Usage: dot-sourced by the coordinator, Request-GameTest.ps1 and the scripts that touch the running game.
+# State lives in the main checkout's build\gametest\ (docs/gametest.md); $env:SPYRO_GAMETEST_DIR overrides it.
 
 function Get-MainRepoRoot {
     if ($env:SPYRO_MAIN_REPO) { return $env:SPYRO_MAIN_REPO }
-    # A worktree's .git is a file pointing into the main checkout's .git\worktrees\<name>; --git-common-dir
-    # is the main .git either way.
+    # --git-common-dir is the main checkout's .git, from any worktree.
     $common = $null
     try { $common = (& git -C $RepoRoot rev-parse --path-format=absolute --git-common-dir 2>$null) } catch { }
     if ($common -and (Test-Path $common)) { return (Split-Path -Parent ($common -replace '/', '\')) }
@@ -31,29 +15,21 @@ $GameTestDir = if ($env:SPYRO_GAMETEST_DIR) { $env:SPYRO_GAMETEST_DIR } else { J
 
 function Get-GameTestPath([string] $name) { Join-Path $GameTestDir $name }
 
-# The coordinator's state file, or $null when it is not running (no file, or that process is gone).
 function Get-GameTestCoordinator {
     $file = Get-GameTestPath 'coordinator.json'
     if (-not (Test-Path -LiteralPath $file)) { return $null }
     try { $hb = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json } catch { return $null }
     $p = if ($hb.pid) { Get-Process -Id $hb.pid -ErrorAction SilentlyContinue }
     if (-not $p) { return $null }
-    # A reused pid belongs to a process started at another time.
     try { if ($p.StartTime.ToString('o') -ne $hb.processStart) { return $null } } catch { }
     return $hb
 }
 
-# Throws when the coordinator owns the game and this caller is not it, nor the test it is running.
-#   -Action  what the caller was about to do (for the message)
-#   -IdleOk  allow it while the coordinator is idle (no test running): for Invoke-Probe, which only talks
-#            to the game; deploys and restarts are refused whenever the coordinator runs.
+# Throws when the coordinator owns this game and the caller is not its running test. -IdleOk: fine while it is idle.
 function Assert-GameFree([string] $Action, [switch] $IdleOk) {
     if ($env:SPYRO_GAMETEST_COORDINATOR) { return }
     $hb = Get-GameTestCoordinator
     if (-not $hb) { return }
-    # The coordinator owns only the games in its slots (the install, and the game copies it runs:
-    # docs/multicopy.md); a heartbeat from before slots existed owns the install alone. A game folder it
-    # doesn't own is free.
     $slots = if ($hb.slots) { @($hb.slots) } else { @([pscustomobject]@{ gameDir = $InstallDir; current = $hb.current }) }
     $slot = $slots | Where-Object { "$($_.gameDir)".TrimEnd('\') -ieq $GameDir.TrimEnd('\') } | Select-Object -First 1
     if (-not $slot) { return }
@@ -65,28 +41,131 @@ function Assert-GameFree([string] $Action, [switch] $IdleOk) {
         "by creating $(Get-GameTestPath 'stop').")
 }
 
-# The queue in serving order: highest priority first, then first come (ids sort by time). A request's
-# priority is the larger of its own -Priority (default 0) and its session's entry in priorities.json, keyed by
-# worker name or by the checkout's folder name.
-function Get-GameTestQueue {
+# Worker or checkout name -> priority. Dormant ones belong to finished sessions and still apply.
+function Get-PriorityMap {
     $map = @{}
-    $pfile = Get-GameTestPath 'priorities.json'
-    if (Test-Path -LiteralPath $pfile) {
+    foreach ($name in 'priorities-dormant.json', 'priorities.json') {
+        $pfile = Get-GameTestPath $name
+        if (-not (Test-Path -LiteralPath $pfile)) { continue }
         try { (Get-Content -LiteralPath $pfile -Raw | ConvertFrom-Json).PSObject.Properties | ForEach-Object { $map[$_.Name] = [int] $_.Value } } catch { }
     }
+    return $map
+}
+
+# Aging: a waiting request gains this much priority a minute, up to the cap.
+$GameTestAgePerMinute = if ($env:SPYRO_GAMETEST_AGING) { [double] $env:SPYRO_GAMETEST_AGING } else { 5 }
+$GameTestAgeCap = 300
+function Get-AgedPriority([int] $priority, [string] $id, [datetime] $now = (Get-Date)) {
+    if ($GameTestAgePerMinute -le 0 -or $priority -ge $GameTestAgeCap -or $id -notmatch '^(\d{8}_\d{6})') { return $priority }
+    $queued = [datetime]::ParseExact($Matches[1], 'yyyyMMdd_HHmmss', [Globalization.CultureInfo]::InvariantCulture)
+    $aged = $priority + [int][Math]::Floor([Math]::Max(0, ($now - $queued).TotalMinutes) * $GameTestAgePerMinute)
+    return [Math]::Min($GameTestAgeCap, $aged)
+}
+
+function Get-GameTestQueue {
+    $map = Get-PriorityMap
+    $now = Get-Date
     $items = foreach ($f in Get-ChildItem (Get-GameTestPath 'queue') -Filter *.json -ErrorAction SilentlyContinue) {
         try { $r = Get-Content -LiteralPath $f.FullName -Raw | ConvertFrom-Json } catch { continue }
         $p = if ($r.PSObject.Properties['priority'] -and $r.priority -ne $null) { [int] $r.priority } else { 0 }
         foreach ($key in @($r.worker, $(if ($r.checkout) { Split-Path -Leaf $r.checkout }))) {
             if ($key -and $map.ContainsKey($key) -and $map[$key] -gt $p) { $p = $map[$key] }
         }
-        [pscustomobject]@{ File = $f; Id = $f.BaseName; Priority = $p; Request = $r }
+        [pscustomobject]@{ File = $f; Id = $f.BaseName; Priority = (Get-AgedPriority $p $f.BaseName $now); BasePriority = $p; Request = $r }
     }
     @($items | Sort-Object @{ Expression = 'Priority'; Descending = $true }, @{ Expression = 'Id'; Descending = $false })
+}
+
+function Read-JsonObject([string] $path) {
+    if (Test-Path -LiteralPath $path) { try { return (Get-Content -LiteralPath $path -Raw | ConvertFrom-Json) } catch { } }
+    return [pscustomobject]@{}
+}
+
+# Parks the priorities of sessions with nothing queued and a merged checkout; drops those of deleted ones.
+function Update-StalePriorities {
+    $result = @{ Parked = @(); Restored = @(); Dropped = @() }
+    $pfile = Get-GameTestPath 'priorities.json'
+    $dfile = Get-GameTestPath 'priorities-dormant.json'
+    $active = Read-JsonObject $pfile
+    $dormant = Read-JsonObject $dfile
+    $all = @($active.PSObject.Properties | ForEach-Object { $_.Name }) + @($dormant.PSObject.Properties | ForEach-Object { $_.Name })
+    if (-not $all.Count) { return $result }
+
+    $live = @{}
+    $checkouts = @{}
+    foreach ($dir in 'queue', 'running') {
+        foreach ($f in Get-ChildItem (Get-GameTestPath $dir) -Filter *.json -ErrorAction SilentlyContinue) {
+            try { $r = Get-Content -LiteralPath $f.FullName -Raw | ConvertFrom-Json } catch { continue }
+            $leaf = if ($r.checkout) { Split-Path -Leaf $r.checkout }
+            foreach ($k in @($r.worker, $leaf)) { if ($k) { $live[$k] = $true; if ($r.checkout) { $checkouts[$k] = $r.checkout } } }
+        }
+    }
+    $mainHead = (& git -C $MainRepoRoot rev-parse main 2>$null)
+    if (-not $mainHead) { return $result }
+    $firstParent = @{}
+    foreach ($c in (& git -C $MainRepoRoot rev-list --first-parent main 2>$null)) { $firstParent[$c] = $true }
+
+    $stateOf = {
+        param($name)
+        if ($live[$name]) { return 'live' }
+        $dir = if ($checkouts[$name]) { $checkouts[$name] } else { Join-Path $MainRepoRoot ".claude\worktrees\$name" }
+        if (-not (Test-Path -LiteralPath $dir)) { return 'gone' }
+        $head = (& git -C $dir rev-parse HEAD 2>$null)
+        if ($head -and -not $firstParent[$head]) {
+            & git -C $MainRepoRoot merge-base --is-ancestor $head main 2>$null
+            if ($LASTEXITCODE -eq 0) { return 'finished' }
+        }
+        return 'live'
+    }
+
+    foreach ($p in @($active.PSObject.Properties)) {
+        $st = & $stateOf $p.Name
+        if ($st -eq 'live') { continue }
+        $active.PSObject.Properties.Remove($p.Name)
+        if ($st -eq 'finished') { $dormant | Add-Member -NotePropertyName $p.Name -NotePropertyValue $p.Value -Force; $result.Parked += $p.Name }
+        else { $dormant.PSObject.Properties.Remove($p.Name); $result.Dropped += $p.Name }
+    }
+    foreach ($p in @($dormant.PSObject.Properties)) {
+        if ($result.Parked -contains $p.Name) { continue }
+        $st = & $stateOf $p.Name
+        if ($st -eq 'finished') { continue }
+        $dormant.PSObject.Properties.Remove($p.Name)
+        if ($st -eq 'live') {
+            if (-not $active.PSObject.Properties[$p.Name]) { $active | Add-Member -NotePropertyName $p.Name -NotePropertyValue $p.Value }
+            $result.Restored += $p.Name
+        } else { $result.Dropped += $p.Name }
+    }
+    if ($result.Parked.Count -or $result.Restored.Count -or $result.Dropped.Count) {
+        Write-JsonAtomic $pfile $active
+        Write-JsonAtomic $dfile $dormant
+    }
+    return $result
+}
+
+# Disables our C++ mods (Spyro*, with a dlls\ folder) that $install, the deploying script, doesn't know.
+function Disable-ForeignCppMods([string] $gameDir, [string] $install) {
+    $mods = Join-Path $gameDir 'Falcon\Binaries\Win64\ue4ss\Mods'
+    if (-not (Test-Path -LiteralPath $mods) -or -not (Test-Path -LiteralPath $install)) { return }
+    $text = Get-Content -LiteralPath $install -Raw
+    foreach ($m in Get-ChildItem -LiteralPath $mods -Directory | Where-Object { $_.Name -like 'Spyro*' }) {
+        $enabled = Join-Path $m.FullName 'enabled.txt'
+        if (-not (Test-Path -LiteralPath (Join-Path $m.FullName 'dlls')) -or -not (Test-Path -LiteralPath $enabled)) { continue }
+        if ($text -match "\b$([regex]::Escape($m.Name))\b") { continue }
+        Remove-Item -LiteralPath $enabled -Force
+        $m.Name
+    }
 }
 
 function Write-JsonAtomic([string] $path, $object) {
     $tmp = "$path.$PID.tmp"
     [IO.File]::WriteAllText($tmp, ($object | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
-    Move-Item -LiteralPath $tmp -Destination $path -Force
+    for ($try = 1; ; $try++) {
+        try {
+            if (Test-Path -LiteralPath $path) { [IO.File]::Replace($tmp, $path, [NullString]::Value) } else { [IO.File]::Move($tmp, $path) }
+            return
+        } catch {
+            if ($try -ge 40) { Remove-Item -LiteralPath $tmp -ErrorAction SilentlyContinue; throw }
+            Start-Sleep -Milliseconds 50
+        }
+    }
 }

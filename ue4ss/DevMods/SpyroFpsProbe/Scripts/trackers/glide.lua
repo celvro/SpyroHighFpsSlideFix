@@ -1,23 +1,7 @@
--- Glides and hovers, split into the phases that could depend on framerate: the wait before a glide
--- may start, the glide itself, the hover at its end (Spyro 2 and 3), and the distance covered.
---
--- GA_Spyro_Jump only lets a glide start after StartWaitForGlide(WaitDuration) finishes (an
--- AbilityTask_WaitDelay: 0.3 s after a jump, 0.85 after a super jump, 0.75 or 1.5 after a hover). A
--- glide requested earlier starts when the wait ends. GA_Spyro_Glide sets the initial velocity (facing
--- * min(hspeed, 385), vz = GlideDescentMultiplier * that) and a 0.4 s timer (MinGlideThresholdForHover)
--- before which a hover fails. A hover from a glide applies GE_SpyroHover (JumpZVelocity 160, hold
--- 0.15) or, when the glide ability reports a ledge, GE_SpyroLedgeHover (80, hold 0.1, plus a 0.25 s
--- root motion push of 200 forward). Times come from hooks on those Blueprint functions.
---
---   "glide" lines     one per glide: the wait it followed, when it was requested and started (seconds
---                     after takeoff), height above takeoff and speeds at the start, the steady glide speed
---                     (hAvg from Velocity, hPos from positions: straight line / time) and descent, when
---                     the hover threshold timer fired, duration, turning and how it ended.
---   "hover" lines     one per hover from a glide: kind (hover, ledge, fail), glide time before it, height
---                     and apex above the hover start.
---   "glideair" lines  each airborne segment that had a glide: air time, apex, and the horizontal distance
---                     (straight line from takeoff) where Spyro first dropped to 0/50/100/200/400 below his
---                     takeoff height, interpolated between frames, plus distance and height at landing.
+-- Log lines: Glides and hovers, timed from hooks on GA_Spyro_Jump and GA_Spyro_Glide; docs/findings/jump-glide.md.
+--   "glide"     a glide: wait, request and start (s after takeoff), hAvg (Velocity) and hPos (positions) steady speed, descent, hoverGate, end
+--   "hover"     a hover from a glide: kind (hover, ledge, fail), glide time before it, height and apex
+--   "glideair"  an airborne segment with a glide: dist@-N = distance and time where he first dropped N below takeoff
 local UEHelpers = require("UEHelpers")
 local log = require("lib.log")
 local state = require("lib.state")
@@ -56,8 +40,6 @@ end
 
 local function fmtTime(t) return t and string.format("%+.3fs", t) or "n/a" end
 
--- The hooked functions run after their body, on the game thread, so the owner's position and velocity
--- are the ones the event left behind.
 local function onEvent(event, context, param)
     local ability = context:get()
     local character = ability.OwnerCharacter
@@ -78,7 +60,6 @@ function glide.register()
     local waiting = false
     for _, h in ipairs(HOOKS) do
         if not (h.registered or h.failed) then
-            -- The ability classes load with Spyro, so this only misses before the first pawn exists.
             local fn = StaticFindObject(h.path)
             if fn and fn:IsValid() then
                 local errorLogged = false
@@ -89,7 +70,7 @@ function glide.register()
                         log("glide hook %s error: %s", h.event, tostring(err))
                     end
                 end
-                -- A Blueprint hook here only calls the pre callback (after the body), so register it as both.
+                -- A Blueprint hook only calls the pre callback (after the body), so register it as both.
                 local ok, err = pcall(RegisterHook, h.path, guarded, guarded)
                 if ok then
                     h.registered = true
@@ -122,7 +103,6 @@ local function finishGlide(r, reason)
     state.glide = nil
     if not g then return end
     local steady = g.steadyFrames > 0
-    -- Speed from positions, which is what position rounding (and the glide distance fix) changes.
     local f, l = g.steadyFirst, g.steadyLast
     local posTime = (f and l) and l.time - f.time or 0
     local hPos = posTime > 0 and string.format("%.2f", math.sqrt((l.x - f.x) ^ 2 + (l.y - f.y) ^ 2) / posTime) or "n/a"
@@ -164,7 +144,6 @@ local function startGlide(e, r)
     current = util.newStats(r)
     current.id, current.startTime = glideCount, e.time
     current.request = air.request and air.request - air.startTime
-    -- Wait duration and how long after the wait started the glide actually began.
     current.wait, current.waited = air.wait and air.wait.value, air.wait and e.time - air.wait.time
     current.start, current.startDz, current.startH, current.startVz = e.time - air.startTime, e.z - air.z0, hspeed, e.vz
     current.hSum, current.vzSum, current.steadyFrames, current.yawAbs, current.inputSum = 0, 0, 0, 0, 0
@@ -208,19 +187,16 @@ function glide.update(r, prev, grounded)
         return
     end
     if not air then
-        -- Measure from the last grounded frame, like the "seg" lines.
         local base = prev or r
         airCount = airCount + 1
         air = util.newStats(base)
         air.id, air.x0, air.y0, air.z0, air.maxZ = airCount, base.x, base.y, base.z, base.z
         air.glides, air.hovers, air.crossings = 0, 0, {}
-        -- Only a wait started on (or just before) this takeoff belongs to it; ledge walk-offs start none.
         air.wait = lastWait and lastWait.time >= base.time - 0.1 and lastWait or nil
     end
     util.addFrame(air, r)
 
-    -- A press after the wait starts the glide inside OnGlideRequested, so its hook (after the body) comes
-    -- after OnStartGlide's: handle presses first.
+    -- A press that starts the glide at once is reported after the start it caused, so presses go first.
     for _, e in ipairs(pending) do
         if e.event == "request" then handleEvent(e, r) end
     end

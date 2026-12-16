@@ -20,7 +20,7 @@
     that pair ends the comment.)
 
 .PARAMETER Command
-    The command line, e.g. "cap 320" or "replay take=LS102_20261116_230304 cap=320". Several words
+    The command line, e.g. "cap 320" or "replay take=<id> cap=320". Several words
     without quotes work too: .\tools\Invoke-Probe.ps1 cap 320
 
 .PARAMETER Timeout
@@ -36,7 +36,7 @@
     .\tools\Invoke-Probe.ps1 state
 
 .EXAMPLE
-    .\tools\Invoke-Probe.ps1 replay take=LS102_20261116_230304 cap=320 -Timeout 900
+    .\tools\Invoke-Probe.ps1 replay take=<id> cap=320 -Timeout 900
 
 .EXAMPLE
     .\tools\Invoke-Probe.ps1 'eval pawn.CharacterMovement.MaxWalkSpeed'
@@ -64,8 +64,7 @@ $id = 'p{0}{1:x4}' -f (Get-Date -Format 'HHmmssfff'), (Get-Random -Maximum 65536
 $deadline = (Get-Date).AddSeconds($Timeout)
 $noBom = [Text.UTF8Encoding]::new($false)
 
-# Written to a temp file and moved into place, so the probe never reads half a file. Move-Item fails
-# while an earlier cmd.txt is still waiting to be taken (or another writer got there first): retry.
+# Moved into place, so the probe never reads half a file; the move fails while an earlier cmd.txt waits.
 $tmp = Join-Path $ProbeDir ("cmd_{0}.tmp" -f $id)
 [IO.File]::WriteAllText($tmp, "@$id $line`n", $noBom)
 $sent = $false
@@ -83,7 +82,6 @@ while (-not $sent) {
     }
 }
 
-# Read the result file shared (the probe appends to it while we read) and pick out our id's lines.
 function Read-Results {
     if (-not (Test-Path -LiteralPath $resultFile)) { return @() }
     try {
@@ -99,8 +97,6 @@ function Read-Results {
 
 $shown = 0
 while ($true) {
-    # @() matters: a function returning one object unrolls it, and a lone [pscustomobject] has no
-    # .Count in Windows PowerShell 5.1, so a single answer would never be seen.
     $results = @(Read-Results)
     for ($i = $shown; $i -lt $results.Count; $i++) {
         $r = $results[$i]

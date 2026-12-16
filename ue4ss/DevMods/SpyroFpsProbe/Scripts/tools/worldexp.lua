@@ -1,6 +1,5 @@
--- Fact-finding for lib/replaystate.lua and lib/npcmoves.lua (2026-12-13). Called through
--- `Invoke-Probe.ps1 eval require('tools.worldexp').<fn>(...)`; every answer also goes to worldexp.txt in the
--- probe folder. Dev only: nothing requires it.
+-- Fact-finding for lib/replaystate.lua and lib/npcmoves.lua: `Invoke-Probe.ps1 eval require('tools.worldexp').<fn>(...)`.
+-- Every answer also goes to worldexp.txt in the probe folder.
 local UEHelpers = require("UEHelpers")
 local paths = require("lib.paths")
 
@@ -128,9 +127,7 @@ local function stateName(c)
     return ok and name or "err"
 end
 
--- Per-frame rows for every cowlek for `frames` frames: position, velocity, request, flag, acceleration.
--- mode: nil = watch, "suppress" = Wander state's MovementMode set to `none` first for cowlek 1,
--- "drive" = suppress and request (55,0) every frame for cowlek 1.
+-- mode: nil = watch, "suppress" = cowlek 1's Wander MovementMode set to `none` first, "drive" = suppress and request (55,0).
 function exp.sample(frames, mode, noneValue)
     local list = {}
     for _, c in ipairs(FindAllOf("BP_Cowlek_C") or {}) do
@@ -177,6 +174,99 @@ function exp.sample(frames, mode, noneValue)
         return false
     end)
     return out("sample started: %d frames, mode %s, %d cowleks", frames, tostring(mode), #list)
+end
+
+local function v3(v)
+    if not v then return "?" end
+    return string.format("(%.1f %.1f %.1f)", v.X, v.Y, v.Z)
+end
+
+-- The treasure chests within r of (x, y, z), and every whirlwind.
+function exp.props(x, y, z, r)
+    -- Default: the metal vase near BP_Whirlwind2_592, found from it, since the level's world position moves.
+    if not x then
+        x, y, z = 0, 0, 0
+        for _, w in ipairs(FindAllOf("BP_Whirlwind_C") or {}) do
+            if valid(w) and w:GetFName():ToString() == "BP_Whirlwind2_592" then
+                local l = w:K2_GetActorLocation()
+                x, y, z = l.X + 901.7, l.Y + 25, l.Z - 63.3
+            end
+        end
+    end
+    r = r or 1500
+    local parts = {}
+    for _, c in ipairs(FindAllOf("BP_TreasureChest_BASE_C") or {}) do
+        if valid(c) then
+            local ok, line = pcall(function()
+                local l = c:K2_GetActorLocation()
+                local dx, dy, dz = l.X - x, l.Y - y, l.Z - z
+                if dx * dx + dy * dy + dz * dz > r * r then return nil end
+                local lvl = c:GetFullName():match("Maps/([%w_]+)%.") or "?"
+                local state = "?"
+                pcall(function() state = c.FalconLevelActorStateMachine.CurrentState:GetFName():ToString() end)
+                -- Relative to the centre, so runs with a different world origin compare.
+                local function rel(v) return v and { X = v.X - x, Y = v.Y - y, Z = v.Z - z } end
+                local function comp(name, f)
+                    local o = c[name]
+                    if not valid(o) then return "none" end
+                    local okc, v = pcall(f, o)
+                    return okc and v3(v) or "?"
+                end
+                return string.format("%s [%s] actor=%s root=%s mesh=%s destructible=%s meshScale=%s actorScale=%s state=%s",
+                    c:GetFName():ToString(), lvl, v3(rel(l)),
+                    comp("SceneRoot", function(o) return rel(o:K2_GetComponentLocation()) end),
+                    comp("tempmesh_base", function(o) return rel(o:K2_GetComponentLocation()) end),
+                    comp("Destructible", function(o) return rel(o:K2_GetComponentLocation()) end),
+                    comp("tempmesh_base", function(o) return o:K2_GetComponentScale() end),
+                    v3(c:GetActorScale3D()), state)
+            end)
+            if not ok then parts[#parts + 1] = "chest error: " .. tostring(line):match("^[^\n]*")
+            elseif line then parts[#parts + 1] = line end
+        end
+    end
+    for _, w in ipairs(FindAllOf("BP_Whirlwind_C") or {}) do
+        if valid(w) then
+            local ok, line = pcall(function()
+                local ps = w.ParticleSystem
+                return string.format("%s [%s] at %s particles active=%s visible=%s inactive=%s saved=%s inuse=%s",
+                    w:GetFName():ToString(), w:GetFullName():match("Maps/([%w_]+)%.") or "?",
+                    v3(w:K2_GetActorLocation()), tostring(ps:IsActive()), tostring(ps:IsVisible()),
+                    tostring(w.Inactive), tostring(w.Saved), tostring(w.InUse))
+            end)
+            parts[#parts + 1] = ok and line or ("whirlwind error: " .. tostring(line))
+        end
+    end
+    return out("props: %s", #parts > 0 and table.concat(parts, "\n  ") or "none")
+end
+
+-- Spyro's position and mode, and the streamed sublevels per level: L loaded, V visible, w wanted but not loaded.
+function exp.streams()
+    local levels = require("lib.levels")
+    local pc = UEHelpers.GetPlayerController()
+    local pawn = pc and pc.Pawn
+    if not valid(pawn) then return out("streams: no pawn") end
+    local level, origin = levels.current(pawn)
+    origin = origin or { X = 0, Y = 0 }
+    local l = pawn:K2_GetActorLocation()
+    local mode = "?"
+    pcall(function() mode = tostring(pawn.CharacterMovement.MovementMode) end)
+    local groups, order = {}, {}
+    levels.each(pawn, function(sl, package)
+        local prefix, suffix = levels.parts(package or "")
+        prefix, suffix = prefix or "other", suffix or tostring(package and package:match("([^/]+)$") or package)
+        local loaded, visible, want = false, false, false
+        pcall(function() loaded = sl:IsLevelLoaded() end)
+        pcall(function() visible = sl:IsLevelVisible() end)
+        pcall(function() want = sl.bShouldBeLoaded end)
+        if not (loaded or want) then return end
+        if not groups[prefix] then groups[prefix] = {}; order[#order + 1] = prefix end
+        local g = groups[prefix]
+        g[#g + 1] = suffix .. ":" .. (loaded and "L" or "") .. (visible and "V" or "") .. ((want and not loaded) and "w" or "")
+    end)
+    local parts = {}
+    for _, p in ipairs(order) do parts[#parts + 1] = p .. "[" .. table.concat(groups[p], " ") .. "]" end
+    return out("streams: t=%.1f level=%s rel=(%.0f %.0f %.0f) mode=%s %s", os.clock(), tostring(level),
+        l.X - origin.X, l.Y - origin.Y, l.Z, mode, table.concat(parts, " "))
 end
 
 return exp

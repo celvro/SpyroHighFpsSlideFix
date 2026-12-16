@@ -1,7 +1,4 @@
--- Optional profiling (config.PROFILE): times each frame's fix work with the engine's
--- high-resolution clock (os.clock only has 1 ms resolution on Windows) and logs a summary every
--- config.PROFILE_INTERVAL seconds. This excludes UE4SS's own hook overhead; measure that externally
--- by comparing frame times with and without dwmapi.dll.
+-- Per-frame cost of the fixes (config.PROFILE), without UE4SS's own hook overhead.
 local config = require("config")
 local engine = require("lib.engine")
 local log = require("lib.log")
@@ -9,18 +6,11 @@ local log = require("lib.log")
 local profiler = {}
 
 local profile = { frames = 0, cost = 0, maxCost = 0, timerCost = 0, frameTime = 0, windowStart = nil }
--- GC investigation counters, folded into the same window. minDelta is the most negative
--- collectgarbage("count") change seen in one frame (the biggest apparent collection); maxCostGcDelta
--- is that same delta but specifically on the frame that had the window's maxCost, to see whether the
--- worst-cost frame is also the frame a collection landed in.
+-- minDelta: the largest drop in a frame; maxCostGcDelta: the change on the frame with the highest cost.
 local gcProfile = { collections = 0, minDelta = nil, maxCostGcDelta = nil, totalDelta = 0 }
--- Per-fix allocation accounting (GC_PROFILE): how much Lua garbage each fix and each hook makes, so
--- the KB/frame the whole mod allocates can be pinned on the code that allocates it. `names` keeps the
--- order the fixes ran in, so the log line is stable; `lost` counts frames where a collection landed
--- inside a measured section and made its delta negative (that section's allocation can't be seen).
+-- `lost` counts frames where a collection ran inside a measured section.
 local allocProfile = { kb = {}, names = {}, total = 0, lost = 0 }
--- Hook callbacks (profiler.wrapHook) run outside the tick, so they are timed separately: name ->
--- { calls, cost, maxCall }, folded into the same window.
+-- Hook callbacks run outside the tick: name -> { calls, cost, maxCall }.
 local hookProfile = {}
 
 local function describeTable(t)
@@ -29,26 +19,21 @@ local function describeTable(t)
     return "{" .. table.concat(parts, ", ") .. "}"
 end
 
--- Allocation profiling is a GC_PROFILE extra: it costs two collectgarbage("count") calls per fix per
--- frame, so it is only on when both switches are.
 local allocOn = config.PROFILE and config.GC_PROFILE
 
--- Brackets a section of the frame (a fix's update, a hook callback) so what it allocates is charged
--- to `name`. Returns nil when allocation profiling is off, and endAlloc then does nothing.
+-- Charges what a section allocates to a name; nil while allocation profiling is off.
 function profiler.startAlloc()
     if not allocOn then return nil end
     return collectgarbage("count")
 end
 
--- `outside` is for sections that run outside the tick (hook callbacks): their allocation isn't part
--- of the tick's own delta, so it is added to the mod's total here.
+-- `outside`: the section runs outside the tick (a hook).
 function profiler.endAlloc(name, before, outside)
     if not before then return end
     local kb = collectgarbage("count") - before
     if kb >= 0 and outside then allocProfile.total = allocProfile.total + kb end
     if kb < 0 then
-        -- A collection ran inside the section: it freed more than the section allocated, so there is
-        -- no allocation figure to charge. Count the frame instead of guessing.
+        -- A collection ran inside the section, so there is no figure.
         allocProfile.lost = allocProfile.lost + 1
         return
     end
@@ -57,8 +42,6 @@ function profiler.endAlloc(name, before, outside)
     totals[name] = (totals[name] or 0) + kb
 end
 
--- "name X.XX" for every section that allocated, biggest first, plus what the tick allocated outside
--- them (reading ctx, the profiler's own tables).
 local allocOrder = {}
 local function allocSummary(frames)
     local totals, attributed = allocProfile.kb, 0
@@ -86,13 +69,10 @@ local function resetAlloc()
     allocProfile.total, allocProfile.lost = 0, 0
 end
 
--- The clock's out-params, reused: three reads a frame times two tables each is garbage the
--- collector would have to sweep up, which is exactly what the GC lines below are measuring.
 local secondsOut, partialOut = {}, {}
 
 local function accurateSeconds(statics, context)
-    -- UE4SS fills out-params into the passed tables keyed by parameter name. In practice the
-    -- second out-param did not land in its own table, so accept either field from either table.
+    -- UE4SS may put either out-param in either table.
     local seconds, partial = secondsOut, partialOut
     seconds.Seconds, seconds.PartialSeconds = nil, nil -- reused: don't answer with the last read
     partial.Seconds, partial.PartialSeconds = nil, nil
@@ -112,8 +92,7 @@ function profiler.wrap(runTick)
         if not pc then return runTick() end
         local statics = engine.getGameplayStatics()
 
-        -- Two back-to-back clock reads measure the clock's own cost, which is subtracted from the
-        -- measured tick (that interval also contains one clock call).
+        -- Two reads in a row give the clock's own cost.
         local t0 = accurateSeconds(statics, pc)
         local t1 = accurateSeconds(statics, pc)
         local gcBefore = config.GC_PROFILE and collectgarbage("count") or nil
@@ -132,13 +111,9 @@ function profiler.wrap(runTick)
         profile.windowStart = profile.windowStart or t0
 
         if config.GC_PROFILE then
-            -- KB allocated this frame minus KB the collector reclaimed; negative means a collection ran
-            -- and outpaced whatever we allocated (Lua's automatic collector runs synchronously inside
-            -- whichever allocation crosses its threshold, so a big one shows up as extra cost above).
+            -- Negative: a collection ran.
             local delta = gcAfter - gcBefore
             gcProfile.totalDelta = gcProfile.totalDelta + delta
-            -- The whole tick's allocation, for the "other" share left after the per-fix sections.
-            -- A frame a collection ran in is skipped, the same way endAlloc skips one.
             if delta >= 0 then allocProfile.total = allocProfile.total + delta end
             if delta <= -config.GC_COLLECTION_KB then gcProfile.collections = gcProfile.collections + 1 end
             gcProfile.minDelta = gcProfile.minDelta and math.min(gcProfile.minDelta, delta) or delta
@@ -160,8 +135,6 @@ function profiler.wrap(runTick)
                 log("gc alloc: %s", allocSummary(n))
                 resetAlloc()
                 if config.GC_FULL_COLLECT then
-                    -- Timed with the same clock as the tick: the hitch this costs is the answer to
-                    -- what a collection of a heap this size would cost if it landed during play.
                     local before = collectgarbage("count")
                     local started = accurateSeconds(statics, pc)
                     collectgarbage("collect")
@@ -193,8 +166,7 @@ function profiler.wrap(runTick)
     end
 end
 
--- Wraps a hook callback so its cost shows up in the profile window as its own line. Returns the
--- callback unchanged when profiling is off. The clock needs a context object: the player controller.
+-- The callback with its cost as a line of its own in the profile.
 function profiler.wrapHook(name, callback)
     if not config.PROFILE then return callback end
     local h = { calls = 0, cost = 0, maxCall = 0 }

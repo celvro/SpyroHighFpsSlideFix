@@ -1,82 +1,16 @@
--- SpyroFpsProbe: records Spyro's movement every frame so jump, glide, sliding and charge behaviour can
--- be compared across framerates. A development mod: deploy it with tools/Install-UE4SS.ps1 -Probe, and
--- leave it off when profiling the fix mod (its per-frame garbage lands in the fixes' timed region).
+-- Keys of the probe, which samples Spyro's movement every frame to compare framerates (docs/probe.md).
 --
--- Keys (game window focused; not F11, which toggles fullscreen, nor anything DefaultInput.ini binds):
---   F1 / F2 / C        minigame recording: mark a glitch / retry this one / drop into the next one
---   F3                 press Continue on the text box that is up (lib/dialogue.lua); in a review tour: looks fine
---   F4                 in a review tour (review.txt): wrong, and hold on this stop until F3
---   F5 / F6 / F7 / F8  set t.MaxFPS to 30 / 60 / 120 / 0 (uncapped); F4 sets 320
---   F9                 dump Spyro's FollowCameraComponent properties to camdump_*_manual.txt
---   F10                rescan for flame particle components (if a flame isn't picked up automatically)
---   K                  cycle the flame muzzle experiment: normal / noHardMuzzle / velocity30
---   V / B / L / N      quicksave: save this spot / go back to it / reload the level / dump the transporter
---   G                  scripted glide from a standstill, 600 above the saved spot (tools/glidetest.lua)
---   U                  spawn test: every chase/flee character type in front of Spyro, one at a time (tools/spawntest.lua)
---   J                  slide pose for screenshots: start the steep-slope slide here, press again to end it (tools/slide.lua)
---   R                  stuck charge camera repro: cycles 5 presets per press (12/33 deg at the 130.8 stick
---                      rate, the same two at the 210 mouse rate, then stop-and-restart), again to cancel.
---                      The controlled A/B for FIX_STUCK_CAMERA; needs ROW_CAMERA (tools/camrepro.lua)
---   M                  a minigame take: start/stop recording; otherwise record a tour stop (routes.txt)
---   H                  record a stop in front of every kind of character in this level (tools/scan.lua).
---                      For every level instead, drop a scansweep.txt file in this mod folder: it travels
---                      to each one in turn and scans it, which is how routes.txt is built without
---                      playing through all three games (tools/scansweep.lua). No key: a sweep runs for
---                      hours and every letter is bound already.
---   O                  world tour: every recorded stop, playing its input script, at 30/60/144/320 FPS (tools/worldtour/)
---   I                  montage sweep: every animation of every kind of character here, at 30 and 320 FPS (tools/animtest.lua)
---   Y                  non-finite velocity and anim speed: the gem thief (trackers/gemthief.lua) and a sweep
---                      over every NPC and enemy (trackers/nanspeed.lua). The thief is watched from the
---                      start; Y turns him off and the sweep on.
---   Home               record a replay take: every input of a hand-played run, from where Spyro
---                      stands, until Home again (tools/replay.lua)
---   End                closed: open the on-screen take picker for this level; open: play the
---                      selected take at the current F5-F8 cap (newest if unmoved), writing a trace
---                      to compare against the recording; while a replay runs: abort it (tools/replay.lua)
---   PageUp             reset the level to the start of the selected/newest replay take (tools/replay.lua)
---   Up / Down          move the take-picker selection while it is open (tools/replay.lua)
---   T                  poison test: write NaN into the gem thief's anim Blueprint Speed and hold the heal
---                      back for 5 s, to watch the pose break and come back (trackers/gemthief.lua)
---
--- Every key above can also be pressed from outside the game: cmd.txt in this mod folder takes commands
--- (`key F5`, `cap 320`, `replay take=...`, `state`, `help`) and answers in cmd_result.txt (lib/cmd.lua);
--- tools/Invoke-Probe.ps1 writes one and waits for its answer.
---
--- Sparx is kept full while the probe is loaded (KEEP_SPARX_FULL below, lib/invuln.lua), so a test is not
--- cut short by a death and a level reload; Spyro still takes hits and knockback.
---
--- Output, in this mod folder and the UE4SS console and log:
---   trace_<stamp>.csv    one row per frame (columns in lib/trace.lua)
---   thieves_<stamp>.csv  one row per frame per active thief (trackers/thieves.lua)
---   flames_<stamp>.csv   one row per frame per active flame (trackers/flames.lua)
---   buzz_<stamp>.csv     one row per frame while Buzz exists (trackers/buzz.lua)
---   hits_<stamp>.csv     one row per blocking hit during a ground charge (trackers/hits.lua)
---   stalls_<stamp>.csv   one row per NPC/enemy movement stretch (trackers/stalls.lua)
---   lizard_<stamp>.csv   one row per frame per active Skelos Badlands lava lizard, plus
---   lizard_hits_<stamp>.csv  their blocking hits (trackers/lizard.lua)
---   turtle_<stamp>.csv   one row per frame per active Sunny Beach box turtle, plus
---   turtle_hits_<stamp>.csv  their blocking hits and slide bounces (trackers/turtle.lua)
---   autotest_<stamp>.csv one row per world tour sample, per framerate (tools/worldtour/samples.lua)
---   animtest_<stamp>.csv one row per montage per framerate (tools/animtest.lua)
---   scansweep_<stamp>.txt one line per level scanned by a sweep (tools/scansweep.lua)
---   replay_<level>_<stamp>_{inputs,ref}.csv / ..._run<cap>_<t>.csv  replay takes and their runs (tools/replay.lua)
---   camdump_*.txt        every reflected FollowCameraComponent property (trackers/camera.lua)
---   log lines            "seg", "drift", "rise" (trackers/movement.lua); "charge", "turn" (trackers/charge.lua);
---                        "camlock", "camstuck", "camtransition", "camdump diff" (trackers/camera.lua);
---                        "supercharge" (trackers/supercharge.lua); "dragon" (trackers/dragons.lua);
---                        "thief" (trackers/thieves.lua); "flame" (trackers/flames.lua); "walkin"
---                        (trackers/walkin.lua); "glide", "hover", "glideair" (trackers/glide.lua);
---                        "flight", "flightramp", "flightrun" (trackers/flight.lua);
---                        "chargestall" (trackers/hits.lua); "buzzrun" (trackers/buzz.lua);
---                        "stall", "stallsummary" (trackers/stalls.lua); "lizardstall", "lizardstep",
---                        "lizardsummary" (trackers/lizard.lua); "turtleslide", "turtlerun",
---                        "turtlestall", "turtlestart" (trackers/turtle.lua); "gemthief" (trackers/gemthief.lua); "nanspeed" (trackers/nanspeed.lua); "autotest", "review" (tools/worldtour/); "animtest" (tools/animtest.lua); "routes" (tools/routes.lua); "scan" (tools/scan.lua); "scansweep" (tools/scansweep.lua); "resume" (lib/resume.lua); "spawntest" (tools/spawntest.lua); "slide" (tools/slide.lua);
---                        quicksave, reload and travel lines (tools/quicksave.lua); "glidetest" (tools/glidetest.lua)
---
--- Scripts/
---   lib/       shared helpers: logging, the row sampled each frame, the trace CSV, object dumps, level queries
---   trackers/  one module per measurement, each documenting its own log lines
---   tools/     the quicksave / reload / travel aid and the test tools (the world tour in tools/worldtour/)
+-- None may be F11, Ctrl+R or bound in DefaultInput.ini. `key <name>` in cmd.txt presses them too.
+--   F1 / F2 / C        minigame recording: mark a glitch / retry / next one
+--   F3 / F4            press Continue / cap 320; in a review tour: fine / wrong
+--   F5 / F6 / F7 / F8  cap 30 / 60 / 120 / uncapped
+--   F9 / F10 / K       dump the camera / rescan for flames / cycle the flame experiment
+--   V / B / L / N      save this spot / go back to it / reload the level / dump the transporter
+--   G / U / J / R      glide test / spawn test / slide pose / stuck camera repro
+--   M / H / O          record a tour stop or minigame take / scan this level for stops / world tour
+--   I / Y / T          montage sweep / gem thief or speed sweep / poison the thief's Speed
+--   Home / End / PgUp  record a take / pick, play or abort one / reset the level to its start
+--   Up / Down          move in the take picker
 
 local UEHelpers = require("UEHelpers")
 local log = require("lib.log")
@@ -92,19 +26,12 @@ local row = profile.wrap("row", require("lib.row"))
 local state = require("lib.state")
 local trace = profile.wrap("trace", require("lib.trace"))
 local util = require("lib.util")
--- Required before anything binds a key: it records every RegisterKeyBind so `key <name>` in cmd.txt can
--- press it (lib/cmd.lua, driven by tools/Invoke-Probe.ps1).
+-- Before anything binds a key: it records every RegisterKeyBind.
 local cmd = require("lib.cmd")
--- The player controller kept between frames: UEHelpers.GetPlayerController() walks the object array.
 local controller = require("lib.controller")
--- How much of sample() runs: config.MODE, or `mode full|replay|off` through cmd.txt (lib/mode.lua).
 local mode = require("lib.mode")
 
--- Which trackers run is config.lua, because each one costs frame time on the game thread (see the
--- comments there). A tracker that is off is still loaded, so its constants still read as themselves
--- (stalls.CLASS, thieves.CLASSES), but every function on it is replaced by a no-op: it costs nothing
--- per frame, measures nothing and logs nothing. config.PROFILE instead times each one into its own
--- bucket (lib/profile.lua).
+-- A tracker that is off keeps its constants, but its functions do nothing.
 local function noop() end
 local function tracker(name)
     local module = require("trackers." .. name)
@@ -116,7 +43,6 @@ local function tracker(name)
     return disabled
 end
 
--- True if any of the named trackers is on; used to skip a NotifyOnNewObject nothing is listening for.
 local function anyOn(...)
     for _, name in ipairs({ ... }) do
         if config.TRACKERS[name] then return true end
@@ -156,19 +82,18 @@ local routes = require("tools.routes")
 local scan = require("tools.scan")
 local scansweep = require("tools.scansweep")
 local replaytest = profile.wrap("replay", require("tools.replay"))
-require("tools.tickwatch") -- tickwatch command: per-frame change of an actor transform (docs/scanners.md)
+require("tools.tickwatch") -- tickwatch command (docs/scanners.md)
+local padtake = profile.wrap("padtake", require("tools.padtake")) -- gamepad takes, any character (virtual pad playback)
 local originTool = require("tools.origin") -- world-origin rebasing experiment: origin/originreport/origincheck commands
 local playas = require("lib.playas")
 local dumpstate = require("tools.dumpstate")
 local debugunlock = require("tools.debugunlock")
 
--- Sparx is topped up to full every couple of seconds while the probe runs, so a test is not cut short by a
--- death and a level reload. He still takes hits and knockback (lib/invuln.lua).
 local KEEP_SPARX_FULL = true
 local DEFAULT_SIM_STEP = 0.05 -- engine default MaxSimulationTimeStep; the game never changes it
 local RECENT_FRAMES = 10
 local setFpsCap -- defined with the key binds below; the world tour sets its caps with it
-local requestRecord = false -- P: record this spot as a tour stop (tools/routes.lua)
+local requestRecord = false -- M: record this spot as a tour stop (tools/routes.lua)
 local requestClose = false -- F3: press Continue on the text box that is up (lib/dialogue.lua)
 
 local function sample()
@@ -184,9 +109,12 @@ local function sample()
         flames.beforeSample()
     end
     resume.update()     -- also runs with no pawn: it drives the title screen after a restart
+    padtake.tick()      -- gamepad sessions: every frame, paused or loading too (tools/padtake.lua)
     gameswap.update()   -- the same, for a tour swapping games through the title (lib/gameswap.lua)
     if full then dumpstate.update() end -- the dumpstate.txt diagnostic, also with no pawn
     cmd.update(setFpsCap) -- cmd.txt commands (lib/cmd.lua); also at the title and while paused
+    local pcTravel = controller.get()
+    if pcTravel:IsValid() then quicksave.updateTravelIntro(pcTravel) end -- skips a travel's entry cutscene (no pawn)
     local pc = controller.get()
     if not pc:IsValid() then return end
     originTool.update(pc, pc.Pawn:IsValid() and pc.Pawn or nil) -- origin follow mode (experiment), also during loads
@@ -196,18 +124,13 @@ local function sample()
     if not cmc:IsValid() then return end
     if full then glide.register() end -- after the pawn exists: its abilities are loaded by then
     debugunlock.update(pawn) -- once per pawn: guidebook to any level, Spyro 2/3 moves (config DEBUG_UNLOCKS)
-    -- A character switch (play-as, a replay of a take recorded as someone else): before the pause check,
-    -- since leaving a minigame goes through the pause menu (lib/playas.lua keeps its own clock).
+    -- Before the pause check: leaving a minigame goes through the pause menu.
     playas.update(pawn, pc, cmc)
 
     local statics = UEHelpers.GetGameplayStatics()
     local time = statics:GetTimeSeconds(pawn)
     if state.lastTime == time then
-        -- Paused. A save fairy's or Moneybags' prompt pauses the world, and returning here is
-        -- what used to leave the scripted tour sitting in one: nothing ran to answer it. The
-        -- tour answers it the way a player does, with Continue (lib/dialogue.lua). An unattended
-        -- run of any kind has to get out of one: a paused world never reaches its own stop file.
-        -- Not during a character switch: its Exit Area runs through the pause menu, where Continue is wrong.
+        -- Paused by a prompt: an unattended run has to answer it. Not during a character switch, whose pause menu this would close.
         if (worldtour.running() or scansweep.running() or replaytest.running()) and not playas.running() then
             dialogue.advance()
         end
@@ -218,8 +141,7 @@ local function sample()
 
     local prev = state.prevRow
     if not full then
-        -- "replay": the replay tool, the reload it starts with and Sparx kept full, on the cut-down
-        -- row. Nothing called here may read a row field buildLite leaves out.
+        -- Nothing called here may read a row field buildLite leaves out.
         local r = row.buildLite(pc, pawn, cmc, statics, time)
         if KEEP_SPARX_FULL then invuln.update(pawn) end
         quicksave.update(pawn, pc, cmc, r)
@@ -231,8 +153,7 @@ local function sample()
     local r = row.build(pc, pawn, cmc, statics, time, prev)
     r.superStage, r.superDetectedBy = supercharge.stage(pawn, r)
 
-    -- Older probe builds could shrink the substep for experiments; substeps smaller than a frame
-    -- reproduce the high-FPS quantization bugs at any framerate, so always restore the default.
+    -- Substeps smaller than a frame reproduce the high-FPS rounding bugs at any framerate.
     if not state.simStepChecked then
         state.simStepChecked = true
         if math.abs(r.simStep - DEFAULT_SIM_STEP) > 1e-6 then
@@ -243,9 +164,7 @@ local function sample()
 
     local frameTime = prev and r.time - prev.time or 0
     movement.update(r, util.isGrounded(r.mode))
-    -- The scripted tour teleports Spyro onto a thousand stops and walks him at a character. His jump
-    -- height, glide, charge and camera belong to the level, not the character, so they run on the first few
-    -- stops of each level at each framerate instead of at every character for the hours a tour takes.
+    -- A tour measures Spyro himself on each level's first few stops only.
     local touring = worldtour.running()
     local measureLevel = (not touring) or worldtour.measuring()
     if measureLevel then
@@ -299,9 +218,7 @@ local function sample()
     end
     if requestRecord then
         requestRecord = false
-        -- M means two things, and which one is never ambiguous: once tools/minigame.lua has dropped you
-        -- into a minigame it starts and stops a take, and otherwise it records a tour stop as it always
-        -- did.
+        -- In a minigame M starts and stops a take; otherwise it records a tour stop.
         if minigame.running() then
             minigame.toggleRecord()
         else
@@ -333,8 +250,6 @@ setFpsCap = function(cap)
     end)
 end
 
--- F3 and F4 are the review verdicts while a review tour runs (tools/worldtour/review.lua: F3 fine or
--- carry on, F4 wrong and hold); otherwise F3 presses Continue and F4 sets 320 FPS.
 RegisterKeyBind(Key.F4, function()
     if worldtour.reviewing() then worldtour.rate("wrong") else setFpsCap(320) end
 end)
@@ -362,8 +277,7 @@ RegisterKeyBind(Key.F1, minigame.mark)
 RegisterKeyBind(Key.F2, minigame.retry)
 RegisterKeyBind(Key.C, function() minigame.request("next") end)
 RegisterKeyBind(Key.H, scan.request)
--- Home/End because every letter is bound (see the key rules in CLAUDE.md); guarded so a UE4SS build
--- whose Key table lacks them degrades to a log line instead of killing the mod's load.
+-- Some UE4SS builds' Key table lacks these.
 if Key.HOME then
     RegisterKeyBind(Key.HOME, replaytest.requestRecord)
 else
@@ -374,14 +288,11 @@ if Key.END then
 else
     log("replay: this UE4SS build has no Key.END; replaying has no key")
 end
--- PgUp resets the level to the start of the selected (else newest) take: sublevels reloaded, Spyro placed.
 if Key.PAGE_UP then
     RegisterKeyBind(Key.PAGE_UP, replaytest.requestReset)
 else
     log("replay: this UE4SS build has no Key.PAGE_UP; the level reset has no key")
 end
--- The take picker: End opens it (and plays the selection), the arrows move through it. The game
--- binds the arrows too, so only press them with the picker open and Spyro standing still.
 if Key.UP_ARROW then RegisterKeyBind(Key.UP_ARROW, replaytest.menuUp) end
 if Key.DOWN_ARROW then RegisterKeyBind(Key.DOWN_ARROW, replaytest.menuDown) end
 RegisterKeyBind(Key.I, animtest.toggle)
@@ -391,17 +302,12 @@ RegisterKeyBind(Key.Y, function()
     nanspeed.toggle()
 end)
 
--- Particle and audio components are watched by two things at once: the flame tracker wants the flame
--- ones, and the montage sweep counts everything an animation notify spawns while it plays.
 NotifyOnNewObject("/Script/Engine.ParticleSystemComponent", function(object)
     animtest.onNewFx(object)
     flames.onNewComponent(object)
 end)
 NotifyOnNewObject("/Script/Engine.AudioComponent", animtest.onNewAudio)
--- One notification per class, fanned out: the trackers that want every character share a callback.
--- It fires on every character the game constructs, so it is only registered when one of them is on.
--- (The startup crashes while this was being written were two unrelated pak mods, not a second
--- registration here and not the FindAllOf polling it replaced — docs/probe.md.)
+-- Fires on every character the game constructs.
 if anyOn("stalls", "nanspeed", "gemthief", "lizard", "turtle") then
     NotifyOnNewObject(stalls.CLASS, function(object)
         stalls.onNewObject(object)
@@ -412,7 +318,7 @@ if anyOn("stalls", "nanspeed", "gemthief", "lizard", "turtle") then
     end)
 end
 
--- Level Blueprint classes load with their level; look for their instances for a while afterwards.
+-- Level Blueprint classes load with their level.
 if anyOn("dragons", "thieves", "buzz") then
     local levelClasses = { [dragons.CLASS] = dragons }
     for className in pairs(thieves.CLASSES) do levelClasses[className] = thieves end
@@ -439,8 +345,6 @@ LoopInGameThreadAfterFrames(1, function()
     end
 end)
 
--- What this run measures goes in the log, so a CSV with a column missing can be traced back to the
--- switches it was recorded with (config.lua).
 local on = {}
 for name, enabled in pairs(config.TRACKERS) do
     if enabled then on[#on + 1] = name end
@@ -448,11 +352,9 @@ end
 table.sort(on)
 log("loaded; mode %s; trackers on: %s", mode.get(), #on > 0 and table.concat(on, " ") or "none")
 
--- `mode [full|replay|off]` (tools/Invoke-Probe.ps1 "mode replay"): lib/mode.lua. Refused while a tool
--- that only full runs is in the middle of something, since it would sit frozen until switched back.
+-- Refused while a tool that only full runs is busy: it would sit frozen until switched back.
 cmd.register("mode", function(_, args)
-    -- actors=on|off: config.REPLAY_ACTORS, which tools/replay.lua reads when a run starts. The other
-    -- characters' trace is the biggest per-frame cost left in a replay (0.2-0.7 ms in Zephyr).
+    -- Read by tools/replay.lua when a run starts.
     if args.actors then
         if args.actors ~= "on" and args.actors ~= "off" then return "error", "actors=on|off" end
         config.REPLAY_ACTORS = args.actors == "on"
@@ -461,13 +363,13 @@ cmd.register("mode", function(_, args)
     local name = args[1]
     if not name then return "ok", "mode " .. mode.get() .. actorsText end
     name = name:lower()
-    -- (The montage sweep, tools/animtest.lua, has no running() to ask: don't switch during one.)
+    -- tools/animtest.lua has no running() to ask.
     if name ~= "full" and (worldtour.running() or scansweep.running() or minigame.running()) then
         return "error", "a world tour, scan sweep or minigame run needs mode full; stop it first"
     end
     local ok, why = mode.set(name)
     if not ok then return "error", why end
-    -- The previous row may be a cut-down one, which full's row.build and trackers must not compare against.
+    -- It may be a cut-down one, which full must not compare against.
     state.prevRow = nil
     return "ok", "mode " .. name .. actorsText
 end, { help = "mode [full|replay|off] [actors=on|off] - how much of the probe runs each frame (lib/mode.lua), and whether replays trace the other characters (REPLAY_ACTORS); no argument: the current ones" })

@@ -44,7 +44,7 @@ user to record a shorter take straight to anything suspected later in the level.
    - Avoid dying mid-take (the respawn teleport is recorded as play). The log line
      `replay: take <id> saved` names the take.
    - Mouse camera look IS captured — not as an axis, but as the camera rotation per frame (see
-     take format below). Takes recorded before 2026-11-16 predate this and replay with the camera
+     take format below). Takes without those columns predate this and replay with the camera
      running free, losing any mouse look.
 3. **Replay** (the user, or from a script with no keys at all:
    `tools\Invoke-Probe.ps1 replay take=<id> cap=320 -Timeout 600` plays one take and returns when it
@@ -58,11 +58,11 @@ user to record a shorter take straight to anything suspected later in the level.
      again plays the selected one (newest if unmoved). Every selection/status is logged too, so the
      picker also works from the UE4SS console.
    - One run per cap. **Replays of one take are deterministic** (two 30→30 runs of the same take
-     matched each other to the frame, 2026-11-15), so a second run checks the harness, not the game.
+     matched each other to the frame), so a second run checks the harness, not the game.
    - **Always include a run at the take's own cap.** A 30→30 pair that diverges early means the
      capture or the start state is broken (read the `replay:` log lines — a button channel that
      could not be hooked is named there), and other caps prove nothing until it is clean.
-   - **Breakables and enemies are put back as the take started them** (2026-11-19): enemies by
+   - **Breakables and enemies are put back as the take started them**: enemies by
      `lib/actorstart.lua`, chests, baskets and jars by `lib/chestreset.lua` (config `REPLAY_CHEST_RESET`):
      each one broken since the take's start is replaced by a freshly spawned chest of the same class,
      holding that class's default loot rather than the level's. Free gems already come back with the
@@ -96,10 +96,10 @@ user to record a shorter take straight to anything suspected later in the level.
 - A run that **DIED** where the recording did not is a finding on its own (the log says so too).
 - Divergence at the very first seconds of every run, at every cap, is harness noise (start state,
   camera yaw, a missing button channel), not a bug. Fix the harness first.
-- **Fidelity (2026-11-16): a 30->30 replay matches its recording frame for frame, keys and gamepad.**
+- **Fidelity: a 30->30 replay matches its recording frame for frame, keys and gamepad.**
   - The left stick goes out the way the engine sends it (`input.sendLeftStick`: walking consumes
     |(x_k, y_(k-1))| + |(x_k, y_k)| a frame).
-  - The stored stick the charge reads is restored every frame, and since 2026-11-19 the stored
+  - The stored stick the charge reads is restored every frame, and the stored
     right-stick X too, which is what mouse charge steering reads (before, a mouse-steered charge went
     straight in the replay).
   - The camera is set to the ended frame's heading before the sticks, and to the next frame's after
@@ -114,19 +114,19 @@ user to record a shorter take straight to anything suspected later in the level.
   frames by number, which is meaningful only when both runs are at the same cap.
 - **Enemies repeat at 30->30 but not across caps.** A take that meets an enemy compares cleanly only
   up to the meeting. A hit (`Damage_Knockback` montage) in either run marks it.
-- **World state the take carries (2026-12-13, `docs/findings/replay-world-state.md`).** Recording
+- **World state the take carries (`docs/findings/replay-world-state.md`).** Recording
   writes `replay_<take>_state.txt` (Spyro 2 spirit count, config `REPLAY_WORLD_STATE`), so a power-up gate
   lit at the take's start is lit in its replays too (log `replay: world state: spirit particles A -> B` and
   `power-up gates: ... state 1`). Wandering classes in `REPLAY_NPC_MOVES` (cowleks) get their recorded wander
   moves fed back (`replay_<take>_npcmoves.csv`, or derived from `_ref_actors.csv` for older takes; log
   `replay: npc moves: ...`); unhit cowleks then repeat to about 10-15 units, while one Spyro hits can still part.
-- **Fodder can make a run diverge (2026-11-17).** Fodder wander and pick their states at random, with
+- **Fodder can make a run diverge.** Fodder wander and pick their states at random, with
   no seed, so they stand somewhere else on every run. A bug critter blocked a replay walking to Tub's
   cannon in Zephyr. The fodder capsules themselves don't block Spyro, so what does is still unknown
   (`docs/probe.md`). A run that meets a critter the recording didn't is noise, not a finding. Making
-  fodder ignore Spyro during replays was dropped on 2026-11-19 (the user's call): treat such a run as
+  fodder ignore Spyro during replays was dropped (the user's call): treat such a run as
   noise and record another take rather than chase it.
-- **NPCs can be talked to after a reset (2026-11-17/18).** The reset's sublevel reload skips two
+- **NPCs can be talked to after a reset.** The reset's sublevel reload skips two
   level-start events, and each alone stopped every conversation in the level:
   - the player-ready event, which every NPC dialogue selector (`IGC_Selector_C`) needs to pick its
     conversation;
@@ -138,7 +138,7 @@ user to record a shorter take straight to anything suspected later in the level.
   Verified with `LS213_20261117_161516`: intro plays, the take's own Space presses close it, Tub walks off.
   A conversation that waits for the talk button still cannot be started by a replay: that is FreeLook
   (FaceTop), which takes never capture. One that starts on its own now starts again after every reset.
-- First uncapped results (2026-11-16, ~250 FPS): walking, braking, charge speed and jump arcs match 30.
+- First uncapped results (~250 FPS): walking, braking, charge speed and jump arcs match 30.
   The first real difference found is the 8-way input snap below 75% walk speed, decided per frame
   (`docs/findings/sliding-walking.md`): starting off from rest with a slightly off-axis stick, facing
   can differ by 10+ deg within one frame.
@@ -170,11 +170,11 @@ take worth keeping into the repo before an uninstall, or it is gone.
   need their component names wired into `tools/replay.lua`.
 - FaceTop (FreeLook) is never captured or replayed; DPad and menu/HUD input are not captured, so a
   take must not open menus.
-- A camera-driven replay (any take from 2026-11-16 on) no longer exercises the game's own camera
+- A camera-driven replay (any take with `cpitch,cyaw`) no longer exercises the game's own camera
   behaviour — camera-centering bugs still need takes judged by eye or the camera trackers.
 - A replay only sends the take's own inputs; nothing in it looks for text boxes or cutscenes. Jump
   goes out as a **real Space key** (`lib/realkeys.lua`, `KeyPipe.ps1`), so the presses you made to
   close a conversation close it in the replay too. Record conversations the way you play them.
   Never close a text box by calling its Blueprint functions from Lua: that froze the game
-  (2026-11-18, `docs/probe.md`). The log says `replay: playing (Jump as a real Space key)`; anything
+  (`docs/probe.md`). The log says `replay: playing (Jump as a real Space key)`; anything
   else means the key helper or the Jump hook was not ready and the Jump was injected instead.

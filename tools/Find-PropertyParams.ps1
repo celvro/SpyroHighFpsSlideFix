@@ -1,7 +1,6 @@
-# Static search for UE 4.19 reflected property params in an exe with decrypted .text (see tools/Read-GameVtables.ps1 -OutExe).
-# For each name, finds the ASCII string (null-terminated, preceded by a null) and every absolute 64-bit pointer to it
-# in .rdata/.data, then dumps the bytes that follow the pointer (the rest of the FPropertyParams struct, which
-# holds the property offset).
+# Usage: static search for UE 4.19 property params in an exe with decrypted .text (tools/Read-GameVtables.ps1 -OutExe).
+# For each name, dumps the bytes after every pointer to its ASCII string: the rest of the FPropertyParams
+# struct, which holds the property offset.
 param([string]$Exe, [string[]]$Names, [int]$Dump = 40)
 Add-Type @"
 using System;

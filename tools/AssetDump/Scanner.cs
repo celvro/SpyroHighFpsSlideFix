@@ -5,16 +5,8 @@ using System.Text.RegularExpressions;
 
 namespace AssetDump;
 
-// Static scanners for framerate-dependent Blueprint content (docs/scanners.md).
-//
-//   steps  - code that runs once per tick (ReceiveTick, timeline updates, anim updates, axis events, and
-//            everything they call in the same Blueprint) and adds, rotates, counts or smooths by an amount
-//            with no delta seconds in it: a fixed step per frame.
-//   events - things that happen on one tick and so depend on where frames land: anim notifies in the first
-//            frame after a montage starts blending out or in sub-frame notify windows, particle effects
-//            respawned every tick, spawn-per-distance emitters, and Delays/timers shorter than a frame.
-//
-// Each finding is a TSV row; tools/Scan-TickSteps.ps1 and tools/Scan-TickEvents.ps1 rank and report them.
+// Static scanners for framerate-dependent Blueprint content (docs/scanners.md), one TSV row per finding.
+// steps: a per-tick change with no delta seconds in it. events: things that happen on a single tick.
 sealed class Scanner
 {
     public sealed record Finding(string Scanner, double Score, string Kind, string Group, string Asset, string Class,
@@ -27,8 +19,6 @@ sealed class Scanner
     readonly bool _steps, _events;
 
     Scanner(bool steps, bool events) { _steps = steps; _events = events; }
-
-    // ---- entry point -------------------------------------------------------------------------------------
 
     public static int Run(string mode, string? outPath, List<string> roots, string? only)
     {
@@ -70,8 +60,7 @@ sealed class Scanner
             }
         });
 
-        // Pass 2: Blueprint functions that some tick calls on another actor (the roof laser calls each target's
-        // OnReceiveLaserTowerDamage every tick it hits) run once per tick too, so scan them as tick entries.
+        // Pass 2: a Blueprint function that some tick calls on another actor runs once per tick too, so it is scanned as a tick entry.
         if (s._steps)
         {
             var second = s._crossCalls.Keys.Where(n => defines.ContainsKey(n) && !CrossCallStop.IsMatch(n)).ToHashSet();
@@ -110,8 +99,6 @@ sealed class Scanner
     }
 
     static readonly Regex CrossCallStop = new(@"^(Receive|K2_|BP_|Get|Set|Is|Can|Has|Break|Make|Conv_|Print|Add|Remove|Clear|Find|Play|Stop|Update|Tick|Init|Reset|Destroy|Spawn|Activate|Deactivate|Enable|Disable|Show|Hide|On(Begin|End)Overlap|UserConstructionScript|ExecuteUbergraph)", RegexOptions.Compiled);
-
-    // ---- asset info ----------------------------------------------------------------------------------------
 
     sealed class AssetInfo
     {
@@ -156,8 +143,6 @@ sealed class Scanner
     void Add(string scanner, double baseScore, string kind, AssetInfo a, string function, int offset, string entry, string evidence, double factor = 1)
         => _findings.Add(new Finding(scanner, Math.Round(baseScore * a.Visibility * factor, 1), kind, a.Group, a.Path, a.Class, function, offset, entry, evidence));
 
-    // ---- Blueprint code ------------------------------------------------------------------------------------
-
     sealed class BlueprintScan
     {
         readonly Scanner _s;
@@ -197,7 +182,7 @@ sealed class Scanner
                 _defs[fn.Name] = defs;
                 _index[fn.Name] = idx;
             }
-            // Instance variables that hold a copy of the tick's delta (the barrel's DeltaT, the laser's DeltaSeconds).
+            // Instance variables that hold a copy of the tick's delta.
             foreach (var fn in _fns.Values)
                 foreach (var st in fn.Statements)
                     if (st.Expr.Kind == "let" && st.Expr.Args[0].Kind == "inst" && st.Expr.Args[1].Kind is "local" && IsDtName(st.Expr.Args[1].Name))
@@ -225,9 +210,8 @@ sealed class Scanner
             list.Add((off, value));
         }
 
-        // The definitions of a local that reach a use at offset `at`: the nearest one before it. Event graph
-        // temporaries are reused by every event, so taking them all would mix unrelated code. With none before
-        // (a value carried around a loop), all of them.
+        // The definitions of a local that reach offset `at`: the nearest before it, else (carried around a loop) all of them.
+        // Event graph temporaries are reused by every event, so taking all of them would mix unrelated code.
         List<(int off, Node val)> DefsAt(Kismet.Function fn, string name, int at, out int key)
         {
             key = -1;
@@ -252,7 +236,6 @@ sealed class Scanner
                     _reached.Clear();
                     string entry = crossEntries == null ? fn.Name : $"{fn.Name} (called per tick by {_s._crossCalls.GetValueOrDefault(fn.Name)})";
                     Visit(fn.Name, null, entry);
-                    // A handler another actor hits every tick (OnReceiveLaserTowerDamage) counts per call: as strong as a tick.
                     bool hitEntry = crossEntries != null && HitName.IsMatch(fn.Name);
                     double factor = fn.Name == "BlueprintUpdateAnimation" ? 0.8 : crossEntries != null && !hitEntry ? 0.8 : 1;
                     CheckReached(factor, crossEntries == null, hitEntry);
@@ -321,13 +304,10 @@ sealed class Scanner
             foreach (var k in n.Args) foreach (var c in Calls(k)) yield return c;
         }
 
-        // ---- data flow: does a value carry delta seconds? -------------------------------------------------
-
         static readonly Regex DtName = new(@"(?i)(delta ?(sec|time)|^delta_?t\d*$|^dt\d*$|_dt$|frame ?time|^K2Node_Event_DeltaSeconds)", RegexOptions.Compiled);
         static bool IsDtName(string name) => DtName.IsMatch(name);
 
-        // The power of delta seconds in a value: 1 for dt * rate (a proper per-tick amount), 0 for a constant or
-        // a state variable (even one integrated with dt, like the sand block's Speed), 2 for dt * dt.
+        // The power of delta seconds in a value: 1 for dt * rate, 0 for a constant or a state variable (even one integrated with dt), 2 for dt * dt.
         int Power(Kismet.Function fn, Node n, int at, int depth = 0)
         {
             if (depth > 12) return 0;
@@ -371,8 +351,7 @@ sealed class Scanner
                 foreach (var d in DefsAt(fn, n.Name, at, out _)) foreach (var r in Resolve(fn, d.val, d.off, hops - 1)) yield return r;
         }
 
-        // Is pred true anywhere inside n, following locals' definitions? While pred runs, _predAt is the offset
-        // its node is evaluated at (for following that node's own locals).
+        // Is pred true anywhere inside n, following locals' definitions? _predAt is the offset pred's node is evaluated at.
         int _predAt;
         bool Contains(Kismet.Function fn, Node n, int at, Func<Node, bool> pred, int depth = 0, HashSet<string>? seen = null, Func<Node, bool>? prune = null)
         {
@@ -396,8 +375,7 @@ sealed class Scanner
             || r.Kind == "inst" && _dtInstVars.Contains(r.Name)
             || r.Kind == "call" && Regex.IsMatch(r.Name, "^(K2_)?Get(World)?DeltaSeconds$"));
 
-        // A step a few statements after "this.State = <literal>" usually runs on the tick a state changes, not
-        // every tick (Sheila's HitBySheila follows SheilaBuzzJump_State = 2).
+        // A step a few statements after "this.State = <literal>" usually runs once, on the tick the state changes.
         bool OneShot(Kismet.Function fn, int offset)
         {
             if (!_index[fn.Name].TryGetValue(offset, out int i)) return false;
@@ -414,16 +392,13 @@ sealed class Scanner
             n.Kind is "int" or "float" or "vector" or "rotator" && n.Nums.All(v => v == 0)
             || n.Kind == "struct" && n.Args.All(IsZero);
 
-        // A step that is a literal or a plain Blueprint variable (a designer's per-tick constant, like the barrel's
-        // RotationAxis or the sand block's Speed) is stronger evidence than one computed from other values.
+        // A literal or a plain Blueprint variable is stronger evidence than a step computed from other values.
         double StepScore(Kismet.Function fn, Node step, int at) =>
             Resolve(fn, step, at).Any(r => IsLiteral(r) || r.Kind is "inst" or "default" || r.Kind == "call" && r.Name is "MakeRotator" or "MakeVector" && r.Args.All(a => IsLiteral(a) || a.Kind is "inst" or "default")) ? 10 : 8;
 
         static bool IsLiteral(Node n) => n.Kind is "int" or "float" or "vector" or "rotator" or "struct";
 
         static string TargetText(Node? t) => t == null || t.Kind == "self" ? "this" : t.Text;
-
-        // ---- step detectors ------------------------------------------------------------------------------
 
         static readonly HashSet<string> AddSinks = new()
         {
@@ -476,8 +451,7 @@ sealed class Scanner
                             bool IsOwnGetter(Node x) =>
                                 x.Kind == "call" && Getter.IsMatch(x.Name) && TargetText(x.Target) == target
                                 || x.Kind == "member" && StateMember.IsMatch(x.Name) && TargetText(x.Target) == target;
-                            // The current value only counts when it reaches the setter through plain math, not
-                            // through a trace or a helper (the barrel snaps to FindGround(location + move) + 65).
+                            // The current value only counts when it reaches the setter through plain math, not through a trace or a helper.
                             bool Opaque(Node x) => x.Kind == "call" && !Getter.IsMatch(x.Name) && !Transparent.IsMatch(x.Name);
                             bool HasOwn(Node x, int xat) => Contains(fn, x, xat, IsOwnGetter, prune: Opaque);
                             Node? step = null; string kind = ""; int stepAt = at;
@@ -508,7 +482,7 @@ sealed class Scanner
                         if (call.Name.Contains("InterpTo") && call.Args.Count >= 3 && Power(fn, call.Args[2], at) <= 0)
                             Step(6, "interp-fixed-delta", st.Expr.Text);
 
-                        // 5. A floor on delta seconds (the fire dragon's FMax(DeltaTime, 0.033)).
+                        // 5. A floor on delta seconds.
                         if (call.Name is "FMax" or "FClamp" && call.Args.Count >= 2)
                         {
                             // FMax(dt, c) either way round; FClamp(dt, c, max). The dt must be the delta itself, not a sum.
@@ -531,7 +505,6 @@ sealed class Scanner
                         deactivated.Add(call.Target.Text);
                 }
 
-                // A spawned emitter kept in an instance variable (directly or through the call's return local).
                 if (_s._events && st.Expr.Kind == "let" && st.Expr.Args[0].Kind == "inst"
                     && Contains(fn, st.Expr.Args[1], at, x => x.Kind == "call" && x.Name.StartsWith("SpawnEmitter")))
                 {
@@ -576,16 +549,14 @@ sealed class Scanner
                 }
             }
 
-            // Add steps, except a literal one undone by the opposite literal on the same object in the same function
-            // (the fire dragon lifts its mesh by 20 around its MoveUpdate calls and lowers it again).
+            // Add steps, except a literal one undone by the opposite literal on the same object in the same function.
             foreach (var add in adds)
             {
                 var lit = add.call.Args[0];
                 bool undone = IsLiteral(lit) && lit.Nums.Length > 0 && adds.Any(o => o.fn == add.fn && o.call != add.call && o.call.Name == add.call.Name
                     && TargetText(o.call.Target) == TargetText(add.call.Target) && IsLiteral(o.call.Args[0])
                     && o.call.Args[0].Nums.Length == lit.Nums.Length && o.call.Args[0].Nums.Zip(lit.Nums).All(p => p.First == -p.Second));
-                // Nor one that follows an absolute Set of the same thing on the same object earlier in the function
-                // (the train engine sets its spline rotation every tick, then turns it 180 when reversed).
+                // Nor one that follows an absolute Set of the same thing on the same object earlier in the function.
                 string what = add.call.Name.Contains("Rotation") ? "Rotation" : "Location";
                 string addTarget = TargetText(add.call.Target);
                 bool afterSet = sets.Any(o => o.fn == add.fn && o.off < add.st.Offset && o.target == addTarget
@@ -595,8 +566,7 @@ sealed class Scanner
                     once ? add.st.Expr.Text + "   (after a state write: likely once)" : add.st.Expr.Text);
             }
 
-            // Emitters spawned in a tick path: a respawn (the old one deactivated, a new one spawned every tick)
-            // only ever emits one tick's worth of particles, which rounds to nothing at high FPS (the charge dust).
+            // An emitter respawned every tick emits one tick's worth of particles, which rounds to nothing at high FPS.
             foreach (var (fn, st, chain, assigned) in spawns)
             {
                 if (assigned == "" && st.Expr.Kind == "let" && st.Expr.Args[0].Kind == "local"
@@ -634,8 +604,6 @@ sealed class Scanner
                     }
         }
     }
-
-    // ---- animations ----------------------------------------------------------------------------------------
 
     static readonly Regex EffectNotify = new(@"(?i)AkEvent|Sound|Particle|Footstep|Foot_?Step|VFX|_FX|Fx_|CameraShake|Trail|Rumble|Decal|Audio|Wwise", RegexOptions.Compiled);
 
@@ -728,8 +696,6 @@ sealed class Scanner
         if (eq >= 0) s = s[(eq + 3)..];
         return double.TryParse(s.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : 0;
     }
-
-    // ---- particle systems ----------------------------------------------------------------------------------
 
     void ScanParticles(AssetInfo a, Package pkg)
     {

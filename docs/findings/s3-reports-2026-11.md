@@ -87,6 +87,16 @@ Report: "Jump and press triangle to break the rock and reveal an egg next to Mol
   the probe's `reload` brings it back broken. The egg's reveal is quest-board state (`QuestSaveData`). Clearing
   both is the next step: the gem records, by name, and the egg's quest entry.
 
+### Which path moves are readjust walks (review 2026-12-14)
+
+`fixes/readjust.lua` takes a path move for a readjust walk when SpyroReadjust's target moved since the last one. It
+forgot the last target on every reset (main.lua resets the fixes on any frame without a pawn: loading screens,
+cutscenes), so the next ordinary path move, a scripted walk after a conversation, was taken for one and re-requested
+toward the old target up to 8 times when it ended 30-3000 units from it. Now the last target is kept until the
+QuestLevelActor changes, and a zero target (a fresh one whose readjust never ran) is none. `tools/tests/readjust_test.lua`:
+the old code fails three of five cases, the new one passes all. The egg walk itself is not re-measured (it needs a
+save restored per run).
+
 ## Lost Fleet skateboard and Hunter (LS320)
 
 Report: "In the skateboard section of Lost Fleet, Spyro often wipes out on nothing. Also when talking to Hunter

@@ -34,7 +34,7 @@ snaps it to 180 when the timeline stops).
   15.0 deg/s at 30 FPS, 142.3 deg/s at 285 FPS, 0.5 deg every frame in both. `fixes/balloon.lua` now has
   it as a third target (class `S3RocketTransporter_C`, function `Timeline_0_0__UpdateFunc`, arm
   `SpringArm_0`; each target names its arm). Verified with the regression entry `rocket-camera`
-  (a probe entry: `tickwatch ... comp=SpringArm_0 what=relrot start=Timeline_0_0`, yaw rate within x1.1 of
+  (a script entry, `tickwatch_regression.ps1`: `tickwatch ... comp=SpringArm_0 what=relrot start=Timeline_0_0`, yaw rate within x1.1 of
   30 FPS), tests `build\gametest\done\20261213_083431_884_laughing-keller-bc424d` (on) and
   `20261213_083432_257_laughing-keller-fixoff` (`FIX_BALLOON_CAMERA_SPIN` off):
 

@@ -1,24 +1,13 @@
--- Per-frame watch of one actor's transform, for checking the static scanners' candidates
--- (docs/scanners.md, "In-game checks"). Command-channel verb only:
---
---   tickwatch class=<BP class> [comp=<component property>] [what=rot|loc|scale] [seconds=3]
---             [near=1] [goto=<units>] [forcetick=1] [index=<n>] [prop=<float property>]
---
--- Finds the actors of `class` (one FindAllOf: a one-shot command, never per frame), takes the one nearest Spyro
--- (or the `index`-th), and samples every frame for `seconds` of game time: the actor's transform, or the
--- component held in its `comp` property (world rotation/location, or relative with what=relrot/relloc), or
--- a float property `prop` on the actor. Answers with frames, game seconds, the summed change per axis
--- (angles unwrapped), the change per second, the mean change per frame that changed, how many frames
--- changed, and the actor's tick interval (the game gives far actors 0.1 s, which hides a per-tick step).
---   goto=<units>   first teleport Spyro this far from the actor (on +X, 150 up), so it ticks as a near actor
---   forcetick=1    SetActorTickInterval(0) on the actor every frame, for actors Spyro cannot stand next to
---   list=1         answer with every actor of the class and its distance instead of watching
---   start=<prop>   PlayFromStart on the timeline component in that property first (stopped at the end)
---   call=<fn>      call that no-argument function on the actor first (e.g. a Blueprint trigger event)
---   seconds=0      only the goto= teleport, no watch
---
--- Compare the per-second rate at cap 30 with the rate at a high cap: a fixed step per tick scales with the
--- framerate, a dt-scaled one does not.
+-- Commands: tickwatch class=<BP class> samples one actor's transform every frame (docs/scanners.md, "In-game checks").
+--   comp=<property>  that component instead of the actor
+--   what=rot|loc|relrot|relloc|scale, or prop=<float property>
+--   seconds=3        game time to watch; 0 = only the goto
+--   index=<n>        the n-th nearest to Spyro (default the nearest); list=1 lists them all
+--   goto=<units>     first teleport Spyro this far away, so the actor ticks as a near one
+--   forcetick=1      tick interval 0 every frame, for actors Spyro cannot stand next to
+--   start=<timeline> PlayFromStart on that timeline first, stopped at the end
+--   call=<function>  call that no-argument function on the actor first
+-- A fixed step per tick shows as a per-second rate that grows with the framerate.
 local UEHelpers = require("UEHelpers")
 local cmd = require("lib.cmd")
 
@@ -101,8 +90,6 @@ cmd.register("tickwatch", function(ctx, args)
 
     if seconds <= 0 then return "ok", string.format("moved Spyro to %s (%s)", actor:GetFName():ToString(), class) end
 
-    -- Start what the scanner flagged, for candidates Spyro cannot trigger by walking in: a timeline
-    -- component (PlayFromStart, stopped again at the end) or a no-argument function on the actor.
     local timeline
     if args.start then
         timeline = actor[args.start]

@@ -143,6 +143,18 @@ its script runs) and the active slot's saved boards in `QuestSaveData`, so it ho
   menu afterwards crashed the game inside the quest board code (`exe+0x23CF48`), and the delete had already
   rewritten the local save without that slot. Restart the game before using the menu after such a switch.
 
+## Game facts the probe's code relies on
+
+- **Exit Area** (`lib/subworld.lua`): answering yes in `UI_Pause` runs `HandleAreaExit`, then `OnQuestAreaExitRequested` on the game state,
+  then unpauses. The menu works out its `exit area` entry itself through `GetExitAreaTitle()`. The HUD's visibility must be exactly 4.
+- **Title and game select** (`lib/frontend.lua`): the buttons reach `handle activate`; `UI_Main` accepts it only while it is active and before
+  a game is chosen.
+- **Super charge volume** (`tools/freetest.lua`): it calls `SuperchargeBeginOverlap` on Spyro's SuperchargeManager and applies its effect only
+  while he faces along it (dot >= 0.8). Destroying the volume removes the effect.
+- **LS305** holds Spyro in Flying at its entry, so quicksave counts motionless as arrived. The test room's navmesh setting is
+  `bAutoCreateNavigationData=False`. `K2_GetComponentsByClass`'s result crashed UE4SS when walked on VulturePlucked.
+- **Wanderers** (`lib/npcmoves.lua`): the Wander task's timing properties are `WanderMinTurnTime` and `WanderMaxStraightTime`.
+
 ## Quicksave (V / B / L / N, added 2026-09-17)
 
 Testing aid, in the probe only. One quicksave slot, not one per level. **V** saves Spyro's spot (level, position, facing, control rotation) to `spots.txt` in the deployed probe folder, which survives restarts and `-ModsOnly` redeploys. The position is stored relative to the level's `LevelTransform`, because the same level can stream in at a different offset after a restart (LS204 was at y +300000 in one session and −300000 in the next; teleporting to the old absolute spot dropped Spyro into the void). Older `spots.txt` lines without the origin fields assume the nearest 300000 grid point. **B** goes to it, travelling to its level first if Spyro is elsewhere. **L** reloads the current level's gameplay sublevels, teleporting to the spot afterwards only if the spot belongs to that level. **N** dumps the GlobalTransporter (see below). Velocity and ability state aren't saved, so save while standing. Keys only queue a request; `sample()` hands it to `tools/quicksave.lua` on the next unpaused frame. Free keys only: the game binds every number key, W/A/S/D/E/F/P/Q/X/Z, LeftControl and the arrows (`DefaultInput.ini`), F11 toggles fullscreen and UE4SS uses Ctrl+R.
@@ -365,12 +377,15 @@ rules), and answers in a file, so a script or a Claude session gets a result ins
   ok/done, 1 for error and 2 when nothing answered within `-Timeout` (default 30 s; the message says
   whether the probe never took the file, i.e. the game or probe is not running).
 - **Commands** (`help` lists them with usage): `ping`, `state` (level, cap, fps, absolute and
-  level-relative position, yaw, speed, mode, replay/travel/swap state), `cap <fps>`, `key <name> ...`
+  level-relative position, yaw, speed, mode, replay/travel/swap state), `cap <fps>`,
+  `console <cmd>[; <cmd>...]` (console commands and cvars through `ExecuteConsoleCommand`, live; `console get`
+  is there but UE 4.19's Kismet library has no cvar getters, so it answers `n/a`; `docs/ini-tweaks.md`), `key <name> ...`
   and `keys`, `teleport x y z [yaw=] [rel]`, `quicksave save|load|reload|transporter`, `reload`,
   `travel LS###` (same game only; `swap 1|2|3` changes game through the title, as the world tour
-  does), `settle [level=LS###] [quiet=<s>] [skip=0] [timeout=<s>]` (done once the level is loaded, streamed in and free of
+  does; a text box or question that is up is pressed through with Enter first, up to 10 s),
+  `settle [level=LS###] [quiet=<s>] [skip=0] [timeout=<s>]` (done once the level is loaded, streamed in and free of
   cutscenes and text boxes for `quiet` s; presses through a cutscene with a real Space, a text box with Enter;
-  `docs/restart-loop.md`), `replay [take=<id>|newest] [cap=<fps>] [from=<s>] [to=<s>]` (from/to: only part of
+  an error at once on a text box whose speaker is gone, which nothing closes; `docs/restart-loop.md`; the check itself is `lib/settle.lua`), `replay [take=<id>|newest] [cap=<fps>] [from=<s>] [to=<s>]` (from/to: only part of
   the take, `docs/restart-loop.md` "Trimmed replays"), `replay-reset`, `replay-abort`, `egg-reset <egg> [state=] [target= targetstate=] [record=] [save]` (see "Resetting a Spyro 3 egg"),
   `replay-record start|stop` (stop answers with the take id), `takes [LS###]`,
   `tickwatch class=<BP class> [comp=] [what=rot|loc|relrot|relloc|scale] [seconds=3] [goto=] [start=<timeline>]
@@ -645,6 +660,9 @@ seconds of preset script on a stop.
     a fresh one of its class is spawned at its transform: a new name has no records, so it loads whole. The
     fresh ones live in the persistent level, so they are destroyed before the next reload and once Spyro is
     in another level. They hold the class's default loot, not what the level set on that chest. Takes
+    They are spawned with `AlwaysSpawn`, exactly at the placed transform: `AdjustIfPossibleButAlwaysSpawn`
+    pushed a Cloud Temples vase that overlaps the ramp 17.6 units down into it (2026-12-13,
+    `docs/findings/replay-world-state.md`).
     without the file count every chest as whole at their start. Log lines: `replay: chests: N already broken
     at the start of <take>`, `... N broken one(s) spawned fresh, M left broken as the take started`.
     Verified in LS301: 12 broken chests came back whole with their models, twice in a row, with 12 spawned
@@ -655,6 +673,13 @@ seconds of preset script on a stop.
     recording once he has settled, about 2 s later. Home during that reset cancels it. So a take's chest list is
     empty, and its replays start from the level the recording started from. Verified in LS301: 12 broken chests
     whole at the take's start, Spyro on the same spot, and a reset to the take gave the same 12 back.
+  - **Boss arenas, and Home inside a portal trigger (2026-12-14, `lib/levelreset.lua`).**
+    - In the boss levels (its `BOSS_ARENAS` list), the reset re-enters the level by travel and waits on
+      `lib/settle.lua` instead of reloading the sublevels. The settle skips the intro and the text boxes, as the
+      `settle` command does, and the fight starts again. Replays and PgUp of those takes start the same way.
+    - A sublevel reload that ends in another level aborts the run at once and says so.
+    - Home is refused while Spyro overlaps a portal or an airship trigger (`levelreset.transportOverlap`).
+    - Why: `docs/findings/replay-world-state.md`, "Spyro 3 hubs and boss arenas".
   - **What cannot be copied: random AI.** Wanderers (cowleks, fodder, birds) pick their next move at
     random with no seed the probe can set, so they leave the recording within 0.1-0.5 s even at 30 FPS.
     In `LS213_20261119_145931` a cowlek that wandered elsewhere in the replay stood in Spyro's path at
@@ -744,6 +769,12 @@ seconds of preset script on a stop.
     `GameStateChange(thePreviousGameState, theCurrentGameState)` on every `Spyro_IGC_Base_C` in the
     reloaded sublevels. Log line: `replay: PlayerReady sent to 10 reloaded NPC dialogue selector(s),
     game state 3 sent to 36 dialogue/cutscene actor(s) in LS213`.
+  - **Whirlwinds (2026-12-13):**
+    - `BP_Whirlwind` activates its particles only in `Begin`, its `OnPlayerReady` handler. After a reload a
+      whirlwind still lifted Spyro but could not be seen.
+    - `lib/playerready.lua` now calls the handlers listed in `playerready.STARTERS` (class -> handler) on the
+      reloaded actors. The list has one entry so far, `BP_Whirlwind_C = "Begin"`.
+    - The log line gains `, N other level-start actor(s) started`.
   - **Verified end to end (take `LS213_20261117_161516` at 30 FPS, 2026-11-19):** after the reset the
     intro played as Spyro walked in, the take's own Space presses (as real keys) closed it, the
     selector moved on to `1_SergeantTub1_Instructions`, and Tub walked off the cannon to

@@ -1,15 +1,12 @@
 <#
 .SYNOPSIS
-    Game-test script: a game copy started directly with steam_appid.txt dies ~75 s in with an access violation
-    at Spyro-Win64-Shipping.exe+0x2623 (inside a SHA-1 routine). Which launch keeps it alive?
-
+    Game-test script: which way of launching a game copy keeps it alive past the DRM check (~75 s)?
 .DESCRIPTION
-    Starts the copy (no probe resume: it sits at the title screen) once per variant and records how long it
-    lives (up to -Watch seconds), its exit code and the Application Error event, then closes it:
-      appid     steam_appid.txt only (what the feasibility test did)
-      env       plus the environment Steam gives a game it launches (SteamAppId, SteamGameId, SteamClientLaunch, SteamEnv)
-      launcher  the copy's own Spyro.exe (the Steam entry's bootstrap), with the env too
-      nosteam   steam_appid.txt and -nosteam (no Steam online subsystem)
+    Starts the copy once per variant and records how long it lives, up to -Watch seconds:
+      appid     steam_appid.txt only
+      env       plus the environment Steam gives a game it launches
+      launcher  the copy's own Spyro.exe, with the env too
+      nosteam   steam_appid.txt and -nosteam
 #>
 param([string] $CopyName = 'g', [int] $Watch = 150, [string[]] $Variants = @('appid', 'env', 'launcher', 'nosteam'))
 $ErrorActionPreference = 'Stop'

@@ -1,11 +1,4 @@
--- The probe's run modes (lib/mode.lua) and the cut-down row the "replay" mode samples (lib/row.lua
--- buildLite): a bad config.MODE falls back to full, mode.set refuses unknown names, and buildLite fills
--- every row field tools/replay.lua, tools/quicksave.lua and cmd's `state` read, with the charge tag
--- following ROW_CHARGE_TAG as row.build does.
---
---   lua tools\tests\mode_test.lua
---
--- Exits non-zero on a failure.
+-- The probe's run modes (lib/mode.lua) and the cut-down row of the "replay" mode (lib/row.lua buildLite).
 local here = debug.getinfo(1, "S").source:match("^@(.*)[/\\]tools[/\\]tests[/\\]") or "."
 package.path = here .. "\\ue4ss\\DevMods\\SpyroFpsProbe\\Scripts\\?.lua;" .. package.path
 
@@ -25,8 +18,6 @@ package.preload["lib.log"] = function()
 end
 package.preload["lib.mouse"] = function() return { raw = 0 } end
 
--- ---------------------------------------------------------------- lib/mode.lua
-
 local mode = require("lib.mode")
 check(mode.get() == "full", "a bad config.MODE runs full")
 check(#logged == 1 and logged[1]:find("bogus"), "a bad config.MODE is logged")
@@ -36,8 +27,6 @@ check(not ok and why and mode.get() == "full", "mode.set refuses an unknown name
 check(mode.set("replay") and mode.get() == "replay" and not mode.full(), "mode.set replay")
 check(mode.set("off") and mode.get() == "off", "mode.set off")
 check(mode.set("full") and mode.full(), "mode.set full")
-
--- ---------------------------------------------------------------- row.buildLite
 
 local function valid(t) t.IsValid = function() return true end return t end
 local cam = valid({
@@ -59,8 +48,7 @@ local statics = { GetWorldDeltaSeconds = function() return 1 / 320 end }
 
 local row = require("lib.row")
 local r = row.buildLite(pc, pawn, cmc, statics, 12.5)
--- Every field the replay-mode callers read (grep r.<field> in tools/replay.lua, tools/quicksave.lua and
--- lib/cmd.lua's state).
+-- Every field the replay-mode callers read (tools/replay.lua, tools/quicksave.lua, lib/cmd.lua's state).
 local NEED = { "time", "dt", "x", "y", "z", "yaw", "vx", "vy", "vz", "speed", "mode", "customMode",
                "charging", "pressedJump", "camYaw", "camPitch", "rootMotion" }
 for _, field in ipairs(NEED) do

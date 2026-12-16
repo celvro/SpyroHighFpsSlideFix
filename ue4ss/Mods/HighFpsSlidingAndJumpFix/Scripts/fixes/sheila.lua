@@ -1,19 +1,4 @@
--- Sheila walk fix (Buzz fight)
---
--- In the Buzz fight (Spyro 3) Sheila patrols the arena (PatrolMoveIn/Out) and, once Buzz is set on
--- fire, walks up to him (SeekBurningBuzz) to jump and stomp him into the lava. Her AI requests each
--- move directly (RequestedVelocity with bRequestedMoveUseAcceleration, i.e. UE 4.19's
--- ApplyRequestedMove), which accelerates her at MaxAcceleration (2048) towards the target up to
--- MaxWalkSpeed (400). The arena sits ~300,000 from the origin (1/32 position steps) and walking
--- resets Velocity to (displacement / dt), so above ~250 FPS her first move from a standstill rounds to
--- nothing and she stands still until a frame hitch, then crawls on the rounding lanes. Measured
--- uncapped (400-530 FPS): first move after 0.08-0.24 s, 90% of her speed after 0.4-1.1 s or never,
--- short patrol moves covering 5-60 units instead of 100-250, and SeekBurningBuzz starting from a
--- standstill on the far side of the arena. At 30 FPS she moves on the first frame and reaches 400 in 0.2 s.
--- While she walks (not during her scripted jump, which moves her with SetActorLocation), this keeps
--- her unrounded velocity with the walking fix's model (requested move while her AI requests one, else
--- input acceleration or braking) and writes it back whenever the engine's
--- velocity differs only by rounding. Frames of 1/30 s or longer are left alone.
+-- Keeps Sheila's unrounded velocity while she walks Buzz's arena (docs/findings/sheila-buzz-walk.md).
 
 local config = require("config")
 local engine = require("lib.engine")
@@ -48,10 +33,7 @@ local function endStint()
         fix.name, s.time, s.frames, s.requested, s.written, s.followed)
 end
 
--- RequestedVelocity while her AI is moving her, else nil. Her state logic requests the move directly
--- every frame (not through her controller's path following, which stays idle), aimed to reach the
--- target in one frame, so a live request changes every frame. It is 0 while she stands; a request
--- equal to last frame's is left over. Measured: nonzero and changed on all ~5,600 walking frames.
+-- Her AI requests every frame and frame times differ, so an unchanged request is left over.
 local function liveRequest(cmc)
     local request = cmc.RequestedVelocity
     local x, y, z = request.X, request.Y, request.Z
@@ -110,8 +92,6 @@ local function correct(sheila)
     if px == 0 and py == 0 and not request and ax == 0 and ay == 0 then endStint() end
 end
 
--- Registered as both the pre and the post callback (this UE4SS build calls only one for Blueprints),
--- so it acts once per frame. An error would repeat every frame, so the first one stops it.
 local onTick = profiler.wrapHook("sheila", function(context)
     if fix.failed then return end
     local ok, err = pcall(correct, context:get())

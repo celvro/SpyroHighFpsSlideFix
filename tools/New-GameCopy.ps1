@@ -3,37 +3,23 @@
     Makes (or removes) a second copy of the game that can run next to the Steam install, for parallel tests.
 
 .DESCRIPTION
-    A copy lives in <Root>\<Name> (default C:\SpyroCopies\<Name>) and costs about 200 MB: the 36 GB of
-    paks and the movies are hard links to the install's files (so the root must be on the install's
-    volume), and only what differs per copy is a real copy:
+    A copy lives in <Root>\<Name> (default C:\SpyroCopies\<Name>) and costs about 200 MB (docs/multicopy.md):
 
-      Falcon\Content\Paks\pakchunk*.pak, Falcon\Content\Movies\**, Engine\**   hard links
-      Falcon\Content\Paks\~mods\**, LogicMods\**                                copies (mod paks)
-      Falcon\Binaries\Win64\Spyro-Win64-Shipping.exe, dwmapi.dll, ue4ss\**       copies (not the probe's
-                                                                                  data, nor Win64\backup)
-      Spyro.exe (the launcher a copy is started through)                          copy
-      Falcon\Binaries\Win64\steam_appid.txt                                       996580 (-NoSteamAppId: none)
-      gamecopy.json                                                               name, launch arguments
+      paks, movies, Engine\**              hard links to the install (the root must be on its volume)
+      mod paks, the exes, ue4ss\**         copies, without the probe's data
+      steam_appid.txt, gamecopy.json       written here
 
-    The probe folder gets the files it is driven by from the install's probe (routes.txt, the level
-    replay takes and their recordings, resume.txt), then this checkout's mods are deployed into the copy
-    (Install-UE4SS.ps1 -ModsOnly -Probe with SPYRO_GAME_DIR set to it).
+    The probe folder gets the stops, replay takes and resume.txt of the install's probe, then this
+    checkout's mods are deployed into the copy.
 
-    Its saves, user config, logs and crash reports are its own: it is launched with
-    -saveddirsuffix=<Name>, which moves the game's Saved folder to %LOCALAPPDATA%\Falcon\Saved_<Name>.
-    That folder is seeded with a copy of the real save and user config, with the game forced into a window
-    (-Window; FullscreenMode=2 in its GameUserSettings.ini and -windowed -ResX -ResY -WinX -WinY on its command
-    line), so copies sit side by side instead of each taking the screen. Every tool that dot-sources
-    Config.ps1 honours it once $env:SPYRO_GAME_DIR points at the copy (Restart-Game.ps1 passes the
-    arguments, Save-GameSnapshot.ps1 snapshots the copy's save).
+    The copy's saves, user config, logs and crash reports are its own: -saveddirsuffix=<Name> moves its
+    Saved folder to %LOCALAPPDATA%\Falcon\Saved_<Name>, seeded with the real save and user config and
+    forced into a window (-Window). Point $env:SPYRO_GAME_DIR at the copy and every tool here uses it.
 
-    -Remove deletes the copy and its Saved_<Name> folder. It checks first that the folder is a copy (it
-    has gamecopy.json, lies under -Root, is not the install), that no game runs from it and that it holds
-    no junction or symbolic link; deleting a hard link only removes that name, so the install's paks are
-    left as they were (their sizes are checked afterwards).
+    -Remove deletes the copy and its Saved_<Name> folder, after checking that it is a copy, that no game
+    runs from it and that it holds no junction or symbolic link.
 
-    After a game update, remove and recreate every copy: its exe and the hard-linked paks would be the
-    old ones.
+    After a game update, remove and recreate every copy.
 
 .PARAMETER Name
     Letters and digits only (the game drops anything else from -saveddirsuffix).
@@ -65,9 +51,10 @@ param(
     [switch] $Refresh,
     [switch] $NoDeploy,
     [switch] $NoSteamAppId,
-    # The copy's window: x,y,width,height. Default: the next free third-of-the-screen tile (640x360 on a 1080p
-    # screen) down the right column, then along the bottom row.
+    # The copy's window: x,y,width,height. Default: the next free third-of-the-screen tile.
     [string] $Window,
+    # low (a new copy's default): the lowest pixel work, set before each launch too; keep: as they are.
+    [ValidateSet('', 'low', 'keep')] [string] $Graphics,
     [string] $Root = $(if ($env:SPYRO_COPIES_ROOT) { $env:SPYRO_COPIES_ROOT } else { 'C:\SpyroCopies' })
 )
 
@@ -113,8 +100,7 @@ if ($Remove) {
         $links = @(Get-ChildItem -LiteralPath $copy -Recurse -Force -Attributes ReparsePoint -ErrorAction SilentlyContinue)
         if ($links.Count) { throw "$copy holds a junction or symbolic link ($($links[0].FullName)); delete it by hand." }
         $paks = @(Get-ChildItem (Join-Path $install 'Falcon\Content\Paks') -Filter '*.pak' | ForEach-Object { [pscustomobject]@{ Path = $_.FullName; Length = $_.Length } })
-        # Files one by one ([IO.File]::Delete removes this name of a hard link, never the data behind the
-        # install's name), then the empty folders, deepest first.
+        # File by file: deleting a hard link removes this name of it, never the install's data.
         foreach ($f in Get-ChildItem -LiteralPath $copy -Recurse -Force -File) {
             if ($f.IsReadOnly) { $f.IsReadOnly = $false }
             [IO.File]::Delete($f.FullName)
@@ -136,7 +122,6 @@ if ($Remove) {
     return
 }
 
-# ---- create ----
 if ([IO.Path]::GetPathRoot($Root) -ine [IO.Path]::GetPathRoot($install)) {
     throw "$Root is not on the install's volume ($([IO.Path]::GetPathRoot($install))): the paks are hard links, which can't cross volumes."
 }
@@ -170,7 +155,7 @@ foreach ($f in @(Get-ChildItem (Join-Path $install 'Falcon\Content\Paks') -Filte
     New-Link $f.FullName (Join-Path $copy $f.FullName.Substring($install.Length + 1))
     $links++
 }
-# Copies: mod paks, the exe and UE4SS with its mods (the probe's Scripts only: its 13 GB of traces stay).
+# Copies: mod paks, the exe and UE4SS with its mods (of the probe only its Scripts).
 $srcWin64 = Join-Path $install 'Falcon\Binaries\Win64'
 $dstWin64 = Join-Path $copy 'Falcon\Binaries\Win64'
 foreach ($d in '~mods', 'LogicMods') {
@@ -178,24 +163,19 @@ foreach ($d in '~mods', 'LogicMods') {
 }
 New-Item -ItemType Directory -Force $dstWin64 | Out-Null
 foreach ($f in 'Spyro-Win64-Shipping.exe', 'dwmapi.dll') { Copy-Item -LiteralPath (Join-Path $srcWin64 $f) (Join-Path $dstWin64 $f) -Force }
-# The bootstrap launcher: a copy is started through it (Restart-Game.ps1), since the shipping exe started
-# directly dies 75 s in (docs/multicopy.md).
+# A copy is started through Spyro.exe: the shipping exe started directly dies (docs/multicopy.md).
 Copy-Item -LiteralPath (Join-Path $install 'Spyro.exe') (Join-Path $copy 'Spyro.exe') -Force
 $srcProbe = Join-Path $srcWin64 'ue4ss\Mods\SpyroFpsProbe'
 Copy-Tree (Join-Path $srcWin64 'ue4ss') (Join-Path $dstWin64 'ue4ss') @($srcProbe)
 $dstProbe = Join-Path $dstWin64 'ue4ss\Mods\SpyroFpsProbe'
 New-Item -ItemType Directory -Force $dstProbe | Out-Null
 Remove-Item -LiteralPath (Join-Path $dstWin64 'ue4ss\UE4SS.log') -ErrorAction SilentlyContinue
-# No UE4SS console window per copy: one more window each on the screen, and nothing reads it (the probe is
-# driven through files, UE4SS.log has the same lines).
 $ue4ssIni = Join-Path $dstWin64 'ue4ss\UE4SS-settings.ini'
 if (Test-Path -LiteralPath $ue4ssIni) {
     $ini = [IO.File]::ReadAllText($ue4ssIni)
     $ini = $ini -replace '(?m)^ConsoleEnabled = .*$', 'ConsoleEnabled = 0' -replace '(?m)^GuiConsoleEnabled = .*$', 'GuiConsoleEnabled = 0' -replace '(?m)^GuiConsoleVisible = .*$', 'GuiConsoleVisible = 0'
     [IO.File]::WriteAllText($ue4ssIni, $ini)
 }
-# What the probe is driven by: the tour's stops, the replay index, the takes and their recordings, the
-# last level (so a first restart resumes somewhere).
 $seeded = 0
 if (Test-Path -LiteralPath $srcProbe) {
     foreach ($f in Get-ChildItem -LiteralPath $srcProbe -File | Where-Object {
@@ -208,15 +188,13 @@ if (Test-Path -LiteralPath $srcProbe) {
 if ($NoSteamAppId) { Remove-Item -LiteralPath (Join-Path $dstWin64 'steam_appid.txt') -ErrorAction SilentlyContinue }
 else { [IO.File]::WriteAllText((Join-Path $dstWin64 'steam_appid.txt'), '996580', [Text.Encoding]::ASCII) }
 
-# Its own Saved folder, seeded with the real save and user config.
 $realSaved = Join-Path $env:LOCALAPPDATA 'Falcon\Saved'
 foreach ($d in 'SaveGames', 'Config') {
     $to = Join-Path $savedDir $d
     if (-not (Test-Path -LiteralPath $to)) { Copy-Tree (Join-Path $realSaved $d) $to }
 }
 
-# Always a window, never fullscreen, so copies sit side by side: in the copy's own user config and on its
-# command line (a launch argument wins over whatever the game's options menu saved).
+# In the user config and on the command line: an argument wins over the saved settings.
 if (-not $Window) {
     $prev = $null
     $f0 = Join-Path $copy 'gamecopy.json'
@@ -225,8 +203,7 @@ if (-not $Window) {
     else {
         $taken = @(Get-ChildItem -LiteralPath $Root -Directory -ErrorAction SilentlyContinue | Where-Object { $_.FullName -ne $copy } |
             ForEach-Object { $j = Join-Path $_.FullName 'gamecopy.json'; if (Test-Path $j) { (Get-Content $j -Raw | ConvertFrom-Json).window } })
-        # A third of the primary screen each (640x360 on 1920x1080): down the right column, then along the
-        # bottom row, leaving the top-left two thirds to the install's game; then cascading.
+        # Down the right column, then along the bottom row, then cascading; the top left stays the install's.
         Add-Type -AssemblyName System.Windows.Forms
         $area = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
         $tw = [int]($area.Width / 3); $th = [int]($area.Height / 3)
@@ -238,8 +215,7 @@ if (-not $Window) {
     }
 }
 $win = @($Window -split ',' | ForEach-Object { [int]$_.Trim() })
-# -WinX/-WinY/-ResX/-ResY place and size the game's client area, not the window: inside the tile, leave room
-# for the frame (8 px each side) and the title bar (31 px), as measured on Windows 11 at 100% scaling.
+# These place the client area: leave room in the tile for the frame and the title bar.
 $client = @(($win[0] + 8), ($win[1] + 31), ($win[2] - 16), ($win[3] - 39))
 if ($win.Count -ne 4) { throw "-Window must be x,y,width,height (got '$Window')." }
 $userSettings = Join-Path $savedDir 'Config\WindowsNoEditor\GameUserSettings.ini'
@@ -250,13 +226,15 @@ $want = [ordered]@{ FullscreenMode = '2'; LastConfirmedFullscreenMode = '2'; Pre
     ResolutionSizeX = "$($client[2])"; ResolutionSizeY = "$($client[3])"
     LastUserConfirmedResolutionSizeX = "$($client[2])"; LastUserConfirmedResolutionSizeY = "$($client[3])" }
 $section = $lines.IndexOf('[/Script/Engine.GameUserSettings]')
-if ($section -lt 0) { $lines.Insert(0, '[/Script/Engine.GameUserSettings]'); $lines.Insert(1, ''); $section = 0 }
-foreach ($k in $want.Keys) {
-    $at = -1
-    for ($i = $section + 1; $i -lt $lines.Count -and -not $lines[$i].StartsWith('['); $i++) { if ($lines[$i] -like "$k=*") { $at = $i } }
-    if ($at -ge 0) { $lines[$at] = "$k=$($want[$k])" } else { $lines.Insert($section + 1, "$k=$($want[$k])") }
-}
+if ($section -lt 0) { $lines.Insert(0, '[/Script/Engine.GameUserSettings]'); $lines.Insert(1, '') }
+Set-IniSection $lines '/Script/Engine.GameUserSettings' $want
 [IO.File]::WriteAllLines($userSettings, $lines)
+# Not given: the copy's earlier choice.
+if (-not $Graphics) {
+    $f0 = Join-Path $copy 'gamecopy.json'
+    $Graphics = if ((Test-Path -LiteralPath $f0) -and (Get-Content -LiteralPath $f0 -Raw | ConvertFrom-Json).graphics -eq 'keep') { 'keep' } else { 'low' }
+}
+if ($Graphics -eq 'low') { Set-LowGraphics (Split-Path -Parent $userSettings) }
 
 $info = [ordered]@{
     name     = $Name
@@ -264,13 +242,13 @@ $info = [ordered]@{
     savedDir = $savedDir
     args     = @("-saveddirsuffix=$Name", '-windowed', "-ResX=$($client[2])", "-ResY=$($client[3])", "-WinX=$($client[0])", "-WinY=$($client[1])")
     window   = ($win -join ',')
+    graphics = $Graphics
     created  = (Get-Date -Format o)
 }
 [IO.File]::WriteAllText((Join-Path $copy 'gamecopy.json'), ($info | ConvertTo-Json), [Text.UTF8Encoding]::new($false))
 Write-Host "Copy $Name at $copy, window $($win -join ',') ($links hard links, $seeded probe seed files, saved folder $savedDir)"
 
-# Windows Firewall asks about every new exe path the first time it listens; Add-GameCopyFirewallRules.ps1 (run
-# once, elevated) puts a rule on the names a..h so it never asks. Reading the rules needs no elevation.
+# Windows Firewall asks about every new exe path; reading the rules needs no elevation.
 try {
     $exe = (Join-Path $copy 'Falcon\Binaries\Win64\Spyro-Win64-Shipping.exe').ToLowerInvariant()
     $ruled = @(Get-NetFirewallApplicationFilter -ErrorAction Stop | Where-Object { $_.Program -and $_.Program.ToLowerInvariant() -eq $exe })

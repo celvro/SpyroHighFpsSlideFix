@@ -1,25 +1,10 @@
--- Spawn test (U, or create spawntest.txt in this mod folder, containing "restart" to start over from the first
--- type; it waits until Spyro is in a level): spawns
--- every chase/flee character type (tools/spawnlist.lua) SPAWN_DISTANCE in front of Spyro on his floor, one at a time,
--- uncapped, and watches whether it moves when its state machine asks it to. Patrols are left to the tour.
--- Stand Spyro somewhere open and flat with navmesh (a normal level with walking enemies), facing open ground.
---
--- Each type: load its class, spawn it (deferred spawn, AdjustIfPossibleButAlwaysSpawn), give it an AI
--- controller, watch it for WATCH seconds, destroy it. Before each spawn Spyro is put back where the run
--- started, facing the same way (knockback and respawns move him). Per state it sums the time, the time it wanted to move
--- (input acceleration, or a RequestedVelocity that changed since the last frame, as trackers/stalls.lua)
--- and the part of that with zero horizontal velocity.
---
---   "spawntest" lines    one per type: verdict, then per state: seconds, wanted-to-move seconds, still while
---                        wanting, distance, max speed, first move after the state was entered.
---                        Verdicts: stalled (wanted to move 0.3 s or more and was still for over half of it),
---                        moved, idle (never asked to move: its triggers didn't fire), failed (load or spawn).
---   spawntest_<stamp>.csv  one row per type and state.
---   spawntest_progress.txt  the next type to test. A type is marked "running" while it's out, so after a crash
---                        the next run skips it (logged "crashed last run"). Delete the file to start over.
--- The trigger file can hold options: "restart" to start from the first type, "fps=30" to cap the framerate for a
--- control run, "only=Cowlek,GiantCrab" to test just the types whose class name contains one of those (in list
--- order, ignoring the skip rules and the progress file).
+-- Usage: U, or a spawntest.txt in the mod folder: spawns each chase/flee type in front of Spyro, who stands on open ground with navmesh,
+-- and watches whether it moves when its state machine asks it to. Log verdicts: stalled, moved, idle (never asked), failed.
+-- Options:
+--   restart                 start from the first type instead of spawntest_progress.txt
+--   fps=30                  cap the framerate
+--   only=Cowlek,GiantCrab   just the types whose class name contains one of those, ignoring the skip rules
+-- spawntest_<stamp>.csv has a row per type and state; spawntest.stop stops a run; a type that crashed the game is skipped.
 local UEHelpers = require("UEHelpers")
 local invuln = require("lib.invuln")
 local log = require("lib.log")
@@ -30,28 +15,23 @@ local idle = require("tools.spawnidle")
 
 local spawntest = {}
 
-local SPAWN_DISTANCE = 250 -- 450 was too far for many chase triggers (2026-09-19 run)
+local SPAWN_DISTANCE = 250 -- further is out of many chase triggers
 local NUDGE_DISTANCE = 150 -- where a type that hasn't asked to move by NUDGE_AT is moved to
 local NUDGE_AT = 4        -- seconds into WATCH
-local GROUND_CLEARANCE = 2 -- spawned standing on Spyro's floor: dropped from above, about half hung in the air
+local GROUND_CLEARANCE = 2 -- dropped from above, about half hung in the air
 local WATCH = 8          -- seconds per type
 local GAP = 0.5          -- seconds between types
 local STALL_WANT = 0.3   -- seconds of wanting to move before a still state counts as stalled
--- Parked types still cost a little each (the framerate fell from ~330 to 246 over 56 types, 2026-09-19 15:20), and
--- the default-acceleration stall needs ~300 FPS. Below this the run stops between types, keeping its place: a
--- restart clears the parked types and the next run continues.
+-- The stall needs a high framerate, and each parked type costs some: below this the run stops until a game restart.
 local MIN_FPS = 260
 local TRIGGER = paths.modDir .. "\\spawntest.txt"
 local PROGRESS = paths.modDir .. "\\spawntest_progress.txt"
 local STOP = paths.modDir .. "\\spawntest.stop" -- an empty file that stops a run that is already going
 local CSV = string.format("%s\\spawntest_%s.csv", paths.modDir, paths.stamp)
--- Types that crash the game when spawned out of their setup (the next run skips a crashed type anyway;
--- these save a restart). The skate-race crab aborted the engine on spawn (2026-09-19 13:56).
 local SKIP = { BP_CES3056_GiantCrab_SkateRace_Blue_C = "crashed the game (skate race setup)",
                BP_CES3056_GiantCrab_SkateRace_C = "same skate race crab as _Blue, which crashed the game",
                BP_CES3361_HoverCannonRhynoc_C = "crashed the game on spawn twice (access violation, 14:34 and again)" }
--- Egg thieves and bosses only start moving from their own level's setup (chases, arenas, phases): every one
--- was idle in the 2026-09-19 run.
+-- Egg thieves and bosses only start moving from their own level's setup.
 local function skipReason(entry)
     if SKIP[entry.class] then return SKIP[entry.class] end
     if entry.group == "Boss" then return "boss (only moves in its arena)" end
@@ -86,8 +66,7 @@ end
 local function loadClass(path)
     local cls = StaticFindObject(path)
     if cls and cls:IsValid() then return cls end
-    -- The package's asset name (no _C) first: LoadAsset on the class path only logs "Asset was found but not
-    -- loaded, could be a package" and loads nothing.
+    -- The asset name (no _C) first: LoadAsset on a class path loads nothing.
     pcall(LoadAsset, (path:gsub("_C$", "")))
     cls = StaticFindObject(path)
     if cls and cls:IsValid() then return cls end
@@ -97,7 +76,7 @@ local function loadClass(path)
     error("class not found after LoadAsset (" .. tostring(ok) .. ")")
 end
 
--- Where a character stands dist in front of Spyro on his floor: its capsule centre is its half height up.
+-- Its capsule centre is half its height above Spyro's floor.
 local function groundSpot(pawn, pc, dist, halfHeight)
     local loc = pawn:K2_GetActorLocation()
     local rad = math.rad(pc:GetControlRotation().Yaw)
@@ -116,7 +95,6 @@ local function spawn(pawn, pc, entry, cls)
     local statics = UEHelpers.GetGameplayStatics()
     local actor = statics:BeginDeferredActorSpawnFromClass(pawn, cls, transform, 2, nil)
     if not actor or not actor:IsValid() then error("BeginDeferredActorSpawnFromClass returned nothing") end
-    -- Now its capsule size is known: stand it on the floor.
     local ok, half = pcall(function() return actor.CapsuleComponent:GetScaledCapsuleHalfHeight() end)
     if ok and type(half) == "number" then transform.Translation = groundSpot(pawn, pc, SPAWN_DISTANCE, half) end
     statics:FinishSpawningActor(actor, transform)
@@ -202,15 +180,7 @@ local function destroy(cur)
     if cur and cur.actor:IsValid() then pcall(function() cur.actor:K2_DestroyActor() end) end
 end
 
--- Every finished type stays alive (hidden, frozen, no collision) until the run ends. Four times a child class
--- failed to load ("Could not find SuperStruct ReceiveBeginPlay/UserConstructionScript": types 101, 107, 111,
--- 160), each a subclass of an enemy Blueprint that had been spawned and destroyed earlier in the session (not
--- always the type just before): the parent was being unloaded while the child loaded. A forced garbage
--- collection didn't help, and keeping only the previous type alive stopped all but the last one. Live
--- instances keep every class the run has loaded.
--- Hiding it and CustomTimeDilation 0 weren't enough: its components kept ticking (animation, movement, AI)
--- and the stall tracker kept reading it, so the framerate fell from ~330 to 187 by the 11th type and 56 by the
--- 111th (2026-09-19 15:00 run). Every component's tick goes off and it's deactivated, and the tracker drops it.
+-- Kept alive until the run ends: destroying one unloads a parent class while a later type loads.
 local function freeze(cur)
     local actor = cur.actor
     pcall(stalls.ignore, actor)
@@ -220,8 +190,7 @@ local function freeze(cur)
         actor:SetActorTickEnabled(false)
         actor.CustomTimeDilation = 0
     end)
-    -- Only the known heavy components, by name. Walking K2_GetComponentsByClass's result and deactivating each
-    -- one crashed inside UE4SS (access violation, type 76 VulturePlucked, 2026-09-19 15:50).
+    -- By name: walking K2_GetComponentsByClass's result crashes inside UE4SS.
     for _, name in ipairs({ "CharacterMovement", "Mesh", "FalconEnemy" }) do
         pcall(function()
             local comp = actor[name]
@@ -234,8 +203,7 @@ local function freeze(cur)
     end)
 end
 
--- Before each spawn, Spyro goes back to where the run started (knockback and respawns move him), facing the
--- same way, so every type spawns in the same spot relative to him.
+-- Knockback and respawns move Spyro.
 local function goHome(pawn, pc)
     pawn:K2_TeleportTo(run.home, { Pitch = 0, Yaw = run.homeYaw, Roll = 0 })
     pawn.CharacterMovement.Velocity = { X = 0, Y = 0, Z = 0 }
@@ -281,7 +249,7 @@ local function start(pawn, pc, setFpsCap)
     setFpsCap(options and options.fps or 0)
     local loc, ctrl = pawn:K2_GetActorLocation(), pc:GetControlRotation()
     run = { index = index, phase = "spawn", kept = {}, home = { X = loc.X, Y = loc.Y, Z = loc.Z }, homeYaw = ctrl.Yaw, homePitch = ctrl.Pitch }
-    -- Where he stands decides the position grid: an axis near 0 has fine steps and can't show the stall.
+    -- An axis near 0 has fine position steps and cannot show the stall.
     log("spawntest: starting at %d/%d (%s), %d s each, cap %s%s, Spyro at (%.0f, %.0f, %.0f)", index, #list,
         list[index].class, WATCH, tostring(options and options.fps or 0),
         (options and options.only) and (", only " .. table.concat(options.only, ",")) or "", loc.X, loc.Y, loc.Z)
@@ -289,8 +257,6 @@ end
 
 -- setFpsCap(cap) is main.lua's F-key handler.
 function spawntest.update(pawn, pc, setFpsCap, dt)
-    -- spawntest.stop stops a run that is already going (the start trigger is only read between runs),
-    -- so a test can be turned off without reaching for U in the game window.
     if run and os.clock() >= nextStopPoll then
         nextStopPoll = os.clock() + 1
         local f = io.open(STOP, "r")
@@ -307,8 +273,6 @@ function spawntest.update(pawn, pc, setFpsCap, dt)
             local text = f:read("a") or ""
             f:close()
             os.remove(TRIGGER)
-            -- "restart" starts over; "fps=30" caps the framerate (a control run); "only=Cowlek,GiantCrab" runs
-            -- just the types whose class name contains one of those, in list order, ignoring the progress file.
             if text:match("restart") then writeProgress(1, false) end
             options = { fps = tonumber(text:match("fps=(%d+)")) }
             local only = text:match("only=([%w_,%-]+)")
@@ -345,7 +309,6 @@ function spawntest.update(pawn, pc, setFpsCap, dt)
             invuln.clear(pawn)
             return
         end
-        -- A control run (only=...) tests just those types, whatever the skip rules say.
         local skip = (options and options.only) and (not matchesOnly(entry) and "not in only=" or nil) or skipReason(entry)
         if skip == "not in only=" then
             run.index = run.index + 1

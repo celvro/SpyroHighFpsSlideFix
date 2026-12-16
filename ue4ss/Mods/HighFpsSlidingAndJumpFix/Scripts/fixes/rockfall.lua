@@ -1,16 +1,4 @@
--- Dino Mines falling rocks (Spyro 3, LS332: the tunnel section)
---
--- Spyro entering a BP_LS_332_FallingRockManager box calls TriggerAvalanche on its rocks, which shows each rock
--- 400-600 units above its spot and plays Timeline_0 (7 s). BP_CES3332_FallingRock_Base's Timeline_0 update
--- (ExecuteUbergraph(355)) then does, every tick:
---   if rock.z > myManager.z: DefaultSceneRoot.K2_AddRelativeLocation((0, 0, -13))
---   else: doExplode (once: exploded = true, hidden, explosion and landing sound)
--- A fixed 13 units per tick: 390 u/s at 30 FPS, ~4050 u/s at 314 (measured with the probe's tickwatch,
--- docs/findings/dino-mines-rocks.md), so at high FPS a rock lands in a tenth of the time, before Spyro can react.
---
--- The hook runs after the update's body (see CLAUDE.md). When the body moved the rock (it is still not
--- exploded afterwards), this gives back 13 * (1 - dt * 30), so the tick's step is 13 * dt * 30: the 30 FPS
--- 390 u/s at every framerate. Ticks of 1/30 s or longer are left alone.
+-- Dino Mines' tunnel rocks fall 13 units per tick: turned into 390 units/s (docs/findings/dino-mines-rocks.md).
 
 local config = require("config")
 local engine = require("lib.engine")
@@ -34,7 +22,7 @@ local OFFSET = { X = 0, Y = 0, Z = 0 }
 local HIT = {}
 
 local function correct(rock)
-    if rock.exploded then return end -- the body exploded it (or it already had): it did not move
+    if rock.exploded then return end -- it landed, so the body did not move it
     local dt = engine.worldDeltaSeconds(rock) * rock.CustomTimeDilation
     if not util.aboveReferenceFps(dt) then return end
     local address = rock:GetAddress()

@@ -1,15 +1,7 @@
 <#
 .SYNOPSIS
-    Game-test script (queue with tools\Request-GameTest.ps1): can a second copy of the game run next to the
-    coordinator's game? Steam, SteamStub decryption, a Saved folder of its own, and the framerate of each.
-
-.DESCRIPTION
-    Runs while the coordinator's game (the install) is up in a level. Makes a copy with New-GameCopy.ps1
-    (first without steam_appid.txt, then with it if that launch fails), starts it directly with
-    -saveddirsuffix=<name>, lets the probe's resume take it into a level, then measures both games'
-    framerates from the probe's frame counter (ping, -Window seconds apart): main alone, both uncapped,
-    one at 30, both at 30. Watches %LOCALAPPDATA%\Falcon\Saved for anything the copy writes there. Closes
-    and removes the copy at the end (-Keep leaves it), and checks the install's paks are intact.
+    Game-test script: can a second copy of the game run next to the coordinator's game, with a Saved folder of its own,
+    and at what framerate? Removes the copy at the end (-Keep leaves it).
 #>
 param(
     [string] $CopyName = 'f',
@@ -132,7 +124,6 @@ try {
     $results['copy came up'] = $up
     if (-not $up) { throw 'the copy did not come up with a working UE4SS' }
 
-    # The probe's resume drives the title screen and travels to the level in resume.txt.
     $deadline = (Get-Date).AddSeconds(240); $state = $null
     while ((Get-Date) -lt $deadline) {
         Start-Sleep -Seconds 5
@@ -144,7 +135,6 @@ try {
     Say "copy state: $state"
     Say "main still up: $(@(Get-GameProcesses -Dir $install -Names 'Spyro-Win64-Shipping').Count -gt 0)"
 
-    # Where did the copy's Saved state go?
     $results['Saved_<name> created by the game'] = "$(Test-Path -LiteralPath $copySaved) (existed before launch: $copySavedExisted)"
     $newInCopy = @(Get-ChildItem -LiteralPath $copySaved -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -ge $launchStart } | ForEach-Object { $_.FullName.Substring($copySaved.Length + 1) })
     $results['files the copy wrote under Saved_<name>'] = $newInCopy -join ', '

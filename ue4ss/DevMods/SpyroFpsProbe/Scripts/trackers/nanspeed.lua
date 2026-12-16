@@ -1,25 +1,5 @@
--- Non-finite velocity and animation speed, on every NPC and enemy (PhasmidCharacter).
---
--- The Artisans gem thief runs in his idle pose because his anim Blueprint's Speed is NaN
--- (docs/findings/gem-thief-anim.md). The poison arrives in the movement component's Velocity, and it
--- sticks in the anim Blueprint for ever, because every one of these locomotion Blueprints sets
--- Speed = Lerp(Speed, VSize2D(GetVelocity()), DeltaTime * n) through the shared CalculateTurnRate
--- library: Lerp(NaN, v, a) is NaN. So any character driven that way can be left in its idle pose by one
--- bad frame. This watches all of them, not just the thief.
---
--- Each entry is read once every SCAN_INTERVAL (round robin, SCAN_PER_FRAME of them a frame, so a level
--- full of characters costs a few property reads per frame). **Off until Y turns it on**: the first
--- version crashed the game during startup (access violation, 2026-09-27 17:17), so it now waits to be
--- asked, leaves a newly constructed actor alone for GRACE seconds, and reads properties only — no
--- Blueprint calls on classes it knows nothing about.
---
---   "nanspeed" lines      first time a class shows a non-finite value, then at most one per class per
---                         LOG_INTERVAL: which of Velocity / Speed / DeltaTime is bad, the movement mode,
---                         the state name, and whether it recovered by itself.
---   "nanspeed summary"    every SUMMARY_INTERVAL and on a pawn change: per class, how many actors were
---                         caught, how many frames they spent non-finite, and which fields.
---   "nanspeed healed"     HEAL wrote a finite Speed back (only when the velocity itself is finite
---                         again). This is the candidate fix, verified on the thief 2026-09-27 16:57.
+-- Non-finite velocity and animation speed on every PhasmidCharacter; lines: docs/probe.md, cause: docs/findings/gem-thief-anim.md.
+-- Reads properties only: never call Blueprint functions on classes this sweep knows nothing about.
 local anim = require("lib.anim")
 local log = require("lib.log")
 local util = require("lib.util")
@@ -70,8 +50,6 @@ local function resolve(time)
                     actor = actor,
                     class = get(function() return actor:GetClass():GetFName():ToString() end) or "?",
                     name = name,
-                    -- Reading an actor the engine has only just constructed is what the startup crash
-                    -- looked like, so nothing is touched until it has been alive for GRACE.
                     nextScan = time + GRACE,
                 }
                 order[#order + 1] = address
@@ -80,8 +58,7 @@ local function resolve(time)
     end
 end
 
--- Reads one actor: its horizontal speed, and its anim Blueprint's Speed and last DeltaTime. Characters
--- whose Blueprint has no Speed (a state machine instead of a blendspace) read nil and are skipped.
+-- Characters whose anim Blueprint has no Speed read nil and are skipped.
 local function scan(e, time)
     local actor = e.actor
     local cmc = get(function() return actor.CharacterMovement end)
@@ -119,17 +96,12 @@ local function scan(e, time)
     if first or time - c.lastLog >= LOG_INTERVAL then
         c.lastLog = time
         local mode = cmc and cmc:IsValid() and get(function() return cmc.MovementMode end) or -1
-        -- Only properties are read here. The state name would need BP_GetCurrentStateName on a component
-        -- of a class this sweep knows nothing about, and calling a Blueprint function on 735 unrelated
-        -- classes is not worth another access violation; trackers/gemthief.lua reads it for the thief.
         log("nanspeed %s %s %s%s mode=%s vel=%s animSpeed=%s animDt=%s time=%s",
             e.class, e.name, table.concat(fields, "+"), first and " (first)" or "",
             util.MOVE_MODE_NAMES[mode] or tostring(mode), num(speed), num(animSpeed), num(animDt),
             num(time))
     end
 
-    -- Only a finite velocity can heal the anim Blueprint: writing a NaN over a NaN changes nothing, and
-    -- the Lerp converges on its own once its own input is a number again.
     if HEAL and instance and finite(speed) and not finite(animSpeed) then
         get(function() instance.Speed = speed end)
         if not e.healed then
@@ -156,8 +128,7 @@ function nanspeed.pawnChanged()
     classes = {}
 end
 
--- Y. Off at startup on purpose (see the header), so a level is always fully loaded before anything here
--- reads an actor.
+-- Y.
 function nanspeed.toggle()
     running = not running
     log("nanspeed %s (%d character(s) known)", running and "on" or "off", #order)

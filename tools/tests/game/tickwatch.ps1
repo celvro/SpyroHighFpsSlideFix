@@ -1,8 +1,7 @@
-# Scanner candidate check (docs/scanners.md, "In-game checks"): set a framerate cap, then run probe commands --
-# usually `tickwatch` -- separated by ';'. One candidate and one cap per request. Queue with e.g.
+# Usage: sets a cap, then runs probe commands separated by ';' (docs/scanners.md, "In-game checks"). 'sleep <s>' waits;
+# a command that starts with '!' may fail. A high cap goes -Exclusive -Main.
 #   .\tools\Request-GameTest.ps1 -Script tools\tests\game\tickwatch.ps1 -Level LS323 `
-#       -Arguments '-Cap','30','-Commands','tickwatch class=SM_LS323_Windmill_A_BP_C list=1;tickwatch class=SM_LS323_Windmill_A_BP_C comp=StaticMeshComponent what=relrot goto=600'
-# and the same with -Cap 320 and -Exclusive. A command prefixed with '!' may fail without failing the test.
+#       -Arguments '-Cap','30','-Commands','tickwatch class=SM_LS323_Windmill_A_BP_C comp=StaticMeshComponent what=relrot goto=600'
 param(
     [int] $Cap = 30,
     [string] $Commands,

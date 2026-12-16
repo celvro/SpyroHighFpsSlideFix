@@ -5,8 +5,7 @@
 .DESCRIPTION
     Flags:
       notify-at-blend-out        a montage notify less than one 30 FPS frame after the montage starts blending
-                                 out (the green druid's Energize: high FPS lands on the blend-out, the cast is
-                                 interrupted, the notify never fires)
+                                 out: high FPS lands on the blend-out and the notify never fires
       notify-window-under-frame  a notify state shorter than 1/30 s
       emitter-respawn-per-tick   a tick path deactivates a particle effect and spawns a new one every tick, so
                                  each effect emits one tick's worth (the charge dust)

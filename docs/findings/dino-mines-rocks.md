@@ -48,7 +48,7 @@ Tests `build\gametest\done\20261213_083431_884_laughing-keller-bc424d` (on) and
 `20261213_083432_257_laughing-keller-fixoff` (off). No `error:` lines in either `UE4SS.log`; the hook
 registers when LS332 loads.
 
-**Regression**: `tools/regressions.json` entry `falling-rocks`, a probe entry (no replay take: the avalanche
+**Regression**: `tools/regressions.json` entry `falling-rocks`, a script entry, `tickwatch_regression.ps1` (no replay take: the avalanche
 box is walked into and a rock touching Spyro resets the tunnel): `tickwatch` per cap, `activePerSec` within
 x1.1 of the 30 FPS run, harness 390 +-5%. Fix on PASS, off FAIL (above).
 

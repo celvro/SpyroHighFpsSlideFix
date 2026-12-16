@@ -11,6 +11,8 @@ has at every framerate.
 Fixes (numbers were recorded in game at 30 FPS and at 144 FPS, before and after the fix)
 - Sliding: above ~80 FPS Spyro keeps sliding slowly after you let go of the stick.
     Before: slides for seconds, or until something stops him.  After: stops in 0.1-0.2 seconds, as at 30 FPS.
+- Stopping: letting go of the stick at full speed, Spyro (and Sheila) slid about 60% further at high FPS.
+    Stop from full speed at 320 FPS:  before 14.3 units  |  after 9.0  |  30 FPS 8.9
 - Jump height: jumps and glide-end hovers don't go as high, so some ledges and glides are out of reach.
     Full jump:    30 FPS 84.6   |  144 FPS before 79.7   |  after 84.7
     Charge jump:  30 FPS 74.5   |  144 FPS before 68.7-70.4  |  after 74.6
@@ -108,9 +110,28 @@ Fixes (numbers were recorded in game at 30 FPS and at 144 FPS, before and after 
 - Moneybags' rocket (Spyro 3, Evening Lake): the camera whirls around the rocket instead of turning slowly.
     Camera turn speed:  30 FPS 15 deg/s  |  285 FPS before 143 deg/s  |  after 15 deg/s
 
+- Bentley, Agent 9 and Sheila (Spyro 3): with the jump button held, they jump higher than at 30 FPS.
+    Bentley's held jump:  30 FPS 34.5  |  320 FPS before 37.4  |  after 34.5
+    Sheila's held jump:   30 FPS 117.4  |  320 FPS before 122.5  |  after 117.4
+
+- Sheila's kick (Spyro 3): at high FPS the kick ended a little early, and she slowed down less after it.
+    Length of Sheila's kick:  30 FPS 0.70 s  |  120-320 FPS before 0.65 s  |  after 0.70 s
+    Speed right after a walking kick:  30 FPS 106  |  320 FPS before 196  |  after 107
+
 - Lost Fleet (Spyro 3) Hunter on his skateboard: at high FPS, once something nudges him he keeps
   sliding slowly instead of stopping, for example while you talk to him after the race.
     Slide after a small push:  30 FPS stops within 0.5 s  |  320 FPS before never stops (10 units/s)  |  after stops within 0.5 s
+
+- Agent 9 (Spyro 3): his blaster fires about 10% faster when the fire button is held.
+    Time between shots:  30 FPS 0.367 s  |  320 FPS before 0.335 s  |  after 0.367 s
+
+- Sparx's levels (Spyro 3, Crawdad Farm and the other top-down shooter levels): Sparx's shot fires a third
+  faster at high FPS, and the Sweeper power-up four times as fast.
+    Time between shots, fire held:  30 FPS 0.167 s  |  ~300 FPS before 0.125 s  |  after 0.166 s
+    Sweeper shots in 1.5 s:  30 FPS 44  |  ~150 FPS before 176  |  after 45
+
+- Sgt. Byrd (Spyro 3): at high FPS a short tap of jump flaps him about 25% higher than at 30 FPS.
+    Height of a quick tap:  30 FPS 33.6  |  290-306 FPS before 42.1-42.3  |  after 33.3-33.6
 
 - Idle animation while running (Artisans gem thief, and any other NPC or enemy): at high FPS a character
   can start running away in its idle animation and keep it for the rest of the level, because the speed

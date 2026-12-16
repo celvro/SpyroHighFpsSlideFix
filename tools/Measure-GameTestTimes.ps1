@@ -11,14 +11,12 @@
       ue4ss    -> "Event loop start" (the engine starting up, UE4SS scanning and starting the Lua mods)
       menu     -> the probe's resume pressing Continue on the title ("frontend: pressed Continue")
       load     -> "resume: back in"/"arrived" (picking the game, the level loading, any travel the resume did)
-      settle   -> the test script starting (result.json's scriptStarted; tests from before 2026-12-13 have
-               none, so it is taken as the third of three probe `state` answers 3.5-5.5 s apart, the
-               coordinator's old settle check, and marked ~)
+      settle   -> the test script starting (result.json's scriptStarted; without it, the third of three
+               probe `state` answers in a row, marked ~)
       script   -> the test's end
       before   everything before the script (close + ue4ss + menu + load + settle)
 
-    A phase whose line is missing (a crash, a test that never got there) shows "-". Lines from the probe
-    added 2026-12-13 (resume.lua's "skipped" lines) are counted in the phase they fall in.
+    A phase whose line is missing (a crash, a test that never got there) shows "-".
 
 .PARAMETER Id
     Only these tests (wildcards allowed). Default: every finished test.
@@ -59,7 +57,6 @@ $rows = foreach ($d in $dirs) {
         foreach ($line in [IO.File]::ReadLines($logFile)) {
             if ($line -notmatch $stampRx) { continue }
             $text = $Matches[2]
-            # A test that failed before its restart has the previous launch's log: nothing in it counts.
             if ((Get-Stamp $line.Substring(1)) -lt $started) { continue }
             $key = $null
             if ($text -like 'Console created*') { $key = 'launch' }
@@ -75,7 +72,7 @@ $rows = foreach ($d in $dirs) {
     if ($res.PSObject.Properties['scriptStarted'] -and $res.scriptStarted) {
         $script = [datetime] $res.scriptStarted
     } elseif ($marks.back) {
-        # The old settle check: three state answers in a row, about 4 s apart, after the level was back.
+        # Without scriptStarted: three state answers in a row, about 4 s apart, after the level was back.
         $run = 0; $prev = $null
         foreach ($t in $states) {
             if ($t -lt $marks.back) { continue }

@@ -1,26 +1,5 @@
--- Puts the level's characters back the way they were when a take was recorded, for a replay or a PgUp
--- reset (tools/replay.lua, config REPLAY_ACTOR_START).
---
--- The replay's sublevel reload brings every enemy and NPC back fresh: alive, on its spawn point. A take
--- recorded after some wandering and some fighting started from a different level: enemies already dead,
--- and wanderers somewhere else (take LS213_20261119_143909: 30 of 55 characters started 28-799 units
--- from where the recording had them, cowleks up to 799, Sergeant Tub back on his cannon). Revived enemies
--- get in the way, and displaced ones meet Spyro at other times, so the replay stops being the take.
---
--- The recording traces every character (lib/actortrace.lua, replay_<take>_ref_actors.csv): the "# actor"
--- list is who was in the level when it started and whether each was dead, and each one's first row is
--- where it stood. A killed enemy is not removed from the level: it stays as a dead actor (IsDead), which is
--- why the state is in the list (take LS213_20261119_145336: the birds killed before it were still listed,
--- revived by the reload, and bombed Spyro in the replay). So:
---   removeAbsent  after the reload: every character the recording did not have, or had dead, is destroyed.
---                 Matched by actor name; placed actors keep theirs through the reload.
---   place         when the take starts playing (or the reset has settled): every character the recording
---                 had alive is teleported to its first row (position, yaw where the take has it, velocity).
--- What cannot be put back is each one's AI state (its wander target, its timers), so a wanderer can still
--- choose differently later; tools/Compare-ReplayActors.ps1 shows when each one parts from the recording.
---
---   "replay: start state" lines  how many were removed and placed, and any the recording had that the
---                                level does not
+-- Puts a level's characters back where a take's recording had them: docs/probe.md ("What a reload resets").
+-- The trace's "# actor" list says who was there and who was dead; each one's first row says where it stood.
 local log = require("lib.log")
 local paths = require("lib.paths")
 
@@ -32,12 +11,7 @@ local function alive(object)
     return ok and valid == true
 end
 
--- The recording's start state: { names = { [name] = class }, dead = { [name] = true }, first = { [name] = row },
--- count, dt }, or nil when the take has no character trace (takes recorded before 2026-11-19). Takes from
--- before the dead/alive field count everyone listed as alive.
--- `at` (seconds, optional): the rows of the first recorded frame at or after it instead of the first frame,
--- for a replay trimmed to start part way (tools/replay.lua, from=). Who counts as dead is still the
--- take's start: the trace has no per-frame dead flag.
+-- { names, dead, first (rows by name), count, dt }, or nil without a trace. `at`: rows from that second on (replay from=).
 function actorstart.read(takeId, at)
     local path = string.format("%s\\replay_%s_ref_actors.csv", paths.modDir, takeId)
     local file = io.open(path, "r")
@@ -65,7 +39,6 @@ function actorstart.read(takeId, at)
                                 vz = tonumber(vz), mode = tonumber(mode), yaw = tonumber(yaw) }
                 found = found + 1
             end
-            -- Every character's first row is in the first frame; the second frame's time gives its length.
             if found >= count and dt then break end
         end
     end
@@ -113,14 +86,11 @@ function actorstart.place(start, origin, pawn)
                 local actor = c.actor
                 local rot = actor:K2_GetActorRotation()
                 local yaw = row.yaw or rot.Yaw
-                -- The first row is where it was at the END of the recording's first frame, and the replay's
-                -- first frame moves it on from here: so one recorded frame back along its velocity (a falcon at
-                -- 347 units/s started 11.7 units ahead without this, a cowlek 1.8).
+                -- The first row is where it was at the END of the recording's first frame: one recorded frame back.
                 local back = start.dt or 0
                 local x = row.x - (row.vx or 0) * back
                 local y = row.y - (row.vy or 0) * back
                 local z = row.z - (row.vz or 0) * back
-                -- A fresh table for the hit out-param every call (CLAUDE.md: a reused one comes back filled).
                 actor:K2_SetActorLocationAndRotation({ X = x + origin.x, Y = y + origin.y, Z = z },
                     { Pitch = rot.Pitch, Yaw = yaw, Roll = rot.Roll }, false, {}, true)
                 local cmc = actor.CharacterMovement
@@ -137,7 +107,6 @@ function actorstart.place(start, origin, pawn)
     return placed, missing
 end
 
--- Both for tools/replay.lua, with their log lines. Never raise.
 function actorstart.removeAndLog(start, pawn, level)
     if not start then return end
     local ok, removed = pcall(actorstart.removeAbsent, start, pawn)
