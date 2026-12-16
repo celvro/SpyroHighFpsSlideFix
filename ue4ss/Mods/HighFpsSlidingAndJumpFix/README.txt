@@ -105,8 +105,7 @@ Fixes (numbers were recorded in game at 30 FPS and at 144 FPS, before and after 
   drops into the gap three times too fast.
     Time for a block to drop into the gap:  30 FPS 0.87 s  |  320 FPS before 0.27 s  |  after 0.87 s
 
-- Dino Mines (Spyro 3), the tunnel with falling rocks: the rocks drop about ten times too fast, so they hit
-  the ground before you can react.
+- Dino Mines (Spyro 3), the tunnel with falling rocks: the rocks drop about ten times too fast.
     Rock fall speed:  30 FPS 390 units/s  |  300 FPS before 3930 units/s  |  after 396 units/s
 
 - Moneybags' rocket (Spyro 3, Evening Lake): the camera whirls around the rocket instead of turning slowly.

@@ -51,6 +51,26 @@ Property 'a phase is measured from its own onset and its true top speed, not the
     -Breaks @{ Old = '{ $peak = $sortedHs[2] }'; New = '{ }' },
         @{ Old = '$start = if ($i0 -gt 0) { $w[$i0 - 1] } else { $onset }'; New = '$start = $w[0]' }
 
+Property 'a replay that never ran is an error, not a comparison with the trace an earlier request left' `
+    -Script 'tools\tests\game\npcmoves_proof.ps1' -Functions 'Get-NewRun' -Cases 8 `
+    -Gen { param($r) @{ ran = $r.Next(2) -eq 1; old = $r.Next(1, 4) } } `
+    -Check { param($c)
+        $dir = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid())
+        New-Item -ItemType Directory $dir | Out-Null
+        try {
+            $since = Get-Date
+            for ($i = 1; $i -le $c.old; $i++) {
+                $f = New-Item (Join-Path $dir "replay_T_run320_old${i}_actors.csv")
+                $f.LastWriteTime = $since.AddMinutes(-$i)
+            }
+            if ($c.ran) { (New-Item (Join-Path $dir 'replay_T_run30_new_actors.csv')).LastWriteTime = $since.AddSeconds(30) }
+            $got = try { (Get-NewRun $dir 'T' $since).Name } catch { 'none' }
+            $want = if ($c.ran) { 'replay_T_run30_new_actors.csv' } else { 'none' }
+            if ($got -ne $want) { throw "got $got, want $want" }
+        } finally { Remove-Item -Recurse -Force $dir }
+    } `
+    -Breaks @{ Old = ' | Where-Object { $_.LastWriteTime -ge $since }'; New = '' }
+
 Property 'a tweak replaces its key once in its own section, keeps every other line and writes no byte order mark' `
     -Script 'tools\tests\game\ini_tweak.ps1' -Functions 'Write-NoBom', 'Set-IniValues' -Cases 20 `
     -Gen { param($r) @{ has = $r.Next(2) -eq 1; section = $r.Next(2) -eq 1 } } `

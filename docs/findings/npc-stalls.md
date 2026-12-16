@@ -255,3 +255,167 @@ Every cowlek reaches walking speed within one 30 FPS frame at both framerates (2
 30: at ~212 FPS a cowlek moves 0.26 units a frame, and walking recomputes `Velocity` from a position on
 the 1/32 grid, so it carries a few units/s of rounding; the distance actually covered matches. Not added to
 `fixes/npcwalk.lua`.
+
+## One rule for every walker, no class list (2026-12-13, `fixes/npcwalk.lua`)
+
+The class list (Tub, the rams, Gulp, each added after a take) is gone. `npcwalk.lua` now registers every
+`PhasmidCharacter` from `NotifyOnNewObject` and decides per character, from its own values, whether a
+frame can stall it:
+
+- **At risk** when its first frame from rest moves under `RISK_STEPS` (2) position steps
+  (`MaxAcceleration·dt² < 2·step`), or when rounding can shift the moment it reaches its speed by more than half a
+  30 FPS frame (`MaxWalkSpeed / (2·MaxAcceleration·steps) > 1/60`). The step is the float spacing of its coarser
+  horizontal coordinate, read where it stands when a move starts. With step 1/32 that is 181 FPS for a default 2048
+  walker at 100 units/s (Tub), 88 for sheep (1200/200), 39 for the rams (512/180), and any framerate above 30 for Gulp
+  (500/530) and the diving duck (100/67). Logged once per class.
+  - The second half was added 2026-12-16, when main's property for the class list was run on the rule. With the first
+    half alone, Hunter (650/600) reached 90% of his speed in 0.753 s at 85 FPS against 0.831 at 30: each frame's gain is
+    rounded the same way, so a slow accelerator drifts ahead or behind long before a frame rounds to nothing.
+  - Acceleration and speed are read again at every look (2026-12-16). Before that, a walker once judged safe stayed
+    judged, even when its Blueprint changed both.
+- **Below its cap** a walker costs a look every 0.25 s: two floats and its request. One that is asked to walk and is
+  under a quarter of the asked speed is watched every frame for 0.25 s, so an edge that blocks short moves (Tub's
+  turret) still gets the 30 FPS portions at 60-180 FPS, as with the class list. Frames of 1/30 s or longer are never
+  touched.
+- **Left out**: classes another fix owns (`fix.OWNED_ELSEWHERE`: Sheila in Buzz's fight, Buzz, the lava
+  lizard) and the possessed pawn (`walking.lua`). Flying, Swimming and Custom mode are not corrected.
+- **Cruising** (new): once a walker moves at 98% of the requested speed and its acceleration wins a frame's
+  rounding back within the frame (`a·dt² ≥ step/2`), it is only looked at once per 30 FPS frame until it
+  drops under 75% of that speed or its Blueprint raises `MaxWalkSpeed` (Gulp's charge). A slower
+  accelerator (rams at 320) stays tracked, since it would lock a few units under its speed.
+- **Idle**: a walker with no live request (`RequestedVelocity` unchanged since the last look) and no input
+  (`AnalogInputModifier` 0) is looked at once per 30 FPS frame: one struct and one float, no UFunction. Half
+  a frame was tried first and cost Zephyr 2.1 KB and ~0.06 ms a frame. 30 FPS itself starts a move on the
+  frame after the AI decides, so a whole frame is no later on average.
+- **Braking** (2026-12-13): an idle look also reads `Velocity`. A walker with speed and nothing asking it to
+  move (pushed, or left with speed when a move ends) gets the walking model's braking, written back while the
+  engine differs only by rounding, until it is at rest; one still moving after `COAST_MAX` (3 s) is not
+  braking (held, carried) and is left alone until it stops or is asked again. This replaced the class-list
+  entry for Lost Fleet's Hunter (`BP_CNS3707_HunterSkater_C`, merged from `claude/focused-liskov-40f907`):
+  `MaxAcceleration` 650, `BrakingDecelerationWalking` 150, on the 1/32 grid, so one frame's braking is under
+  half a position step above ~100 FPS and he creeps on one step a frame. `tools/tests/game/hunter_brake.ps1`
+  (Velocity set to (48, 36), no input, LS320): 30 FPS at rest within 0.5 s after 4.7 units; fix off at 320
+  20.0 units at 0.5 s and still 25 units/s (35.1 at 1 s; an earlier run 25.9, 14.1 units/s); the general
+  rule at 315 FPS at rest by 0.5 s after 6.3 units (55 velocity writes in 0.18 s), as the class entry did
+  (6.1-6.5). Without the braking part the general rule missed him entirely: the offline model's push
+  (`npcwalk_test.lua`, "braking") goes 116.8 units in 2 s, as unfixed. Details in
+  `s3-reports-2026-11.md`, "Lost Fleet skateboard and Hunter".
+- **Giving up** (2026-12-16): portions stop after 1 s without one that moved the walker, and it is tried again when its
+  AI stops asking or turns more than 30 deg. Zephyr's cowleks (`MaxStepHeight` 0, 20 deg floor limit) push against edges
+  they cannot cross at 30 FPS either, and spent up to 3 s at a time being stepped. Everything the portions really freed
+  (Tub, the imps, the duck) cleared within 0.61 s.
+- **Cost after merging main** (2026-12-16, uncapped Zephyr, same take; the whole fix mod, 10 s averages): class list
+  0.217-0.230 ms a frame standing and 0.208-0.261 replaying; the rule 0.250-0.265 standing and 0.336-0.387 replaying
+  (0.284-0.430 before giving up after 1 s). NPC walk 0.5 KB a frame against 1.9-4.9. The replayed take reached
+  258.6 FPS on the class list and 245.1 on the rule (one run each). The rest of the replay cost is the cowleks.
+- **Cost** before that (`PROFILE` and `GC_PROFILE`, `tools\tests\game\npcwalk_cost.ps1`, Zephyr uncapped, 2026-12-13).
+  The whole fix mod with the class list: 0.17-0.20 ms a frame, NPC walk 0.24-0.50 KB a frame. The general
+  rule before braking: 0.22-0.25 ms, 1.2-1.4 KB. With braking (request `20261213_084057_445`), standing
+  0.231-0.234 ms and replaying `LS213_20261119_151147` 0.229-0.313 ms (frames 3.2-4.6 ms), NPC walk
+  1.94-2.22 KB a frame. The extra `Velocity` read costs about 0.7 KB and no measurable time. Stone Hill
+  (before braking): 0.190-0.220 ms, against 0.194-0.223 with the class list. All well under the 0.5 ms
+  budget.
+
+Offline model (`lua tools\tests\npcwalk_test.lua`: float32 rounding, jittered frame times, the engine's
+requested-move code): t90 at 320 FPS with the fix 0.350 / 0.069 / 0.184 s for a ram (512/180), a default
+walker (2048/100) and a sheep (1200/200), against 0.333 / 0.067 / 0.167 at 30; never reached without it. A
+push braked with Hunter's values: 30 FPS 1.3 units, 320 unfixed 116.8 (still 58 units/s at 0.5 s), fixed 3.4
+(the idle look sees the push up to 1/30 s late).
+
+**Which classes** (`tools\Predict-Stalls.ps1`, the "covered" column now follows this rule;
+`stall-prediction.md`, "Coverage of the general fix"): at a 144 cap 6 classes are at risk (fish and both
+diving ducks covered, the octopus and both swimming rhynocs are Flying); at 240, 35 (26 covered, 8 Flying, 1
+Swimming); at 320, 564 (509 covered, 52 Flying, 1 Swimming, 2 owned by another fix).
+
+**Measured in game** (regression suite, `tools/regressions.json`):
+
+| entry | class (acceleration) | 30 FPS | fixed (cap 320, ~225-250 FPS) | unfixed |
+|---|---|---|---|---|
+| `rams` | `BP_CES1015_Ram_C` (512) | t90 0.333 s | 0.325 (PASS, after the idle change) | 0.44-0.46 (2026-11-19) |
+| `tub` | `CNS2140_SergeantTub_C` (2048) | at the cannon's foot | 3.7 and 16.2 units off (PASS, limit 30) | never leaves the cannon |
+| `diving-duck` | `BP_CFS3339_DivingDuck_C` (100) | take `LS305_20261213_194518` (random choices fed): Duck_02 off at 8.7 / 13.9 / 22.4 s, t90 0.60-0.87 | off at 8.54 / 13.62 / 21.98 s, t90 0.64 / 0.63 / 0.97 (PASS) | never gets going (FAIL) |
+| (`hunter_brake.ps1`) | `BP_CNS3707_HunterSkater_C` (650), braking | at rest in 4.7 units | at rest in 6.3 | 20.0 units at 0.5 s, still moving |
+
+**After merging main** (2026-12-16, main game, exclusive): no replay frame over 50 ms in the runs on the final code.
+
+| entry | runs on the rule | framerate at cap 320 |
+|---|---|---|
+| `rams` | 4 PASS (t90 0.325-0.329 s against 0.333), 1 harness ERROR (a 400 ms frame in its 30 FPS run, as another session committed) | 281-288 |
+| `tub` | 5 PASS (3.0-5.2 units off, limit 30) | 227-231 |
+| `diving-duck` | 2 PASS (2 starts, 3 at 30 FPS; one needed the suite's own repeat) | 190-193 |
+| `diving-duck`, class list | FAIL, as it should (0 starts) | 202 |
+
+**Harm check** (2026-12-16, `npcwalk_harm.ps1` and `npcwalk_speeds.lua`): eight takes with many characters (LS101, LS102,
+LS213, LS224, LS302, LS303, LS304, LS306) replayed at 30 and 320 on the rule and on main's class list. At 30 FPS both
+walk alike. At 320 (210-316 FPS) no class the list never touched walks faster than on the list: top speeds (p99) are
+within a few units/s of 30 FPS on both, e.g. ducklings 25.5 / 29.6 / 28.4 (30 FPS / rule / list), slugs 50.4 / 53.1 / 54.0,
+imps 299.8 / 303.1 / 300.5, boobies 85.4 / 89.1 / 89.0, warthogs 350.4 / 352.4 / 353.4. Cowleks Spyro does not hit
+walk as far and stand as long as at 30 FPS (c01 642 units against 659). Two differences were looked into and are not the
+rule's: a caterpillar that comes loose at 14.1 s also did in a 30 FPS run from 2026-11-19, and the warthogs' chase has
+two courses that both show at 30 FPS on either version.
+
+**Spyro's deaths in 30 FPS replays are not the rule's** (2026-12-16). The harm check had him die on the rule in LS303 and
+LS304 and not on the class list, one run each. Six more 30 FPS replays of each take per version, to 45 s, alternating,
+with only `npcwalk.lua` different (the rule's copy logging every stretch it steers or steps):
+
+| take | rule | class list | how |
+|---|---|---|---|
+| `LS303_20261214_214635` | 0 of 6 | 1 of 6 (37.6 s) | falls past the same edge as in the harm run, at no health, with no damage animation |
+| `LS304_20261214_215539` | 5 of 6 (39.3-41.5 s) | 5 of 6 (39.3-41.5 s) | off the recorded course he falls into the lava twice or takes hits first, and drowns |
+
+Both versions leave the recording alike: LS304 by 25 units at 1.50 s in all 12 runs; LS303 at 10.4-11.2 s, or 9.6 s in
+one run of each version. The rule logged no steering and no portions in any of its 12 replays, and 4 portion stretches
+and 51 steered ones outside them, at higher framerates.
+
+**Cowlek 03 standing still is not the rule's** (2026-12-16): in some 320 replays of `LS213_20261119_151043` it skips its
+last walks (203 units walked against 363 at 30 FPS). Ten replays each, alternating: 6 of 10 on the class list, 3 of 10
+on the rule. In all 20 it happens exactly when the replay takes its other course (2 knockbacks instead of 4-6), mostly
+in runs over 230 FPS. Why the replay has two courses there is not known.
+
+The diving ducks are a new class for this fix (Seashell Shore). Their AI (a wander) picks at random which
+duck walks off, so the hand take recorded as Sheila (`LS305_20261120_010846`) started Duck_03 and/or Duck_06
+in 3 of 5 runs at 30 FPS and none in 2, and its replays rendered black for the clips. The entry now uses a
+scripted Spyro take, `LS305_20261213_040524` (`tools\tests\game\npcwalk_take.ps1`: Spyro stands near the
+ducks, 13.1 s), where every 30 FPS run sends Duck_02 off at 1.9 s, but only after an earlier replay or the
+recording in the same game session: the first replay after a restart sent none (two suite runs), so the
+entry sets the suite's new `"warmup": true` (one 30 FPS replay thrown away). The check is `actorStarts` over
+the whole take (judged against the 30 FPS run of the same request: ERROR when that run sent no duck, FAIL when
+it did and the high-cap run gets none to 90% of its speed within 0.8 s). Fixed runs start Duck_02 at 1.9 s or,
+in 2 of 4, at 5.2 s (the AI choosing later; the move itself reaches speed as at 30 FPS), so a paired t90 check
+could not be kept. With the fix off: FAIL (30 FPS 1 start, 320 none; requests `20261213_050353_908`,
+`082930_927`).
+
+Standing still for 25 s per cap (`tools\tests\game\npcwalk_wander.ps1 LS305,DivingDuck_C,25,30,320,30,320`):
+fixed, the walking ducks covered 180 and 61 units at 30 FPS and 0 and 127 at ~290 FPS; fix off, 199 and 78
+at 30 and 0 and 0 at ~290. At 30 FPS a wanderer's `RequestedVelocity` holds one value through a straight walk
+(2001 at exactly 1/30 s frames), but at a high cap the frame-time jitter changes it every frame (13704-20089),
+so the change test sees the move; `bHasRequestedVelocity` reads false at rest and true while walking
+(`tools\tests\game\npcwalk_flag.ps1`) and would be the fallback if a wanderer ever held its request still.
+
+**The stall itself, sampled** (`npcwalk_flag.ps1 LS305,BP_CFS3339_DivingDuck_C,60,320`, ~3 samples a second
+for 60 s, 2026-12-13): with the fix off, every sample in which Duck_02 asks to move (flag true, request
+12,700-19,400) has it at speed 0 (66 of 66, stretches of up to 5 s); with the fix on, every such sample has
+it walking (46 of 46, 17-67 units/s, none at 0; requests `20261213_185921_631` off, `_486` on). That is
+the proof that does not depend on the AI's timing. The replay entry does: a fixed run on
+`20261213_185316_630` FAILed because its 30 FPS run sent Duck_02 off only at 11.4 s and the 320 run (192
+FPS) not within the take's 13.1 s, and across the take's 25 runs the 30 FPS starts fall at 1.9, 5.2 or 11.4
+s or not at all. The cause is the duck's random state choice (Idle 25 / Idle_Alt 25 / Wander 50 every 3.3 s),
+not the framerate. The level replay now feeds the recording's draws back (`replay-world-state.md`, "Random
+state choices"). In take `LS305_20261213_194518`, Duck_02 walks off at the recorded 8.5 / 13.6 / 22.0 s in
+every replay at 30 and ~200 FPS (8 of 8).
+
+Not provable from existing takes: sheep reach speed within one 30 FPS frame (t90 0.03, launched, not
+accelerated), and at 320 two of three in the rams take never start, with or without this fix, so that is
+something else. Zephyr's breezebuilder falcons and caterpillars (2048) reach speed within a 30 FPS frame at
+both caps (their stall only begins above ~300 FPS, beyond what a replay reaches here). Scripted takes for
+the low-acceleration walkers (Water Worker LS207, young earthshaper LS217, goon LS101, spearmen and coward
+rhynocs LS302) produced no move from rest: these seekers and fleers react to the player in ways a scripted
+stand or approach does not trigger. They need hand takes.
+
+Video (`tools/Record-Clip.ps1`, `tools\tests\game\npcwalk_clip.ps1`, take `LS305_20261213_040524`, one warm-up
+replay first), in `build\gametest\done\`, each with a `.sheet.jpg`: fixed at 30
+`20261213_045105_019_epic-cartwright-9a767e\LS305_20261213_040524_cap30.mp4`, fixed at 320 (203 FPS)
+`20261213_045105_147_epic-cartwright-9a767e\LS305_20261213_040524_cap320.mp4`, fix off at 320 (206 FPS)
+`20261213_045105_218_epic-cartwright-fixoff\LS305_20261213_040524_cap320.mp4`. They play properly, but the camera
+faces the house and the duck is small in the contact sheets: the numbers above are the proof, the clips only
+show the replay is the same run.

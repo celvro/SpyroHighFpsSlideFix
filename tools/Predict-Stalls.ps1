@@ -79,11 +79,16 @@ $OtherFixes = @{
     'BP_CBS3002_Buzz2_LS326_C' = 'buzz.lua'
     'BP_LavaLizard_C'         = 'lizard.lua'
 }
-$NpcWalkClasses = @{}
+# npcwalk.lua corrects every walker it does not leave to another module above sqrt(a / (steps * step)) FPS, with steps the
+# larger of its RISK_STEPS and speed / (2 * a * MAX_START_ERROR), half a 30 FPS frame.
+$NpcWalkRiskSteps = 0
+$NpcWalkOwned = @{}
 if (Test-Path $NpcWalk) {
     $text = [IO.File]::ReadAllText($NpcWalk)
-    $block = [regex]::Match($text, '(?s)fix\.WALKERS\s*=\s*\{(.*?)\n\}').Groups[1].Value
-    foreach ($m in [regex]::Matches($block, '(?m)^\s*(\w+_C)\s*=\s*true')) { $NpcWalkClasses[$m.Groups[1].Value] = $true }
+    $m = [regex]::Match($text, '(?m)^local RISK_STEPS\s*=\s*([\d.]+)')
+    if ($m.Success) { $NpcWalkRiskSteps = [double]$m.Groups[1].Value }
+    $block = [regex]::Match($text, '(?s)fix\.OWNED_ELSEWHERE\s*=\s*\{(.*?)\r?\n\}').Groups[1].Value
+    foreach ($m in [regex]::Matches($block, '(?m)^\s*(\w+_C)\s*=\s*"([^"]+)"')) { $NpcWalkOwned[$m.Groups[1].Value] = $m.Groups[2].Value }
 }
 
 # Game paths: /<Plugin>/<path under Content>/<Asset> -> file.
@@ -313,7 +318,16 @@ $rows = foreach ($c in $classInfo.Keys) {
     $onset = Get-Cap $accel $speed ([math]::Sqrt($sx * $sx + $sy * $sy) / 2)
     $all = Get-Cap $accel $speed ([math]::Min($sx, $sy) / 2)
     $exempt = if (-not $reqAccel) { 'velocity set directly' } elseif ($accel -le 0) { 'no acceleration' } else { '' }
-    $covered = if ($NpcWalkClasses[$c]) { 'npcwalk.lua' } elseif ($OtherFixes[$c]) { $OtherFixes[$c] } elseif ($playable) { 'walking.lua' } else { '' }
+    # npcwalk.lua acts on the live movement mode, so a class whose land mode is None or Falling (Moneybags,
+    # the TNT dinos) is covered whenever it walks.
+    $walker = $land -notin 'Flying', 'Swimming'
+    $npcwalkFrom = if ($NpcWalkRiskSteps -gt 0 -and $walker -and $reqAccel -and $accel -gt 0 -and -not $NpcWalkOwned[$c]) {
+        $steps = [math]::Max($NpcWalkRiskSteps, $speed / (2 * $accel / 60))
+        [math]::Max(30, [math]::Round([math]::Sqrt($accel / ($steps * [math]::Max($sx, $sy)))))
+    } else { $null }
+    # Flying and Swimming round the same way (UE 4.19 PhysFlying/PhysSwimming reset Velocity too) but
+    # npcwalk.lua's model is walking-only: "not covered (flying)".
+    $covered = if ($OtherFixes[$c]) { $OtherFixes[$c] } elseif ($playable) { 'walking.lua' } elseif ($null -ne $npcwalkFrom) { "npcwalk>$npcwalkFrom" } elseif ($land -in 'Flying', 'Swimming') { "no ($($land.ToLower()))" } else { '' }
     [pscustomobject]@{
         Playable = $playable
         Class = $c; Accel = $accel; Speed = $speed; Land = $land

@@ -222,6 +222,10 @@ local function cowleks(w, n, r, stateAt)
         local enemy = P.object(w, "FalconEnemy")
         local e = { name = "Cowlek_" .. i, cmc = cmc, velocity = { 0, 0 } }
         e.actor = P.add(w, "BP_Cowlek_C", P.object(w, "BP_Cowlek_C", { FalconEnemy = enemy, CharacterMovement = cmc }, e.name))
+        local class = P.object(w, "Class", { GetSuperStruct = function() return nil end }, "BP_Cowlek_C")
+        function e.actor:GetClass() return class end
+        function enemy:GetOuter() return e.actor end
+        P.add(w, "FalconEnemyComponent", enemy)
         function e.frame(t)
             local q = cmc.RequestedVelocity
             local size = math.sqrt(q.X ^ 2 + q.Y ^ 2)
@@ -290,5 +294,35 @@ H.property {
         { file = MOVES, old = "(row.state == nil or row.state == name)", new = "true" },
         { file = MOVES, old = "local n = r[k + 1]", new = "local n = r[k]" },
         { file = MOVES, old = "skip = not walking and speed >= WALK_LIMIT", new = "skip = false" },
+    },
+}
+
+H.property {
+    name = "a fed wander request is the walk speed over this frame's time, and a walker npcwalk steers all the way keeps its own",
+    world = "probe", cases = 40,
+    gen = function(r) return { fps = P.HIGH(r), accel = r:pick { 100, 512, 2048, 4096 }, seed = r:int(1, 1e6) } end,
+    check = function(w, c)
+        P.setup(w)
+        local moves, classes = w.require("lib.npcmoves"), { "BP_Cowlek_C" }
+        local list = cowleks(w, 1, H.rng(c.seed), function() return "Wander" end)
+        local e, rows = list[1], {}
+        e.cmc.MaxAcceleration = c.accel
+        for k = 0, 60 do rows[#rows + 1] = string.format("%.5f,%s,WanderState,1,1650,0,0", k / 30, e.name) end
+        w.files[".\\replay_T1_npcmoves.csv"] = table.concat(rows, "\n") .. "\n"
+        local play = moves.openPlay(moves.read("T1", classes), "", classes)
+        local steered = c.accel / c.fps ^ 2 < 1 / 64 -- npcwalk's own test for a walker that never cruises
+        for j = 0, 30 do
+            e.frame(j / c.fps)
+            local own = e.asked
+            moves.feed(play, j / c.fps, 1 / c.fps)
+            local q = e.cmc.RequestedVelocity
+            if steered then assert(q.X == own.X and q.Y == own.Y, "its own request was replaced")
+            else H.near(q.X, 1650 * c.fps / 30, 1650 * c.fps / 30000, "request") end
+        end
+        assert(not P.logged(w, "failed"), P.logged(w, "failed"))
+    end,
+    breaks = {
+        { file = MOVES, old = "if not e.slowAccel or e.slowAccel * dt * dt >= GRID_STEP / 2 then return false end", new = "if true then return false end" },
+        { file = MOVES, old = "local scale = (rowDt > 0 and dt > 0) and rowDt / dt or 1", new = "local scale = 1" },
     },
 }

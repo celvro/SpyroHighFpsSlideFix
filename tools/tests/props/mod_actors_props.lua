@@ -22,6 +22,8 @@ local WALKERS = {
     { class = "BP_CES1015_Ram_C", MaxWalkSpeed = 180, MaxAcceleration = 512, BrakingDecelerationWalking = 2048 },
     { class = "BP_CBS2002_Gulp_C", MaxWalkSpeed = 530, MaxAcceleration = 500, BrakingDecelerationWalking = 2048 },
     { class = "BP_CNS3707_HunterSkater_C", MaxWalkSpeed = 600, MaxAcceleration = 650, BrakingDecelerationWalking = 150 },
+    { class = "BP_CFS3339_DivingDuck_C", MaxWalkSpeed = 67, MaxAcceleration = 100, BrakingDecelerationWalking = 2048 },
+    { class = "BP_Any_Walker_C", MaxWalkSpeed = 300, MaxAcceleration = 2048, BrakingDecelerationWalking = 2048 },
 }
 
 local function npc(w, params)
@@ -41,9 +43,9 @@ local function npc(w, params)
 end
 
 H.property {
-    name = "every listed NPC reaches 90% speed from rest as soon as at 30 FPS, at normal time",
-    world = "mod", cases = 60,
-    gen = function(r) return { fps = highFps(r), angle = r:float(0, 6.28), who = r:int(1, #WALKERS), idle = r:float(0, 0.6) } end,
+    name = "every walking NPC, with no class list, reaches 90% speed from rest as soon as at 30 FPS, at normal time",
+    world = "mod", cases = 120,
+    gen = function(r) return { fps = r:bool() and highFps(r) or r:int(60, 100), angle = r:float(0, 6.28), who = r:int(1, #WALKERS), idle = r:float(0, 0.6) } end,
     check = function(w, c)
         local params = WALKERS[c.who]
         local p, dt = npc(w, params), 1 / c.fps
@@ -61,7 +63,8 @@ H.property {
     breaks = {
         { file = NPC, old = "if vx ~= px or vy ~= py or vz ~= 0 then", new = "if false then" },
         { file = NPC, old = "return math.min(speed, cmc.MaxAcceleration * math.max(asked, util.REFERENCE_DT))", new = "return speed" },
-        { file = NPC, old = "BP_CES1015_Ram_C = true,", new = "" },
+        { file = NPC, old = "if not cls.skip then", new = "if name == 'CNS2140_SergeantTub_C' then" },
+        { file = NPC, old = "math.max(RISK_STEPS, cmc.MaxWalkSpeed / (2 * accel * MAX_START_ERROR))", new = "RISK_STEPS" },
     },
 }
 
@@ -78,8 +81,21 @@ H.property {
     end,
     breaks = {
         { file = NPC, old = "if not changed or (x == 0", new = "if (x == 0" },
-        { file = NPC, old = "BP_CNS3707_HunterSkater_C = true,", new = "" },
     },
+}
+
+H.property {
+    name = "an NPC pushed while it stands idle brakes to rest as soon as at 30 FPS",
+    world = "mod", cases = 40,
+    gen = function(r) return { fps = highFps(r), angle = r:float(0, 6.28), push = r:float(30, 300) } end,
+    check = function(w, c)
+        local p, dt = npc(w, WALKERS[4]), 1 / c.fps
+        for _ = 1, c.fps do p.frame(dt) end
+        p.cmc.Velocity = M.vec(math.cos(c.angle) * c.push, math.sin(c.angle) * c.push)
+        for _ = 1, c.fps do p.frame(dt) end
+        assert(M.speed(p.cmc) == 0, "still sliding after 1 s at " .. M.speed(p.cmc))
+    end,
+    breaks = { { file = NPC, old = "if still or e.coasted then", new = "if true then" } },
 }
 
 H.property {
@@ -102,7 +118,115 @@ H.property {
         { file = NPC, old = "VELOCITY.X, VELOCITY.Y = rx / size * speed, ry / size * speed", new = "VELOCITY.X, VELOCITY.Y = 0, 0" },
         { file = NPC, old = "moved < MOVED_SHARE * expectedSpeed(e.asked, cmc, requestedSpeed(cmc, request)) * realDt then", new = "moved == 0 then" },
         { file = NPC, old = "if s.good >= GOOD_PORTIONS then return release(e) end", new = "" },
+        { file = NPC, old = "if e.riskDt == 0 or not held(e, cmc, request) then", new = "if true then" },
     },
+}
+
+H.property {
+    name = "an NPC walking into a wall gets its normal time back after a second, and an edge it meets after turning away still lets it by",
+    world = "mod", cases = 30,
+    gen = function(r) return { fps = r:int(200, 500) } end,
+    check = function(w, c)
+        local p, dt = npc(w, WALKERS[1]), 1 / c.fps
+        local edge = M.FAR + 5
+        p.body.blocks = function(body, dx, dy)
+            return dx > 0.5 * math.abs(dy) and dx > 0 or body.pos.Y >= edge and body.pos.Y < edge + 1 and dy < 2.5
+        end
+        local stepped = 0
+        for _ = 1, 4 * c.fps do
+            request(p.body, p.cmc, 0, dt)
+            p.frame(dt)
+            if p.body.CustomTimeDilation ~= 1 then stepped = stepped + dt end
+        end
+        assert(stepped > 0.5 and stepped < 1.2, string.format("stepped for %.2f s of 4 against a wall", stepped))
+        p.body.goal = nil
+        for _ = 1, 3 * c.fps do request(p.body, p.cmc, math.pi / 2, dt) p.frame(dt) end
+        assert(p.body.pos.Y > edge + 50, "held at the edge")
+        assert(p.body.CustomTimeDilation == 1, "left on a changed time scale")
+    end,
+    breaks = {
+        { file = NPC, old = " or s.stuck > MAX_STUCK then", new = " then" },
+        { file = NPC, old = "    e.noStep = nil\n    return false", new = "    if not request then e.noStep = nil end\n    return e.noStep ~= nil" },
+    },
+}
+
+H.property {
+    name = "at 30 FPS and below no NPC is written to, and neither is the possessed one or one another fix corrects at any framerate",
+    world = "mod", cases = 60,
+    gen = function(r)
+        return { why = r:pick { "slow", "pawn", "owned" }, fps = r:int(15, 30), high = highFps(r), angle = r:float(0, 6.28), who = r:int(1, #WALKERS),
+            owned = r:pick { "BP_Sheila_SP3NPC_Buzz_C", "BP_CBS3002_Buzz2_C", "BP_CBS3002_Buzz2_LS326_C", "BP_LavaLizard_C" } }
+    end,
+    check = function(w, c)
+        local params = {}
+        for k, v in pairs(WALKERS[c.who]) do params[k] = v end
+        if c.why == "owned" then params.class = c.owned end
+        local p, fps = npc(w, params), c.why == "slow" and c.fps or c.high
+        for i = 1, 2 * fps do
+            if i < fps then request(p.body, p.cmc, c.angle, 1 / fps) else p.body.idle = true end
+            w.frame(1 / fps)
+            p.body:step(1 / fps)
+            local engine = p.cmc.Velocity
+            p.fix.update { pc = p.pc, pawn = c.why == "pawn" and p.body or nil }
+            assert(p.cmc.Velocity == engine, "its velocity was written")
+            assert(p.body.CustomTimeDilation == 1, "its time scale was written")
+        end
+    end,
+    breaks = {
+        { file = "mod:lib/util.lua", old = "and dt < util.REFERENCE_DT - 1e-4", new = "" },
+        { file = NPC, old = "elseif address == pawnAddress then", new = "elseif false then" },
+        { file = NPC, old = "if not cls.skip then", new = "if true then" },
+    },
+}
+
+H.property {
+    name = "no NPC gets ahead of its 30 FPS self, whatever its speed, acceleration and walk length",
+    world = "mod", cases = 80,
+    gen = function(r)
+        return { fps = highFps(r), angle = r:float(0, 6.28), speed = r:int(40, 700), accel = r:pick { 100, 512, 1200, 2048, 4096 }, walk = r:float(0.1, 2) }
+    end,
+    check = function(w, c)
+        local params = { class = "BP_Any_Walker_C", MaxWalkSpeed = c.speed, MaxAcceleration = c.accel, BrakingDecelerationWalking = 2048 }
+        local p, dt, t = npc(w, params), 1 / c.fps, 0
+        local x, y = p.body.pos.X, p.body.pos.Y
+        while t < c.walk do
+            request(p.body, p.cmc, c.angle, dt)
+            p.frame(dt)
+            t = t + dt
+            -- 30 FPS gains a whole frame's speed before it moves: that is the farthest it can be.
+            local t30 = t + 1 / 30
+            local ramp = math.min(t30, c.speed / c.accel)
+            local most = c.accel * ramp * ramp / 2 + c.speed * (t30 - ramp)
+            local went = math.sqrt((p.body.pos.X - x) ^ 2 + (p.body.pos.Y - y) ^ 2)
+            assert(went <= most * 1.05 + 1, string.format("%.1f units after %.2f s, 30 FPS at most %.1f", went, t, most))
+            assert(M.speed(p.cmc) <= c.speed * 1.02 + 1 / 32 / dt, "faster than its walk speed: " .. M.speed(p.cmc))
+        end
+    end,
+    breaks = {
+        { file = NPC, old = "return math.min(speed, cmc.MaxAcceleration * math.max(asked, util.REFERENCE_DT))", new = "return speed * 1.5" },
+        { file = NPC, old = "tracked.x, tracked.y = px, py\n", new = "tracked.x, tracked.y = px * 1.02, py * 1.02\n" },
+    },
+}
+
+H.property {
+    name = "an NPC whose Blueprint changes its speed or acceleration after it was judged safe is judged again",
+    world = "mod", cases = 30,
+    gen = function(r) return { fps = r:int(100, 170), angle = r:float(0, 6.28) } end,
+    check = function(w, c)
+        local p, dt = npc(w, { class = "BP_Any_Walker_C", MaxWalkSpeed = 60, MaxAcceleration = 2048, BrakingDecelerationWalking = 2048 }), 1 / c.fps
+        for _ = 1, c.fps do p.frame(dt) end
+        p.cmc.MaxAcceleration = 60
+        for _ = 1, c.fps do p.frame(dt) end
+        local t = 0
+        while M.speed(p.cmc) < 54 do
+            request(p.body, p.cmc, c.angle, dt)
+            p.frame(dt)
+            t = t + dt
+            assert(t < 1.2, "never got going")
+        end
+        H.near(t, 0.9, 0.06, "time to 90% speed")
+    end,
+    breaks = { { file = NPC, old = "if e.riskDt and not e.tracked and not e.stepping then updateRisk(e, cmc) end", new = "" } },
 }
 
 H.property {

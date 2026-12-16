@@ -74,6 +74,19 @@
       ]
     },
     {
+      "name": "diving-duck",
+      "fix": "npcwalk.lua (FIX_NPC_WALK), any walker: BP_CFS3339_DivingDuck_C (acceleration 100, corrected above 40 FPS)",
+      "doc": "docs/findings/npc-stalls.md",
+      "switch": "FIX_NPC_WALK",
+      "take": "LS305_20261213_194518",
+      "what": "Seashell Shore (25.3 s, scripted with tools\\tests\\game\\npcwalk_take.ps1 LS305,DivingDuck_C,700,25,0: Spyro stands 700 units from Duck_02): the replay feeds the recording's random state choices (docs/findings/replay-world-state.md), so Duck_02 walks off from rest at 8.5, 13.6 and 22.0 s in every run",
+      "retries": 1,
+      "harness": { "until": 2, "max": 5, "why": "Spyro only stands; the replay's start spot is all the harness can differ by" },
+      "checks": [
+        { "kind": "actorStarts", "class": "DivingDuck_C", "maxT90": 1.0, "min": 2, "why": "the replay feeds the recording's random choices, so every run walks Duck_02 off at 8.5, 13.6 and 22.0 s; fixed at ~200 FPS t90 0.63-0.97 for all three (request 20261213_202428_642; a turn in the walk can take one to 1.2 s, hence 2 of 3), 30 FPS 0.60-0.87; unfixed none gets going (202428_789: FAIL, 0; the stall sampled at 320: 66 of 66 requests at speed 0)" }
+      ]
+    },
+    {
       "name": "step-up",
       "fix": "walking.lua (FIX_STEP_UP)",
       "doc": "docs/findings/charge-wall-stall.md",

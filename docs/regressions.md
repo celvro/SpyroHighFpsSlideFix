@@ -58,6 +58,7 @@ the take), unless marked absolute.
 | `spyroStops` | `until`, `minTop`, `maxDiff` | each stop on the ground from at least `minTop` to a standstill: its braking distance (from the last frame at 99.5% of the top speed, so input latency is left out), paired in order; also fails when the number of stops differs |
 | `spyroYawGap` | `windows` (list of `[from, to]`), `max` | the largest difference of his yaw in any window; ERROR when the 30 FPS run turns less than 1 deg in a window, since a take that moves nobody proves nothing |
 | `actorT90` | `class`, `maxSlower`, `until` | time from a standstill to 90% of top speed (`Compare-ReplayActors.ps1`'s definition), paired per character whose class (or name) contains `class`: its n-th start (before `until`) at each cap, when they begin within 0.5 s. Value: the worst pair. ERROR when no pair |
+| `actorStarts` | `class`, `until`, `maxT90`, `min` (default 1) | moves from a standstill by characters whose class (or name) contains `class`, starting before `until` and reaching 90% of top speed within `maxT90` s. For characters whose AI picks at random who moves (no pair lines up with 30 FPS). ERROR when the 30 FPS run has none (the take did not exercise it); else FAIL with fewer than `min` in the run |
 | `actorPosition` | `class`, `at` (default the end), `max`, `minRefTravel`, `runMustMove` | where the first such character is; ERROR when it moved less than `minRefTravel` at 30 FPS, or (`runMustMove`) not at all in the other run: nothing sent it off, which is the harness, not the stall |
 
 Add `"all": true` to a check to judge the 30 FPS run with it too (absolute checks only make sense there).
@@ -72,8 +73,11 @@ Add `"all": true` to a check to judge the 30 FPS run with it too (absolute check
    unfixed and fixed. The tolerance goes between the fixed and the unfixed number, and the `why` field
    quotes them.
 3. **Add the entry** to `tools/regressions.json` (`name`, `fix`, `doc`, `switch` when it has one, `take`,
-   `what`, `harness` if the default whole-take 5 units does not fit, `checks`). Remove its `needsTake`
-   placeholder.
+   `what`, `harness` if the default whole-take 5 units does not fit, `checks`; `"warmup": true` if the
+   first replay after a game restart plays differently, which throws one 30 FPS replay away first;
+   `"retries": n` for a character whose AI picks at random whether it moves: when the pair did not exercise
+   the fix (ERROR, no FAIL) it is replayed again, up to n times; a FAIL is never retried).
+   Remove its `needsTake` placeholder.
 4. **Calibrate without the game**: replay it once at 30 and once at 320 (`Invoke-Probe.ps1 replay
    take=<id> cap=30`, then `cap=320`), then `Test-Regressions.ps1 -NoReplay -Only <name>`.
 5. **Prove it fails**: set the fix's `FIX_*` switch to `false` in your checkout's

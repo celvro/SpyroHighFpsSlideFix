@@ -429,7 +429,7 @@ local function startRecord(pawn, pc, r)
     -- The chests already broken now stay broken in its replays; the rest come back whole (lib/chestreset.lua).
     if config.REPLAY_CHEST_RESET then chestreset.noteBroken(id, level) end
     if config.REPLAY_WORLD_STATE then replaystate.save(id, pawn) end -- spirit particles (lib/replaystate.lua)
-    rec.npc = npcmoves.openRecord(string.format("%s\\replay_%s_npcmoves.csv", paths.modDir, id), config.REPLAY_NPC_MOVES)
+    rec.npc = npcmoves.openRecord(string.format("%s\\replay_%s_npcmoves.csv", paths.modDir, id), config.REPLAY_NPC_MOVES, config.REPLAY_RANDOM_AI)
     log("replay: RECORDING %s (stop with Home). Play the level; avoid dying.", id)
 end
 
@@ -983,7 +983,7 @@ local function updateReplay(pawn, pc, cmc, r)
         if s.world and s.world.spirit then replaystate.logGates() end
         -- Wanderers walk the take's moves, not new random ones (lib/npcmoves.lua).
         local npcData, npcSource = npcmoves.read(s.take.id, config.REPLAY_NPC_MOVES)
-        s.npc = npcmoves.openPlay(npcData, npcSource, config.REPLAY_NPC_MOVES)
+        s.npc = npcmoves.openPlay(npcData, npcSource, config.REPLAY_NPC_MOVES, config.REPLAY_RANDOM_AI)
         if config.REPLAY_ACTORS and s.path then
             local actorsPath = s.path:gsub("%.csv$", "_actors.csv") -- one value: gsub also returns a count
             s.actors = actortrace.open(actorsPath, s.origin, pawn)

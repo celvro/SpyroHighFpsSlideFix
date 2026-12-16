@@ -57,6 +57,9 @@ return {
     -- These classes walk the take's wander moves instead of new random ones (lib/npcmoves.lua); {} turns it off.
     REPLAY_NPC_MOVES = { "BP_Cowlek_C" },
 
+    -- Also record and feed back every character whose AI chooses at random (lib/randomstates.lua).
+    REPLAY_RANDOM_AI = true,
+
     -- Optional reads in lib/row.lua; one that is off leaves its fields NaN or nil.
     ROW_CAMERA = true,     -- camera rotation/location, FOV, FollowCamera yaw, m_radDefault,
                             -- Wanted by camera, charge, supercharge and the world tour.

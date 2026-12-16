@@ -285,6 +285,29 @@ function Invoke-Check($check, $ctx) {
             $w = $pairs | Sort-Object d -Descending | Select-Object -First 1
             return New-CheckResult (Format-Num $w.d '+0.000;-0.000') "<= +$($check.maxSlower)" ($w.d -le $check.maxSlower) ("{0} moves paired; worst {1} at {2} s: t90 {3} vs {4} at 30" -f $pairs.Count, $w.name, (Format-Num $w.t), (Format-Num $w.run '0.000'), (Format-Num $w.ref '0.000'))
         }
+        # Moves from rest reaching 90% of their top speed within maxT90, at least 'min' of them; ERROR when the 30 FPS run has none.
+        'actorStarts' {
+            $until = [double](Get-Prop $check 'until' 1e9)
+            $maxT90 = [double](Get-Prop $check 'maxT90' 1e9)
+            $min = [int](Get-Prop $check 'min' 1)
+            $count = {
+                param($actors)
+                $who = @()
+                foreach ($name in $actors.Keys) {
+                    $ua = $actors[$name]
+                    if ($ua.class -notlike "*$($check.class)*" -and $name -notlike "*$($check.class)*") { continue }
+                    foreach ($s in @(Get-Starts $ua)) {
+                        if ($s.t -le $until -and $null -ne $s.t90 -and $s.t90 -le $maxT90) { $who += "{0} at {1} s (t90 {2})" -f $name, (Format-Num $s.t), (Format-Num $s.t90 '0.000') }
+                    }
+                }
+                , $who
+            }
+            $refWho = & $count $ctx.refActors
+            $who = & $count $ctx.runActors
+            if ($refWho.Count -eq 0) { return New-CheckResult $who.Count ">= $min" $null "the 30 FPS run sent no $($check.class) off: the take did not exercise it" }
+            $note = if ($who.Count) { $who -join '; ' } else { "no $($check.class) got to speed from a standstill" }
+            return New-CheckResult $who.Count ">= $min" ($who.Count -ge $min) ("{0} (30 FPS: {1})" -f $note, $refWho.Count)
+        }
         'actorPosition' {
             $find = {
                 param($actors)

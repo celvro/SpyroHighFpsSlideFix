@@ -138,9 +138,20 @@ there he slowly slides around."
   | fix on | 320 (~287) | 6.1 | 0 | 6.1 |
   | fix on | 30 (30) | 4.7 | 0 | 4.7 |
 
-  The fix adds the class to `WALKERS`: the module keeps his unrounded velocity with the walking model (here,
+  The fix first added the class to `WALKERS`: the module keeps his unrounded velocity with the walking model (here,
   braking) and writes it back whenever the engine's velocity differs from it only by rounding, so he brakes to rest
-  as at 30 FPS. Regression entry `hunter-braking` (`tools/regressions.json`) waits on a hand take of the race and the talk after
+  as at 30 FPS. Since the general rule (2026-12-13, no class list; `npc-stalls.md`, "One rule for every walker") he
+  is covered by his values (acceleration 650: corrected above 102 FPS), and a walker with speed and nothing asking
+  it to move gets the braking model. Re-measured on that build (requests `20261213_082655_583`, `083107_757`):
+
+  | run | cap (reached) | moved at 0.5 s | speed at 0.5 s | at 1 s |
+  |---|---|---|---|---|
+  | general rule | 30 (30) | 4.7 | 0 | 4.7 |
+  | general rule | 320 (315) | 6.3 | 0 | 6.3 (log: 55 velocity writes in 0.18 s) |
+  | fix off | 320 (320) | 20.0 | 25.1 | 35.1, still 28.3 |
+
+  Before the braking part the general rule missed him (an idle look only asked about a request and input), which
+  the offline model shows: 116.8 units in 2 s, the same as unfixed. Regression entry `hunter-braking` (`tools/regressions.json`) waits on a hand take of the race and the talk after
   it; until then `hunter_brake.ps1` is the A/B.
 - **Built (2026-11-19): `egg-reset`** (`lib/eggreset.lua`, `docs/probe.md` "Resetting a Spyro 3 egg"). In memory it
   undoes everything but the rock; with `save` and a restart the rock is whole too. Verified on slot 0: reset, restart,
