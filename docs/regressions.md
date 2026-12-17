@@ -291,3 +291,6 @@ evidence: run both before and after, and name a take whose loss would change the
 
 Size, 2026-12-16: 94% of 7.5 GB was the other characters' traces, a row per character per frame. Standing characters are
 now written ~30 times a second (4-8 times fewer rows in four measured 320 FPS runs); compression takes off another ~12x.
+
+Checked in game the same day: `tub` and `diving-duck` pass at 30 and 320; their 320 FPS traces shrank from 9.3 to 2.3 MB
+and from 36.8 to 8.0 MB before compression. The framerate did not rise (235 and 196 FPS, 240 and 214 before).

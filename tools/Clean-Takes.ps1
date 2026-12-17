@@ -81,8 +81,9 @@ foreach ($game in $games.Keys) {
 if ($Apply) {
     foreach ($dir in $games.Values) {
         if (-not (Test-Path -LiteralPath $dir)) { continue }
-        foreach ($kind in 'replay_*.csv', 'pad_*.csv') { $said = compact.exe /c /i /exe:lzx (Join-Path $dir $kind) }
-        $total = $said | Select-String 'total bytes' | Select-Object -Last 1
-        if ($total) { Write-Output "compressed ${dir}: $("$total".Trim())" }
+        foreach ($kind in 'replay_*.csv', 'pad_*.csv') {
+            $total = compact.exe /c /i /exe:lzx (Join-Path $dir $kind) | Select-String 'total bytes' | Select-Object -Last 1
+            if ($total -and "$total".Trim() -notmatch '^0 ') { Write-Output "compressed ${dir}\${kind}: $("$total".Trim())" }
+        }
     }
 } else { Write-Output 'nothing was changed: -Apply does it' }
