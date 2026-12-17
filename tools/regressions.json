@@ -1,6 +1,6 @@
 {
   "comment": "Regression manifest for tools/Test-Regressions.ps1 (docs/regressions.md). One entry per shipped fix. A runnable entry names a replay take; the suite replays it at every cap in 'caps' (30 first), then judges each other cap's run against the 30 FPS run of the same suite with 'checks', after 'harness' has checked the 30 FPS run against the take's own recording. An entry with 'needsTake' has no take yet: it says what to record and how it would be measured.",
-  "defaults": { "caps": [30, 320], "harness": { "until": 0, "max": 5 }, "replayTimeout": 600 },
+  "defaults": { "caps": [30, 320], "harness": { "until": 0, "max": 5 }, "replayTimeout": 600, "retries": 1 },
   "entries": [
     {
       "name": "braking",

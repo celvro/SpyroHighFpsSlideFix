@@ -178,6 +178,14 @@ function Invoke-ProbeEntry($e, [int[]] $caps) {
     }
 }
 
+# Keeps a 30 FPS run for a later run without 30, only when it repeated the recording.
+function Save-Reference($harness, [string] $trace, [string] $stored) {
+    if (-not $harness.pass) { return }
+    Copy-Item -LiteralPath $trace $stored -Force
+    $act = $trace -replace '\.csv$', '_actors.csv'
+    if (Test-Path -LiteralPath $act) { Copy-Item -LiteralPath $act ($stored -replace '\.csv$', '_actors.csv') -Force }
+}
+
 function Invoke-Replay([string] $take, [int] $cap, [double] $timeout) {
     if ($NoReplay) {
         $files = @(Get-ChildItem $ProbeDir -Filter "replay_${take}_run${cap}_*.csv" | Where-Object { $_.Name -notlike '*_actors.csv' })
@@ -264,7 +272,7 @@ foreach ($e in ($runnable | Sort-Object { if ((Get-EntryLevel $_).Substring(2, 1
             Copy-Item -LiteralPath $first $recPath
             Copy-Item -LiteralPath $first (Join-Path $PSScriptRoot "takes\replay_$($e.take)_ref.csv")
             $firstActors = $first -replace '\.csv$', '_actors.csv'
-            if (Test-Path -LiteralPath $firstActors) { Copy-Item -LiteralPath $firstActors ($recPath -replace '\.csv$', '_actors.csv') }
+            if (Test-Path -LiteralPath $firstActors) { Copy-Item -LiteralPath $firstActors ($recPath -replace '\.csv$', '_actors.csv'); Copy-Item -LiteralPath $firstActors (Join-Path $PSScriptRoot "takes\replay_$($e.take)_ref_actors.csv") }
             Write-Host "  no recording: the first 30 FPS run ($(Split-Path -Leaf $first)) is kept as it"
         }
         # One 30 FPS replay first, thrown away: the first one after a restart can play differently.
@@ -273,7 +281,7 @@ foreach ($e in ($runnable | Sort-Object { if ((Get-EntryLevel $_).Substring(2, 1
             Write-Host "  warm-up replay at 30 done"
         }
         # Replay the pair again when the take did not exercise the fix (an ERROR and no FAIL). A FAIL is never retried.
-        $retries = if ($NoReplay) { 0 } else { [int](Get-Prop $e 'retries' 0) }
+        $retries = if ($NoReplay) { 0 } else { [int](Get-Prop $e 'retries' $m.defaults.retries) }
         for ($attempt = 0; $attempt -le $retries; $attempt++) {
             $mark = $rows.Count
             $traces = [ordered]@{}
@@ -285,10 +293,6 @@ foreach ($e in ($runnable | Sort-Object { if ((Get-EntryLevel $_).Substring(2, 1
                 if (-not (Test-Path -LiteralPath $stored)) { throw "no stored 30 FPS run ($stored): run -Caps 30 first" }
                 $traces["30"] = $stored
                 Write-Host "  30 FPS reference: $(Split-Path -Leaf $stored) ($((Get-Item -LiteralPath $stored).LastWriteTime.ToString('s')))"
-            } elseif (-not $NoReplay) {
-                Copy-Item -LiteralPath $traces["30"] $stored -Force
-                $act = $traces["30"] -replace '\.csv$', '_actors.csv'
-                if (Test-Path -LiteralPath $act) { Copy-Item -LiteralPath $act ($stored -replace '\.csv$', '_actors.csv') -Force }
             }
             $ref = Import-SpyroTrace $traces["30"]
             $hres = @{ pass = $true }
@@ -301,6 +305,7 @@ foreach ($e in ($runnable | Sort-Object { if ((Get-EntryLevel $_).Substring(2, 1
                         elseif ($g.gap -le $harness.max) { New-CheckResult (Format-Num $g.gap '0.0') "<= $($harness.max)" $true "30 FPS run vs recording to $(Format-Num $until '0.0') s" }
                         else { New-CheckResult (Format-Num $g.gap '0.0') "<= $($harness.max)" $null "30 FPS run left the recording at $(Format-Num $g.at) s: replay harness, not the fix" }
                 Add-Row $e.name 30 'harness' $hres
+                if (-not $NoReplay) { Save-Reference $hres $traces["30"] $stored }
             }
             if ($null -ne $hres.pass) {
                 $ctx = @{ ref = $ref; run = $null; refActors = $null; runActors = $null }

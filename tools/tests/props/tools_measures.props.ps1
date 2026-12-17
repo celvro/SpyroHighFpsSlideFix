@@ -191,4 +191,28 @@ Property 'a montage advances at the same rate however its samples fall on frames
         if ([Math]::Abs($ratio - 1) -gt 0.05) { throw "ratio $ratio" }
     } -Breaks @{ Old = 'return $sum / $run.Steps.Count'; New = 'return @($run.Steps | Sort-Object)[[int]($run.Steps.Count / 2)]' }
 
+Property 'only a 30 FPS run that repeated its recording becomes the stored reference' -Script 'tools\Test-Regressions.ps1' -Functions 'Save-Reference' -Cases 4 `
+    -Gen { param($r) @{ pass = @($true, $null)[$r.Next(0, 2)]; id = $r.Next() } } -Check {
+        param($c)
+        $dir = Join-Path $env:TEMP "saveref_$($c.id)"
+        New-Item -ItemType Directory -Force $dir | Out-Null
+        try {
+            'good' | Set-Content "$dir\stored.csv"; 'new' | Set-Content "$dir\run.csv"
+            Save-Reference @{ pass = $c.pass } "$dir\run.csv" "$dir\stored.csv"
+            $want = if ($c.pass) { 'new' } else { 'good' }
+            $got = Get-Content "$dir\stored.csv"
+            if ($got -ne $want) { throw "stored $got, want $want" }
+        } finally { Remove-Item -Recurse -Force $dir }
+    } -Breaks @{ Old = 'if (-not $harness.pass) { return }'; New = '' }
+
+Property 'a probe value fails when it is off the 30 FPS value by more than its ratio' -Script 'tools\RegressionMeasures.ps1' `
+    -Functions 'Test-ProbeValue', 'New-CheckResult', 'Format-Num', 'Get-Prop' -Setup $helpers -Gen { param($r) @{ ref = $r.Next(1, 500); ratio = $r.Next(1, 400) / 100 } } -Check {
+        param($c)
+        $check = [pscustomobject]@{ ratioMin = 0.7; ratioMax = 1.4 }
+        if ([Math]::Min([Math]::Abs($c.ratio - 0.7), [Math]::Abs($c.ratio - 1.4)) -lt 0.001) { return }
+        $want = $c.ratio -gt 0.7 -and $c.ratio -lt 1.4
+        if ((Test-ProbeValue $check ($c.ref * $c.ratio) $c.ref).pass -ne $want) { throw "ratio $($c.ratio): want $want" }
+        if ($null -ne (Test-ProbeValue $check $null $c.ref).pass) { throw 'a missing value was judged' }
+    } -Breaks @{ Old = 'if ($ratio -gt [double]$rmax) { $pass = $false }'; New = '' }
+
 Complete-Properties
