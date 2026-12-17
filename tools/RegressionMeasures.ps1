@@ -308,6 +308,34 @@ function Invoke-Check($check, $ctx) {
             $note = if ($who.Count) { $who -join '; ' } else { "no $($check.class) got to speed from a standstill" }
             return New-CheckResult $who.Count ">= $min" ($who.Count -ge $min) ("{0} (30 FPS: {1})" -f $note, $refWho.Count)
         }
+        # Unpaired starts (a boss's AI does not repeat): the median t90, against max and/or maxRatio x the 30 FPS median.
+        'actorStartsT90' {
+            $minPeak = [double](Get-Prop $check 'minPeak' 100)
+            $median = {
+                param($actors)
+                $t = @()
+                foreach ($name in $actors.Keys) {
+                    $a = $actors[$name]
+                    if ($a.class -notlike "*$($check.class)*" -and $name -notlike "*$($check.class)*") { continue }
+                    $t += @(Get-Starts $a | Where-Object { $_.peak -ge $minPeak -and $null -ne $_.t90 } | ForEach-Object { $_.t90 })
+                }
+                @{ n = $t.Count; median = (Get-Median $t); max = $(if ($t.Count) { ($t | Measure-Object -Maximum).Maximum } else { $null }) }
+            }
+            $u = & $median $ctx.runActors
+            if (-not $u.n) { return New-CheckResult $null $null $null "no $($check.class) move reaching $minPeak in this run" }
+            $limits = @(); $pass = $true; $note = "$($u.n) moves, max $(Format-Num $u.max '0.000') s"
+            $max = Get-Prop $check 'max' $null
+            if ($null -ne $max) { $limits += "<= $max"; if ($u.median -gt [double]$max) { $pass = $false } }
+            $ratio = Get-Prop $check 'maxRatio' $null
+            if ($null -ne $ratio) {
+                $r = & $median $ctx.refActors
+                if (-not $r.n) { return New-CheckResult (Format-Num $u.median '0.000') $null $null "no $($check.class) move reaching $minPeak at 30 FPS" }
+                $limits += "<= $ratio x 30 FPS ($(Format-Num $r.median '0.000'))"
+                if ($u.median -gt [double]$ratio * $r.median) { $pass = $false }
+                $note += "; 30 FPS: $($r.n) moves"
+            }
+            return New-CheckResult (Format-Num $u.median '0.000') ($limits -join ', ') $pass $note
+        }
         'actorPosition' {
             $find = {
                 param($actors)
@@ -338,4 +366,23 @@ function Invoke-Check($check, $ctx) {
         }
         default { return New-CheckResult $null $null $null "unknown check kind '$($check.kind)'" }
     }
+}
+
+# A number from the probe's regress command, against fixed limits (min, max) and the 30 FPS value (ratioMin, ratioMax, maxDiff).
+function Test-ProbeValue($c, $value, $refValue) {
+    if ($null -eq $value) { return New-CheckResult $null $null $null 'no value' }
+    $limits = @(); $pass = $true; $notes = @()
+    $min = Get-Prop $c 'min' $null; $max = Get-Prop $c 'max' $null
+    if ($null -ne $min) { $limits += ">= $min"; if ($value -lt [double]$min) { $pass = $false } }
+    if ($null -ne $max) { $limits += "<= $max"; if ($value -gt [double]$max) { $pass = $false } }
+    $rmin = Get-Prop $c 'ratioMin' $null; $rmax = Get-Prop $c 'ratioMax' $null; $dmax = Get-Prop $c 'maxDiff' $null
+    if ($null -ne $rmin -or $null -ne $rmax -or $null -ne $dmax) {
+        if ($null -eq $refValue -or $refValue -eq 0) { return New-CheckResult (Format-Num $value '0.####') $null $null 'no 30 FPS value to compare with' }
+        $ratio = $value / $refValue
+        $notes += "30 FPS $(Format-Num $refValue '0.####'), ratio $(Format-Num $ratio '0.###')"
+        if ($null -ne $rmin) { $limits += "ratio >= $rmin"; if ($ratio -lt [double]$rmin) { $pass = $false } }
+        if ($null -ne $rmax) { $limits += "ratio <= $rmax"; if ($ratio -gt [double]$rmax) { $pass = $false } }
+        if ($null -ne $dmax) { $limits += "diff <= $dmax"; if ([Math]::Abs($value - $refValue) -gt [double]$dmax) { $pass = $false } }
+    }
+    New-CheckResult (Format-Num $value '0.####') ($limits -join ', ') $pass ($notes -join '; ')
 }

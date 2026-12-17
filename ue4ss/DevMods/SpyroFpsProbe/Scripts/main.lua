@@ -85,6 +85,7 @@ local replaytest = profile.wrap("replay", require("tools.replay"))
 require("tools.tickwatch") -- tickwatch command (docs/scanners.md)
 local padtake = profile.wrap("padtake", require("tools.padtake")) -- gamepad takes, any character (virtual pad playback)
 local originTool = require("tools.origin") -- world-origin rebasing experiment: origin/originreport/origincheck commands
+local regressTool = require("tools.regress") -- regress <measure>: level-actor measurements for tools/Test-Regressions.ps1
 local playas = require("lib.playas")
 local dumpstate = require("tools.dumpstate")
 local debugunlock = require("tools.debugunlock")

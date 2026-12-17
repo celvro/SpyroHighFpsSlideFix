@@ -140,62 +140,171 @@
       "what": "a script, not a take: six times at each cap the player controller lets go of Spyro for 5 frames and takes him back, then the cap goes to 30, where the fix must hand back the game's own m_ctrInterp and m_ctrDecelAngleTurnModifier. A guard on the fix itself: it passes with the switch off",
       "why": "both are 5 in the game; before 2026-12-15 six returns at 320 left m_ctrInterp at 51.7 (320 while playing) and the modifier at 53.3; centeringSpeed and turnModifier fail beyond 1%" },
     { "name": "wall-slide", "fix": "walking.lua (FIX_WALL_SLIDE)", "doc": "docs/findings/charge-wall-stall.md",
-      "needsTake": "Stone Hill or any level: charge along a wall at a shallow angle for 2-3 s, then charge head-on into a wall. 30 FPS.",
-      "measure": "spyroMinSpeed while charging over the slide window (30 FPS keeps 250+; unfixed frames freeze), spyroGap at the end" },
-    { "name": "walking-acceleration", "fix": "walking.lua (FIX_WALKING_ACCELERATION)", "doc": "docs/findings/sliding-walking.md",
-      "needsTake": "A level far from the origin (any Spyro 2/3 level on the 300,000 grid): walk off from a standstill several times with the stick at partial tilt, stopping fully between. 30 FPS.",
-      "measure": "spyroMaxGap over the take (the 'braking' entry covers keys at full tilt only)" },
-    { "name": "glide", "fix": "glide.lua (FIX_GLIDE_START, FIX_GLIDE_DISTANCE)", "doc": "docs/findings/jump-glide.md",
-      "needsTake": "Stone Hill: full-hold jump off a ledge, press glide early (during the 0.3 s wait) and hold it straight to the ground; twice. 30 FPS.",
-      "measure": "spyroGap at the landing (glide start ~5 units lower and up to 1% distance unfixed), spyroJumps for the takeoff" },
-    { "name": "charge-turn", "fix": "charge.lua (FIX_CHARGE_TURN_SLIP, FIX_MOUSE_CHARGE_STEERING)", "doc": "docs/findings/charge-turn-camera.md",
-      "needsTake": "Open ground: charge and turn at full lock with the stick for ~2 s, then the same steered by mouse. 30 FPS.",
-      "measure": "spyroMaxGap over the charge (needs a yaw check kind added for a sharper test)" },
-    { "name": "camera", "fix": "camera.lua (FIX_CAMERA_CENTERING, _SWITCH, FIX_STUCK_CAMERA)", "doc": "docs/findings/charge-turn-camera.md",
-      "needsTake": "A charge started with the camera ~33 deg off Spyro's facing, held straight, then stopped and restarted within 0.5 s. 30 FPS, gamepad.",
-      "measure": "the replay drives the camera from the take, so it does not exercise centering; needs the probe's camera tracker (the camrepro tool) rather than a replay" },
-    { "name": "charge-dust", "fix": "dust.lua (FIX_CHARGE_DUST)", "doc": "docs/findings/charge-dust.md",
-      "needsTake": "Any ground charge of a few seconds. 30 FPS.",
-      "measure": "particle emission, not in the replay traces: needs a dust count column in the trace" },
-    { "name": "flame-lines", "fix": "flame.lua (FIX_FLAME_MUZZLE_LINES)", "doc": "docs/findings/flame-breath.md",
-      "needsTake": "Flame while turning and charging. 30 FPS.",
-      "measure": "visual (particle velocities); tools/Capture-FlameParticles.ps1 during a replay" },
-    { "name": "druid", "fix": "druid.lua (FIX_DRUID_ENERGIZE)", "doc": "docs/findings/druid-energize.md",
-      "needsTake": "Alpine Ridge (LS103): walk to the green druid at the stairs and let him energize them. 30 FPS.",
-      "measure": "the stairs' mechanism position (needs a level-actor trace, the actor trace only lists characters)" },
+      "needsTake": "Recorded by hand (tools\\Record-RegressionTakes.ps1 wall-slide): LS204, charge along a wall at a shallow angle 2-3 s, then head-on into a wall, 30 FPS. A hand-written take needs a wall whose position is known level-relative; the measured walls are in world coordinates that move with the streaming offset (charge-wall-stall.md).",
+      "measure": "spyroMinSpeed while charging over the slide window (30 FPS keeps 250+; unfixed 218 of 224 frames locked at 0-7), spyroGap at the end" },
+    {
+      "name": "walking-acceleration",
+      "fix": "walking.lua (FIX_WALKING_ACCELERATION)",
+      "doc": "docs/findings/sliding-walking.md",
+      "switch": "FIX_WALKING_ACCELERATION",
+      "harness": { "until": 3.9, "max": 5, "why": "at ~4.0 s the 50% walk meets something on the path that throws Spyro back (mode Falling) at every cap; the runs part after it" },
+      "take": "LS102_20261213_000102",
+      "what": "hand-written (tools/New-ReplayTake.ps1): walk-offs from a standstill straight ahead at 30%, 50% and 25% stick, then a charge from rest; no turns, since a turn from rest at low stick hits the unfixed 8-way snap (a sideways take drifted 89.6 units at 320 FPS from it, 2026-12-13)",
+      "checks": [
+        { "kind": "spyroMaxGap", "to": 3.9, "max": 15, "why": "the 30% walk-off and the 50% start, before the obstacle at 4.0 s. 2026-12-13 at 320 FPS: fixed within ~5 units, unfixed 24-39 (196.9 over the whole take). At 320 FPS a 30% walk-off from rest rounds to zero far from the origin (stuck from ~140 FPS at 30% stick); charge t400 0.40 s at 30 and fixed (sliding-walking.md)" }
+      ]
+    },
+    {
+      "name": "glide",
+      "fix": "glide.lua (FIX_GLIDE_START, FIX_GLIDE_DISTANCE)",
+      "doc": "docs/findings/jump-glide.md",
+      "switch": "FIX_GLIDE_START",
+      "take": "LS102_20261213_000201",
+      "what": "hand-written: jump held 0.2 s walking forward, released one frame-pair, jump pressed again during the glide wait and held to the ground",
+      "checks": [
+        { "kind": "spyroMaxGap", "max": 16, "why": "2026-12-13 at 320 FPS: 12.2 fixed, 20.7 with FIX_GLIDE_START and FIX_GLIDE_DISTANCE off (a narrow margin: re-measure if it flips). Glide starts +0.333 s / +67.99 at 30, +0.303 s / +62.89 at 320 unfixed, +0.334 / +66.23 fixed; distance off by up to 1% unfixed (jump-glide.md)" }
+      ]
+    },
+    {
+      "name": "charge-turn",
+      "fix": "charge.lua (FIX_CHARGE_TURN_SLIP; the mouse steering part is not covered)",
+      "doc": "docs/findings/charge-turn-camera.md",
+      "switch": "FIX_CHARGE_TURN_SLIP",
+      "take": "LS102_20261213_000301",
+      "what": "hand-written: charge 0.6 s, full stick lock right for 2 s, straight 0.6 s",
+      "harness": { "until": 4.0, "max": 5, "why": "the turn ends at 3.6 s; two 30 FPS runs parted by 6.4 units at 4.4 s, in the straight after it (2026-12-13)" },
+      "checks": [
+        { "kind": "spyroMaxGap", "max": 20, "why": "PROVISIONAL. Slip at full lock 9.3-9.5 deg at 30 and fixed, 12.1-12.5 unfixed (charge-turn-camera.md)" }
+      ]
+    },
+    {
+      "name": "camera",
+      "fix": "camera.lua (FIX_STUCK_CAMERA; centering and its switch are not judged separately)",
+      "doc": "docs/findings/charge-turn-camera.md",
+      "switch": "FIX_STUCK_CAMERA",
+      "needsTake": "Not a test yet: with FIX_STUCK_CAMERA off this measure read 33.5 at 320 FPS, the same as with it on (33.6; 37.4 at 30), so the charge-only take with a held 33 deg gap does not get the camera stuck the way camrepro does (~82 deg unfixed). Needs camrepro's own start (its preset camera state) in the measure before it can fail.",
+      "probe": { "measure": "camera", "args": "take=LS102_20261213_000401 gap=33 rate=130.8 secs=3", "timeout": 300 },
+      "what": "camrepro's cold 33 deg preset inside a replay of a charge-only take with the camera free: Spyro held 33 deg right of the camera until the charge starts, then turned right at full-lock rate for 3 s",
+      "checks": [
+        { "kind": "probeValue", "max": 60, "all": true, "why": "PROVISIONAL. Without FIX_STUCK_CAMERA the gap runs to 81.3 at 30 and 83.2 at ~315 FPS; with it the camera catches up (swung through to -28.5 at ~315). The fix changes 30 FPS too, so the check is absolute (charge-turn-camera.md)" }
+      ]
+    },
+    {
+      "name": "charge-dust",
+      "fix": "dust.lua (FIX_CHARGE_DUST)",
+      "doc": "docs/findings/charge-dust.md",
+      "switch": "FIX_CHARGE_DUST",
+      "probe": { "measure": "dust", "args": "take=LS102_20261213_000301", "timeout": 300 },
+      "what": "the charge-turn take played while the probe counts the dust effects that emit (CustomTimeDilation >= 0.5) per grounded charge second",
+      "checks": [
+        { "kind": "probeValue", "ratioMin": 0.7, "ratioMax": 1.4, "why": "~30/s at 30 and fixed (27.4-32.4 at 144); unfixed every frame's effect counts (= the framerate) but emits nothing (charge-dust.md)" }
+      ]
+    },
+    {
+      "name": "flame-lines",
+      "fix": "flame.lua (FIX_FLAME_MUZZLE_LINES)",
+      "doc": "docs/findings/flame-breath.md",
+      "switch": "FIX_FLAME_MUZZLE_LINES",
+      "probe": { "measure": "flame", "level": "LS102" },
+      "what": "the muzzle emitter's StartVelocity in the flame template, after 2 s at the cap",
+      "checks": [
+        { "kind": "probeValue", "ratioMin": 3, "why": "the fix scales it by (1/30)/dt above 30 FPS (x10.8-14.8 logged uncapped); unfixed it stays the asset's value, ratio 1 (flame-breath.md). Not the visual itself" }
+      ]
+    },
+    {
+      "name": "druid",
+      "fix": "druid.lua (FIX_DRUID_ENERGIZE)",
+      "doc": "docs/findings/druid-energize.md",
+      "switch": "FIX_DRUID_ENERGIZE",
+      "probe": { "measure": "druid", "level": "LS114" },
+      "what": "Alpine Ridge: the Energize notify time of AM_CES1035_GreenDruid_Casting_Up",
+      "checks": [
+        { "kind": "probeValue", "max": 0.25, "all": true, "why": "0.25089 unfixed: a 144 FPS frame lands on 0.25, where the montage blends out, and never fires it (0 of ~20 casts); 0.24986 fixed (78 of 78). The fix moves it at every framerate (druid-energize.md)" }
+      ]
+    },
     { "name": "fire-dragon", "fix": "dragon.lua (FIX_DRAGON_SEGMENTS)", "doc": "docs/findings/fire-dragon.md",
-      "needsTake": "Fireworks Factory: stand in sight of a segmented fire dragon for ~10 s. 30 FPS.",
-      "measure": "segment spacing (not in the traces)" },
+      "needsTake": "Recorded by hand (tools\\Record-RegressionTakes.ps1 fire-dragon): LS322, walk into the fire-dragon fight and watch ~15 s, 30 FPS. The fight has to be started by playing; the dragons idle until then.",
+      "measure": "probe measure: regress dragon take=<id>, mean horizontal segment link at head speed 650+ (58-61 at 30 and fixed, ~13 unfixed); probeValue ratioMin 0.8" },
     { "name": "balloon-camera", "fix": "balloon.lua (FIX_BALLOON_CAMERA_SPIN)", "doc": "docs/findings/balloon-camera.md",
-      "needsTake": "Talk to a balloonist and ride the balloon (Spyro 1 hub). 30 FPS.",
-      "measure": "camera yaw over the ride; the talk prompt is FreeLook, which takes never capture, so this needs a by-hand run" },
+      "needsTake": "NOT COVERED: the ride starts from a conversation opened with FreeLook (FaceTop), which replays never capture, and it ends in a level transition. Needs FaceTop in the replay (or a real-key talk) before a take can drive it.",
+      "measure": "SpringArm yaw rate during Timeline_0 (15 deg/s at 30 and fixed, 160 at 320 unfixed)" },
     { "name": "buzz", "fix": "buzz.lua (FIX_BUZZ_CHARGE_RUN)", "doc": "docs/findings/buzz-charge-run.md",
-      "needsTake": "Buzz's Dungeon: the first ~30 s of the fight, dodging his charge runs and rolls. 30 FPS.",
-      "measure": "actorT90 and actorPosition on Buzz (his AI may not repeat: compare two recordings, npc-accel-check step 4b)" },
+      "needsTake": "Recorded by hand (tools\\Record-RegressionTakes.ps1 buzz): LS308, the first ~40 s of Buzz's fight, 30 FPS. Not yet known whether a replay reset keeps the fight working (Gulp's breaks).",
+      "measure": "actorStartsT90 on Buzz (ChargeRun moves from frame 2 at 30 and fixed; 0.15-0.54 s late unfixed): unpaired, his attacks are random" },
     { "name": "sheila-buzz", "fix": "sheila.lua (FIX_SHEILA_BUZZ_WALK)", "doc": "docs/findings/sheila-buzz-walk.md",
-      "needsTake": "Buzz's Dungeon as Sheila (the probe's play-as): her patrol around the arena. 30 FPS.",
-      "measure": "actorT90 on Sheila (the replay records Spyro's input components only: needs play-as support in replay.lua)" },
+      "needsTake": "Same take as buzz (Sheila is an NPC in that fight).",
+      "measure": "actorStartsT90 on Sheila, minPeak 300 (t90 0.17-0.20 s at 30 and fixed, 0.4-1.1 unfixed)" },
     { "name": "lava-lizard", "fix": "lizard.lua (FIX_LIZARD_STEPS)", "doc": "docs/findings/skelos-badlands.md",
-      "needsTake": "Skelos Badlands orb mission: start it and stand still while the lava lizards walk to the cavemen over the two steps. 30 FPS.",
-      "measure": "actorPosition on the lizard class at the end (stuck at the steps unfixed)" },
-    { "name": "gulp", "fix": "npcwalk.lua (FIX_NPC_WALK), Gulp", "doc": "docs/findings/npc-stalls.md",
-      "needsTake": "Gulp's Overlook (LS219) fresh load: forward plus Space, then 45 s of the fight. Note: a probe reset breaks the fight, so this needs a restart per run, not a replay.",
-      "measure": "actorT90 on Gulp per move (0.33-1.00 s at 30; none past 141 unfixed)" },
-    { "name": "roof-laser", "fix": "rooflaser.lua (FIX_ROOF_LASER)", "doc": "docs/findings/frozen-altars-lasers.md",
-      "needsTake": "Frozen Altars (LS321): stand where the roof lasers sweep the enemies for ~20 s. 30 FPS.",
-      "measure": "time until each laser target dies (an actor's trace ending)" },
-    { "name": "barrel-spin", "fix": "barrelspin.lua (FIX_BARREL_SPIN)", "doc": "docs/findings/bamboo-barrels.md",
-      "needsTake": "Bamboo Terrace (LS314, Bentley): stand close to the rolling boulders and barrels for ~10 s. 30 FPS.",
-      "measure": "barrel rotation rate (not a character: needs a level-actor trace)" },
-    { "name": "sand-blocks", "fix": "sandblock.lua (FIX_SAND_BLOCK_FALL)", "doc": "docs/findings/sheila-sand-blocks.md",
-      "needsTake": "Seashell Shore (LS305) as Sheila: stomp a block with one stacked above it, standing beside them. The existing take LS305_20261120_010846 is Spyro's, and replays do not drive Sheila.",
-      "measure": "fall time of the block above (0.4 s at 30; three times faster unfixed)" },
-    { "name": "readjust-walk", "fix": "readjust.lua (FIX_READJUST_WALK)", "doc": "docs/findings/s3-reports-2026-11.md",
-      "needsTake": "Sunrise Spring (LS301): hatch the head-bash egg; the quest walk after it. The egg and rock cannot be reset by a replay (s3-reports-2026-11.md), so this needs a save restored per run.",
-      "measure": "spyroGap at the end of the quest walk" },
-    { "name": "nan-anim-speed", "fix": "animspeed.lua (FIX_NAN_ANIM_SPEED)", "doc": "docs/findings/gem-thief-anim.md",
-      "needsTake": "Artisans: chase the gem thief from a standstill so he flees from rest. Only reproduced by hand so far.",
-      "measure": "the thief's anim Speed staying finite (not in the traces)" },
+      "needsTake": "Recorded by hand (tools\\Record-RegressionTakes.ps1 lava-lizard): LS212, start the orb mission and stand still while the lizards walk over the two steps, 30 FPS.",
+      "measure": "actorPosition / actorStartsT90 on BP_LavaLizard (B6 WalkToGuy 6.9 s at 30, 9.7-17 s unfixed, standing still 0.1 s vs 3-12.8 s)" },
+    {
+      "name": "gulp",
+      "fix": "npcwalk.lua (FIX_NPC_WALK), Gulp",
+      "doc": "docs/findings/npc-stalls.md",
+      "switch": "FIX_NPC_WALK",
+      "probe": { "measure": "gulp", "level": "LS219", "fresh": "LS213", "args": "secs=30", "timeout": 120 },
+      "what": "Gulp's Overlook loaded fresh (travel to Zephyr and back), W and Space as real keys start the fight, Gulp's top ground speed over 30 s",
+      "checks": [
+        { "kind": "probeValue", "min": 170, "all": true, "why": "moves top out at 196-442 at 30 and 178-419 fixed at ~400; never past 141 unfixed. The measure errors when a move reaches 90% within 0.1 s (an earlier fix launched him) (npc-stalls.md)" }
+      ]
+    },
+    {
+      "name": "roof-laser",
+      "fix": "rooflaser.lua (FIX_ROOF_LASER)",
+      "doc": "docs/findings/frozen-altars-lasers.md",
+      "switch": "FIX_ROOF_LASER",
+      "probe": { "measure": "laser", "level": "LS321" },
+      "what": "Frozen Altars: roof laser 1 switched on and aimed at the clubber rhynoc from Lua; time from the first hit to LaserDamage 10 (it dies at 30, so the target survives for the next cap)",
+      "checks": [
+        { "kind": "probeValue", "ratioMin": 0.6, "ratioMax": 1.6, "why": "first hit to LaserDamage 30: 0.80-0.97 s at 30, 0.968 fixed, 0.121 at ~300 unfixed (frozen-altars-lasers.md)" }
+      ]
+    },
+    {
+      "name": "barrel-spin",
+      "fix": "barrelspin.lua (FIX_BARREL_SPIN)",
+      "doc": "docs/findings/bamboo-barrels.md",
+      "switch": "FIX_BARREL_SPIN",
+      "probe": { "measure": "barrel", "level": "LS314" },
+      "what": "Bamboo Terrace: PandaRock1 rolled from Lua with Spyro beside it, capsule yaw rate over 1 s",
+      "checks": [
+        { "kind": "probeValue", "min": 240, "max": 360, "all": true, "why": "300 deg/s at 30 and fixed, 3184 at ~318 unfixed (bamboo-barrels.md)" }
+      ]
+    },
+    {
+      "name": "sand-blocks",
+      "fix": "sandblock.lua (FIX_SAND_BLOCK_FALL)",
+      "doc": "docs/findings/sheila-sand-blocks.md",
+      "switch": "FIX_SAND_BLOCK_FALL",
+      "probe": { "measure": "sand", "level": "LS305" },
+      "needsTake": "Not run yet: the measure is written (regress sand), but travel into LS305 never gave Spyro control on 2026-12-13 (3 tries: the level loads, then no walking frame for 90 s; a cutscene or text box on that save is likely). Remove this line once Spyro can be put in LS305 (coordinator -Level LS305), then run -Caps 30 and -Caps 320.",
+      "what": "Seashell Shore: block B11 switched off with its own ChangeState (what a stomp calls), B12 drops 117 units onto it, Spyro beside them; the castle is reset after",
+      "checks": [
+        { "kind": "probeValue", "maxDiff": 0.1, "why": "0.866 s at 30, 0.875 at 320 fixed, 0.273 at 320 unfixed (sheila-sand-blocks.md)" }
+      ]
+    },
+    {
+      "name": "readjust-walk",
+      "fix": "readjust.lua (FIX_READJUST_WALK)",
+      "doc": "docs/findings/s3-reports-2026-11.md",
+      "switch": "FIX_READJUST_WALK",
+      "needsTake": "Not run yet: the scripted head bash does not land reliably. Walking 0.15 s from 120 units and jumping missed the rock at 320 FPS (it passed at 30: 1.43 s), and dropping Spyro from 200 above the rock left him 77 units off it at 30 (2026-12-13). Needs the bash tuned in the game (watch where he lands), or a take recorded by hand after the egg-reset.",
+      "probe": { "measure": "readjust", "level": "LS301", "fresh": "LS302", "before": "egg-reset Liam state=Hidden target=boulder targetstate=Idle record=Boulder save", "timeout": 120 },
+      "what": "Sunrise Spring: the head-bash egg reset and saved, the level loaded fresh, a scripted head bash on the rock; time until the quest walk reaches its spot",
+      "checks": [
+        { "kind": "probeValue", "max": 3.0, "all": true, "why": "PROVISIONAL. ~1.0 s walk after the break at 30, arrives ~1.25-1.5 s fixed at 240-320; stands beside the egg ~4.5 s then slides over unfixed (~5.5 s) (s3-reports-2026-11.md)" }
+      ]
+    },
+    {
+      "name": "nan-anim-speed",
+      "fix": "animspeed.lua (FIX_NAN_ANIM_SPEED)",
+      "doc": "docs/findings/gem-thief-anim.md",
+      "switch": "FIX_NAN_ANIM_SPEED",
+      "probe": { "measure": "nan", "level": "LS101" },
+      "what": "Artisans: the gem thief's anim Blueprint Speed set to NaN from Lua (the real poisoning needs hours of world time); time until it is a number again",
+      "checks": [
+        { "kind": "probeValue", "max": 1.0, "all": true, "why": "healed after 0.044-0.151 s at ~310 FPS; unfixed it stays NaN for ever (the measure then errors after 2 s). Heals at every framerate (gem-thief-anim.md)" }
+      ]
+    },
     { "name": "hunter-braking", "fix": "npcwalk.lua (FIX_NPC_WALK), BP_CNS3707_HunterSkater_C", "doc": "docs/findings/s3-reports-2026-11.md", "switch": "FIX_NPC_WALK",
       "needsTake": "Lost Fleet (LS320), 30 FPS, hand-recorded (the race needs its real conversation start): beside Hunter, talk, race him, then talk to him again and stand still ~10 s. Until then tools/tests/game/hunter_brake.ps1 (a push at 30 and 320) is the A/B: unfixed 25.9 units and still moving at 0.5 s, fixed 6.5 units, 30 FPS 4.7.",
       "measure": "actorPosition class HunterSkater at the end of the talk, max ~10 units from the 30 FPS run (unfixed creeps one 1/32 step a frame, 14 units/s at 320)" },
