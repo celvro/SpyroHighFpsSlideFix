@@ -211,3 +211,16 @@ fixes avg **0.112–0.179 ms/frame (3.3–5.3% of a frame)**, max 3.0–11.9 ms 
 the profiler times the whole tick, not each fix — so measuring it needs an A/B with
 `FIX_NAN_ANIM_SPEED = false` in the same spot. Its steady-state work is two property reads a frame
 (cached anim instance, `Speed`), since every Blueprint without a `Speed` is skipped after one read.
+
+## The fix switched itself off after a level reload (2026-12-16)
+
+In one walk-off run (LS102, request `20261216_030223_776_kind-mendel-68b5ee`) the module logged `disabled after error` at its
+`Speed` read, 0.4 s after the replay's sublevel reload: "Property type 'ParticleModuleLifetime' not supported". The likely
+cause, from the code and the timing: it kept each character's anim instance between checks, the reload freed that object and
+its memory was reused, which `IsValid` can't see. Seen once, never reproduced in game.
+
+`fixes/animspeed.lua` now asks the character for its anim instance on every check, starts an entry over when a new character
+gets an old one's address, and drops only the character whose read fails. Covered by a property in
+`tools/tests/props/mod_actors_props.lua`. In game (2026-12-16, 320-cap replays of Artisans) it healed gem thieves five times in
+three runs with no error; the failing reload itself was not repeated. The steady-state cost above (a cached instance) no longer
+applies: each check adds the mesh read and a `GetAnimInstance` call, at most two checks a frame. Not measured.

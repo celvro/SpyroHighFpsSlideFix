@@ -7,20 +7,20 @@ local PHASMID_CHARACTER = "/Script/Phasmid.PhasmidCharacter" -- every NPC and en
 local CHECK_INTERVAL = 0.25  -- seconds between checks of one character
 local CHECKS_PER_FRAME = 2   -- characters read per frame, round robin
 local GRACE = 1              -- seconds before a newly constructed character is read
-local MAX_LOGS = 3           -- heals logged per session; the rest are silent
+local MAX_LOGS = 3           -- heals logged per session, and as many failed reads; the rest are silent
 
 local fix = {
     name = "NaN animation speed fix",
     enabled = config.FIX_NAN_ANIM_SPEED,
 }
 
--- skip: the anim Blueprint has no Speed.
+-- skip: the anim Blueprint has no Speed, or reading it failed.
 local entries = {}
 local order = {}
 local cursor = 1
 local pending = {}
 local time = 0        -- seconds, accumulated from the tick's dt. Level fixes run before main reads dt,
-local healed = 0
+local healed, failed = 0, 0
 
 -- A NaN compares false against everything, so every test goes through this.
 local function isFinite(v)
@@ -46,10 +46,9 @@ local function resolve()
         pending[i] = nil
         if actor:IsValid() then
             local address = actor:GetAddress()
-            if not entries[address] then
-                entries[address] = { actor = actor, nextCheck = time + GRACE }
-                order[#order + 1] = address
-            end
+            -- A new character can get a freed one's address: start its entry over.
+            if not entries[address] then order[#order + 1] = address end
+            entries[address] = { actor = actor, nextCheck = time + GRACE }
         end
     end
 end
@@ -57,11 +56,10 @@ end
 -- Reads one character's anim Blueprint Speed and, if it has gone non-finite, writes its real speed back.
 local function check(e)
     local actor = e.actor
-    if not e.instance or not e.instance:IsValid() then
-        e.instance = animInstance(actor)
-        if not e.instance then return end
-    end
-    local speed = e.instance.Speed
+    -- Asked for every time: a kept one can be freed and its address reused, which IsValid can't see.
+    local instance = animInstance(actor)
+    if not instance then return end
+    local speed = instance.Speed
     if speed == nil then
         e.skip = true -- this Blueprint has no Speed; never worth reading again
         return
@@ -73,7 +71,7 @@ local function check(e)
     local v = cmc.Velocity
     local real = math.sqrt(v.X * v.X + v.Y * v.Y)
     if not isFinite(real) then return end -- the velocity is NaN too on the frame it lands; next time
-    e.instance.Speed = real
+    instance.Speed = real
     healed = healed + 1
     -- Rate limited in case a write ever fails to stick: this would otherwise log every CHECK_INTERVAL.
     if healed <= MAX_LOGS then
@@ -101,7 +99,12 @@ function fix.update(ctx)
             if time >= e.nextCheck then
                 e.nextCheck = time + CHECK_INTERVAL
                 checked = checked + 1
-                check(e)
+                local ok, err = pcall(check, e)
+                if not ok then -- only this character is dropped, not the fix
+                    e.skip = true
+                    failed = failed + 1
+                    if failed <= MAX_LOGS then log("%s: skipped a character: %s", fix.name, tostring(err)) end
+                end
             end
         end
     end

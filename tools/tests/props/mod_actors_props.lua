@@ -621,3 +621,50 @@ H.property {
         { file = "mod:fixes/animspeed.lua", old = "local real = math.sqrt(v.X * v.X + v.Y * v.Y)", new = "local real = math.sqrt(v.X * v.X + v.Y * v.Y + v.Z * v.Z)" },
     },
 }
+
+H.property {
+    name = "a character whose old animation object was freed and reused is still healed, and one unreadable character doesn't stop the others",
+    world = "mod",
+    gen = function(r) return { reload = r:int(1, 400), bad = r:int(0, 3), reused = r:pick { true, false } } end,
+    check = function(w, c)
+        M.mod(w)
+        local fix = w.require("fixes.animspeed")
+        local function unreadable()
+            return setmetatable(M.object {}, { __index = function(_, k)
+                if k == "Speed" then error("Property type 'ParticleModuleLifetime' not supported") end
+            end })
+        end
+        local function thief(instance)
+            local enemy = M.object({ CharacterMovement = M.object { Velocity = M.vec(30, 40, 0) } }, "BP_CES1012_GemThief_C")
+            enemy.current = instance
+            enemy.Mesh = M.object { GetAnimInstance = function() return enemy.current end }
+            return enemy
+        end
+        for _ = 1, c.bad do w.created[PHASMID](thief(unreadable())) end
+        local old = M.object { Speed = not c.reused and 5 or nil } -- without a Speed the character is skipped
+        local enemy = thief(old)
+        w.created[PHASMID](enemy)
+        local function frames(n) for _ = 1, n do fix.update { dt = 1 / 320 } end end
+        frames(320 + c.reload)
+        -- The reload: new instance, and the old one's memory now holds something else that still says it is valid.
+        local now = M.object { Speed = 0 / 0 }
+        old.Speed = nil
+        setmetatable(old, getmetatable(unreadable()))
+        enemy.current = now
+        if c.reused then -- a new character at the old one's address
+            local address = enemy:GetAddress()
+            enemy = thief(now)
+            enemy.GetAddress = function() return address end
+            w.created[PHASMID](enemy)
+        end
+        frames(800)
+        H.near(now.Speed, 50, 1e-9, "Speed")
+    end,
+    breaks = {
+        { file = "mod:fixes/animspeed.lua", old = "local instance = animInstance(actor)",
+            new = "e.instance = e.instance or animInstance(actor) local instance = e.instance" },
+        { file = "mod:fixes/animspeed.lua", old = "entries[address] = { actor = actor, nextCheck = time + GRACE }",
+            new = "entries[address] = entries[address] or { actor = actor, nextCheck = time + GRACE }" },
+        { file = "mod:fixes/animspeed.lua", old = "local ok, err = pcall(check, e)", new = "local ok, err = true, check(e)" },
+    },
+}
