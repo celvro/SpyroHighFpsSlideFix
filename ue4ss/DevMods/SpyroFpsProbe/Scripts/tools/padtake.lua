@@ -9,12 +9,14 @@ local levels = require("lib.levels")
 local controller = require("lib.controller")
 local cmd = require("lib.cmd")
 local gamestate = require("lib.gamestate")
+local UEHelpers = require("UEHelpers")
 
 local padtake = {}
 
 local DEAD_ZONE = 0.25
 local HELPER = paths.modDir .. "\\PadPipe\\PadPipe.exe"
 local READY = paths.modDir .. "\\padpipe.ready"
+local HELD = READY .. ".held" -- the helper's "<times> <seconds>" it held a press back: another window was in front
 local SESSION_GO = paths.modDir .. "\\padsession.go"
 local REPLAY_GO = paths.modDir .. "\\padreplay.go"
 local HELPER_WAIT = 15    -- seconds to wait for the helper's virtual pad
@@ -247,6 +249,7 @@ end
 -- ---------------------------------------------------------------- the helper
 
 local pipe, helperReady = nil, false
+local padIndex = 0 -- the virtual pad's XInput number: with several game copies running, each has its own
 local pressUntil = nil -- a pad-press experiment holds the pad until then
 
 local function helperStart()
@@ -255,6 +258,7 @@ local function helperStart()
     if not f then return false, "no helper at " .. HELPER .. " (dotnet build tools/PadPipe, Install-UE4SS -Probe)" end
     f:close()
     os.remove(READY)
+    os.remove(HELD)
     helperReady = false
     local ok, handle = pcall(io.popen, string.format('""%s" "%s""', HELPER, READY), "w")
     if not ok or not handle then return false, "could not start the helper: " .. tostring(handle) end
@@ -273,6 +277,7 @@ local function helperIsReady()
     if text:match("^error") then return false, text end
     helperReady = true
     log("padtake: pad helper ready (%s)", (text:gsub("%s+$", "")))
+    padIndex = tonumber(text:match("index (%d+)")) or 0
     return true
 end
 
@@ -328,6 +333,45 @@ local function readSession(id)
     return kept
 end
 
+-- Listens to this game's own virtual pad: another copy's playback comes in on another number.
+local function claimPad(pc)
+    if padIndex == 0 then return true end
+    return pcall(function()
+        local statics = UEHelpers.GetGameplayStatics()
+        if statics:GetPlayerControllerID(pc) == padIndex then return end
+        statics:SetPlayerControllerID(pc, padIndex)
+        log("padtake: this game listens to pad %d", padIndex)
+    end)
+end
+
+local function setCap(pc, cap)
+    require("lib.state").fpsCap = cap
+    local kismet = UEHelpers.GetKismetSystemLibrary()
+    kismet:ExecuteConsoleCommand(pc, "t.MaxFPS " .. math.floor(cap), pc)
+    kismet:ExecuteConsoleCommand(pc, "r.VSync 0", pc)
+    log("padtake: t.MaxFPS %d, r.VSync 0", cap)
+end
+
+-- Where the recording stood still with the stick let go: { from, to, x, y, z, yaw }.
+local REST_MIN = 0.7 -- s
+local function addRests(seg)
+    seg.rests = {}
+    local start = nil
+    for i, row in ipairs(seg.track or {}) do
+        local a = start and seg.track[start]
+        local still = row[5] == 1 and row[7]
+        if a and still and math.abs(row[2] - a[2]) + math.abs(row[3] - a[3]) + math.abs(row[4] - a[4]) < 0.1 then
+            if row[1] - a[1] >= REST_MIN then
+                local last = seg.rests[#seg.rests]
+                if not last or last.from ~= a[1] then last = { from = a[1] }; seg.rests[#seg.rests + 1] = last end
+                last.to, last.x, last.y, last.z, last.yaw = row[1], row[2], row[3], row[4], row[6]
+            end
+        else
+            start = still and i or nil
+        end
+    end
+end
+
 -- The camera the recording had, per segment: { t, pitch, yaw } from the reference trace (cpitch/cyaw columns).
 local function readCamera(id, segs)
     local f = io.open(string.format("%s\\pad_%s_ref.csv", paths.modDir, id), "r")
@@ -348,11 +392,13 @@ local function readCamera(id, segs)
                 s.cam[#s.cam + 1] = { tonumber(v[2]), tonumber(v[cols.cpitch]), tonumber(v[cols.cyaw]) }
                 s.last = { x = tonumber(v[cols.x]), y = tonumber(v[cols.y]), z = tonumber(v[cols.z]), yaw = tonumber(v[cols.yaw]) }
                 s.track = s.track or {}
-                s.track[#s.track + 1] = { tonumber(v[2]), s.last.x, s.last.y, s.last.z, tonumber(v[cols.mode]) }
+                s.track[#s.track + 1] = { tonumber(v[2]), s.last.x, s.last.y, s.last.z, tonumber(v[cols.mode]), s.last.yaw,
+                    tonumber(v[cols.lx]) == 0 and tonumber(v[cols.ly]) == 0 }
             end
         end
     end
     f:close()
+    for _, s in ipairs(segs) do addRests(s) end
     return cols ~= nil and cols.cyaw ~= nil
 end
 
@@ -364,6 +410,13 @@ local function finishPlay(why, failed)
     -- Left in, the virtual pad stays pad 1 and the one of "PadPipe std" comes up as pad 2, unheard.
     if send("q") then pcall(function() pipe:close() end) end
     pipe, helperReady = nil, false
+    -- Read once the helper has ended: it writes the file until then.
+    local f = io.open(HELD, "r")
+    if f then
+        local times, seconds = (f:read("a") or ""):match("(%d+) ([%d.]+)")
+        f:close()
+        if times then log("padtake: WARNING: another window was in front %s time(s), %s s of input lost; run it again", times, seconds) end
+    end
     log("padtake: playback of %s %s (%s)", play.id, failed and "FAILED" or "done", why)
 end
 
@@ -385,9 +438,13 @@ local CAM_LEAD = 1
 local PRE_GRACE = 1.0
 local ANCHOR_MAX = 50 -- units: a run further off than this is lost, and not pulled back (anchor=<s>)
 local END_SNAP = 50 -- units: how far from the recording's end a character is put back for a conversation's talk press
+local REST_SETTLE = 0.3 -- s into a rest before its position is compared: a run stops a little later or earlier
 local CAM_HOLD = 1.0 -- s: the game holds the camera this long after a conversation or a cutscene
 -- s in play before a segment starts; 0, as the recording's segment began on the frame the state changed.
 local PLAY_SETTLE = 0
+local RESUME_SETTLE = 1.5 -- s: the game ignores the pad about a second after it gives control back
+local RESUME_MIN = 2 -- s: left this close to its end, a segment is over
+local TRAVEL_AFTER = 12 -- s in play in another level before travel=1 goes to the segment's
 local RETRY_WITHIN = 1.5 -- a play segment the game leaves this soon (a cutscene starting) is played again afterwards
 local SKIP_BUTTONS = { 32768, 4096 } -- XInput Y, A
 -- Gems (item type 1): a run drifts and picks up fewer, so a segment collects real ones up to the recording's count.
@@ -451,6 +508,30 @@ local function charOf(pawn)
     return ok and name or "?"
 end
 
+-- A rest as place() and setCamera() take a segment's start, with the camera the recording had then.
+local function restSpot(seg, at)
+    local q, pitch, yaw = seg.rests[at.rest], seg.ctrlPitch, seg.ctrlYaw
+    for _, c in ipairs(seg.cam or {}) do
+        if c[1] > at.t then break end
+        pitch, yaw = c[2], c[3]
+    end
+    return { x = q.x, y = q.y, z = q.z, yaw = q.yaw, ctrlPitch = pitch, ctrlYaw = yaw }
+end
+
+-- at=<s>: the first segment starts that far in, from where the recording was then.
+local function startAt(seg, at)
+    local row = nil
+    for _, q in ipairs(seg.track or {}) do
+        if q[1] > at then break end
+        row = q
+    end
+    if not row then return nil end
+    local n = 1
+    while seg.rests[n] and seg.rests[n].from < at do n = n + 1 end
+    table.insert(seg.rests, n, { from = row[1], to = row[1], x = row[2], y = row[3], z = row[4], yaw = row[6] })
+    return { rest = n, t = row[1] }
+end
+
 local function updatePlay(pc, dt)
     if play.done then return end
     local pawn, level, origin = where(pc)
@@ -465,10 +546,27 @@ local function updatePlay(pc, dt)
         end
         return
     end
+    local claimed, cerr = claimPad(pc)
+    if not claimed then return finishPlay("could not listen to pad " .. padIndex .. ": " .. tostring(cerr), true) end
+    if play.cap and not play.capSet then
+        play.capSet = true
+        setCap(pc, play.cap)
+    end
     local seg = play.segs[play.k]
     if play.phase == "wait" then
         local now = os.clock()
         local state = pawn and gamestate.current(pawn) or nil
+        -- travel=1: the way there was missed (a portal run past, or a save that loads another level).
+        if play.travel and pawn and state == gamestate.IN_PLAY and level and level ~= seg.level then
+            play.wrongSince = play.wrongSince or now
+            if now - play.wrongSince > TRAVEL_AFTER and play.travelled ~= seg then
+                play.travelled, play.deadline = seg, now + LEVEL_WAIT
+                log("padtake: segment %d: still in %s; travelling to %s", seg.n, level, seg.level)
+                require("tools.quicksave").travel(pawn, seg.level)
+            end
+        else
+            play.wrongSince = nil
+        end
         -- The recorded presses of the conversation before this segment, timed from the moment the game entered it.
         if state == gamestate.CUTSCENE and seg.pre and play.preFor ~= seg then
             play.preFor, play.preT0, play.preI, play.preSent = seg, now, 1, nil
@@ -518,17 +616,18 @@ local function updatePlay(pc, dt)
         elseif not play.okSince then play.okSince = now end
         if play.okSince and now - play.okSince >= PLAY_SETTLE and not play.skipUp then
             local loc = pawn:K2_GetActorLocation()
-            local off = math.sqrt((loc.X - origin.X - seg.x) ^ 2 + (loc.Y - origin.Y - seg.y) ^ 2 + (loc.Z - seg.z) ^ 2)
+            local spot = play.resume and restSpot(seg, play.resume) or seg
+            local off = math.sqrt((loc.X - origin.X - spot.x) ^ 2 + (loc.Y - origin.Y - spot.y) ^ 2 + (loc.Z - spot.z) ^ 2)
             if play.snap and off > 1 then
                 send(NEUTRAL); play.sentHold = nil -- a held stick would walk him off the spot while it settles
-                local placed, why = place(pawn, pc, seg, origin)
+                local placed, why = place(pawn, pc, spot, origin)
                 if not placed then return finishPlay(why, true) end
             end
             log("padtake: segment %d: %.0f units from the recorded start%s, %d skip press(es) since the last one",
                 seg.n, off, play.snap and " (placed there)" or "", play.skips or 0)
             play.skips, play.okSince = 0, nil
             play.phase = (play.snap and off > 1) and "settle" or "go"
-            play.settleUntil = now + 0.2
+            play.settleUntil = now + (play.resume and RESUME_SETTLE or 0.2)
             if play.phase ~= "go" then return end
         elseif now > play.deadline then
             return finishPlay(string.format("segment %d: %s as %s in play was not reached in %d s (in %s as %s, state %s)",
@@ -538,23 +637,44 @@ local function updatePlay(pc, dt)
     end
     if play.phase == "settle" then
         local pawn0 = pc.Pawn
-        if pawn0 and pawn0:IsValid() then setCamera(pawn0, pc, seg) end
+        if pawn0 and pawn0:IsValid() then setCamera(pawn0, pc, play.resume and restSpot(seg, play.resume) or seg) end
         if os.clock() < play.settleUntil then return end
         play.phase = "go"
     end
     if play.phase == "go" then
         send("f")
+        play.restAt = 1
         play.phase, play.t0, play.i, play.address = "play", os.clock(), 1, pawn and pawn:GetAddress()
         play.held = math.tointeger(seg.rows[1][8]) or 0
         -- the recording's own frame time (rows per second), for the half-frame pick below
         play.recDt = #seg.rows > 1 and (seg.rows[#seg.rows][1] - seg.rows[1][1]) / (#seg.rows - 1) or nil
         play.ci = 1
         play.heldCam, play.endPlaced = nil, nil
+        if play.resume then
+            play.t0, play.restAt = os.clock() - play.resume.t, play.resume.rest
+            play.lastAnchor, play.held, play.resume = play.resume.t, nil, nil
+        end
         log("padtake: PLAYING segment %d of %s: %s, %d rows", seg.n, play.id, seg.level, #seg.rows)
     end    -- the segment ends when its rows run out, or when the game leaves it (a load, a new pawn)
     local t = os.clock() - play.t0
     local rows = seg.rows
     if pawn and pawn:IsValid() then collectGems(pawn, seg) end
+    -- rest=1: where the recording stood still, the character is put on its spot and the drift up to there is logged.
+    local rest = play.rest and seg.rests and seg.rests[play.restAt]
+    if rest and pawn and pawn:IsValid() and t >= rest.from + REST_SETTLE then
+        play.restAt = play.restAt + 1
+        if t < rest.to then
+            local loc = pawn:K2_GetActorLocation()
+            local off = math.sqrt((loc.X - origin.X - rest.x) ^ 2 + (loc.Y - origin.Y - rest.y) ^ 2 + (loc.Z - rest.z) ^ 2)
+            if off > 1 then
+                pcall(function() pawn.CharacterMovement:StopMovementImmediately() end)
+                pcall(function()
+                    pawn:K2_TeleportTo({ X = rest.x + origin.X, Y = rest.y + origin.Y, Z = rest.z }, { Pitch = 0, Yaw = rest.yaw, Roll = 0 })
+                end)
+            end
+            log("padtake: segment %d: rest at %.1f s: %.1f units off%s", seg.n, rest.from, off, off > 1 and " (put back)" or "")
+        end
+    end
     -- anchor=<s>: every that many seconds a walking character is put back on the recorded position, and the drift logged.
     if play.anchor and seg.track and pawn and pawn:IsValid() and t - (play.lastAnchor or 0) >= play.anchor then
         local tr = seg.track
@@ -588,6 +708,20 @@ local function updatePlay(pc, dt)
         log("padtake: segment %d: the game left it %.1f s in; waiting to play it again", seg.n, t)
         play.phase, play.deadline = "wait", os.clock() + LEVEL_WAIT
         return
+    end
+    -- rest=1: something came at another time than in the recording (a dragon, a hit): go on from its next rest.
+    if left and play.rest and level == seg.level and t < rows[#rows][1] - RESUME_MIN then
+        local nextRest = nil
+        for i, q in ipairs(seg.rests or {}) do if q.to > t + REST_SETTLE and not nextRest then nextRest = i end end
+        if nextRest then
+            local q = seg.rests[nextRest]
+            send(NEUTRAL); play.sent = nil
+            play.resume = { rest = nextRest, t = math.max(q.from, math.min(t, q.to)) }
+            log("padtake: segment %d: the game left it at %.1f s (state %s); going on from the rest at %.1f s", seg.n, t,
+                tostring(gamestate.current(pawn)), q.from)
+            play.phase, play.deadline = "wait", os.clock() + LEVEL_WAIT
+            return
+        end
     end
     -- Out of the NPC's reach the talk press (Y) opens free look and locks the character, so he is put in reach first.
     local nextSeg = play.segs[play.k + 1]
@@ -683,10 +817,12 @@ local function startPlay(id, opts)
     end
     local ok, herr = helperStart()
     if not ok then return nil, herr end
-    local path = string.format("%s\\pad_%s_run%d_%s.csv", paths.modDir, id, require("lib.state").fpsCap or 0, stamp())
+    local path = string.format("%s\\pad_%s_run%d_%s.csv", paths.modDir, id, tonumber(opts.cap) or require("lib.state").fpsCap or 0, stamp())
     play = { id = id, segs = segs, k = 1, phase = "helper", helperDeadline = os.clock() + HELPER_WAIT,
         trace = io.open(path, "w"), tracePath = path, snap = opts.snap ~= "0" and opts.snap ~= false,
-        anchor = tonumber(opts.anchor), camera = opts.cam ~= "0", camLoaded = readCamera(id, segs), hold = opts.hold ~= "0" }
+        anchor = tonumber(opts.anchor), camera = opts.cam ~= "0", camLoaded = readCamera(id, segs), hold = opts.hold ~= "0",
+        rest = opts.rest == "1", travel = opts.travel == "1", cap = tonumber(opts.cap) }
+    if tonumber(opts.at) then play.resume = startAt(segs[1], tonumber(opts.at)) end
     if play.trace then play.trace:write(TRACE_HEADER) end
     log("padtake: playback of %s armed: %d segment(s), first %s", id, #segs, segs[1].level)
     return segs

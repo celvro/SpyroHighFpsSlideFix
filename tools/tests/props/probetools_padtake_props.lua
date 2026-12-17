@@ -22,9 +22,9 @@ local function probe(w)
     local p = { state = 3, commands = {}, sent = {}, n = 0, read = CENTRED, teleports = {}, plugged = false, origin = { X = 1000, Y = 2000 } }
     w.files["D:\\PadPipe\\PadPipe.exe"] = "x"
     w.env.io.popen = function()
-        p.plugged, w.files["D:\\padpipe.ready"] = true, "ready"
+        p.plugged, w.files["D:\\padpipe.ready"] = true, p.ready or "ready"
         return { write = function(_, line) p.sent[#p.sent + 1] = { at = p.n, line = line } return true end,
-            flush = function() return true end, close = function() p.plugged = false end }
+            flush = function() return true end, close = function() p.plugged, w.files["D:\\padpipe.ready.held"] = false, p.held end }
     end
     w.env.FName = function(name) return name end
     w.env.RegisterHook = function() end
@@ -56,6 +56,12 @@ local function probe(w)
     w.stubs["lib.cmd"] = { register = function(name, run) p.commands[name] = run end }
     w.stubs["lib.gamestate"] = { IN_PLAY = 3, CUTSCENE = 5, current = function() return p.state end }
     w.stubs["lib.state"] = {}
+    w.stubs.UEHelpers = {
+        GetGameplayStatics = function()
+            return { GetPlayerControllerID = function() return p.listensTo or 0 end,
+                SetPlayerControllerID = function(_, _, id) p.listensTo = id end }
+        end,
+    }
     p.padtake = w.require("tools.padtake")
 
     local function virtualPad()
@@ -357,5 +363,113 @@ H.property {
     breaks = {
         { file = PAD, old = "local CAM_GRID, CAM_REST, CAM_EASE = 5, 0.25, 0.15", new = "local CAM_GRID, CAM_REST, CAM_EASE = 5, 0, 0.15" },
         { file = PAD, old = "ctrlPitch = c.Pitch, ctrlYaw = r.yaw +", new = "ctrlPitch = math.floor(c.Pitch / CAM_GRID + 0.5) * CAM_GRID, ctrlYaw = r.yaw +" },
+    },
+}
+
+H.property {
+    name = "with several copies running, a playback listens to its own virtual pad",
+    world = "probe", cases = 8,
+    gen = function(r) return { index = r:int(0, 3), fps = 30 } end,
+    check = function(w, c)
+        local p, r = probe(w), H.rng(1)
+        p.ready = "ok xbox360 index " .. c.index
+        p.record({ "start" }, script(r, c.fps, 30, function() return CENTRED end))
+        p.play {}
+        p.untilPlaying(1 / c.fps)
+        assert((p.listensTo or 0) == c.index, "listens to pad " .. tostring(p.listensTo) .. ", its own is " .. c.index)
+    end,
+    breaks = { { file = PAD, old = "statics:SetPlayerControllerID(pc, padIndex)", new = "" } },
+}
+
+H.property {
+    name = "rest=1 puts a drifted character back where the recording stood still, and only there",
+    world = "probe", cases = 20,
+    gen = function(r) return { drift = r:float(-400, 400), fps = 30, rest = r:bool() } end,
+    check = function(w, c)
+        local p, r = probe(w), H.rng(3)
+        p.before = function(dt) p.pos.X = p.pos.X + p.read[1] * 268 * dt end
+        local push = { 1, 0, 0, 0, 0, 0, 0 }
+        p.record({ "start" }, script(r, c.fps, 120, function(i) return (i <= 40 or i > 100) and push or CENTRED end))
+        local rested
+        p.play { rest = c.rest and "1" or "0", cam = "0" }
+        p.untilPlaying(1 / c.fps)
+        local start = p.pos.X
+        for i = 1, 90 do
+            p.frame(1 / c.fps)
+            if i == 20 then p.pos.X = p.pos.X + c.drift end
+            if i == 35 then assert(math.abs(p.pos.X - start - c.drift - 34 * 268 / 30) < 40, "moved outside a rest") end
+            if i == 80 then rested = p.pos.X end
+        end
+        local ran = 40 * 268 / 30
+        H.near(rested - start, ran + (c.rest and 0 or c.drift), c.rest and 1.1 + 2 * 268 / 30 or 40, "where he stands in the rest")
+    end,
+    breaks = { { file = PAD, old = "X = rest.x + origin.X, Y = rest.y + origin.Y", new = "X = rest.x, Y = rest.y" },
+        { file = PAD, old = "t >= rest.from + REST_SETTLE", new = "false" } },
+}
+
+H.property {
+    name = "a segment the game leaves early goes on from the recording's next rest, with the inputs that follow it",
+    world = "probe", cases = 12,
+    gen = function(r) return { at = r:int(55, 75), away = r:int(20, 90), fps = 30 } end,
+    check = function(w, c)
+        local p, r = probe(w), H.rng(5)
+        p.before = function(dt) p.pos.X = p.pos.X + p.read[1] * 268 * dt end
+        local push, back = { 1, 0, 0, 0, 0, 0, 0 }, { -1, 0, 0, 0, 0, 0, 0 }
+        p.record({ "start" }, script(r, c.fps, 260, function(i) return i <= 100 and push or i <= 150 and CENTRED or i <= 200 and back or CENTRED end))
+        p.play { rest = "1", cam = "0" }
+        p.untilPlaying(1 / c.fps)
+        local start = p.pos.X
+        for _ = 1, c.at do p.frame(1 / c.fps) end
+        p.state = 2
+        for _ = 1, c.away do p.frame(1 / c.fps) end
+        p.state = 3
+        p.untilPlaying(1 / c.fps)
+        H.near(p.pos.X - start, 100 * 268 / 30, 30, "where he goes on from")
+        for _ = 1, 110 do p.frame(1 / c.fps) end
+        H.near(p.pos.X - start, 50 * 268 / 30, 40, "after the inputs that follow the rest")
+    end,
+    breaks = { { file = PAD, old = "if left and play.rest and level == seg.level", new = "if false" },
+        { file = PAD, old = "play.t0, play.restAt = os.clock() - play.resume.t, play.resume.rest", new = "" } },
+}
+
+H.property {
+    name = "at=<s> starts the first segment that far in, where the recording was, with the inputs from there on",
+    world = "probe", cases = 12,
+    gen = function(r) return { at = r:float(0.5, 2.5), fps = 30 } end,
+    check = function(w, c)
+        local p, r = probe(w), H.rng(7)
+        p.before = function(dt) p.pos.X = p.pos.X + p.read[1] * 268 * dt end
+        local push = { 1, 0, 0, 0, 0, 0, 0 }
+        p.record({ "start" }, script(r, c.fps, 150, function(i) return i <= 100 and push or CENTRED end))
+        local start = p.pos.X - 100 * 268 / 30
+        p.play { at = tostring(c.at), cam = "0" }
+        p.untilPlaying(1 / c.fps)
+        H.near(p.pos.X - start, c.at * 268, 40, "where he starts")
+        for _ = 1, 90 do p.frame(1 / c.fps) end
+        H.near(p.pos.X - start, 100 * 268 / 30, 50, "where the remaining inputs take him")
+    end,
+    breaks = { { file = PAD, old = "if tonumber(opts.at) then", new = "if false then" } },
+}
+
+H.property {
+    name = "every segment asks for a game window in front, and input lost to another window is reported at the end",
+    world = "probe", cases = 6,
+    gen = function(r) return { lost = r:bool() } end,
+    check = function(w, c)
+        local p = probe(w)
+        p.record({ "start" }, script(H.rng(1), 30, 30, function() return { 0, 1, 0, 0, 0, 0, 0 } end, 0))
+        p.play { focus = "0" }
+        p.untilPlaying(1 / 30)
+        local asked = false
+        for _, s in ipairs(p.sent) do asked = asked or s.line:sub(1, 1) == "f" end
+        assert(asked, "played without asking for the front")
+        p.held = c.lost and "2 1.50" or nil -- complete only once the helper has ended
+        for _ = 1, 45 do p.frame(1 / 30) end
+        assert(p.logged("done (end of the session") == 1, "not played to its end")
+        assert(p.logged("another window was in front 2 time(s), 1.50 s") == (c.lost and 1 or 0), "lost input and the log disagree")
+    end,
+    breaks = {
+        { file = PAD, old = '        send("f")\n        play.restAt = 1', new = "        play.restAt = 1" },
+        { file = PAD, old = "if times then log(", new = "if false then log(" },
     },
 }

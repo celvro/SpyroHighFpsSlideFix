@@ -77,3 +77,33 @@ the 8-way turn snap decided per frame above 30 FPS, already open in `docs/findin
 
 Open: segment 30's conversation, the remaining late frames, and making the 30 FPS replay itself repeat to
 within a few units over long segments without anchors.
+
+## Spyro 1 home world, 30 vs 320 (2026-12-16)
+
+Session `S_20261216_132951` (30 FPS, new game, all of Artisans), kept with the save the game wrote at each portal in
+`build/padsessions/s1_20261216/` (`saves/`, `replays/<level>_<cap>/`). Each level is replayed from its own save.
+
+- **Several copies at once:** every game sees every virtual pad, so a playback moves its player to its own pad's number
+  (`SetPlayerControllerID`, log `this game listens to pad N`). The game reads its pad without focus. Four copies
+  (the XInput limit) held 30 FPS. High caps run one at a time.
+- **New `pad-replay` options:** `rest=1` (where the recording stood still for 0.7 s, the character is put on its spot and the
+  drift logged; a segment the game leaves early goes on from the next rest), `travel=1` (12 s in the wrong level: travel),
+  `at=<s>` (start the first segment that far in), `cap=<fps>`.
+- **A Spyro window must be in front:** Windows gives a virtual pad to every app and the one in front acts on it. These runs were
+  made without the game in front, and Windows Terminal opened 115 tabs from the replayed A presses (39 of the 46 after 14:48
+  within a fraction of a second of a release). `PadPipe` now keeps a Spyro window in front (any copy's) and centres the pad while
+  another window is there (`tools/PadPipe/FocusGuard.cs`); the log ends with `WARNING: another window was in front N time(s)`
+  when input was lost. Checked with a Terminal window pushed in front 12 times: the game was back in 34 ms on average, 46 at most,
+  and no tab opened. The PC can't be used for anything else during a replay.
+- **Result:** every level plays to its end at both caps. Mean drift per 2 s anchor about 4-15 units at 30 and 9-23 at 320. Most
+  large gaps at a rest occur at 30 too (missed ledges, dragons freed at another time), so they are drift, not the framerate.
+- **Not comparable:** the Sunny Flight segment. It starts slower than the recording (215 against 301 units/s) at both caps
+  and ends in the ground after ~9 s. Cause not found.
+- **Reached at cap 320:** LS103, LS105 and LS106 mostly 313-315 (one LS106 segment 289), LS104 270-301, LS102 256-304,
+  Artisans 295-317 except one segment at 218. Not traced.
+- **Stuck in a wall corner** (LS102, level position (-1411, 453, 327), segment 80 at 79.3-80.9 s): a charge released in the corner
+  leaves Spyro moving under 1 unit a frame for ~1.5 s. Same with the fix mod off at 30 FPS (`at=77.2 anchor=0.25`), and at
+  320 with it on: the game's own.
+- **Charge into the wall at segment 80, 19.5 s:** one 320 run bounced off, a second one slid along as at 30 (with the mod on and
+  off). Contact angle, not the framerate.
+- **Short jumps** come out one 30 FPS step too high in 9 of 39 at 320: `docs/findings/jump-glide.md`.

@@ -78,3 +78,15 @@ Report: Spyro 2 `LS224_CloudTemples`, after riding the first whirlwind the glide
   - The report is therefore not reproduced with teleport-in, scripted stick and button input. What is missing is a hand-played walk-in.
   - A take that walks straight from the level spawn (rel -3957, 2742) towards the first whirlwind died on the way (the route is not a straight line; the replay flags `DIED`), so a walk-in could not be scripted without a hand-recorded route.
   - **320 FPS is not reachable on this machine with the probe loaded:** `r.ScreenPercentage 10` and `r.VSync 0` with `cap 320` still reached only ~186 FPS (game-thread bound, not GPU). The ride at that cap glided normally (1.3 s, same landing), so "320" here means a 320 cap running at ~190.
+
+## Early releases round up, 30 FPS rounds both ways (2026-12-16, open)
+
+From the Spyro 1 home-world session replayed at 30 and 320 (`docs/pad-replay.md`), jumps matched by press time. Of 39 short
+jumps (button held under 0.3 s), 30 matched within 1 unit and 9 rose 4-8 units higher at 320, none lower (mean +1.7). Example: LS103 segment 44
+at 35.73 s, held 0.17 s: 63.7 at 30, 71.4 at 320; it landed later, so the next press became a glide. Of 58 held jumps 51 matched within 1
+unit, mean +0.06.
+
+Cause: `referenceReleaseRise` in `fixes/jump.lua` always rounds a release up to the next 1/30 s. At 30 FPS press and
+release are both seen on the next frame, so a hold comes out rounded down as often as up, and on average right. The recorded
+holds are exact multiples of 1/30 s, so a millisecond more at 320 tips them into the next step; a player's holds would come out
+half a step (about 3.5 units) high on average. Proposed: round to the nearest step.
