@@ -5,7 +5,7 @@ Runs under python3 (the Cowork VM or any Linux/mac box); the game PC has no Pyth
 one tool in this repo that is not PowerShell. Stdlib only.
 
 Usage:
-  python3 tools/compare_replays.py --dir <probe mod folder> --take LS102_20261115_140000
+  python3 tools/compare_replays.py --dir <probe mod folder> --take <id>
   python3 tools/compare_replays.py <ref.csv> <run.csv> [<run2.csv> ...]
 
 With --dir/--take it finds replay_<take>_ref.csv and every replay_<take>_run*.csv, compares each run
@@ -218,7 +218,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("files", nargs="*", help="ref.csv run.csv [run2.csv ...]")
     ap.add_argument("--dir", help="probe mod folder holding the replay_*.csv files")
-    ap.add_argument("--take", help="take id, e.g. LS102_20261115_140000")
+    ap.add_argument("--take", help="take id, e.g. LS102_<yyyymmdd>_<hhmmss>")
     args = ap.parse_args()
 
     if args.dir and args.take:

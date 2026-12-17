@@ -89,6 +89,8 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\Config.ps1"
+. "$PSScriptRoot\Takes.ps1"
+if ($Take) { $Take = Resolve-Take $Take }
 $inv = [Globalization.CultureInfo]::InvariantCulture
 if ($Threshold -lt 0) { $Threshold = if ($Metric -eq 'Stall') { 0.2 } else { 25 } }
 $unit = if ($Metric -eq 'Stall') { 's' } else { 'u' }

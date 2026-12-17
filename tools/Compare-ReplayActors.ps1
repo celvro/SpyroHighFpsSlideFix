@@ -42,6 +42,8 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\Config.ps1"
+. "$PSScriptRoot\Takes.ps1"
+if ($Take) { $Take = Resolve-Take $Take }
 $inv = [Globalization.CultureInfo]::InvariantCulture
 
 function Find-Run([string] $pattern) {
@@ -79,6 +81,7 @@ function Load-Actors($file) {
             }
             if ($line.StartsWith('t,') -or $line.Length -eq 0) { continue }
             $c = $line.Split(',')
+            if ($c[0] -eq '# frames') { Add-Member -InputObject $actors frames @{ count = [int]$c[1]; seconds = [double]::Parse($c[2], $inv) }; continue }
             $a = $actors[$c[1]]
             if (-not $a) { continue }
             $a.t.Add([double]::Parse($c[0], $inv)); $a.x.Add([double]::Parse($c[2], $inv)); $a.y.Add([double]::Parse($c[3], $inv)); $a.z.Add([double]::Parse($c[4], $inv))
@@ -134,6 +137,7 @@ function Get-Median($values) {
 function Fmt($v, [string] $f = '0.00') { if ($null -eq $v) { '-' } else { ([double]$v).ToString($f, $inv) } }
 
 function Rate($actors) {
+    if ($actors.frames) { return [Math]::Round(($actors.frames.count - 1) / [Math]::Max($actors.frames.seconds, 1e-6)) }
     $a = $actors.Values | Where-Object { $_.t.Count -ge 2 } | Select-Object -First 1
     if (-not $a) { return 0 }
     [Math]::Round(($a.t.Count - 1) / ($a.t[$a.t.Count - 1] - $a.t[0]))

@@ -277,3 +277,17 @@ Three first 30 FPS runs strayed from their recordings, none because of a fix: gl
 input by a frame. charge-turn read 19.5 of 20 over the whole take; two 30 FPS runs part in the straight after the
 turn too, so it is judged to 4.0 s (7.3-9.6 fixed, 39.4-42.3 unfixed).
 33
+
+## Names and cleanup of takes
+
+`tools\takes\names.txt` names every take worth keeping (`<name> <id> <what for>`). A rule in `tools\tests\props` fails
+when a tool, a test or `tools\takes\` uses a take without one. A name works wherever an id does in `Invoke-Probe.ps1`,
+`Compare-ReplayActors.ps1`, `Sweep-ReplayCaps.ps1` and `Record-Clip.ps1`.
+
+`tools\Clean-Takes.ps1 -Apply` deletes, in the main game and every copy, unnamed takes with no new file for two days and
+all but the newest three runs per take and cap (an older run with the only record of a death stays), then compresses the
+rest with `compact /exe:lzx`, which every reader opens as before. The coverage and defeat reports read takes and runs as
+evidence: run both before and after, and name a take whose loss would change them.
+
+Size, 2026-12-16: 94% of 7.5 GB was the other characters' traces, a row per character per frame. Standing characters are
+now written ~30 times a second (4-8 times fewer rows in four measured 320 FPS runs); compression takes off another ~12x.

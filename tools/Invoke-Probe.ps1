@@ -51,6 +51,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\Config.ps1"
+. "$PSScriptRoot\Takes.ps1"
 . "$PSScriptRoot\GameTest.ps1"
 Assert-GameFree "Invoke-Probe.ps1 $Command" -IdleOk
 
@@ -60,6 +61,7 @@ $resultFile = Join-Path $ProbeDir 'cmd_result.txt'
 
 $line = ($Command -join ' ').Trim()
 if (-not $line) { throw 'No command given (try: help)' }
+$line = [regex]::Replace($line, '(?<=\btake=)[a-z][a-z0-9-]+', [Text.RegularExpressions.MatchEvaluator] { param($m) Resolve-Take $m.Value })
 $id = 'p{0}{1:x4}' -f (Get-Date -Format 'HHmmssfff'), (Get-Random -Maximum 65536)
 $deadline = (Get-Date).AddSeconds($Timeout)
 $noBom = [Text.UTF8Encoding]::new($false)

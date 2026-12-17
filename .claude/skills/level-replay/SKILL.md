@@ -80,7 +80,7 @@ user to record a shorter take straight to anything suspected later in the level.
    tools\Compare-ReplayActors.ps1 -Take LS102_<stamp> [-Class Ram]
    ```
    Each replay also writes `replay_<take>_run<cap>_<t>_actors.csv`: every character's position and
-   velocity per frame (`lib/actortrace.lua`, config `REPLAY_ACTORS`). The script compares the newest
+   velocity (per frame while it moves, ~30 a second while it stands) (`lib/actortrace.lua`, config `REPLAY_ACTORS`). The script compares the newest
    30 FPS run with the newest run at another cap and prints, per class and per character, the largest
    position gap and when it passed 5 units, and for every move from a standstill the time to 50/90% of
    its top speed (`t50`/`t90`) and the distance in its first 0.5 s (`d0.5`). A slow starter at high FPS
@@ -161,7 +161,9 @@ pass and the fix recipe in `CLAUDE.md`.
 Traces also carry diagnostic columns: `acc` (CMC current acceleration), `last`/`pend` (pawn
 movement-input vector lengths) and `ami` (every AddMovementInput call that frame, `x|y|scale;...`).
 Positions are level-origin-relative (the same level streams in at a different LevelTransform per
-load). Takes live only in the deployed folder, like `routes.txt` — copy the `_inputs.csv` of any
+load). **Give a take worth keeping a name** in `tools\takes\names.txt`: `tools\Clean-Takes.ps1`
+deletes unnamed ones, and the name works wherever an id does (`replay take=zephyr-tub cap=320`).
+Takes live only in the deployed folder, like `routes.txt` — copy the `_inputs.csv` of any
 take worth keeping into the repo before an uninstall, or it is gone.
 
 ## Limits

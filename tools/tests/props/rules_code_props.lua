@@ -215,6 +215,61 @@ H.rule {
     good = { 'local PREFIX = "[HighFpsSlidingAndJumpFix] "' },
 }
 
+-- Takes without a name are deleted by tools/Clean-Takes.ps1.
+local TAKE = "LS%d%d%d_%d%d%d%d%d%d%d%d_%d%d%d%d%d%d"
+local namedTakes
+local function isNamed(id)
+    if not namedTakes then
+        namedTakes = {}
+        for _, line in H.eachLine(H.read("tools/takes/names.txt")) do
+            local name, take, what = line:match("^(%l[%l%d%-]+)%s+(%S+)%s+(%S.*)$")
+            if name then namedTakes[take] = what end
+        end
+    end
+    return namedTakes[id] ~= nil
+end
+H.rule {
+    name = "a take that a tool, a test or the repo uses has a name in tools/takes/names.txt",
+    files = function(path)
+        return path:find("^tools/") ~= nil and not path:find("^tools/tests/[Tt]est%-") and not path:find("^tools/tests/props/")
+            and path ~= "tools/takes/names.txt" and (isScript(path) or path:find("%.lua$") ~= nil or path:find("%.json$") ~= nil or path:find("^tools/takes/") ~= nil)
+    end,
+    find = function(text, report, path)
+        local id = path and path:match("^tools/takes/.-(" .. TAKE .. ")")
+        if path and path:find("^tools/takes/") then
+            if id and not isNamed(id) then report(1, "no name for " .. id) end
+            return
+        end
+        for n, line in H.eachLine(text) do
+            for take in line:gmatch(TAKE) do if not isNamed(take) then report(n, "no name for " .. take) end end
+        end
+    end,
+    bad = { '"take": "LS102_20991231_235959"', { "tools/takes/replay_LS102_20991231_235959_inputs.csv", "t,lx" } },
+    good = { '"take": "LS102_20261116_233040"', "replay take=<id>" },
+}
+H.rule {
+    name = "tools/takes/names.txt: every line is '<name> <id> <what for>', and no name or take comes twice",
+    files = function(path) return path == "tools/takes/names.txt" end,
+    find = function(text, report)
+        local seen = {}
+        for n, line in H.eachLine(text) do
+            if line ~= "" and line:sub(1, 1) ~= "#" then
+                local name, id = line:match("^(%l[%l%d%-]+)%s+(%S+)%s+%S")
+                if not name or not (id:find("^" .. TAKE .. "$") or id:find("^S_%d+_%d+$") or id:find("^S_%u+$")) then
+                    report(n, line:sub(1, 80))
+                else
+                    for _, k in ipairs { name, id } do
+                        if seen[k] then report(n, k .. " again") end
+                        seen[k] = true
+                    end
+                end
+            end
+        end
+    end,
+    bad = { "stonehill-ram LS102_20261116_233040", "Ram LS102_20261116_233040 a ram", "a-b S_SHEILA x\na-b S_OTHER y", "a-b S_SHEILA x\nc-d S_SHEILA y" },
+    good = { "# a note\n\nstonehill-ram  LS102_20261116_233040  a ram walks\nsheila-session S_SHEILA new game" },
+}
+
 -- Windows PowerShell's utf8 starts a file with a BOM, which sticks to the first word the probe reads.
 local TRIGGERS = { "resume%.txt", "cmd%.txt", "autotest%.txt", "animtest%.txt", "scansweep%.txt", "spawntest%.txt", "minigame%.txt",
     "dumpstate%.txt", "scan%.txt", "replay_takes%.txt" }

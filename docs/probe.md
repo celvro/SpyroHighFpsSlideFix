@@ -628,7 +628,9 @@ seconds of preset script on a stop.
   `replay_takes.txt` (the index End reads; last line per level wins). Positions in the traces are
   level-origin-relative, so takes survive the level streaming in at a different LevelTransform.
 - **Every other character is traced too, in the recording and in every replay (2026-11-19, config `REPLAY_ACTORS`, on):** `replay_<take>_ref_actors.csv` while recording,
-  `replay_<take>_run<cap>_<t>_actors.csv` (`lib/actortrace.lua`) has a row per character per frame:
+  `replay_<take>_run<cap>_<t>_actors.csv` (`lib/actortrace.lua`) has a row per frame for a character that
+  moves, ~30 a second for one that stands plus the last before it moves, and ends with the run's frame count
+  (`# frames,count,seconds`; runs before 2026-12-16 have a row per character per frame and no such line):
   name, level-relative position, `CharacterMovement.Velocity`, movement mode. Names match across runs
   (placed actors keep theirs through the sublevel reload). The list is taken when the take starts
   playing, so a character spawned later is missing. Reading Stone Hill's 27 characters costs 0.11 ms a

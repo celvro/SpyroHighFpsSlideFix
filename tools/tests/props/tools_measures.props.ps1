@@ -224,4 +224,24 @@ Property 'a probe value fails when it is off the 30 FPS value by more than its r
         if ($null -ne (Test-ProbeValue $check $null $c.ref).pass) { throw 'a missing value was judged' }
     } -Breaks @{ Old = 'if ($ratio -gt [double]$rmax) { $pass = $false }'; New = '' }
 
+Property 'every file of a take is told apart by take, cap and run' -Script 'tools\Takes.ps1' -Functions 'Get-TakeFile' `
+    -Setup { $TakeIdPattern = '(?:LS\d{3}|S)_\d{8}_\d{6}|S_[A-Z]+' } `
+    -Gen { param($r) @{ id = @('LS102_20261116_233040', 'S_SHEILA', 'S_20261216_132951')[$r.Next(0, 3)]; cap = $r.Next(0, 400); kind = @('replay', 'pad')[$r.Next(0, 2)]; tail = @('.csv', '_actors.csv')[$r.Next(0, 2)] } } -Check {
+        param($c)
+        $run = Get-TakeFile "$($c.kind)_$($c.id)_run$($c.cap)_20261216_194533$($c.tail)"
+        if ($run.id -ne $c.id -or $run.cap -ne "$($c.cap)" -or $run.stamp -ne '20261216_194533') { throw "run read as $($run.id) $($run.cap) $($run.stamp)" }
+        $rec = Get-TakeFile "$($c.kind)_$($c.id)_ref$($c.tail)"
+        if ($rec.id -ne $c.id -or $rec.cap) { throw "recording read as $($rec.id) run $($rec.cap)" }
+        if (Get-TakeFile 'replay_takes.txt') { throw 'the index was taken for a take' }
+    } -Breaks @{ Old = '(?:_run(\d+)_(\d{8}_\d{6}))?'; New = '(?:_run(\d+)_(\d{8}))?' }
+
+Property 'putting old runs away always leaves the newest ones' -Script 'tools\Takes.ps1' -Functions 'Select-OldRuns' -Setup $helpers `
+    -Gen { param($r) @{ stamps = @(1..$r.Next(1, 12) | ForEach-Object { '202612{0:00}_{1:000000}' -f $r.Next(1, 29), $r.Next(0, 235959) }); keep = $r.Next(1, 5) } } -Check {
+        param($c)
+        $old = @(Select-OldRuns $c.stamps $c.keep); $left = @($c.stamps | Where-Object { $old -notcontains $_ } | Sort-Object -Unique)
+        $want = [Math]::Min($c.keep, @($c.stamps | Sort-Object -Unique).Count)
+        if ($left.Count -ne $want) { throw "$($left.Count) left, want $want" }
+        if ($old.Count -and ($old | Sort-Object | Select-Object -Last 1) -gt $left[0]) { throw 'a newer run went before an older one' }
+    } -Breaks @{ Old = 'Sort-Object -Unique -Descending'; New = 'Sort-Object -Unique' }
+
 Complete-Properties

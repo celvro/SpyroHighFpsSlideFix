@@ -71,6 +71,8 @@ param(
 
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\Config.ps1"
+. "$PSScriptRoot\Takes.ps1"
+if ($Take) { $Take = Resolve-Take $Take }
 . "$PSScriptRoot\GameTest.ps1"
 . "$PSScriptRoot\Obs.ps1"
 

@@ -1,6 +1,8 @@
 -- Columns of replay_<take>_ref_actors.csv (the recording) and replay_<take>_run<cap>_<stamp>_actors.csv (a replay):
 --   # actor,name,class,dead or alive                        who was in the level when the file was opened
---   t,name,x,y,z,vx,vy,vz,mode,yaw                           a row per character per frame, level-origin relative
+--   t,name,x,y,z,vx,vy,vz,mode,yaw                           level-origin relative; a row per frame for one that moves,
+--                                                           ~30 a second for one that stands, plus the last before he moves
+--   # frames,count,seconds                                   at the end: the run's framerate
 --   # deaths,on                                             deaths are logged; without it the file can't tell
 --   # death,t,name,class,x,y,z,dist,who,charging,montage,state,dt   dist: from the player (who), his montage, the enemy's state
 local log = require("lib.log")
@@ -99,14 +101,16 @@ local function checkDeaths(st, t, r)
     st.next = i
 end
 
--- A character standing still is written from its last row, read again every IDLE_REFRESH (a moving base gives no velocity).
-local IDLE_REFRESH = 1 / 30
+-- A standing character is read and written every IDLE_REFRESH only (a moving base gives no velocity); a little under 1/30,
+-- so a 30 FPS recording keeps a row per frame.
+local IDLE_REFRESH = 1 / 30 - 0.005
 
 function actortrace.sample(st, t, r)
     if not st then return end
     checkDeaths(st, t, r)
     local file, ox, oy = st.file, st.ox, st.oy
     local tText = string.format("%.5f,", t)
+    st.frames, st.t0, st.t1 = (st.frames or 0) + 1, st.t0 or t, t
     for _, e in ipairs(st.list) do
         if not e.dead then
             if e.actor:IsValid() and e.cmc:IsValid() and e.root:IsValid() then
@@ -116,8 +120,10 @@ function actortrace.sample(st, t, r)
                 local mode = cmc.MovementMode or 0
                 local still = vx == 0 and vy == 0 and vz == 0
                 if still and e.stillRow and mode == e.stillMode and t < e.refreshAt and t >= e.stillAt then
-                    file:write(tText, e.stillRow)
+                    e.skippedAt = tText
                 else
+                    if not still and e.stillRow and e.skippedAt then file:write(e.skippedAt, e.stillRow) end
+                    e.skippedAt = nil
                     local l, rot = e.root.RelativeLocation, e.root.RelativeRotation
                     local tail = string.format("%s,%.2f,%.2f,%.2f,%.1f,%.1f,%.1f,%d,%.2f\n", e.name,
                         l.X - ox, l.Y - oy, l.Z, vx, vy, vz, mode, rot.Yaw)
@@ -138,6 +144,10 @@ end
 
 function actortrace.close(st)
     if not st then return end
+    for _, e in ipairs(st.list) do
+        if e.skippedAt and e.stillRow then st.file:write(e.skippedAt, e.stillRow) end
+    end
+    if st.frames then st.file:write(string.format("# frames,%d,%.5f\n", st.frames, st.t1 - st.t0)) end
     st.file:close()
     if (st.killed or 0) > 0 then log("replay: %d traced character(s) died during the run", st.killed) end
     if st.gone > 0 then log("replay: %d traced character(s) were freed during the run", st.gone) end

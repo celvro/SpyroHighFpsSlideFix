@@ -1,0 +1,38 @@
+# Usage: <name> <take id> <what it is for>. tools\Clean-Takes.ps1 keeps these takes and deletes unnamed ones.
+# take=<name> works wherever a take id does: Invoke-Probe.ps1, Compare-ReplayActors.ps1, Sweep-ReplayCaps.ps1, Record-Clip.ps1.
+# Name it <level>-<what happens>, in small letters.
+
+stonehill-walk-keys          LS102_20261116_223337  regressions braking and braking-30fps: A, W, A with stops after running
+stonehill-jumps              LS102_20261116_230304  regression jump-height: analog walking, charges, full-hold jumps
+stonehill-ram                LS102_20261116_233040  regression rams: a ram walks off at 1.5 s
+stonehill-slow-starts        LS102_20261213_000102  regression walking-acceleration: 30, 50 and 25% stick from rest
+stonehill-glide              LS102_20261213_000201  regression glide: jump again during the glide wait
+stonehill-charge-turn        LS102_20261213_000301  regressions charge-turn and charge-dust: full lock for 2 s
+stonehill-charge-straight    LS102_20261213_000401  regression camera (parked): charge only, camera free
+stonehill-turns-from-rest    LS102_20261213_130000  regression walk-off-turn: ten starts from a standstill
+stonehill-reversals          LS102_20261216_030000  walkoff_reverse.ps1: 180 degree starts from a standstill
+zephyr-tub                   LS213_20261117_161516  regression tub: his intro, closed with Space
+zephyr-cowleks               LS213_20261119_151043  wandering cowleks and the power-up gate (npcmoves_proof.ps1)
+zephyr-run                   LS213_20261119_151147  39 s through the level: framerate measurements
+zephyr-deaths                LS213_20261119_145814  death log check: characters die in it
+zephyr-no-deaths             LS213_20261119_150914  death log check: nobody dies in it
+zephyr-characters            LS213_20261119_143909  characters standing elsewhere than recorded at its start
+cloudtemples-ramp            LS224_20261212_210309  regression step-up: charge over the bevelled beam
+sunrise-walk                 LS301_20261119_231655  copy and high-cap benchmarks
+seashell-duck                LS305_20261213_194518  regression diving-duck: the duck walks off three times
+seashell-duck-first          LS305_20261213_040524  the first scripted duck take, in the clips of npc-stalls.md
+seashell-sheila              LS305_20261120_010846  Seashell Shore as Sheila, by hand
+lostfleet-run                LS320_20261119_221726  copy benchmarks
+cloudspires-hand             LS303_20261214_214635  hand-played, NPC walking check
+moltencrater-hand            LS304_20261214_215539  hand-played, NPC walking check
+sunnyvilla-hand              LS302_20261214_214008  hand-played, NPC walking check
+sheilasalp-hand              LS306_20261215_021646  hand-played, NPC walking check
+artisans-thief               LS101_20261213_040826  Artisans, NPC walking check
+sheila-session               S_SHEILA               new game to the exit of Sheila's Alp, trimmed
+sheila-session-full          S_20261215_021056      the session sheila-session was cut from
+artisans-session             S_20261216_132951      all of the Artisans home world from a new game
+sunrise-sheep                LS301_20261214_215448  a sheep is flamed: the only record of that defeat
+sunrise-hand                 LS301_20261119_231021  hand-played, coverage evidence for the characters near its route
+aquaria-characters           LS207_20261213_035002  coverage evidence: characters traced at 30 and above
+magmacone-characters         LS217_20261213_035304  coverage evidence: characters traced at 30 and above
+ls326-characters             LS326_20261213_183144  coverage evidence for the characters near its start; too short for anything else
