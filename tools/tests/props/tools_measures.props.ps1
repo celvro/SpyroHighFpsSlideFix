@@ -205,6 +205,15 @@ Property 'only a 30 FPS run that repeated its recording becomes the stored refer
         } finally { Remove-Item -Recurse -Force $dir }
     } -Breaks @{ Old = 'if (-not $harness.pass) { return }'; New = '' }
 
+Property 'a high-cap replay never runs in the probe''s full mode, and traces characters only when a check needs them' -Script 'tools\Test-Regressions.ps1' `
+    -Functions 'Get-ReplayMode' -Gen { param($r) @{ cap = $r.Next(61, 400); actors = $r.Next(0, 2) -eq 1 } } -Check {
+        param($c)
+        $want = "mode replay actors=$(if ($c.actors) { 'on' } else { 'off' })"
+        $got = (Get-ReplayMode $c.cap $c.actors) -join ' '
+        if ($got -ne $want) { throw "cap $($c.cap): $got, want $want" }
+        if (((Get-ReplayMode 30 $c.actors) -join ' ') -ne 'mode full actors=on') { throw '30 FPS left full mode' }
+    } -Breaks @{ Old = "'mode', 'replay', `$("; New = "'mode', 'full', `$(" }
+
 Property 'a probe value fails when it is off the 30 FPS value by more than its ratio' -Script 'tools\RegressionMeasures.ps1' `
     -Functions 'Test-ProbeValue', 'New-CheckResult', 'Format-Num', 'Get-Prop' -Setup $helpers -Gen { param($r) @{ ref = $r.Next(1, 500); ratio = $r.Next(1, 400) / 100 } } -Check {
         param($c)

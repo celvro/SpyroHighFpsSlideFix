@@ -38,6 +38,11 @@ the two halves can run on different games. Pass `-Level` so the coordinator star
 It needs the probe with `REPLAY_ACTORS` on (the default) for the NPC entries. Exit 0 only when every
 entry passed. The report is also written to `build\regressions\<stamp>.txt`.
 
+**The runner looks after itself** (2026-12-16): above 60 FPS a take replays in the probe's `mode replay` (full mode
+costs ~40 FPS; `actors=off` unless a check reads other characters), each row's note gives the framerate reached, a
+pair that could not be judged (ERROR, never FAIL) is replayed once (`retries` in the manifest), and a 30 FPS run is
+stored as the reference only when it repeated its recording.
+
 ## Reading the result
 
 One row per check, then a summary:
@@ -116,8 +121,9 @@ manifest names there.
 **Hand-written takes** (`tools\New-ReplayTake.ps1`): an input script such as `'1; 1.2:ly=0.3; 1; 2:ly=1,charge'`
 (seconds, then the inputs held) on a known start spot. They have no recording: the suite keeps the first
 30 FPS run as `_ref.csv` (in the probe folder and in `tools\takes\`, to be committed) and judges a second
-30 FPS run against it as the harness. Keep sticks on an axis for walk-offs from rest: an off-axis start hits the
-8-way snap that is decided per frame and not fixed (`sliding-walking.md`), which would fail with the fix on.
+30 FPS run against it as the harness. A take also needs `_ref_actors.csv` in `tools\takes\`:
+without it the replay can't put characters back where they stood, and one of them may be in Spyro's way (a ram
+stopped the `glide` take on a game copy, 2026-12-16).
 
 ## Takes to record by hand
 
@@ -238,3 +244,36 @@ restart), spread over 48 min between other sessions' requests. A clean run of th
 Incidents: two travel crashes at `Spyro-Win64-Shipping.exe+0x115F48B` (step-up and walking-acceleration, both
 passed when requeued); a sideways walk-off take drifted 89.6 units at 320 FPS from the unfixed 8-way turn snap
 (replaced by a straight-ahead take); the straight take meets an obstacle at ~4 s, so it is judged to 3.9 s.
+
+## Proven (2026-12-16: after the merge into main)
+
+The 15 entries of the 2026-12-13 table plus braking-30fps, walk-off-turn and diving-duck, 30 FPS on three games and
+320 alone in the main game: **all 18 PASS**. At 320:
+
+| entry | 320 FPS | framerate reached |
+|---|---|---|
+| walking-acceleration | 1.3 | 308 |
+| glide | 9.1 | 308 |
+| charge-turn (to 4.0 s) | 8.2 | 299 |
+| braking | 4.6 | 314 |
+| braking-30fps | 0.25 | 303 (before light mode) |
+| walk-off-turn | 1.9 deg | 314 |
+| jump-height | 0.04 | 303 |
+| rams | t90 -0.008 s | 293 (actor trace) |
+| tub | 3.4 | 240 (actor trace) |
+| step-up | min 459, 7.4 at 3.0 s | 281 |
+| diving-duck | 3 starts of 3 | 214 (actor trace) |
+| charge-dust | ratio 1.0 | its replay 261 |
+| flame-lines, nan-anim-speed, gulp, roof-laser | ratio 10.3, 0.021 s, 490, ratio 1.0 | 320 |
+| druid | 0.2499 | 319 |
+| barrel-spin | 300.1 deg/s | 302 |
+
+The first 320 pass ran in the probe's full mode and reached 201-306 FPS; light mode gave 214-314. The rest is the
+levels' own ceiling (LS213 281, LS224 293, LS305 273 without the actor trace, `frame-rate-ceiling.md`) and the actor
+trace that rams, tub and diving-duck are judged by.
+
+Three first 30 FPS runs strayed from their recordings, none because of a fix: glide met a ram (missing
+`_ref_actors.csv`), walk-off-turn and step-up had 38-60 ms frames while other games were loading, which moved an
+input by a frame. charge-turn read 19.5 of 20 over the whole take; two 30 FPS runs part in the straight after the
+turn too, so it is judged to 4.0 s (7.3-9.6 fixed, 39.4-42.3 unfixed).
+33

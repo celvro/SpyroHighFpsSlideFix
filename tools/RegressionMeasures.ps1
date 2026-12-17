@@ -146,6 +146,8 @@ function Get-YawGaps($ref, $run, $windows) {
 
 function Get-TraceEnd($tr) { if ($tr.t.Count) { $tr.t[$tr.t.Count - 1] } else { 0 } }
 
+function Get-TraceFps($tr) { $n = $tr.t.Count; if ($n -gt 1 -and $tr.t[$n - 1] -gt $tr.t[0]) { ($n - 1) / ($tr.t[$n - 1] - $tr.t[0]) } else { 0 } }
+
 function Get-Jumps($tr) {
     $jumps = @()
     $n = $tr.t.Count

@@ -186,6 +186,17 @@ function Save-Reference($harness, [string] $trace, [string] $stored) {
     if (Test-Path -LiteralPath $act) { Copy-Item -LiteralPath $act ($stored -replace '\.csv$', '_actors.csv') -Force }
 }
 
+# The probe's full mode costs ~40 FPS, so a high cap runs in its replay mode, tracing other characters only for a check on them.
+function Get-ReplayMode([int] $cap, [bool] $needActors) {
+    if ($cap -le 60) { return 'mode', 'full', 'actors=on' }
+    'mode', 'replay', $(if ($needActors) { 'actors=on' } else { 'actors=off' })
+}
+function Set-ProbeMode([string[]] $words) {
+    if ($NoReplay) { return }
+    $r = Invoke-ProbeCmd 20 $words
+    if ($r.code -ne 0) { throw "$($words -join ' ') failed: $($r.text)" }
+}
+
 function Invoke-Replay([string] $take, [int] $cap, [double] $timeout) {
     if ($NoReplay) {
         $files = @(Get-ChildItem $ProbeDir -Filter "replay_${take}_run${cap}_*.csv" | Where-Object { $_.Name -notlike '*_actors.csv' })
@@ -264,6 +275,7 @@ foreach ($e in ($runnable | Sort-Object { if ((Get-EntryLevel $_).Substring(2, 1
     Write-Host "== $($e.name): $($e.take) ($($e.fix))"
     try {
         if (-not $NoReplay) { Install-RepoTake $e.take; Enter-Level $level }
+        $needActors = @($e.checks | Where-Object { $_.kind -like 'actor*' }).Count -gt 0
         $recPath = Join-Path $ProbeDir "replay_$($e.take)_ref.csv"
         $stored = Join-Path $RefStore "$($e.take)_30.csv"
         # A hand-written take has no recording: its first 30 FPS run becomes it.
@@ -286,6 +298,7 @@ foreach ($e in ($runnable | Sort-Object { if ((Get-EntryLevel $_).Substring(2, 1
             $mark = $rows.Count
             $traces = [ordered]@{}
             foreach ($cap in $caps) {
+                Set-ProbeMode (Get-ReplayMode $cap $needActors)
                 $traces["$cap"] = Invoke-Replay $e.take $cap $timeout
                 Write-Host "  cap $cap -> $(Split-Path -Leaf $traces["$cap"])"
             }
@@ -309,7 +322,6 @@ foreach ($e in ($runnable | Sort-Object { if ((Get-EntryLevel $_).Substring(2, 1
             }
             if ($null -ne $hres.pass) {
                 $ctx = @{ ref = $ref; run = $null; refActors = $null; runActors = $null }
-                $needActors = @($e.checks | Where-Object { $_.kind -like 'actor*' }).Count -gt 0
                 if ($needActors) {
                     $a = $traces["30"] -replace '\.csv$', '_actors.csv'
                     if (-not (Test-Path $a)) { throw "no actors file for the 30 FPS run ($a): REPLAY_ACTORS off in the probe config?" }
@@ -327,6 +339,7 @@ foreach ($e in ($runnable | Sort-Object { if ((Get-EntryLevel $_).Substring(2, 1
                     foreach ($c in $e.checks) {
                         if ($cap -eq 30 -and -not (Get-Prop $c 'all' $false)) { continue }
                         $res = try { Invoke-Check $c $ctx } catch { New-CheckResult $null $null $null "check threw: $($_.Exception.Message)" }
+                        $res.note = "fps $(Format-Num (Get-TraceFps $ctx.run) '0'); $($res.note)"
                         Add-Row $e.name $cap $c.kind $res
                     }
                 }
@@ -341,6 +354,8 @@ foreach ($e in ($runnable | Sort-Object { if ((Get-EntryLevel $_).Substring(2, 1
         }
     } catch {
         Add-Row $e.name '-' 'run' (New-CheckResult $null $null $null $_.Exception.Message)
+    } finally {
+        try { Set-ProbeMode 'mode', 'full', 'actors=on' } catch { Write-Host "  $($_.Exception.Message)" }
     }
 }
 
