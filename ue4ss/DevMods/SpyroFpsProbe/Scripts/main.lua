@@ -22,6 +22,8 @@ local dialogue = require("lib.dialogue")
 local invuln = profile.wrap("invuln", require("lib.invuln"))
 local mouse = require("lib.mouse")
 local paths = require("lib.paths")
+local activity = require("lib.activity")
+local ACTIVITY_FILE = paths.modDir .. "\\activity.txt"
 local row = profile.wrap("row", require("lib.row"))
 local state = require("lib.state")
 local trace = profile.wrap("trace", require("lib.trace"))
@@ -97,7 +99,15 @@ local setFpsCap -- defined with the key binds below; the world tour sets its cap
 local requestRecord = false -- M: record this spot as a tour stop (tools/routes.lua)
 local requestClose = false -- F3: press Continue on the text box that is up (lib/dialogue.lua)
 
+-- The coordinator's idle check reads activity.txt; also while loading, paused or off.
+local function noteActivity(r)
+    local yaw = r and r.camYaw
+    activity.observe(r and { x = r.x, y = r.y, z = r.z }, yaw == yaw and yaw or nil, os.clock())
+end
+
 local function sample()
+    if quicksave.travelling() or gameswap.running() then activity.busy("loading a level") end
+    activity.write(ACTIVITY_FILE, os.clock())
     local current = mode.get()
     if current == "off" then
         cmd.update(setFpsCap) -- so `mode full` can still be sent
@@ -148,11 +158,13 @@ local function sample()
         if KEEP_SPARX_FULL then invuln.update(pawn) end
         quicksave.update(pawn, pc, cmc, r)
         replaytest.update(pawn, pc, cmc, r, setFpsCap)
+        noteActivity(r)
         state.prevRow = r
         profile.endFrame(r.dt)
         return
     end
     local r = row.build(pc, pawn, cmc, statics, time, prev)
+    noteActivity(r)
     r.superStage, r.superDetectedBy = supercharge.stage(pawn, r)
 
     -- Substeps smaller than a frame reproduce the high-FPS rounding bugs at any framerate.

@@ -43,6 +43,18 @@ Each request costs one restart (about 1–2 minutes), so put everything a change
 
 Files: `build\gametest\queue\`, `running\`, `done\<id>\` (`result.json`, `output.txt`, `ue4ss.log`), `coordinator.json` (pid and state). The queue is always in the main checkout's `build\`, found from any worktree through git.
 
+## Nothing happening (idle check)
+
+While a test runs, the coordinator reads the probe's `activity.txt` (`lib/activity.lua`, written once a second): the
+last time the player moved 2 units or the camera turned 2 degrees, a level was loading, or a probe tool said it was
+busy (the animation test does). After `-IdleSeconds` (15) with none of that, it says so in its log and to the waiting
+`Request-GameTest.ps1` (`IDLE: ...`, also `idle.txt` in the test's done folder); after `-IdleStopSeconds` (60) it
+stops the test with status `idle`, and the result records the longest idle stretch (`idleSeconds`, `idleLast`).
+
+A test that stands still on purpose (frame-time and CPU measurements) first sends the probe
+`wait <seconds> <reason>`; `Measure-FrameTime.ps1` does it itself. A probe that stops writing (loading, frozen, hung)
+is left to the hang check.
+
 ## Keep tests short
 
 A test holds its game for its whole run, and an exclusive one holds every game, so the queue behind it waits. Queue one focused check per request (a replay or two, one measurement), not a batch that idles at the title screen or waits on something else; split long work into several requests so others' tests interleave. Use `-Exclusive` only when the framerate must not be shared (frame-time measurements, cap sweeps, video capture), and keep those shortest. A test that needs a high framerate but not frame-time precision (a replay at 320 judged by where things end up) is queued with `-HighCap`: it runs in `main` while the copies keep running ordinary tests, one high-cap test at a time, and its framerate drops while the copies restart and load levels: a Stone Hill replay at 320 reached 153–157 FPS next to two busy copies against 243–247 alone (2026-12-13). So it must report the framerate it reached (replays print `fps=`) and judge against that, and a bug that only shows above ~200 FPS stays `-Exclusive` (`docs/multicopy.md`). The coordinator enforces it: a script is stopped after `-MaxTimeout` (600 s) or, exclusive, `-MaxExclusiveTimeout` (420 s), whatever `-Timeout` the request asked for.

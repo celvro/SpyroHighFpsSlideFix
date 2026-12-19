@@ -34,6 +34,8 @@ function Get-GameFrame {
     } catch { }
     $null
 }
+# The coordinator stops a test where nothing moves for long (docs/gametest.md).
+try { $null = & "$PSScriptRoot\Invoke-Probe.ps1" "wait $([int]$Seconds + 15) measuring frame times" -Timeout 5 -Quiet 2>$null } catch { }
 $p = Start-Process -FilePath $PresentMon -ArgumentList $args -PassThru -WindowStyle Hidden
 Start-Sleep -Milliseconds 1500   # PresentMon's session takes about a second to start
 $g0 = Get-GameFrame

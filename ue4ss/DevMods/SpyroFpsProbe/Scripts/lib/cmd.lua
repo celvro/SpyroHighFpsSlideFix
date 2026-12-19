@@ -323,6 +323,14 @@ cmd.register("key", function(_, args)
     return "ok", "pressed " .. table.concat(pressed, " ")
 end, { help = "key <name> ... - call what a probe hotkey does (the game itself sees no key)" })
 
+cmd.register("wait", function(_, args, c)
+    local seconds = tonumber(args[1])
+    if not seconds or seconds <= 0 then return "error", "usage: wait <seconds> <reason>" end
+    local why = (c.rest or ""):match("^%S+%s+(.+)$") or "a test asked to wait"
+    require("lib.activity").wait(seconds, why)
+    return "ok", string.format("standing still is fine for %d s: %s", seconds, why)
+end, { help = "wait SECONDS REASON - the coordinator's idle check lets the game stand still that long" })
+
 cmd.register("state", function(ctx)
     local levels = require("lib.levels")
     local replay = require("tools.replay")

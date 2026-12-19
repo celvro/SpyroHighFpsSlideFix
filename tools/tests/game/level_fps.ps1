@@ -89,6 +89,7 @@ try {
         $null = Probe "console r.VSync $VSync" # the player's vsync (on) holds a level at the refresh rate
         Start-Sleep -Milliseconds ([int]($Settle * 1000))
         $o0 = Get-CpuTimes; $a = Get-ThreadTimes; $q0 = Get-QpcMs; $f0 = Get-Frame; $p0 = Get-QpcMs
+        try { $null = & "$PSScriptRoot\..\..\Invoke-Probe.ps1" "wait $([int]$Seconds + 15) measuring with the game standing still" -Timeout 5 -Quiet 2>$null } catch { }
         Start-Sleep -Seconds $Seconds
         $f1 = Get-Frame; $p1 = Get-QpcMs; $q1 = Get-QpcMs; $b = Get-ThreadTimes; $others = Format-Others $o0 (($q1 - $q0) / 1000)
         $counts = Probe "eval $countLua"

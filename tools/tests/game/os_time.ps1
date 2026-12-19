@@ -44,6 +44,7 @@ function Measure-Variant([string] $label) {
     $tids = @($mainThread) + @($busy | Where-Object { $_.Id -ne $mainThread } | Select-Object -First ($Threads - 1) | ForEach-Object { $_.Id })
 
     $t0 = Get-ThreadTimes; $f0 = Get-Frame; $sw = [Diagnostics.Stopwatch]::StartNew()
+    try { $null = & "$PSScriptRoot\..\..\Invoke-Probe.ps1" "wait $([int]$Seconds + 15) measuring with the game standing still" -Timeout 5 -Quiet 2>$null } catch { }
     Start-Sleep -Seconds $Seconds
     $t1 = Get-ThreadTimes; $f1 = Get-Frame; $wall = $sw.Elapsed.TotalMilliseconds
     $frames = $f1 - $f0

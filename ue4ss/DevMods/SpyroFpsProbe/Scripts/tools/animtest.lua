@@ -685,6 +685,7 @@ local function update(pawn, pc, r, setFpsCap)
 end
 
 function animtest.update(pawn, pc, r, setFpsCap)
+    if run then require("lib.activity").busy("animation test") end -- the character moves, not the player
     local ok, err = pcall(update, pawn, pc, r, setFpsCap)
     if not ok then
         log("animtest error: %s", tostring(err))

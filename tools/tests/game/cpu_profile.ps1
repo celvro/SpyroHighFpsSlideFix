@@ -135,6 +135,7 @@ function Measure-Config([string] $config) {
     Start-Sleep -Milliseconds 1500
     $a0 = ((Get-Date) - $pm.StartTime).TotalMilliseconds
     $tt0 = Get-ThreadTimes $proc
+    try { $null = & "$PSScriptRoot\..\..\Invoke-Probe.ps1" "wait $([int]$Seconds + 15) measuring with the game standing still" -Timeout 5 -Quiet 2>$null } catch { }
     Start-Sleep -Seconds $Seconds
     $tt1 = Get-ThreadTimes $proc
     $a1 = ((Get-Date) - $pm.StartTime).TotalMilliseconds
