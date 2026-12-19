@@ -204,7 +204,8 @@ function Invoke-Replay([string] $take, [int] $cap, [double] $timeout) {
         if (-not $files.Count) { throw "no existing run of $take at $cap (-NoReplay)" }
         return ($files | Sort-Object LastWriteTime | Select-Object -Last 1).FullName
     }
-    $r = Invoke-ProbeCmd $timeout @('replay', "take=$take", "cap=$cap")
+    # Played to the end: each entry judges its own drift.
+    $r = Invoke-ProbeCmd $timeout @('replay', "take=$take", "cap=$cap", 'diverge=go')
     if ($r.code -ne 0) { throw "replay at $cap failed: $($r.text)" }
     if ($r.text -notmatch 'trace=(.+)$') { throw "replay at $cap answered without a trace: $($r.text)" }
     Resolve-ProbeFile $Matches[1].Trim()

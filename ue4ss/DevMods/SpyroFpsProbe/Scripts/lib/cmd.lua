@@ -496,6 +496,10 @@ cmd.register("replay", function(ctx, args)
             return "error", "replay from=<s> to=<s>: not a number"
         end
     end
+    if args.diverge == "go" then
+        trim = trim or {}
+        trim.keepGoing = true
+    end
     watchReplay()
     local summary, startedAt, sawRun = nil, os.clock(), false
     waitingReplay = function(s) if not summary then summary = s end end
@@ -518,7 +522,7 @@ cmd.register("replay", function(ctx, args)
             return "error", "the replay did not start (no take for this level, or see the replay: lines in the log)"
         end
     end, 3600
-end, { pawn = true, help = "replay [take=<id>|newest] [cap=<fps>] [from=<s>] [to=<s>] [record=1] - play a take (from its start, or from the quiet frame at or before from=, stopping after to=), as End does; done when it ends (record=1 marks start and end in record_marks.txt for Record-Clip.ps1)" })
+end, { pawn = true, help = "replay [take=<id>|newest] [cap=<fps>] [from=<s>] [to=<s>] [diverge=go] [record=1] - play a take (from its start, or from the quiet frame at or before from=, stopping after to=; diverge=go logs a divergence and plays on), as End does; done when it ends (record=1 marks start and end in record_marks.txt for Record-Clip.ps1)" })
 
 cmd.register("replay-reset", function(_, args)
     local replay = require("tools.replay")

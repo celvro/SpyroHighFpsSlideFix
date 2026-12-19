@@ -264,4 +264,15 @@ Property 'settings.example.txt lists every switch in config.lua at its default, 
         if ($want.Count -lt 30 -or ($want -join ' ') -ne ($got -join ' ')) { throw "example: $($got -join ' ')`nconfig: $($want -join ' ')" }
     } -Breaks @{ Old = "'^\s*(FIX_\w+)"; New = "'^(FIX_\w+)" }
 
+Property 'the suite plays every replay to its end, past a divergence from the recording' -Script 'tools\Test-Regressions.ps1' `
+    -Functions 'Invoke-Replay' -Cases 3 -Setup {
+        $NoReplay = $false
+        function Resolve-ProbeFile($p) { $p }
+        function Invoke-ProbeCmd([double] $timeout, [string[]] $words) { $script:sent = $words; [pscustomobject]@{ code = 0; text = 'take=x cap=30 completed trace=C:\x.csv' } }
+    } -Gen { param($r) @{ cap = @(30, 144, 320)[$r.Next(0, 3)] } } -Check {
+        param($c)
+        Invoke-Replay 'LS102_20261116_223337' $c.cap 60 | Out-Null
+        if ($script:sent -notcontains 'diverge=go') { throw "replay sent as '$($script:sent -join ' ')': the probe stops it at the first divergence" }
+    } -Breaks @{ Old = ", 'diverge=go')"; New = ')' }
+
 Complete-Properties
