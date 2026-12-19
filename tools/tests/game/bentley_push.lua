@@ -54,8 +54,23 @@ function B.tick()
     local p = require("lib.controller").get().Pawn
     local pv = p.CharacterMovement.Velocity
     local dt = require("UEHelpers").GetGameplayStatics():GetWorldDeltaSeconds(p)
-    B.samples[#B.samples + 1] = { dt = dt, v = math.sqrt(v.X * v.X + v.Y * v.Y), pv = math.sqrt(pv.X * pv.X + pv.Y * pv.Y) }
+    local bl, pl = b:K2_GetActorLocation(), p:K2_GetActorLocation()
+    B.samples[#B.samples + 1] = { dt = dt, v = math.sqrt(v.X * v.X + v.Y * v.Y), pv = math.sqrt(pv.X * pv.X + pv.Y * pv.Y),
+        by = bl.Y, py = pl.Y, vy = v.Y, pvy = pv.Y }
 end
+-- Writes every sample to <probe>/bentley_push_<name>.csv: dt, block Y and speed, Bentley Y and speed.
+function B.dump(tag)
+    local path = require("lib.paths").modDir .. "\\bentley_push_" .. tag .. ".csv"
+    local f = io.open(path, "w")
+    if not f then return "cannot write " .. path end
+    f:write("i,dt,by,vy,py,pvy\n")
+    for i, s in ipairs(B.samples) do
+        f:write(string.format("%d,%.6f,%.3f,%.3f,%.3f,%.3f\n", i, s.dt, s.by, s.vy, s.py, s.pvy))
+    end
+    f:close()
+    return path
+end
+
 function B.summary()
     B.recording = false
     local n, still, moving, sum, t, psum = #B.samples, 0, 0, 0, 0, 0

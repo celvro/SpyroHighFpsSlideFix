@@ -33,6 +33,7 @@ return {
     FIX_SPARX_SHOT_RATE = true,           -- false: Sparx's shot (shooter levels) firing about a third faster at high FPS
     FIX_SUBCHAR_HELD_JUMP = true, -- false: Bentley, Agent 9 and Sheila jump higher with the button held at high FPS
     FIX_SUBCHAR_MELEE = true, -- false: Sheila's kick and Bentley's club end early at high FPS
+    FIX_PUSH_BLOCKS = true,               -- false: Bentley's push blocks moving several times slower at high FPS (Spyro 3)
     FIX_BYRD_JUMP_RAMP = true,            -- false: Sgt. Byrd's tap jump going about 25% higher at high FPS (Spyro 3)
     FIX_WALK_OFF_TURN = true, -- false: walking off from a standstill turns differently above 30 FPS
 
