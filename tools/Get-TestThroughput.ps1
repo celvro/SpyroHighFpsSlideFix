@@ -284,7 +284,7 @@ $periods = for ($p = 0; $p -lt $bounds.Count - 1; $p++) {
     $gaps = for ($i = 1; $i -lt $excl.Count; $i++) {
         if ($excl[$i].Queued -le $excl[$i - 1].End) { ($excl[$i].ScriptStart - $excl[$i - 1].End).TotalSeconds }
     }
-    $bad = @($mine | Where-Object { $_.Status -in 'crashed', 'hung', 'error', 'timeout' })
+    $bad = @($mine | Where-Object { $_.Status -in 'crashed', 'hung', 'error', 'timeout', 'idle' })
     $byKind = @{}
     foreach ($kd in 'ordinary', 'highcap', 'exclusive') { $byKind[$kd] = @($mine | Where-Object Kind -eq $kd) }
 
@@ -411,7 +411,7 @@ $inRange | Group-Object { "$($_.Checkout)|$($_.Script)" } | Where-Object Count -
     ForEach-Object { "  {0,3}x  {1}  ({2})" -f $_.Count, (Split-Path -Leaf ($_.Group[0].Script)), (Split-Path -Leaf $_.Group[0].Checkout) }
 ""
 "Failures in range"
-$inRange | Where-Object { $_.Status -in 'crashed', 'hung', 'error', 'timeout' } | ForEach-Object {
+$inRange | Where-Object { $_.Status -in 'crashed', 'hung', 'error', 'timeout', 'idle' } | ForEach-Object {
     "  {0}  {1,-8} {2,-5} {3,6:N0} s  {4}  {5}" -f $_.Id, $_.Status, $_.Slot, $_.Seconds, (Split-Path -Leaf $_.Script), ($_.Note -replace '\s+', ' ').Substring(0, [Math]::Min(90, ($_.Note -replace '\s+', ' ').Length))
 }
 if ($PassThru) { return $periods }

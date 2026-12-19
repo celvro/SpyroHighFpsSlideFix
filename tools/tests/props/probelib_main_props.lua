@@ -153,3 +153,44 @@ H.property {
     end,
     breaks = { { file = MAIN, old = "cmc.MaxSimulationTimeStep = DEFAULT_SIM_STEP", new = "" } },
 }
+
+local ACTIVITY = "probe:lib/activity.lua"
+H.property {
+    name = "the probe's activity check counts a moving player or a turning camera, never a player standing still",
+    world = "probe",
+    cases = 100,
+    gen = function(r)
+        local steps = {}
+        for i = 1, r:int(2, 30) do
+            steps[i] = { dx = r:int(0, 1) == 1 and r:int(0, 10) / 10 or r:int(3, 50), turn = r:int(0, 1) == 1 and r:int(3, 90) or 0 }
+        end
+        return { steps = steps }
+    end,
+    check = function(w, c)
+        local clockNow = 1000
+        w.env.os = setmetatable({ time = function() return clockNow end }, { __index = os })
+        local a = w.require("lib.activity")
+        a.state.last = 0
+        local x, yaw, clock = 0, 0, 0
+        a.observe({ x = 0, y = 0, z = 0 }, 0, clock)
+        for i, s in ipairs(c.steps) do
+            clock, clockNow = clock + 1, clockNow + 1
+            local before = a.state.last
+            -- Below the move threshold each step, but the player drifts: what counts is the distance from the last mark.
+            x, yaw = x + s.dx, yaw + s.turn
+            a.observe({ x = x, y = 0, z = 0 }, yaw, clock)
+            local marked = a.state.last ~= before
+            if s.turn >= 3 then assert(marked, "step " .. i .. ": a camera turn of " .. s.turn .. " was not counted") end
+            if s.dx >= 3 then assert(marked, "step " .. i .. ": a move of " .. s.dx .. " was not counted") end
+            if s.turn == 0 and s.dx == 0 then assert(not marked, "step " .. i .. ": standing still was counted") end
+        end
+        a.state.waitUntil = 0
+        a.wait(30, "measuring")
+        assert(a.line(clockNow):find(" measuring", 1, true) and a.state.waitUntil == clockNow + 30, "a wait is written with its reason")
+    end,
+    breaks = {
+        { file = ACTIVITY, old = 'activity.busy("player moved")', new = "" },
+        { file = ACTIVITY, old = "angle(yaw, s.yaw) >= TURN", new = "false" },
+        { file = ACTIVITY, old = "p.x, p.y, p.z = loc.x, loc.y, loc.z", new = "" },
+    },
+}

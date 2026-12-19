@@ -162,6 +162,7 @@ if ($Async) { exit 0 }
 $resultFile = Join-Path (Join-Path (Get-GameTestPath 'done') $id) 'result.json'
 $deadline = (Get-Date).AddSeconds($Wait)
 $lastPos = $null
+$idleShown = $false
 while (-not (Test-Path -LiteralPath $resultFile)) {
     if ((Get-Date) -gt $deadline) {
         Write-Error "No result for $id within $Wait s. Check later with: tools\Request-GameTest.ps1 -Result $id" -ErrorAction Continue
@@ -172,6 +173,8 @@ while (-not (Test-Path -LiteralPath $resultFile)) {
     $running = Test-Path -LiteralPath (Join-Path (Get-GameTestPath 'running') "$id.json")
     $pos = if ($running) { 'running' } else { "$ahead ahead in the queue" }
     if ($pos -ne $lastPos) { Write-Output "  $pos"; $lastPos = $pos }
+    $idleFile = Join-Path (Join-Path (Get-GameTestPath 'done') $id) 'idle.txt'
+    if (-not $idleShown -and (Test-Path -LiteralPath $idleFile)) { Write-Output "  $(Get-Content -LiteralPath $idleFile -Raw)"; $idleShown = $true }
     Start-Sleep -Seconds 5
 }
 exit (Show-Result $id)

@@ -183,3 +183,15 @@ function Write-JsonAtomic([string] $path, $object) {
         }
     }
 }
+
+# The idle check (docs/gametest.md): reads the probe's activity.txt, "<now> <last activity> <wait until> <what>".
+# Returns $null while something happens, the probe is not writing, or a wait was asked for; else the idle seconds and the last activity.
+function Get-IdleVerdict([string] $text, [long] $now, [int] $limit) {
+    if ($limit -le 0 -or $text -notmatch '^(\d+) (\d+) (\d+) ?(.*)') { return $null }
+    $written, $last, $waitUntil, $what = [long]$Matches[1], [long]$Matches[2], [long]$Matches[3], $Matches[4].Trim()
+    # A probe that stopped writing is loading, frozen or hung: the hang check covers that.
+    if ($now - $written -gt 5) { return $null }
+    $idle = $written - [Math]::Max($last, $waitUntil)
+    if ($idle -lt $limit) { return $null }
+    [pscustomobject]@{ seconds = $idle; what = $what }
+}

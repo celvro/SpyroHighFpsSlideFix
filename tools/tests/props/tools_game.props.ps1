@@ -228,4 +228,18 @@ Property 'a character test judges every cap against its own 30 FPS run, and a fi
     } -Breaks @{ Old = '{ [math]::Abs($pct) -le $TolerancePercent }'; New = '{ $true }' }
 
 Remove-Item (Join-Path ([IO.Path]::GetTempPath()) "toolsprops_$PID") -Recurse -Force -ErrorAction SilentlyContinue
+Property 'a test is idle only when the probe is writing, nothing happened for the limit, and no wait was asked for' -Script 'tools\GameTest.ps1' -Functions 'Get-IdleVerdict' -Cases 300 `
+    -Gen { param($r) @{ now = 1000 + $r.Next(0, 3); written = 1000 - $r.Next(0, 9); last = 1000 - $r.Next(0, 40); wait = @(0, (1000 - $r.Next(0, 30)), (1000 + $r.Next(1, 30)))[$r.Next(0, 3)] } } -Check {
+        param($c)
+        $v = Get-IdleVerdict "$($c.written) $($c.last) $($c.wait) player moved" $c.now 15
+        $fresh = $c.now - $c.written -le 5
+        $idleFor = $c.written - [Math]::Max($c.last, $c.wait)
+        $want = $fresh -and $c.wait -lt $c.written -and $idleFor -ge 15
+        if ([bool]$v -ne $want) { throw "verdict $([bool]$v), want $want for $($c | ConvertTo-Json -Compress)" }
+        if ($v -and $v.seconds -ne $idleFor) { throw "idle $($v.seconds) s, want $idleFor" }
+        if (Get-IdleVerdict "$($c.written) $($c.last) $($c.wait) x" $c.now 0) { throw 'a limit of 0 must turn the check off' }
+    } -Breaks @(
+                @{ Old = 'if ($now - $written -gt 5) { return $null }'; New = '' },
+                @{ Old = '[Math]::Max($last, $waitUntil)'; New = '$last' })
+
 Complete-Properties

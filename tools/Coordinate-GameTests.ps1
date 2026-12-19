@@ -16,7 +16,8 @@
       5. writes build\gametest\done\<id>\result.json, output.txt and the UE4SS.log of that launch.
 
     Status: passed (exit 0), failed (non-zero exit), timeout, crashed (the game exited), hung (Not
-    Responding for -HangSeconds; a minidump is saved and the game killed), error (the script never ran).
+    Responding for -HangSeconds; a minidump is saved and the game killed), idle (nothing happened in the game for
+    -IdleStopSeconds: the probe's activity.txt; flagged in the log after -IdleSeconds), error (the script never ran).
     A crash or hang leaves crash.txt in the done folder. A test that wrote GameUserSettings.ini fails, and
     the file is put back.
 
@@ -56,6 +57,9 @@ param(
     [switch] $NoRestore,
     [int] $Poll = 2,
     [int] $HangSeconds = 90,
+    # Nothing happening in the game (probe activity.txt): flagged after this many seconds, the test stopped after the second.
+    [int] $IdleSeconds = 15,
+    [int] $IdleStopSeconds = 60,
     # After this many tests in a row end in a crash, hang or failed restart, the queue pauses itself.
     [int] $MaxBadInARow = 3,
     # Longest a test's script may run, whatever its -Timeout asks: it holds its slot the whole time.
@@ -266,7 +270,7 @@ function Invoke-Request($request) {
     New-Item -ItemType Directory -Force $doneDir | Out-Null
     $out = Join-Path $doneDir 'output.txt'
     $started = Get-Date
-    $status = 'error'; $exitCode = $null; $note = $null; $deployed = $null; $scriptStarted = $null; $waited = $null
+    $status = 'error'; $exitCode = $null; $note = $null; $idle = $null; $deployed = $null; $scriptStarted = $null; $waited = $null
     $vsync = if ("$($request.vsync)" -eq 'on') { 'on' } else { 'off' }; $vsyncSet = $null
     $shadows = 'off'; $shadowsSet = $null; $settingsChanged = $null; $gameStarted = $null
     $settingsBefore = Read-UserSettings
@@ -320,6 +324,7 @@ function Invoke-Request($request) {
         $deadline = $deadlineFrom.AddSeconds((Get-TestTimeout $request))
         $notResponding = $null
         $hangDump = $null
+        $activityFile = Join-Path $GameDir 'Falcon\Binaries\Win64\ue4ss\Mods\SpyroFpsProbe\activity.txt'
         while (-not $p.WaitForExit(2000)) {
             if ($game) {
                 $game.Refresh()
@@ -341,6 +346,26 @@ function Invoke-Request($request) {
                     }
                 } else { $notResponding = $null }
             }
+            if ($game -and -not $DryRun) {
+                $text = try { [IO.File]::ReadAllText($activityFile) } catch { '' }
+                $v = Get-IdleVerdict $text ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds()) $IdleSeconds
+                if ($v) {
+                    if (-not $idle -or $v.seconds -gt $idle.seconds) {
+                        if (-not $idle) {
+                            $flag = "IDLE: nothing has happened in the game for $($v.seconds) s (last: $($v.what))"
+                            Log "  $flag"
+                            try { [IO.File]::WriteAllText((Join-Path $doneDir 'idle.txt'), $flag) } catch { }
+                        }
+                        $idle = $v
+                    }
+                    if ($IdleStopSeconds -gt 0 -and $v.seconds -ge $IdleStopSeconds) {
+                        & taskkill.exe /T /F /PID $p.Id | Out-Null
+                        $status = 'idle'
+                        $note = "stopped: nothing happened in the game for $($v.seconds) s (last: $($v.what)). A test that must stand still sends the probe 'wait <seconds> <reason>' first"
+                        break
+                    }
+                }
+            }
             if ((Get-Date) -gt $deadline) {
                 & taskkill.exe /T /F /PID $p.Id | Out-Null
                 $status = 'timeout'; $note = "stopped after $(Get-TestTimeout $request) s"
@@ -357,7 +382,7 @@ function Invoke-Request($request) {
             if ($err) { Add-Content -LiteralPath $out -Value "`n--- stderr ---`n$err" }
             Remove-Item -LiteralPath $errFile
         }
-        if ($game -and $status -in 'passed', 'failed', 'timeout') {
+        if ($game -and $status -in 'passed', 'failed', 'timeout', 'idle') {
             Start-Sleep -Seconds 2
             $game.Refresh()
             if ($game.HasExited) { $note = "the game exited right after the test (script status $status)"; $status = 'crashed' }
@@ -409,6 +434,7 @@ function Invoke-Request($request) {
         scriptStarted = if ($scriptStarted) { $scriptStarted.ToString('o') } else { $null }
         preloaded = [bool] $Preload; waitedFrozen = if ($waited -ne $null) { [math]::Round($waited, 1) } else { $null }
         fixOff = @($request.fixOff | Where-Object { $_ })
+        idleSeconds = if ($idle) { $idle.seconds } else { $null }; idleLast = if ($idle) { $idle.what } else { $null }
         vsync = $vsync; vsyncSet = $vsyncSet; shadows = $shadows; shadowsSet = $shadowsSet; settingsChanged = $settingsChanged; gameStarted = $gameStarted
     })
     Log "  -> $id $status$(if ($exitCode -ne $null) { " (exit $exitCode)" })"

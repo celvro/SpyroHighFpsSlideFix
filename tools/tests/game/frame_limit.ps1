@@ -123,6 +123,7 @@ try {
         Start-Sleep -Milliseconds ([int]($Settle * 1000))
         $eng = Format-Engine
         $g0 = Get-GtMs; $q0 = Get-QpcMs; $f0 = Get-Frame; $p0 = Get-QpcMs
+        try { $null = & "$PSScriptRoot\..\..\Invoke-Probe.ps1" "wait $([int]$Seconds + 15) measuring with the game standing still" -Timeout 5 -Quiet 2>$null } catch { }
         Start-Sleep -Seconds $Seconds
         $f1 = Get-Frame; $p1 = Get-QpcMs; $q1 = Get-QpcMs; $g1 = Get-GtMs
         $fps = if ($null -ne $f0 -and $null -ne $f1) { 1000 * ($f1 - $f0) / ($p1 - $p0) } else { $null }
