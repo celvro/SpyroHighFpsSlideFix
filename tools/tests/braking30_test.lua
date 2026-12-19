@@ -1,4 +1,4 @@
--- fixes/walking.lua's FIX_BRAKING_30FPS: a stop covers the 30 FPS distance (docs/findings/braking.md).
+-- fixes/walking.lua's FIX_BRAKING: a stop covers the 30 FPS distance (docs/findings/braking.md).
 -- The engine stand-in is lib/movement.lua's braking mirror plus PhysWalking's float32 position rounding far from the origin.
 local here = debug.getinfo(1, "S").source:match("^@(.*)[/\\]tools[/\\]tests[/\\]") or "."
 package.path = here .. "\\ue4ss\\Mods\\HighFpsSlidingAndJumpFix\\Scripts\\?.lua;" .. package.path
@@ -21,7 +21,7 @@ end
 -- One stop from a run of `hold` seconds. Returns the distance from the last frame at top speed to standstill.
 local function stop(fps, params, fixOn, origin)
     package.loaded["fixes.walking"] = nil
-    config.FIX_BRAKING_30FPS = fixOn
+    config.FIX_BRAKING = fixOn
     local fix = require("fixes.walking")
     local dt = 1 / fps
     local pos = { X = origin, Y = origin, Z = 0 }
@@ -84,7 +84,7 @@ for _, c in ipairs(cases) do
         end
     end
 end
-config.FIX_BRAKING_30FPS = true
+config.FIX_BRAKING = true
 if failures > 0 then
     print(failures .. " failure(s)")
     os.exit(1)

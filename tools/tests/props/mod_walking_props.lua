@@ -46,7 +46,7 @@ H.property {
     world = "mod", cases = 40,
     gen = function(r) return { fps = highFps(r), angle = heading(r) } end,
     check = function(w, c)
-        assert(stopDistance(w, M.SPYRO, M.FAR, c.fps, c.angle, { FIX_BRAKING_30FPS = false }), "he slides on for ever")
+        assert(stopDistance(w, M.SPYRO, M.FAR, c.fps, c.angle, { FIX_BRAKING = false }), "he slides on for ever")
     end,
     breaks = { { file = WALKING, old = "setVelocity(cmc, bx, by, bz)", new = "" } },
 }
@@ -62,7 +62,7 @@ H.property {
     breaks = {
         { file = WALKING, old = "local wx, wy = movement.unbrake(cmc, b30.x, b30.y, dt)", new = "local wx, wy = b30.x, b30.y" },
         { file = WALKING, old = "if new > 0 then b30.left = b30.left - (old - new) * over / new end", new = "" },
-        { file = WALKING, old = "if config.FIX_BRAKING_30FPS and quantized", new = "if false and quantized" },
+        { file = WALKING, old = "if config.FIX_BRAKING and quantized", new = "if false and quantized" },
     },
 }
 
@@ -116,7 +116,7 @@ H.property {
         H.near(walkDistance(w, M[c.who], c.origin, c.fps, c.angle, c.seconds), reference, 0.6, "distance")
     end,
     breaks = {
-        { file = WALKING, old = "if config.FIX_WALK_START_30FPS and not braking", new = "if false and not braking" },
+        { file = WALKING, old = "if config.FIX_WALK_START and not braking", new = "if false and not braking" },
         { file = WALKING, old = "if not continuing then s30.x, s30.y, s30.left = px, py, 0 end", new = "s30.x, s30.y, s30.left = px, py, 0" },
 
     },

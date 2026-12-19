@@ -110,8 +110,8 @@ Runs `20261219_132709_461` (on) and `_565` (`-FixOff FIX_WALK_LATTICE`). Regress
 **Walk: the rest, 2.5 units, is the start (fixed, every playable walker).** With the grid fix alone the 1 s walk
 covered 185.8–186.6 at 320 against 188.97 at 30. A 30 FPS frame moves at the speed it has at the frame's end, so
 getting up to speed covers v·dt/2 more than at a high cap: 3.3 units at 30 against 0.3 at 320 for 200 u/s. It is the
-starting counterpart of the braking steps `FIX_BRAKING_30FPS` reproduces (a stop at 30 covers v·dt/2 less, so at 30
-the two cancel; at a high cap with the braking fix only the start was missing). `FIX_WALK_START_30FPS`
+starting counterpart of the braking steps `FIX_BRAKING` reproduces (a stop at 30 covers v·dt/2 less, so at 30
+the two cancel; at a high cap with the braking fix only the start was missing). `FIX_WALK_START`
 (`fixes/walking.lua`) runs the 30 FPS velocity steps alongside the engine while the stick is held and adds
 (v30 − v)·dt each frame to the grid carry (`lib/lattice.lua`), so it is applied with the same swept whole-grid moves.
 A character that reaches top speed in one 30 FPS frame gets nothing from it; one that needs several gets the 30 FPS

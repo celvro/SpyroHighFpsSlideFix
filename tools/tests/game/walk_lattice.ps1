@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
     Game-test script: a playable character's walk and short taps at each cap by real keys on the sky test room
-    (fixes/walking.lua FIX_WALK_LATTICE and FIX_WALK_START_30FPS, docs/findings/char-bentley.md "Walk distance").
+    (fixes/walking.lua FIX_WALK_LATTICE and FIX_WALK_START, docs/findings/char-bentley.md "Walk distance").
 .DESCRIPTION
     Per cap, each walk heading twice (the noise floor), then taps of 4, 5 and 4.5 frames at 30 FPS.
     Measures from each CSV: the frames the press was seen (first move to first slowing), the full-speed ground rate
@@ -15,7 +15,7 @@
     heading the grid rounds), -StartOff (walkDist and walkLoss must differ).
 .EXAMPLE
     .\tools\Request-GameTest.ps1 -Script tools\tests\game\walk_lattice.ps1 -Level LS324 -Exclusive -Main -Arguments @('-Regression')
-    .\tools\Request-GameTest.ps1 -Script tools\tests\game\walk_lattice.ps1 -Level LS306 -Exclusive -Main -FixOff FIX_WALK_START_30FPS -Arguments @('-Character','Sheila','-Regression','-StartOff')
+    .\tools\Request-GameTest.ps1 -Script tools\tests\game\walk_lattice.ps1 -Level LS306 -Exclusive -Main -FixOff FIX_WALK_START -Arguments @('-Character','Sheila','-Regression','-StartOff')
 #>
 param(
     [ValidateSet('Bentley', 'Agent9', 'Sheila', 'SgtByrd', 'Sparx', 'Spyro')] [string] $Character = 'Bentley',

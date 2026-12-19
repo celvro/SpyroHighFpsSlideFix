@@ -299,7 +299,7 @@ local function step(ctx)
     local quantized = math.abs(vx - bx) <= tolerance and math.abs(vy - by) <= tolerance and math.abs(vz - bz) <= tolerance
 
     -- unbrake inverts a single engine braking step, so longer frames are left to the engine.
-    if config.FIX_BRAKING_30FPS and quantized and braking and not request and wallCount == 0
+    if config.FIX_BRAKING and quantized and braking and not request and wallCount == 0
         and util.aboveReferenceFps(dt) and dt <= movement.MAX_BRAKING_STEP then
         if not brakingOn then
             -- This frame already moved at the engine's speed: cut the step short by the extra distance.
@@ -337,7 +337,7 @@ local function step(ctx)
             setVelocity(cmc, bx, by, bz)
         end
         if bx == 0 and by == 0 and bz == 0 then tracked = false else track(bx, by, bz) end
-        if config.FIX_WALK_START_30FPS and not braking and util.aboveReferenceFps(dt) then
+        if config.FIX_WALK_START and not braking and util.aboveReferenceFps(dt) then
             return bx, by, startLead(cmc, accel, px, py, bx, by, dt, leading)
         end
         return bx, by
