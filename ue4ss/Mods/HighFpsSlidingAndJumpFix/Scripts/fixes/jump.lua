@@ -23,9 +23,10 @@ local function referenceTimeoutRise(holdTime, lagFrames)
     return (math.ceil(holdTime * REFERENCE_FPS - 1e-4) + lagFrames) / REFERENCE_FPS
 end
 
--- Zero-gravity rise time that 30 FPS produces for a release at `releaseTime` after takeoff.
+-- Zero-gravity rise time that 30 FPS produces for a release at `releaseTime` after takeoff: 30 FPS sees both press and
+-- release a frame late, so a hold rounds to the nearest whole frame on average (docs/findings/jump-glide.md).
 local function referenceReleaseRise(releaseTime)
-    return math.ceil(releaseTime * REFERENCE_FPS - 1e-4) / REFERENCE_FPS
+    return math.max(1, math.floor(releaseTime * REFERENCE_FPS + 0.5)) / REFERENCE_FPS
 end
 
 -- 0 or 1, or nil when something else gave gravity back.
