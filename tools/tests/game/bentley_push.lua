@@ -71,6 +71,19 @@ function B.dump(tag)
     return path
 end
 
+-- Seconds from the block's first move to `units` of travel along Y, or nil when it never got that far.
+function B.timeTo(units)
+    local first, t, start = B.samples[1], 0, nil
+    if not first then return nil end
+    for _, s in ipairs(B.samples) do
+        t = t + s.dt
+        local d = math.abs(s.by - first.by)
+        if not start and d > 0.5 then start = t end
+        if start and d >= units then return t - start end
+    end
+    return nil
+end
+
 function B.summary()
     B.recording = false
     local n, still, moving, sum, t, psum = #B.samples, 0, 0, 0, 0, 0

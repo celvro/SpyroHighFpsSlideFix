@@ -72,6 +72,21 @@ end
 local watched = {} -- class path -> { object name -> list of lookup states }
 
 -- Grants `state` fresh lookups whenever an object called `name` of that class is created; several may watch one.
+-- FindAllOf for a class lookup.watch saw created: one search every `every` frames while state.lookups lasts.
+function lookup.findAll(state, class, every)
+    if state.lookups <= 0 then return nil end
+    if state.retryIn > 0 then
+        state.retryIn = state.retryIn - 1
+        return nil
+    end
+    state.retryIn, state.lookups = every, state.lookups - 1
+    local found = FindAllOf(class)
+    if found and #found > 0 then
+        state.lookups = 0
+        return found
+    end
+end
+
 function lookup.watch(classPath, name, state)
     local names = watched[classPath]
     if not names then

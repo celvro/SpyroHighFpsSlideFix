@@ -1,5 +1,5 @@
-﻿-- Push blocks (Bentley's Outpost): a blocked step stops the player dead at high FPS, so the engine's push lands on one
--- frame in several; keep the player at the block's speed, and make each push carry the time since the last one.
+﻿-- Bentley's push blocks (docs/findings/bentley-push.md): a blocked step stops the player dead at high FPS, so the engine's
+-- push lands on one frame in several; keep the player at the block's speed, and make each push carry the time since the last.
 
 local config = require("config")
 local log = require("lib.log")
@@ -45,25 +45,17 @@ end
 
 local function search()
     for class, state in pairs(searches) do
-        if state.lookups > 0 then
-            if state.retryIn > 0 then
-                state.retryIn = state.retryIn - 1
-            else
-                state.retryIn = SEARCH_FRAMES
-                state.lookups = state.lookups - 1
-                local found = FindAllOf(class)
-                if found and #found > 0 then
-                    state.lookups, state.seen = 0, true
-                    for _, actor in ipairs(found) do
-                        local body = actor.Cube_Physics
-                        local bi = body and body:IsValid() and body.BodyInstance
-                        local axis = bi and (bi.bLockXTranslation and not bi.bLockYTranslation and "Y"
-                            or bi.bLockYTranslation and not bi.bLockXTranslation and "X") or nil
-                        if axis then blocks[#blocks + 1] = { actor = actor, body = body, axis = axis, closest = math.huge } end
-                    end
-                    log("%s: %d push blocks found (%s)", fix.name, #found, class)
-                end
+        local found = lookup.findAll(state, class, SEARCH_FRAMES)
+        if found then
+            state.seen = true
+            for _, actor in ipairs(found) do
+                local body = actor.Cube_Physics
+                local bi = body and body:IsValid() and body.BodyInstance
+                local axis = bi and (bi.bLockXTranslation and not bi.bLockYTranslation and "Y"
+                    or bi.bLockYTranslation and not bi.bLockXTranslation and "X") or nil
+                if axis then blocks[#blocks + 1] = { actor = actor, body = body, axis = axis, closest = math.huge } end
             end
+            log("%s: %d push blocks found (%s)", fix.name, #found, class)
         end
     end
 end
