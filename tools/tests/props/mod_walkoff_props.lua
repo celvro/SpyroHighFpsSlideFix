@@ -1,4 +1,4 @@
--- fixes/walkoff.lua together with fixes/walking.lua: docs/findings/sliding-walking.md, braking.md
+-- fixes/walkoff.lua and fixes/stickrelease.lua together with fixes/walking.lua: docs/findings/sliding-walking.md, braking.md
 local H = require("harness")
 local M = require("engine_model")
 local WALKOFF = "mod:fixes/walkoff.lua"
@@ -9,16 +9,18 @@ local function sign(v) return v > 0 and 1 or v < 0 and -1 or 0 end
 local function param(v) return { get = function() return v end } end
 
 -- Spyro on open ground: RequestGroundMovement's two branches, the stick's two events a frame, walking and turning.
-local function newSpyro(w, facing)
+local function newSpyro(w, facing, withRelease)
     M.mod(w)
     local walking, walkoff = w.require("fixes.walking"), w.require("fixes.walkoff")
+    local release = withRelease and w.require("fixes.stickrelease")
     local body, cmc = M.walker(w, M.SPYRO, M.FAR, "Spyro")
-    local p = { yaw = facing, added = 0, cmc = cmc, camera = 0 }
+    local p = { yaw = facing, added = 0, cmc = cmc, camera = 0, body = body }
     local ix, iy = 0, 0
     function body:GetVelocity() return cmc.Velocity end
     function body:K2_GetActorRotation() return { Pitch = 0, Yaw = p.yaw, Roll = 0 } end
     function body:AddMovementInput(v, scale) ix, iy, p.added = ix + v.X * scale, iy + v.Y * scale, p.added + 1 end
     function body:INotifyForwardVectorMovement() end
+    function body:GetPendingMovementInputVector() return M.vec(ix, iy, 0) end
     local pc = M.object { GetControlRotation = function() return { Pitch = CTRL_PITCH, Yaw = p.camera, Roll = 0 } end }
     local c = M.object { InputAxisLeftStickX = 0, InputAxisLeftStickY = 0, ControlledPawn = body, PlayerController = pc, DeltaSeconds = 0 }
     local ctx = { pc = pc, pawn = body, cmc = cmc }
@@ -49,6 +51,7 @@ local function newSpyro(w, facing)
         ctx.dt, ctx.mode, ctx.vel = dt, 1, cmc.Velocity
         walking.update(ctx)
         walkoff.update(ctx)
+        if release then release.update(ctx) end
     end
     function p.frame(x, y, dt)
         c.DeltaSeconds, ix, iy = dt, 0, 0
@@ -155,3 +158,37 @@ H.property {
         { file = WALKOFF, old = "    if math.abs(x) <= STICK_DEAD_ZONE and math.abs(y) <= STICK_DEAD_ZONE then return end", new = "    s.held = s.held or fast" },
     },
 }
+
+-- Ground Spyro covers from rest with the stick held at (x, y) for `seconds`, then let go until he stands.
+local function releaseWalk(w, fps, c, withRelease)
+    local p, dt = newSpyro(w, 0, withRelease), 1 / fps
+    for _ = 1, 3 do p.frame(0, 0, dt) end
+    local x, y = p.body.pos.X, p.body.pos.Y
+    for _ = 1, math.floor(c.seconds * fps + 0.5) do p.frame(c.x, c.y, dt) end
+    for _ = 1, 2 * fps do
+        p.frame(0, 0, dt)
+        if M.speed(p.cmc) == 0 then break end
+    end
+    return math.sqrt((p.body.pos.X - x) ^ 2 + (p.body.pos.Y - y) ^ 2)
+end
+
+H.property {
+    name = "letting go of the stick pushes Spyro as long as at 30 FPS",
+    world = "mod", cases = 30,
+    gen = function(r)
+        -- Whole 30 FPS frames of hold; one full axis, as a lighter or diagonal stick's press frame differs too
+        -- (the X event's push alone for a whole frame at 30 FPS), which this fix leaves alone.
+        local s = r:pick { { x = 0, y = 1 }, { x = 0, y = -1 }, { x = 1, y = 0 }, { x = -1, y = 0 } }
+        return { x = s.x, y = s.y, fps = 30 * r:int(2, 11), seconds = r:pick { 0.2, 0.5, 1 } }
+    end,
+    check = function(w, c)
+        local reference = releaseWalk(H.world("mod"), 30, c, true)
+        H.near(releaseWalk(w, c.fps, c, true), reference, 0.8, "distance")
+    end,
+    breaks = {
+        { file = "mod:fixes/stickrelease.lua", old = "if PUSH.X ~= 0 or PUSH.Y ~= 0 then s.left = REFERENCE_DT - dt end", new = "" },
+        { file = "mod:fixes/stickrelease.lua", old = "if s.left > 0 and follows and not out", new = "if false and s.left > 0 and follows and not out" },
+        { file = "mod:fixes/stickrelease.lua", old = "s.left = s.left - dt", new = "s.left = s.left" },
+    },
+}
+
