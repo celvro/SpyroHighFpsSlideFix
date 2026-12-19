@@ -150,6 +150,11 @@ Install
    (the folder keeps the mod's original name, so a new version replaces an older one)
 3. Start the game. Falcon\Binaries\Win64\ue4ss\UE4SS.log should contain "[HighFpsSlidingAndJumpFix] v... loaded".
 
+Turning fixes off
+- Every fix is on by default. To turn one off, copy settings.example.txt (in the mod folder) to
+  settings.txt in the same folder, change that fix's "on" to "off", and restart the game.
+- Updates never replace settings.txt, so your choices stay. UE4SS.log lists each setting it used.
+
 Notes
 - Restart the game after changing mods. UE4SS hot reload (Ctrl+R) can crash this game.
 - Short hops: tapping jump is matched to 30 FPS too, so a short hop can stay in the air up to 1/30 s longer.

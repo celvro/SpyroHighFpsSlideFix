@@ -244,4 +244,24 @@ Property 'putting old runs away always leaves the newest ones' -Script 'tools\Ta
         if ($old.Count -and ($old | Sort-Object | Select-Object -Last 1) -gt $left[0]) { throw 'a newer run went before an older one' }
     } -Breaks @{ Old = 'Sort-Object -Unique -Descending'; New = 'Sort-Object -Unique' }
 
+Property 'a release never ships the player''s settings.txt, and ships the rest' -Script 'tools\ModSettings.ps1' -Functions 'Select-ShippedFiles' `
+    -Gen { param($r) @{ names = @(@('Scripts\main.lua', 'README.txt', 'settings.txt', 'Scripts\settings.txt', 'settings.example.txt') | Where-Object { $r.Next(0, 2) }) } } -Check {
+        param($c)
+        $dir = 'C:\mod'
+        $files = @($c.names | ForEach-Object { [IO.FileInfo]::new("$dir\$_") })
+        $shipped = @(Select-ShippedFiles $dir $files | ForEach-Object { $_.FullName.Substring($dir.Length + 1) })
+        if ($shipped -contains 'settings.txt') { throw 'settings.txt shipped' }
+        $want = @($c.names | Where-Object { $_ -ne 'settings.txt' })
+        if ($shipped.Count -ne $want.Count) { throw "shipped $($shipped -join ', '), want $($want -join ', ')" }
+    } -Breaks @{ Old = "-ne 'settings.txt'"; New = "-ne 'settings.text'" }
+
+Property 'settings.example.txt lists every switch in config.lua at its default, and nothing else' -Script 'tools\ModSettings.ps1' -Functions 'Get-SettingsExample' -Cases 1 `
+    -Gen { param($r) @{} } -Check {
+        param($c)
+        $config = [IO.File]::ReadAllText((Join-Path $Repo 'ue4ss\Mods\HighFpsSlidingAndJumpFix\Scripts\config.lua'))
+        $want = @([regex]::Matches($config, '(?m)^\s*(FIX_\w+)\s*=\s*(true|false)') | ForEach-Object { "$($_.Groups[1].Value)=$(if ($_.Groups[2].Value -eq 'true') { 'on' } else { 'off' })" })
+        $got = @((Get-SettingsExample $config) -split "`r`n" | Where-Object { $_ -and -not $_.StartsWith('#') } | ForEach-Object { ($_ -replace '\s*#.*$', '') -replace '\s', '' })
+        if ($want.Count -lt 30 -or ($want -join ' ') -ne ($got -join ' ')) { throw "example: $($got -join ' ')`nconfig: $($want -join ' ')" }
+    } -Breaks @{ Old = "'^\s*(FIX_\w+)"; New = "'^(FIX_\w+)" }
+
 Complete-Properties

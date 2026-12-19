@@ -2,8 +2,10 @@
 -- The folder and log prefix keep the mod's first name, so an update replaces older installs.
 
 local config = require("config")
-local engine = require("lib.engine")
 local log = require("lib.log")
+-- Before the fixes load: they read their switches from config.
+require("lib.settings").apply(config, log)
+local engine = require("lib.engine")
 local lookup = require("lib.lookup")
 local profiler = require("profiler")
 

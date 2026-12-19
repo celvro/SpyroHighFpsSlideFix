@@ -289,3 +289,49 @@ H.property {
         { file = "mod:fixes/flame.lua", old = " or (want == 1 and t.scale ~= 1)", new = " and want ~= 1" },
     },
 }
+
+local SETTINGS = "mod:lib/settings.lua"
+H.property {
+    name = "a switch in the player's settings.txt beats config.lua's default; anything else in it changes nothing",
+    world = "mod",
+    cases = 200,
+    gen = function(r)
+        local names = { "FIX_A", "FIX_B", "FIX_C", "PROFILE", "PROFILE_INTERVAL", "FIX_MISSING" }
+        local lines, want = {}, { FIX_A = true, FIX_B = true, FIX_C = false, PROFILE = false, PROFILE_INTERVAL = 10 }
+        for _ = 1, r:int(0, 8) do
+            local name = names[r:int(1, #names)]
+
+            local word = ({ "on", "off", "On", "OFF", "true", "false", "maybe" })[r:int(1, 7)]
+            local value = ({ on = true, off = false, ["true"] = true, ["false"] = false })[word:lower()]
+            lines[#lines + 1] = string.format("%s%s = %s%s", r:int(0, 1) == 1 and "  " or "", name, word, r:int(0, 1) == 1 and "  # why" or "")
+            if name:find("^FIX_[ABC]$") and value ~= nil then want[name] = value end
+            if r:int(0, 3) == 0 then lines[#lines + 1] = "# " .. name .. " = off" end
+
+        end
+        return { text = table.concat(lines, "\n"), want = want }
+    end,
+    check = function(w, c)
+        local settings = w.require("lib.settings")
+        local config = { FIX_A = true, FIX_B = true, FIX_C = false, PROFILE = false, PROFILE_INTERVAL = 10 }
+        settings.parse(c.text, config)
+        for k, v in pairs(c.want) do assert(config[k] == v, k .. " after:\n" .. c.text) end
+        assert(config.FIX_MISSING == nil, "a name config.lua lacks is not added")
+    end,
+    breaks = {
+        { file = SETTINGS, old = "config[name] = value", new = "config[name] = config[name]" },
+        { file = SETTINGS, old = 'and name:find("^FIX_")', new = "" },
+        { file = SETTINGS, old = 'line:gsub("#.*", "")', new = "line" },
+    },
+}
+
+H.rule {
+    name = "main.lua applies settings.txt before any fix loads: fixes read their switch when they load",
+    files = function(path) return path == "ue4ss/Mods/HighFpsSlidingAndJumpFix/Scripts/main.lua" end,
+    find = function(text, report)
+        local apply = text:find('require("lib.settings").apply(config', 1, true)
+        local fix = text:find('require("fixes.', 1, true)
+        if not apply or (fix and fix < apply) then report(1, "settings applied after a fix loaded, or never") end
+    end,
+    bad = { 'local camera = require("fixes.camera")\nrequire("lib.settings").apply(config, log)', 'local camera = require("fixes.camera")' },
+    good = { 'require("lib.settings").apply(config, log)\nlocal camera = require("fixes.camera")' },
+}

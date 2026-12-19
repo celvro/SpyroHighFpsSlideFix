@@ -24,6 +24,7 @@ param(
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\Config.ps1"
 . "$PSScriptRoot\Zip.ps1"
+. "$PSScriptRoot\ModSettings.ps1"
 
 $modDir = Join-Path $RepoRoot "ue4ss\Mods\$ModName"
 $mainLua = Join-Path $modDir 'Scripts\main.lua'
@@ -45,11 +46,12 @@ $vortexOverrides = @'
 $prefix = "Falcon/Binaries/Win64/ue4ss/Mods/$ModName"
 # Values: a file path to copy in, or a string of literal text; $null makes an empty entry.
 $entries = [ordered]@{}
-foreach ($file in Get-ChildItem $modDir -Recurse -File) {
+foreach ($file in Select-ShippedFiles $modDir @(Get-ChildItem $modDir -Recurse -File)) {
     $relative = $file.FullName.Substring($modDir.Length + 1).Replace('\', '/')
     $entries["$prefix/$relative"] = $file.FullName
 }
 $entries["$prefix/enabled.txt"] = $null
+$entries["$prefix/settings.example.txt"] = Get-SettingsExample ([IO.File]::ReadAllText((Join-Path $modDir 'Scripts\config.lua')))
 
 # Extracting over an older install deletes nothing, so each file a tagged release shipped and this one
 # doesn't is overwritten with a comment.
