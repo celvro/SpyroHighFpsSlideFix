@@ -4,6 +4,7 @@ return {
     FIX_WALL_SLIDE = true,                -- false: blocked frames against walls reset the velocity (charge stalls)
     FIX_STEP_UP = true,                   -- false: stuck at bevelled step edges above ~180 FPS (Cloud Temples ramp beam)
     FIX_BRAKING_30FPS = true,             -- false: stops from full speed slide ~60% further at high FPS (walking.lua)
+    FIX_WALK_LATTICE = true,              -- false: far from the origin, walking covers up to ~2% more or less ground at high FPS, by heading
     FIX_GLIDE_START = true,               -- false: early-pressed glides start ~5 units lower at high FPS
     FIX_GLIDE_DISTANCE = true,            -- false: glides drift up to 1% long or short at high FPS (position rounding)
     FIX_CHARGE_TURN_SLIP = true,          -- false: the unfixed charge turn

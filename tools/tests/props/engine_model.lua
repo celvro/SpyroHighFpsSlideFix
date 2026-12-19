@@ -74,6 +74,10 @@ function M.walker(w, params, origin, class)
     function cmc:IsComponentTickEnabled() return true end
     function body:IsPlayingRootMotion() return self.rootMotion end
     function body:K2_GetActorLocation() return M.vec(self.pos.X, self.pos.Y, self.pos.Z) end
+    body.K2_AddActorWorldOffset = M.mover(function(self, o)
+        if self.blocks and self.blocks(self, o.X, o.Y) then return end
+        self.pos = M.vec(H.f32(self.pos.X + o.X), H.f32(self.pos.Y + o.Y), self.pos.Z)
+    end)
     function body:step(dt)
         dt = dt * self.CustomTimeDilation
         local v, r = cmc.Velocity, cmc.RequestedVelocity

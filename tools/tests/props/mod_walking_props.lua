@@ -67,6 +67,28 @@ H.property {
 }
 
 H.property {
+    name = "a walk far from the origin covers its velocity's distance on every heading at high FPS",
+    world = "mod", cases = 40,
+    gen = function(r) return { fps = highFps(r), angle = heading(r), who = r:pick { "SPYRO", "SHEILA" } } end,
+    check = function(w, c)
+        local p = player(w, M[c.who], M.FAR)
+        push(p, c.angle, M[c.who].MaxAcceleration)
+        for _ = 1, c.fps do p.frame(1 / c.fps) end
+        local x, y = p.body.pos.X, p.body.pos.Y
+        local v = p.cmc.Velocity
+        local vx, vy = v.X, v.Y
+        for _ = 1, c.fps do p.frame(1 / c.fps) end
+        H.near(p.body.pos.X - x, vx, 0.1, "distance along X in 1 s")
+        H.near(p.body.pos.Y - y, vy, 0.1, "distance along Y in 1 s")
+    end,
+    breaks = {
+        { file = WALKING, old = "if mx and config.FIX_WALK_LATTICE", new = "if false and mx" },
+        { file = WALKING, old = "        return bx, by\n    else", new = "    else" },
+        { file = "mod:lib/lattice.lua", old = "if ox == 0 and oy == 0 then", new = "if true then" },
+    },
+}
+
+H.property {
     name = "unbrake is the inverse of one engine braking frame",
     world = "mod",
     gen = function(r) return { dt = 1 / r:float(34, 600), x = r:float(-300, 300), y = r:float(20, 300) } end,

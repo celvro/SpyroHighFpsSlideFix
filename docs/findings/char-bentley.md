@@ -82,6 +82,45 @@ half a frame of speed ahead (200 × (1/30) / 2 ≈ 3.3 units), and a stop ends ~
 walk and a stop: walk endDist was 189.0 at 30 and 187.6 at 320. This is the "timing only" offset already measured for
 Spyro's glide speed-up (`jump-glide.md`) and for Agent 9, and it is not a fix target.
 
+## Walk distance and the short tap (2026-12-19)
+
+The first test-room run left two gaps: the 1 s walk ended at 183.6 at 320 against 189.0 at 30, and a 0.15 s tap
+topped at 151.6 against 166.7. `tools/tests/game/walk_lattice.ps1` (on `Sp3Char.ps1`, main game, vsync off) walks
+1 s on two headings (-103.6 and 30 deg), twice each per cap, and taps W for 4, 5 and 4.5 frames' worth.
+
+**The key window is the same.** Each press reaches the game 3 frames after it is posted at both caps; the walk is seen
+for 1.000 s at 30 and 0.998–1.002 at 320. Stops match (5.92 against 5.90 units from the first slowing frame).
+
+**Walk: 1.6% short at full speed, from the position grid (fixed).** Bentley's level is ~300,000 units out, where a
+float32 position moves in 1/32 steps. Each frame's move is cut to that grid the same way every frame, so at 320 the
+ground covered drifts from the velocity by heading: at -103.6 deg a 0.625-unit move becomes (-5/32, -19/32), 196.5 u/s
+predicted, 196.2 measured, while the trace's velocity reads 200. It is the glide's position rounding
+(`jump-glide.md`), never corrected for walking. `FIX_WALK_LATTICE` (`fixes/walking.lua`, shared `lib/lattice.lua`,
+which the glide fix now uses too) carries what each walking frame's rounding lost and puts it back in whole grid
+steps with a swept move.
+
+| ground per second at full speed | 30 FPS | 320 FPS, fix off | 320 FPS, fix on |
+|---|---|---|---|
+| heading -103.6, two runs | 199.66, 199.66 | 196.15, 196.67 (319, 315 FPS) | 199.73, 199.76 (319, 318 FPS) |
+| heading 30, two runs | 199.66, 199.66 | 196.26, 196.22 (319, 319 FPS) | 199.74, 199.75 (319, 318 FPS) |
+
+Runs `20261219_132709_461` (on) and `_565` (`-FixOff FIX_WALK_LATTICE`). Regression `walk-lattice` (walkRate within
+0.5% of 30 FPS). No clip: a 1.6% speed difference over a 1 s walk is about 3 units, not visible at 854x480.
+
+**Walk: the rest, 2.5 units, is the start (open).** With the fix the 1 s walk covers 185.8–186.6 at 320 against
+188.97 at 30. A 30 FPS frame moves at the speed it has at the frame's end, so getting up to speed covers v·dt/2 more
+than at a high cap: 3.3 units at 30 against 0.3 at 320 for 200 u/s. This is the starting counterpart of the braking
+steps `FIX_BRAKING_30FPS` reproduces; it would need the acceleration in 30 FPS steps, which changes every start from
+rest for every character, so it is left for a decision.
+
+**Tap: the press, not the physics.** Top speed is 1000 u/s² times the time the press was seen at both caps (tapAccel
+999.6–1000.0 at 320, 1000 at 30). What differs is that time: at 30 a release is seen on the next frame, so a press
+counts as whole frames rounded up (0.1333 s → 4 frames, 0.15 → 5, 0.1667 → 6 when the release lands just past the
+boundary), while 320 sees 0.131, 0.150, 0.167. A player's tap at 30 FPS gets on average half a frame (17 ms) more
+input. Matching that would mean holding releases to the 30 FPS grid at high caps, as the glide start does for its
+press; not done. One fix-off tap at 320 ran through an unexplained ~2 s machine stall (frames of 50–230 ms, no other
+test running); every walk reached 315–319 FPS.
+
 ## Held jump
 
 Run `build/charbentley/20261214_052318_moves` (request `20261214_043405_625`, exclusive, vsync off): jump_hold and

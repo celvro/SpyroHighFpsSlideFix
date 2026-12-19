@@ -3,6 +3,7 @@
 
 local config = require("config")
 local engine = require("lib.engine")
+local lattice = require("lib.lattice")
 local log = require("lib.log")
 local lookup = require("lib.lookup")
 local movement = require("lib.movement")
@@ -21,14 +22,12 @@ local WAIT_FUNCTION = "/CharacterCommon/AbilitySystem/GameplayAbilities/Spyro/GA
 
 local fix = { name = "glide fix", enabled = config.FIX_GLIDE_START or config.FIX_GLIDE_DISTANCE }
 
-local last = nil -- { x, y, ex, ey }: the last location and the rounding error carried
+local carry = lattice.new()
 local announced = false
 
 -- { ability, jumpStart, waitEnd, fired (the game's wait ended), pressedAt }, until the glide starts or he lands.
 local gate = nil
 local pawnAddress = nil
-local OFFSET = { X = 0, Y = 0, Z = 0 }
-local SWEEP_HIT = {}
 local hook = { lookups = 3, retryIn = 0 }
 local startFailed = false
 
@@ -37,12 +36,6 @@ local function isGliding(ctx)
     return ctx.mode == MOVE_FLYING and cmc.MaxAcceleration == GLIDE_MAX_ACCELERATION
         and cmc.BrakingDecelerationFlying == GLIDE_BRAKING_DECELERATION
         and not ctx.pawn:IsPlayingRootMotion()
-end
-
--- Whole lattice steps of `err` once it reaches half a step, else 0.
-local function wholeSteps(err, spacing)
-    if math.abs(err) < spacing * 0.5 then return 0 end
-    return math.floor(err / spacing + 0.5) * spacing
 end
 
 -- Rounds a time after the jump's start up to the 30 FPS frame grid that starts with the jump.
@@ -125,44 +118,14 @@ end
 local function updateDistance(ctx, gliding)
     local dt = ctx.dt
     if not config.FIX_GLIDE_DISTANCE or not gliding or not util.aboveReferenceFps(dt) then
-        last = nil
+        lattice.reset(carry)
         return
     end
-    local pawn = ctx.pawn
-    local loc = pawn:K2_GetActorLocation()
-    local x, y = loc.X, loc.Y
-    if not last then
-        last = { x = x, y = y, ex = 0, ey = 0 }
-        if not announced then
-            announced = true
-            log("glide distance fix active")
-        end
-        return
+    if not announced then
+        announced = true
+        log("glide distance fix active")
     end
-
-    local sx, sy = movement.floatSpacing(x), movement.floatSpacing(y)
-    local vel = ctx.vel
-    local rx, ry = vel.X * dt - (x - last.x), vel.Y * dt - (y - last.y)
-    -- More than rounding can explain: something else moved him. Count from here.
-    if math.abs(rx) > sx * 1.01 or math.abs(ry) > sy * 1.01 then
-        last.x, last.y, last.ex, last.ey = x, y, 0, 0
-        return
-    end
-    local ex, ey = last.ex + rx, last.ey + ry
-    local ox, oy = wholeSteps(ex, sx), wholeSteps(ey, sy)
-    if ox ~= 0 or oy ~= 0 then
-        OFFSET.X, OFFSET.Y = ox, oy
-        pawn:K2_AddActorWorldOffset(OFFSET, true, util.clearHit(SWEEP_HIT), false)
-        local moved = pawn:K2_GetActorLocation()
-        local mx, my = moved.X - x, moved.Y - y
-        -- A blocked sweep moves less than asked: drop the carried error rather than push into the wall.
-        if math.abs(mx - ox) > sx * 0.5 or math.abs(my - oy) > sy * 0.5 then
-            last.x, last.y, last.ex, last.ey = moved.X, moved.Y, 0, 0
-            return
-        end
-        x, y, ex, ey = moved.X, moved.Y, ex - mx, ey - my
-    end
-    last.x, last.y, last.ex, last.ey = x, y, ex, ey
+    lattice.carry(carry, ctx.pawn, ctx.vel.X, ctx.vel.Y, dt)
 end
 
 function fix.update(ctx)
@@ -172,7 +135,8 @@ function fix.update(ctx)
 end
 
 function fix.reset()
-    last, gate = nil, nil
+    lattice.reset(carry)
+    gate = nil
 end
 
 -- Never leave a jump with its glide held off.

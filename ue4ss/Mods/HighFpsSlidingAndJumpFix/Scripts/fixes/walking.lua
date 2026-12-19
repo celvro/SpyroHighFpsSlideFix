@@ -1,7 +1,8 @@
--- Keeps Spyro's unrounded velocity; also 30 FPS braking, sliding along walls and stepping onto bevelled edges
--- (docs/findings/sliding-walking.md, braking.md, charge-wall-stall.md).
+-- Keeps Spyro's unrounded velocity and the ground it covers; also 30 FPS braking, sliding along walls and stepping onto
+-- bevelled edges (docs/findings/sliding-walking.md, braking.md, charge-wall-stall.md, char-bentley.md).
 
 local config = require("config")
+local lattice = require("lib.lattice")
 local log = require("lib.log")
 local lookup = require("lib.lookup")
 local movement = require("lib.movement")
@@ -193,7 +194,8 @@ local function headingInto(dx, dy, count)
     return false
 end
 
-function fix.update(ctx)
+-- Returns the velocity this frame's move used when the model followed it exactly, for the grid carry.
+local function step(ctx)
     local pawn, cmc, dt = ctx.pawn, ctx.cmc, ctx.dt
     -- Hits since the last update belong to the move that produced ctx.vel; start collecting afresh.
     local wallCount, stepCount = walls.count, steps.count
@@ -308,7 +310,7 @@ function fix.update(ctx)
         setVelocity(cmc, wx, wy, 0)
         track(wx, wy, 0)
         b30.on = true
-        return
+        return bx, by
     end
 
     if quantized then
@@ -316,14 +318,27 @@ function fix.update(ctx)
             setVelocity(cmc, bx, by, bz)
         end
         if bx == 0 and by == 0 and bz == 0 then tracked = false else track(bx, by, bz) end
+        return bx, by
     else
         -- Something other than quantization changed the velocity (collision, script): follow the engine.
         track(vx, vy, vz)
     end
 end
 
+local carry = lattice.new()
+
+function fix.update(ctx)
+    local mx, my = step(ctx)
+    if mx and config.FIX_WALK_LATTICE and util.aboveReferenceFps(ctx.dt) then
+        lattice.carry(carry, ctx.pawn, mx, my, ctx.dt)
+    else
+        lattice.reset(carry)
+    end
+end
+
 function fix.reset()
     tracked = false
+    lattice.reset(carry)
 end
 
 return fix
