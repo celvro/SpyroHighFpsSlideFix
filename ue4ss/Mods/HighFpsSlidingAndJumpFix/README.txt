@@ -20,6 +20,9 @@ Fixes (numbers were recorded in game at 30 FPS and at 144 FPS, before and after 
 - Glide distance: at high FPS a glide goes up to 1% further or shorter than at 30 FPS, depending on which way
   Spyro faces (up to about 45 units over a long glide).
     Glide speed over the ground:  30 FPS 367.4  |  320 FPS before 364.0-370.7  |  after 366.8-366.9
+- Walking distance: like glides, walking at high FPS covered up to ~2% more or less ground than at 30 FPS,
+  depending on which way the character faces.
+    Bentley's ground speed:  30 FPS 199.7  |  320 FPS before 196.2-196.7  |  after 199.7-199.8
 - Glide start: a glide pressed early in a jump starts a little sooner at high FPS, while Spyro is still rising,
   so it starts lower and ends shorter.
     Glide start height after a full jump:  30 FPS 68.0  |  320 FPS before 62.9  |  after starts at the same moment as 30 FPS

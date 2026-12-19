@@ -7,8 +7,9 @@
     Measures from each CSV: the frames the press was seen (first move to first slowing), the full-speed ground rate
     from positions against the velocity, the distance and the top speed.
     -Regression writes REGRESSION lines against the 30 FPS run: walkRate per heading (ground per second at full
-    speed, +-0.5%) and tapTop for the whole-frame taps (+-1.5%). Queue with -FixOff FIX_WALK_LATTICE and -Expect off
-    for the A/B: walkRate must then differ on a heading the grid rounds.
+    speed, +-0.5%) and tapAccel (a tap's top speed per second the press was seen, +-1.5%; at 30 FPS a release is seen
+    on the next frame, so the press itself differs). Queue with -FixOff FIX_WALK_LATTICE and -Expect off for the A/B:
+    walkRate must then differ on a heading the grid rounds.
 .EXAMPLE
     .\tools\Request-GameTest.ps1 -Script tools\tests\game\walk_lattice.ps1 -Level LS324 -Exclusive -Main -Arguments @('-Regression')
 #>
@@ -77,7 +78,8 @@ Invoke-Sp3Caps $Caps {
         $r = Measure-Seq $src
         Write-Host ('  {0,-14} cap {1}: seen {2} s, top {3:F2}, ground {4} u/s at full speed, distance {5:F2}, {6:F0} FPS' -f $name, $cap,
             $(if ($r.seen) { $r.seen.ToString('0.0000', $inv) } else { '-' }), $r.top, $(if ($r.rate) { $r.rate.ToString('0.00', $inv) } else { '-' }), $r.dist, $r.fps)
-        $results.Add([pscustomobject]@{ cap = $cap; name = $name; kind = $m.kind; top = $r.top; dist = $r.dist; rate = $r.rate; seen = $r.seen; fps = $r.fps })
+        $results.Add([pscustomobject]@{ cap = $cap; name = $name; kind = $m.kind; top = $r.top; dist = $r.dist; rate = $r.rate; seen = $r.seen; fps = $r.fps
+            accel = if ($r.seen) { $r.top / $r.seen } else { $null } })
     }
 }
 Exit-Sp3Room
@@ -87,8 +89,6 @@ foreach ($yaw in ($Yaws -split ',')) {
     $rows = @($results | Where-Object { $_.kind -eq "walk$yaw" -and $_.rate })
     Compare-Sp3To30 $rows rate "walkRate$yaw" 0.5 "$Character ground per second at full speed, heading $yaw (fix expected $Expect)" -ExpectDiffer:($Expect -eq 'off' -and $yaw -ne '0')
 }
-foreach ($tap in 'tap4', 'tap5') {
-    Compare-Sp3To30 @($results | Where-Object kind -eq $tap) top $tap 1.5 "$Character top speed after a $tap press"
-}
+Compare-Sp3To30 @($results | Where-Object { $_.kind -like 'tap*' -and $_.accel }) accel tapAccel 1.5 "$Character tap top speed per second seen"
 Write-Host "csv: $outDir"
 exit 0
