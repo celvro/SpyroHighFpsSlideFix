@@ -48,7 +48,10 @@ and 320: see "Held jump" and "Fix".
 
 Since 2026-12-19 `char_bentley.ps1` runs on the shared harness (`tools/tests/game/Sp3Char.ps1`): the moves start from
 one spot on the probe's sky test room rather than his start in LS324, and a move is skipped once he is no longer
-Bentley or cannot leave free look. The results below are from the level spot; a first test-room run is queued.
+Bentley or cannot leave free look. The results below are from the level spot. First test-room run (2026-12-19,
+`20261219_125220_273`, main game, 318–320 FPS): all 14 moves ran at both caps, no `error:` in the log; walk 189.0 at
+30 against 183.6, tap 21.5 against 16.5 (top 166.7 against 151.6, the press-length rounding below). `subjump.ps1`
+on the harness the same day: tap apex 20.00 at both, held 34.46 against 34.50 at 318 FPS, both PASS.
 
 ## Results
 
