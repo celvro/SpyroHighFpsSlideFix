@@ -320,7 +320,7 @@
       "script": "tools/tests/game/char_byrd_jump.ps1", "level": "LS315", "caps": [30, 120, 320], "scriptArgs": { "Regression": true },
       "what": "a script, not a take (replays do not drive Spyro 3 sub-characters): Sgt. Byrd taps Space twice for 0.1 s and holds it 1 s with real keys, at 30, 120 and 320; passes when each rise at 120 and 320 is within 2% of 30 FPS",
       "why": "tap rise 33.60 at 30, 42.12 unfixed at 293 FPS (+25%); see char-byrd.md for the fixed numbers" },
-    { "name": "walk-lattice", "fix": "walking.lua (FIX_WALK_LATTICE)", "doc": "docs/findings/char-bentley.md", "switch": "FIX_WALK_LATTICE",
+    { "name": "walk-lattice", "fix": "walking.lua (FIX_WALK_LATTICE, FIX_WALK_START_30FPS)", "doc": "docs/findings/char-bentley.md", "switch": "FIX_WALK_LATTICE",
       "script": "tools/tests/game/walk_lattice.ps1", "level": "LS324", "scriptArgs": { "Character": "Bentley", "Regression": true },
       "what": "Bentley on the sky test room walks 1 s on two headings, twice each, and taps W at each cap with real keys (run it in the main game: queue -Main)",
       "why": "ground per second at full speed 199.66 at 30, 196.2-196.7 unfixed at 320 (each frame's move cut to the 1/32 grid the same way), 199.73-199.76 fixed; walkRate fails beyond 0.5% of the 30 FPS run" },
