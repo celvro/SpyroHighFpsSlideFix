@@ -431,6 +431,33 @@ another framerate, free-run (nothing corrects the course), writing a trace per r
 against the recording. The piece the world tour cannot do: a whole level of real play, not eight
 seconds of preset script on a stop.
 
+### Divergence check (lib/divergence.lua, lib/replayevents.lua, added 2026-12-19)
+
+Every run is checked frame by frame against its recording, with no comparison script and no AI, and **stops at the
+first point it parts** (config `REPLAY_STOP_ON_DIVERGENCE`; `false` plays the take out and only logs it):
+
+- **Spyro**: a stop from speed (250 → under 40 within 0.15 s: a wall, an edge, an enemy), a fall (a Falling stretch
+  ending 150 below its start) or a teleport (200 units in a frame: a respawn, a reset) that only one of them has, matched
+  within 0.4 s either way; a position gap of 100 units (25 and 500 are logged too); a frame over 0.1 s while he moves
+  (a stall, named so it is not taken for the framerate's behaviour). The gap waits out a teleport both have.
+- **Other characters** (needs `REPLAY_ACTORS`, so `mode replay actors=on` at a high cap): one that moved 100 units in
+  the recording but stands still in the run 1 s later, one missing from the run, a death in only one of them.
+- **Text boxes, pauses and deaths**, from `replay_<take>_events.txt`, which recording now writes (older takes have
+  none, and are not checked for these): a text box or text-box pause the run doesn't have within 1 s, one only the run
+  has, one the run sits in 15 s longer than the recording; Spyro's death only in the run. A death the recording also
+  had plays on through the respawn. The pause menu (a pause with no text box) is never counted.
+
+Where it shows: the log line `replay: DIVERGED <take> at <cap> FPS: <t> s: <what>`, a line per run in
+`replay_divergences.txt` in the probe folder (tail it from a monitor), `[DIVERGED]` on the overlay for a minute, and
+the `replay` command's answer (exit 1, `DIVERGED ...` as the reason). Offline test: `lua tools\tests\divergence_test.lua`.
+
+First use (LS311 thief race, `LS311_20261219_120659`): with the race eggs collected the run stopped at 4.8 s on
+"BP_311_YellowThief_02 stood still where it moved at 3.80 s" instead of playing 95 s; with them reset (`egg-reset`
+now picks the quest that owns the egg) the 30 FPS run stopped at 12.47 s on Spyro hitting the yellow thief a second
+early. The thief's random jump branch is fed a frame late (`lib/npcmoves.lua` forces the recorded branch after the
+game has started the other), leaving him one frame (~40 units at 30 FPS) behind. A 320 run that stopped at 3.46 s
+on a 272 ms frame is what added the stall check.
+
 - **End** drives the take picker: pressed with nothing running it opens an on-screen list of the
   takes recorded for the current level, newest first; **Up/Down** move the selection; **End** again
   plays the selected take (the newest if unmoved). While a replay runs End aborts it. The overlay

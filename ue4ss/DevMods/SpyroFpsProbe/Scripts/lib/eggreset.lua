@@ -16,7 +16,24 @@ local function valid(o)
     return ok and v == true
 end
 
-local function context(pawn)
+-- The level's quest actor that counts this egg in its TotalEggs: a level has one per quest (Icy Peak: IceSkate,
+-- ThiefRace...), and the first one found may not own it. Falls back to the first.
+local function questFor(egg)
+    local first = nil
+    for _, q in ipairs(FindAllOf("QuestLevelActor") or {}) do
+        if valid(q) then
+            first = first or q
+            local owns = false
+            pcall(function()
+                q.TotalEggs:ForEach(function(_, e) if e:get():ToString():lower() == egg:lower() then owns = true end end)
+            end)
+            if owns then return q end
+        end
+    end
+    return first
+end
+
+local function context(pawn, egg)
     local gs = UEHelpers.GetGameplayStatics():GetGameState(pawn)
     local s, g, l = {}, {}, {}
     gs["get slot index"](gs, s)
@@ -24,7 +41,7 @@ local function context(pawn)
     gs["get current level name"](gs, l)
     local saveComp = FindFirstOf("FalconGameSaveComponent")
     if not valid(saveComp) then error("no FalconGameSaveComponent") end
-    local level = FindFirstOf("QuestLevelActor")
+    local level = questFor(egg)
     if not valid(level) then error("no QuestLevelActor in this level (not a Spyro 3 quest level?)") end
     return {
         gs = gs, slot = s["slot index"], game = g["the game index"],
@@ -122,7 +139,7 @@ end
 function eggreset.reset(pawn, egg, opts)
     opts = opts or {}
     local state = opts.state or "Revealed"
-    local c = context(pawn)
+    local c = context(pawn, egg)
     local q = c.save.QuestSaveData
     local idx = nameTable(q)
     local valPart = SLOT_BOARD_BASE + c.slot

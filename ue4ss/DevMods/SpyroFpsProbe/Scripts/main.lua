@@ -131,6 +131,7 @@ local function sample()
     local statics = UEHelpers.GetGameplayStatics()
     local time = statics:GetTimeSeconds(pawn)
     if state.lastTime == time then
+        pcall(replaytest.paused, pawn, pc) -- text box pauses for a take, and the divergence check of a run
         -- Paused by a prompt: an unattended run has to answer it. Not during a character switch, whose pause menu this would close.
         if (worldtour.running() or scansweep.running() or replaytest.running()) and not playas.running() then
             dialogue.advance()

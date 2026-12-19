@@ -43,6 +43,9 @@ function actortrace.open(path, origin, skip)
         if ok and entry then list[#list + 1] = entry end
     end
     table.sort(list, function(a, b) return a.name < b.name end)
+    -- For lib/divergence.lua: who is here, when each first moved and died.
+    local byName = {}
+    for _, e in ipairs(list) do e.present = not e.dead byName[e.name] = e end
     for _, e in ipairs(list) do
         file:write(string.format("# actor,%s,%s,%s\n", e.name, e.class, e.dead and "dead" or "alive"))
     end
@@ -51,12 +54,12 @@ function actortrace.open(path, origin, skip)
     log("replay: tracing %d character(s) -> %s", #list, path)
     local who = ""
     pcall(function() who = skip:GetClass():GetFName():ToString() end)
-    return { file = file, list = list, ox = origin.x, oy = origin.y, gone = 0,
+    return { file = file, list = list, byName = byName, ox = origin.x, oy = origin.y, gone = 0,
              pawn = skip, who = who, next = 1, killed = 0 }
 end
 
 local function writeDeath(st, e, t, r)
-    e.killed = true
+    e.killed, e.deadAt = true, t
     st.killed = (st.killed or 0) + 1
     local x, y, z = 0, 0, 0
     if e.root:IsValid() then
@@ -104,6 +107,7 @@ end
 -- A standing character is read and written every IDLE_REFRESH only (a moving base gives no velocity); a little under 1/30,
 -- so a 30 FPS recording keeps a row per frame.
 local IDLE_REFRESH = 1 / 30 - 0.005
+local MOVED_SPEED_SQ = 30 * 30 -- first move (movedAt) for lib/divergence.lua: as its ACTOR_MOVE
 
 function actortrace.sample(st, t, r)
     if not st then return end
@@ -119,6 +123,7 @@ function actortrace.sample(st, t, r)
                 local vx, vy, vz = v.X, v.Y, v.Z
                 local mode = cmc.MovementMode or 0
                 local still = vx == 0 and vy == 0 and vz == 0
+                if not e.movedAt and vx * vx + vy * vy >= MOVED_SPEED_SQ then e.movedAt = t end
                 if still and e.stillRow and mode == e.stillMode and t < e.refreshAt and t >= e.stillAt then
                     e.skippedAt = tText
                 else
@@ -135,7 +140,7 @@ function actortrace.sample(st, t, r)
                     end
                 end
             else
-                e.dead = true -- freed (killed, or its sublevel streamed out): never touched again
+                e.dead, e.present = true, false -- freed (killed, or its sublevel streamed out): never touched again
                 st.gone = st.gone + 1
             end
         end

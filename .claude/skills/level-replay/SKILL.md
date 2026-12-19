@@ -93,7 +93,12 @@ user to record a shorter take straight to anything suspected later in the level.
   jump-height / hover class of bugs — exactly what `docs/findings/jump-glide.md` measured.
 - A montage or mode mismatch that starts **before** the position diverges is an animation finding
   in its own right; one that starts after is drift.
-- A run that **DIED** where the recording did not is a finding on its own (the log says so too).
+- **Every run stops at its first divergence and says why** (`replay: DIVERGED ...` in the log, the `replay`
+  command's answer, `replay_divergences.txt`, the overlay): Spyro stopping, falling or teleported in only one of the
+  two, a 100-unit gap, a stall frame, a character that stands still, is missing or dies in only one, a text box or
+  death only one has. Read that line before anything else: at the take's own cap it is a harness problem to fix,
+  at another cap it is the finding. Details: "Divergence check" in `docs/probe.md`. A death the recording also had
+  plays through; record new takes for that (older takes have no events file).
 - Divergence at the very first seconds of every run, at every cap, is harness noise (start state,
   camera yaw, a missing button channel), not a bug. Fix the harness first.
 - **Fidelity: a 30->30 replay matches its recording frame for frame, keys and gamepad.**

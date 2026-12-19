@@ -3,12 +3,13 @@
 local UEHelpers = require("UEHelpers")
 local actorstart = require("lib.actorstart")
 local chestreset = require("lib.chestreset")
+local divergence = require("lib.divergence")
+local replayevents = require("lib.replayevents")
 local actortrace = require("lib.actortrace")
 local anim = require("lib.anim")
 local config = require("config")
 local realkeys = require("lib.realkeys")
 local input = require("lib.input")
-local invuln = require("lib.invuln")
 local levels = require("lib.levels")
 local levelreset = require("lib.levelreset")
 local log = require("lib.log")
@@ -30,6 +31,8 @@ local PLACE_TOLERANCE = 5 -- units from the take's start the settle accepts (hor
 local TAIL = 0.5         -- seconds of stillness written after the last input row
 local PROGRESS_EVERY = 10 -- seconds of game time between "replay: ... s" progress lines
 local INDEX = paths.modDir .. "\\replay_takes.txt"
+local DIVERGENCES = paths.modDir .. "\\replay_divergences.txt" -- a line per run that parted from its recording
+local DIVERGENCE_SHOWN = 60 -- real seconds the last divergence stays on the overlay after its run
 
 -- bp: implemented by Spyro's Blueprint; the others are FalconCharacterInputComponent's own UFunctions.
 local NATIVE_CLASS = "/Script/Falcon.FalconCharacterInputComponent:"
@@ -60,6 +63,7 @@ local pendingTrim = nil  -- { from, to } of a "play" request: only that part of 
 local finishListeners = {} -- called with { id, cap, reason, path, elapsed, resetOnly } when a run ends
 local playListeners = {}   -- called with { id, cap, path } when a run starts playing the take (after reload and settle)
 local lastSaved = nil    -- { id, frames, seconds } of the take the last recording saved
+local lastDivergence = nil -- { text, untilClock } of the last run that parted from its recording, for the overlay
 
 -- ---------------------------------------------------------------- take picker (Ins / Del) and overlay
 local menuOpen = false
@@ -108,6 +112,9 @@ local function drawOverlay(pc, pawn, r)
         local total = run.take.rows[#run.take.rows].t
         lines[#lines + 1] = string.format("[%s] %s  @%d fps   %s   %.1f/%.1fs    (End aborts)",
             run.resetOnly and "RESET" or "PLAY", run.take.id, run.cap, run.phase, run.elapsed or 0, total)
+    end
+    if lastDivergence and os.clock() < lastDivergence.untilClock then
+        lines[#lines + 1] = "[DIVERGED] " .. lastDivergence.text
     end
     if menuOpen then
         lines[#lines + 1] = string.format("-- replay takes for %s  (Up/Down choose, End plays) --",
@@ -429,6 +436,7 @@ local function startRecord(pawn, pc, r)
     -- The chests already broken now stay broken in its replays; the rest come back whole (lib/chestreset.lua).
     if config.REPLAY_CHEST_RESET then chestreset.noteBroken(id, level) end
     if config.REPLAY_WORLD_STATE then replaystate.save(id, pawn) end -- spirit particles (lib/replaystate.lua)
+    rec.ev = replayevents.open(id, true) -- pauses, text boxes and deaths (lib/replayevents.lua)
     rec.npc = npcmoves.openRecord(string.format("%s\\replay_%s_npcmoves.csv", paths.modDir, id), config.REPLAY_NPC_MOVES, config.REPLAY_RANDOM_AI)
     log("replay: RECORDING %s (stop with Home). Play the level; avoid dying.", id)
 end
@@ -440,6 +448,7 @@ local function stopRecord(reason)
     r.inputs:close()
     r.ref:close()
     actortrace.close(r.actors)
+    replayevents.close(r.ev)
     npcmoves.closeRecord(r.npc)
     local index = io.open(INDEX, "a")
     if index then
@@ -466,6 +475,7 @@ local function updateRecord(pawn, pc, r)
         num(r.camPitch), num(r.camYaw)))
     writeTraceRow(rec.ref, t, r, pawn, rec.origin)
     actortrace.sample(rec.actors, t, r)
+    replayevents.frame(rec.ev, t, pawn)
     npcmoves.sampleRecord(rec.npc, t) -- wanderers' requested moves (lib/npcmoves.lua)
     rec.frames = rec.frames + 1
     rec.lastT = t
@@ -567,7 +577,7 @@ local function readRefTrace(id)
         local t = tonumber(c[1])
         if t then
             rows[#rows + 1] = { t = t, x = tonumber(c[3]), y = tonumber(c[4]), z = tonumber(c[5]), yaw = tonumber(c[6]),
-                vx = tonumber(c[7]), vy = tonumber(c[8]), vz = tonumber(c[9]), mode = tonumber(c[11]),
+                vx = tonumber(c[7]), vy = tonumber(c[8]), vz = tonumber(c[9]), speed = tonumber(c[10]), mode = tonumber(c[11]),
                 charging = c[13] == "true" }
         end
     end
@@ -634,6 +644,78 @@ local function finishRun(pawn, pc, reason)
     log("replay: run of %s at %d FPS %s after %.1f s of %.1f (%s)",
         s.take.id, s.cap, reason, s.elapsed or 0, s.take.rows[#s.take.rows].t,
         s.path or "no trace written")
+end
+
+-- ---------------------------------------------------------------- divergence check (lib/divergence.lua)
+
+local function readRefActors(id)
+    local file = io.open(string.format("%s\\replay_%s_ref_actors.csv", paths.modDir, id), "r")
+    if not file then return nil end
+    local chars = divergence.readActors(file:lines())
+    file:close()
+    return chars
+end
+
+local function openDivergence(s)
+    local d = divergence.new(readRefTrace(s.take.id) or {})
+    if s.actors then d.actors = readRefActors(s.take.id) end
+    s.recorded = replayevents.read(s.take.id)
+    if s.recorded then divergence.setTalks(d, s.recorded.talks) end
+    if s.startAt then divergence.skipBefore(d, s.startAt.t) end
+    s.ev = replayevents.open(s.take.id, false)
+    s.div = d
+    local chars = 0
+    for _ in pairs(d.actors or {}) do chars = chars + 1 end
+    log("replay: divergence check: %d recorded frames, %d character(s)%s, %s", #d.ref, chars,
+        s.actors and "" or " (REPLAY_ACTORS off: characters not checked)",
+        s.recorded and string.format("%d text box(es), %d death(s)", #s.recorded.talks, #s.recorded.deaths)
+        or "no events file (an older take: text boxes and deaths not checked)")
+end
+
+-- The first point the run parted from its recording: logged, written to replay_divergences.txt, kept on the overlay,
+-- and the run stopped there (config REPLAY_STOP_ON_DIVERGENCE). True when it was stopped.
+local function diverged(s, pawn, pc, e)
+    if s.divergence then return false end
+    s.divergence = e
+    local text = divergence.describe(e)
+    log("replay: DIVERGED %s at %d FPS: %s", s.take.id, s.cap, text)
+    local file = io.open(DIVERGENCES, "a")
+    if file then
+        file:write(string.format("%s %s cap=%d %s\n", os.date("%Y-%m-%d %H:%M:%S"), s.take.id, s.cap, text))
+        file:close()
+    end
+    lastDivergence = { text = string.format("%s @%d: %s", s.take.id, s.cap, text), untilClock = os.clock() + DIVERGENCE_SHOWN }
+    if config.REPLAY_STOP_ON_DIVERGENCE ~= false then
+        finishRun(pawn, pc, "DIVERGED " .. text)
+        return true
+    end
+    return false
+end
+
+-- Each played frame, after its trace row. True when the run was stopped.
+local function checkDivergence(s, pawn, pc, r)
+    local d = s.div
+    if not d then return false end
+    for _, e in ipairs(replayevents.frame(s.ev, s.elapsed, pawn) or {}) do
+        if e.kind == "pause" then
+            s.pauseMatch, s.pauseNoted = nil, nil
+        elseif e.kind == "box" and e.started then
+            s.boxMatch = divergence.talkStarted(d, "box", e.t)
+        elseif e.kind == "death" and not replayevents.recordedDeath(s.recorded, e.t) then
+            local what = s.recorded and "Spyro died where the recording did not"
+                or "Spyro died (an older take: whether the recording did is unknown)"
+            d.events[#d.events + 1] = { kind = "death", t = e.t, what = what }
+        end
+    end
+    local boxFor = replayevents.boxFor(s.ev, s.elapsed)
+    if boxFor then divergence.talkLasting(d, "box", s.ev.boxAt, boxFor, s.boxMatch) end
+    for _, e in ipairs(divergence.step(d, s.elapsed, r.x - s.origin.x, r.y - s.origin.y, r.z, r.speed or 0, r.mode or 0, r.dt) or {}) do
+        if e.kind == "gap" then log("replay: %s", divergence.describe(e)) end
+    end
+    if s.actors then divergence.stepActors(d, s.elapsed, s.actors.byName) end
+    divergence.stepTalks(d, s.elapsed)
+    local first = divergence.first(d)
+    return first ~= nil and diverged(s, pawn, pc, first)
 end
 
 -- Switches to the character the take was recorded as; true when the caller must stop (a switch started or failed).
@@ -988,6 +1070,7 @@ local function updateReplay(pawn, pc, cmc, r)
             local actorsPath = s.path:gsub("%.csv$", "_actors.csv") -- one value: gsub also returns a count
             s.actors = actortrace.open(actorsPath, s.origin, pawn)
         end
+        openDivergence(s)
         for _, listener in ipairs(playListeners) do
             local okListener, listenerErr = pcall(listener, { id = s.take.id, cap = s.cap, path = s.path })
             if not okListener then log("replay: play listener failed: %s", tostring(listenerErr)) end
@@ -996,13 +1079,8 @@ local function updateReplay(pawn, pc, cmc, r)
             or "an injected input event: the key helper or the Jump hook never got ready, so a conversation will not close")
         return
     end
-    -- "play"
-    -- Jump is a real Space key: injected it never reaches a text box, and calling the box's press function freezes the game.
-    local health = invuln.health(pawn)
-    if health and health <= 0 then
-        finishRun(pawn, pc, "DIED -- a death that the recording did not have is a finding")
-        return
-    end
+    -- "play". Jump is a real Space key: injected it never reaches a text box, and calling the box's press function
+    -- freezes the game. A death is checked by checkDivergence: one the recording also had plays on through the respawn.
     local rows = s.take.rows
     local endedRow = s.sent and rows[s.sent] or nil
     -- A row holds the input its own frame used; what is sent now is used by the next frame, so pick by that frame's middle.
@@ -1072,6 +1150,7 @@ local function updateReplay(pawn, pc, cmc, r)
     writeTraceRow(s.file, s.elapsed, r, pawn, s.origin)
     actortrace.sample(s.actors, s.elapsed, r) -- every other character, and who died (config REPLAY_ACTORS)
     npcmoves.feed(s.npc, s.elapsed, r.dt) -- wanderers' next moves from the take (config REPLAY_NPC_MOVES)
+    if checkDivergence(s, pawn, pc, r) then return end
     if s.elapsed >= s.progressAt then
         s.progressAt = s.progressAt + PROGRESS_EVERY
         log("replay: %.0f / %.0f s", s.elapsed, rows[#rows].t)
@@ -1095,6 +1174,26 @@ end
 -- True while a replay is driving (or waiting out a reload): main.lua answers paused prompts for it.
 function replay.running()
     return run ~= nil or afterSwitch ~= nil -- a character switch for a replay counts (switchFirst)
+end
+
+-- main.lua calls this on every tick the game stands still. A text box's pause is recorded with a take and checked in
+-- its runs: one the recording did not have, or one the run sits in for longer, stops the run (lib/divergence.lua).
+function replay.paused(pawn, pc)
+    if rec then replayevents.paused(rec.ev, rec.lastT or 0) end
+    local s = run
+    if not (s and s.phase == "play" and s.div) then return end
+    local at, seconds, talk = replayevents.paused(s.ev, s.elapsed)
+    if not talk then return end -- the pause menu
+    if not s.pauseNoted then
+        s.pauseNoted = true
+        s.pauseMatch = divergence.talkStarted(s.div, "pause", at)
+    end
+    divergence.talkLasting(s.div, "pause", at, seconds, s.pauseMatch)
+    local first = divergence.first(s.div)
+    if first then
+        local ok, err = pcall(diverged, s, pawn, pc, first)
+        if not ok then log("replay: divergence report failed: %s", tostring(err)) end
+    end
 end
 
 function replay.recording()
