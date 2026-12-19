@@ -270,6 +270,17 @@ H.rule {
     good = { "# a note\n\nstonehill-ram  LS102_20261116_233040  a ram walks\nsheila-session S_SHEILA new game" },
 }
 
+H.rule {
+    name = "the Sparx test stops at once when its keys can't reach the game, instead of measuring nothing",
+    files = function(path) return path == "tools/tests/game/char_sparx.ps1" end,
+    find = function(text, report)
+        if not text:find("if ($GameCopy)", 1, true) then report(1, "runs in a game copy, where no key reaches Sparx") end
+        if not text:find("'window focused false'", 1, true) then report(1, "carries on when the window never came to the front") end
+    end,
+    bad = { "$out = Invoke-Run 'sparx run'", "if ($GameCopy) { exit 1 }" },
+    good = { "if ($GameCopy) { exit 1 }\nif ($out -match 'window focused false') { exit 1 }" },
+}
+
 -- Windows PowerShell's utf8 starts a file with a BOM, which sticks to the first word the probe reads.
 local TRIGGERS = { "resume%.txt", "cmd%.txt", "autotest%.txt", "animtest%.txt", "scansweep%.txt", "spawntest%.txt", "minigame%.txt",
     "dumpstate%.txt", "scan%.txt", "replay_takes%.txt" }

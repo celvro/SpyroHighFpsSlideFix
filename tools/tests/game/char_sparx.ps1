@@ -5,6 +5,12 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot '..\..\Config.ps1')
 $probe = Join-Path $PSScriptRoot '..\..\Invoke-Probe.ps1'
 $started = Get-Date
+# Sparx reads native input, which only the window in front gets: a game copy can't have it while others run.
+if ($GameCopy) {
+    Write-Host "game copy $($GameCopy.name): Sparx needs the main game (queue with -Main)"
+    if ($Regression) { Write-Output 'REGRESSION - harness - - ERROR ran in a game copy: queue with -Main' }
+    exit 1
+}
 $helper = (Resolve-Path (Join-Path $PSScriptRoot 'sparx_keys.ps1')).Path -replace '\\', '/'
 
 function Invoke-P([string] $command, [int] $timeout = 30) {
@@ -62,6 +68,11 @@ if (-not $InfoOnly) {
             Write-Host "== cap $cap (pass $i)"
             $out = Invoke-Run "sparx run label=p$i helper=$helper" 150
             Write-Host $out
+            if ($out -match 'window focused false') {
+                Write-Host 'the game window never came to the front: no key reached Sparx'
+                if ($Regression) { Write-Output "REGRESSION $cap harness - - ERROR the game window never came to the front" }
+                exit 1
+            }
             $fps = if ($out -match 'avg (\d+) FPS') { [double]$Matches[1] } else { 0 }
             if ($out -match 'mean interval ([\d.]+) s') { $intervals += ,@([int]$cap, [double]$Matches[1], $fps) }
         }
