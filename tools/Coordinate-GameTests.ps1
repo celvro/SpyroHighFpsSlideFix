@@ -102,7 +102,7 @@ function Get-SlotGame {
 }
 
 # Closes the game, deploys $checkout's mods, starts it and waits for the level ($level: where the resume goes).
-function Restart-WithCheckout([string] $checkout, [string] $level) {
+function Restart-WithCheckout([string] $checkout, [string] $level, [string[]] $fixOff) {
     if ($DryRun) { Log "(dry run) would restart $GameDir with $checkout deployed"; return }
     $install = Join-Path $checkout 'tools\Install-UE4SS.ps1'
     if (-not (Test-Path $install)) { throw "No tools\Install-UE4SS.ps1 in $checkout" }
@@ -111,9 +111,10 @@ function Restart-WithCheckout([string] $checkout, [string] $level) {
         $file = Join-Path $GameDir 'Falcon\Binaries\Win64\ue4ss\Mods\SpyroFpsProbe\resume.txt'
         $note = "; [IO.File]::WriteAllText('$file', '$level $([int]$Matches[1] - 1) 0' + [char]13 + [char]10, [Text.UTF8Encoding]::new(`$false))"
     }
+    $off = if ($fixOff) { "; foreach (`$n in @(Disable-FixSwitches '$GameDir' @($(($fixOff | ForEach-Object { "'$_'" }) -join ',')))) { Write-Host `"Fix switch off: `$n`" }" } else { '' }
     # Then main's guard against a C++ mod that this checkout's deploy does not know.
     $guard = "; foreach (`$n in @(Disable-ForeignCppMods '$GameDir' '$install')) { Write-Host `"Disabled C++ mod `$n (the test's checkout does not deploy it)`" }"
-    $whileClosed = [scriptblock]::Create("& '$install' -ModsOnly -Probe$guard$note")
+    $whileClosed = [scriptblock]::Create("& '$install' -ModsOnly -Probe$guard$note$off")
     & (Join-Path $PSScriptRoot 'Restart-Game.ps1') -WhileClosed $whileClosed -Wait 240
 }
 
@@ -270,8 +271,8 @@ function Invoke-Request($request) {
     $shadows = 'off'; $shadowsSet = $null; $settingsChanged = $null; $gameStarted = $null
     $settingsBefore = Read-UserSettings
     try {
-        Log "test $id ($($request.worker)$(if ($request.exclusive) { ', exclusive' } elseif ($request.highCap) { ', high cap' })$(if ($vsync -eq 'on') { ', vsync on' })): $($request.script)"
-        Restart-WithCheckout $request.checkout $request.level
+        Log "test $id ($($request.worker)$(if ($request.exclusive) { ', exclusive' } elseif ($request.highCap) { ', high cap' })$(if ($vsync -eq 'on') { ', vsync on' })$(if ($request.fixOff) { ", fix off: $($request.fixOff -join ' ')" })): $($request.script)"
+        Restart-WithCheckout $request.checkout $request.level @($request.fixOff | Where-Object { $_ })
         $deployed = $request.checkout
         if (-not $DryRun) {
             Wait-LevelSettled
@@ -407,6 +408,7 @@ function Invoke-Request($request) {
         started = $started.ToString('o'); seconds = [math]::Round(((Get-Date) - $started).TotalSeconds, 1)
         scriptStarted = if ($scriptStarted) { $scriptStarted.ToString('o') } else { $null }
         preloaded = [bool] $Preload; waitedFrozen = if ($waited -ne $null) { [math]::Round($waited, 1) } else { $null }
+        fixOff = @($request.fixOff | Where-Object { $_ })
         vsync = $vsync; vsyncSet = $vsyncSet; shadows = $shadows; shadowsSet = $shadowsSet; settingsChanged = $settingsChanged; gameStarted = $gameStarted
     })
     Log "  -> $id $status$(if ($exitCode -ne $null) { " (exit $exitCode)" })"

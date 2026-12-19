@@ -199,5 +199,33 @@ Property 'a colon in the window title does not split OBS''s window string' -Scri
         if ($parts.Count -ne 3 -or $parts[0].Replace('#3A', ':') -ne $c.title) { throw ($parts -join '|') }
     } -Breaks @{ Old = '($title -replace '':'', ''#3A'')'; New = '$title' }
 
+Property 'a fix-off request turns only the named switches false in the deployed config' -Script 'tools\GameTest.ps1' -Functions 'Disable-FixSwitches' -Cases 3 -Setup $temp -Check {
+        $dir = Join-Path $tempDir 'Falcon\Binaries\Win64\ue4ss\Mods\HighFpsSlidingAndJumpFix\Scripts'
+        $null = New-Item -ItemType Directory -Force $dir
+        $config = Join-Path $dir 'config.lua'
+        [IO.File]::WriteAllLines($config, [string[]]('return {', '    FIX_A = true, -- a', '    FIX_AB = true,', '    FIX_B = true,', '}'))
+        $changed = @(Disable-FixSwitches $tempDir @('FIX_A', 'FIX_B'))
+        if (($changed -join ',') -ne 'FIX_A,FIX_B') { throw "changed: $changed" }
+        $text = (Get-Content $config) -join '|'
+        if ($text -ne 'return {|    FIX_A = false, -- a|    FIX_AB = true,|    FIX_B = false,|}') { throw $text }
+        Test-NoBom $config
+        $threw = $false; try { Disable-FixSwitches $tempDir @('FIX_NOPE') } catch { $threw = $true }
+        if (-not $threw) { throw 'an unknown switch was accepted' }
+    } -Breaks @{ Old = '''${1}false'''; New = '''${1}true''' }
+
+Property 'a character test judges every cap against its own 30 FPS run, and a fix-off run passes only when it differs' -Script 'tools\tests\game\Sp3Char.ps1' -Functions 'Write-Sp3Regression', 'Compare-Sp3To30' `
+    -Gen { param($r) @{ ref = 50 + $r.Next(0, 50); pct = $r.Next(-10, 11); off = $r.Next(0, 2) } } -Check {
+        param($c)
+        $script:Sp3Regression = $true
+        $script:Sp3Inv = [Globalization.CultureInfo]::InvariantCulture
+        $rows = @([pscustomobject]@{ cap = 30; v = $c.ref }, [pscustomobject]@{ cap = 320; v = $c.ref * (1 + $c.pct / 100); fps = 310 })
+        $line = @(Compare-Sp3To30 $rows v apex 2.5 'apex' -ExpectDiffer:([bool]$c.off))
+        if ($line.Count -ne 1 -or $line[0] -notlike 'REGRESSION 320 apex *') { throw "lines: $line" }
+        $differs = [math]::Abs($c.pct) -gt 2.5
+        $want = if ([bool]$c.off -eq $differs) { 'PASS' } else { 'FAIL' }
+        if ($line[0] -notmatch " $want ") { throw "$($c.pct)% off=$($c.off): $($line[0])" }
+        if (@(Compare-Sp3To30 @($rows[1]) v apex 2 'apex')[0] -notmatch ' ERROR ') { throw 'no 30 FPS run must be an error' }
+    } -Breaks @{ Old = '{ [math]::Abs($pct) -le $TolerancePercent }'; New = '{ $true }' }
+
 Remove-Item (Join-Path ([IO.Path]::GetTempPath()) "toolsprops_$PID") -Recurse -Force -ErrorAction SilentlyContinue
 Complete-Properties

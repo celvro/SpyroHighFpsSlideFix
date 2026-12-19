@@ -47,6 +47,8 @@ $known = @(
     @{ Label = 'laser target: Snowman'; Asset = '/BP_CES3054_Snowman$' }
     @{ Label = 'laser target: Ice Wall'; Asset = '/BP_LS321_IceWall$' }
     @{ Label = 'fire dragon segments'; Asset = '/BP_CBS3012_FireDragon$'; Kind = 'delta-floor' }
+    @{ Label = 'Dino Mines falling rocks'; Asset = '/BP_CES3332_FallingRock_Base$'; Kind = 'add-step' }
+    @{ Label = 'rocket camera (S3)'; Asset = '/S3RocketTransporter$' }
 )
 
 $result = Invoke-TickScan -Scanner steps -Name 'tick-steps' -Known $known -Top $Top -Only $Only -Kinds $Kinds -OutDir $OutDir -Rebuild:$Rebuild `

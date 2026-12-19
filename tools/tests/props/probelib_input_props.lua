@@ -11,13 +11,14 @@ local AXES = { leftX = "LeftStick_X", leftY = "LeftStick_Y", rightX = "RightStic
 local function driven(w)
     P.setup(w)
     w.pc = P.object(w, "PlayerController")
-    local game = { down = {}, presses = {}, axis = {} }
+    local game = { down = {}, presses = {}, axis = {}, order = {} }
     local fields = { GetOuter = function() return w.pc end }
     for _, name in ipairs({ "FaceBottom", "FaceLeft", "FaceRight", "FaceTop", "ShoulderLeft", "ShoulderRight", "TriggerLeft",
         "TriggerRight", "LeftThumbstickButton", "RightThumbstickButton" }) do
         local action = "InputAction_" .. name
         fields[action] = function(_, down)
             action = ACTIONS[action] or action
+            game.order[#game.order + 1] = action
             game.down[action] = down
             if down then game.presses[action] = (game.presses[action] or 0) + 1 end
         end
@@ -25,6 +26,7 @@ local function driven(w)
     for _, name in ipairs({ "LeftStick_X", "LeftStick_Y", "RightStick_X", "RightStick_Y", "TriggerLeft", "TriggerRight" }) do
         fields["InputAxis_" .. name] = function(self, v)
             game.axis[name] = v
+            game.order[#game.order + 1] = name
             self["InputAxis" .. name:gsub("_", "")] = 0
         end
     end
@@ -164,5 +166,27 @@ H.property {
     breaks = {
         { file = INVULN, old = "(gs, LIFE_ITEM, LIVES, false)", new = "(gs, LIFE_ITEM, LIVES, true)" },
         { file = INVULN, old = [[if type(v) == "number" then return v end]], new = "" },
+    },
+}
+
+H.property {
+    name = "a frame's buttons reach the game before its axes, as the engine sends them: a charge pressed with the stick never walks first",
+    world = "probe",
+    gen = function(r) return { button = r:pick { "jump", "charge", "flame" }, leftX = r:float(-1, 1), leftY = r:float(-1, 1) } end,
+    check = function(w, c)
+        local input, game = driven(w)
+        input.hold({ leftX = c.leftX, leftY = c.leftY })
+        input.press(c.button)
+        input.apply(game.pawn, w.pc)
+        local firstAxis
+        for i, name in ipairs(game.order) do
+            if name == c.button then assert(not firstAxis, c.button .. " arrived after an axis") end
+            if not firstAxis and name:find("Stick") then firstAxis = i end
+        end
+        assert(game.down[c.button], c.button .. " was not pressed")
+    end,
+    breaks = {
+        { file = INPUT, old = "    if not c then return false end\n    for key, event in pairs(input.BUTTONS) do",
+            new = "    if not c then return false end\n    for _, event in pairs(input.AXES) do call(c, event, 0) end\n    for key, event in pairs(input.BUTTONS) do" },
     },
 }

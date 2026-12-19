@@ -7,23 +7,12 @@ local util = require("lib.util")
 
 local fix = { name = "SP3 gun fire rate fix", enabled = config.FIX_SP3_GUN_RATE, failed = false }
 
-local REF = util.REFERENCE_FPS
-
 local launcher = nil -- { obj, address, base } for the pawn's current gun
 local logged = false
 local delays = { X = 0, Y = 0, Z = 0 } -- reused for every DelayTimes write
 
--- The 30 FPS gap between held shots for a launcher delay of `base` seconds.
-local function gap30(base)
-    return math.ceil(base * REF - 1e-4) / REF + 1 / REF
-end
-fix.gap30 = gap30
-
--- The delay that gives `gap` at frame time `dt`: ceil(D / dt) * dt + dt ~= gap.
-local function delayFor(gap, dt)
-    return gap - 1.5 * dt
-end
-fix.delayFor = delayFor
+local gap30, delayFor = util.frameGap30, util.delayForFrameGap
+fix.gap30, fix.delayFor = gap30, delayFor
 
 local function setDelay(l, z)
     -- the whole struct, so the write goes through the property rather than a field of a copy

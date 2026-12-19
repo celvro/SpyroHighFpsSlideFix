@@ -25,7 +25,18 @@ Plenty of symptoms are already fixed, already measured as matching 30 FPS, or al
 (thief chase: "not worth fixing"; Cupid: an arrow, not the framerate). If a doc exists, read it
 before doing anything else. It records the false positives that have already cost days.
 
-## 1. Static pass: read the Blueprint
+## 1. Offline triage, then read the Blueprint
+
+Run `tools\Triage-Offline.ps1 -Level LS### ` (or `-Class <name>`) before any game run. It collects, for that
+target, the docs and properties that already name it and every offline detector's rows: fixed per-tick steps
+and one-tick events in Blueprints (`Scan-TickSteps.ps1`, `Scan-TickEvents.ps1`), native delays counted in whole
+frames (`Scan-NativeTimers.ps1`) and predicted stalls from rest (`Predict-Stalls.ps1`). Together they cover the
+Blueprint step, one-tick event, native timer and rounding-stall classes (`docs/process-review.md`). A row is a
+place to measure, not a finding. For a feasibility idea (a new harness, a rebase, a port), look for an offline
+count or a profile that decides it before spending a game run on it.
+
+What they cannot see is native movement and camera code, collision at edges, particles and input sampling:
+for those go to the character test room or a replay take (stage 2).
 
 `build/AssetDump/AssetDump.exe <file.uasset> --code` disassembles the cooked bytecode. Find the
 asset under the unpacked `chunk0|1|2\...\Plugins\<Plugin>\Content\` (mount points in `CLAUDE.md`).
@@ -40,6 +51,7 @@ doc in brackets is the worked example.
 | Fixed step per tick inside a timeline update or Tick (`+0.5` deg, `Counter + 1`) | Timeline update functions run once per tick, so the step is per frame | balloon-camera |
 | Effect or notify that lives for one tick | Emits nothing when the tick is 3 ms | charge-dust, druid-energize |
 | A phase measured in whole frames | Rounds to a different real-time length | jump-glide (zero-gravity hover) |
+| A native delay or phase counted in frames (`m_cycleDelay`, `m_timeMax`, `DelayTimes`) | Lasts `(ceil(T*fps)+1)/fps`: longer at 30 | char-sparx, char-agent9; fix with `util.frameGap30` / `util.delayForFrameGap` |
 | Low acceleration × tiny dt from rest | The requested move rounds to zero, so the character never starts | buzz-charge-run, sheila-buzz-walk, npc-stalls |
 | Position far from origin + small per-frame delta | float32 quantization eats the step | sliding-walking, jump-glide (glide distance) |
 | Blocked sweep returning zero displacement | Every blocked frame loses all speed, and there are more of them | charge-wall-stall, skelos-badlands |
@@ -60,7 +72,8 @@ measured.
 | One character's animations / montages | the `enemy-animtest` skill (`tools/Test-EnemyAnims.ps1`) | `build\animtest\<stamp>_<enemy>\compare.txt` |
 | Spyro's own movement (jump, glide, slide, charge, camera) | the probe (`ue4ss/DevMods/SpyroFpsProbe`) with the matching tracker switched on in its `config.lua`; F5/F6/F7/F8 set `t.MaxFPS` 30/60/120/0; quicksave V/B/L/N to repeat from one spot; G glide test. From a script or a Claude session, send these through `tools/Invoke-Probe.ps1` rather than keys: `cap 320`, `quicksave save`/`load`, `key G`, `teleport ... rel`, `state` | tracker log lines in `UE4SS.log`, `trace_*.csv`, `tools/Compare-Segments.ps1` |
 | A stretch of real play (a whole level, or a route to one spot) | the `level-replay` skill: record a take once, then `Invoke-Probe.ps1 replay take=<id> cap=<fps>` per cap | `replay_<take>_compare.txt` (`tools/compare_replays.py`) |
-| Unknown: "something somewhere" or many levels | `tools/Tour-Unattended.ps1 -Caps 30,30,60,160 [-Levels ...] [-Scripts ...]` (a night for the full route) | `build\tour\<stamp>\compare-autotest.txt` and `compare-anims.txt`, never the log |
+| A playable character's own moves (walk, stop, turn, jumps, attack, fire) | the character test room by real keys: a script on `tools/tests/game/Sp3Char.ps1` (as `subjump.ps1` and `char_agent9.ps1`); a Spyro 3 sub-character ignores `lib/input.lua`, so post real keys or use the pad replay (`docs/pad-replay.md`). Judge every number against 30 FPS: a stop or jump that differs is a finding, never an "offset" | the script's table |
+| Unknown: "something somewhere" or many levels | stage 1's triage per level first. The world tour (`tools/Tour-Unattended.ps1 -Caps 30,30,60,160`) measures coverage; as a bug finder it found nothing that got fixed in two full runs (`docs/process-review.md`) | `build\tour\<stamp>\compare-autotest.txt` and `compare-anims.txt`, never the log |
 | A minigame | the probe's minigame recorder (M take, F1 mark, F2 retry, cap per take) | `minigame_*.csv` through `tools/Compare-Anims.ps1` |
 | Nothing above covers it | a new tracker in the probe's `trackers/`, off by default in `config.lua`, documenting its own log lines | |
 
@@ -135,8 +148,15 @@ written: it checks the mistakes that have crashed the game or wrecked frame time
 that weren't emptied, hooks outside `lib/lookup.lua`) and that the new module has a test. What it can't check is in
 `CLAUDE.md`, "Rules only you can keep".
 
-**Verify by A/B with the switch.** Measure with the fix off and on, at 30 and at a high cap. The
-fix passes when high FPS with the fix matches 30 FPS. 30 FPS must stay the same with the fix on.
+**Verify by A/B with the switch.** Measure with the fix off and on, at 30 and at a high cap: queue the same
+script twice, once with `Request-GameTest.ps1 -FixOff FIX_<NAME>` (`docs/gametest.md`). The fix passes when high
+FPS with the fix matches 30 FPS, 30 FPS stays the same with it on, and the fix-off run shows the bug: a run that
+does not show it never exercised the bug, and verifies nothing. Do the fix-off run first on any hunt that takes
+more than a day.
+
+**Fix the class.** When the cause is one a fix already handles (rounding from rest: `npcwalk.lua`'s general rule;
+a native frame-counted delay: `lib/util.lua`'s `frameGap30`), extend that fix or its helper instead of writing a
+new per-character module, and rerun the matching scanner to see the other members of the class.
 
 ## 5. Write it up
 

@@ -1,5 +1,10 @@
 # Spyro 3 reports not reproduced (2026-11-19)
 
+Source: a numbered list the user typed into a session on 2026-11-19 (Gulp not charging, Bamboo Terrace barrels,
+Frozen Altars lasers, the Sunrise Spring head-bash rock, Lost Fleet's skateboard and Hunter), and two more on
+2026-11-20 (Lost Fleet solo laps, Spooky Swamp rocks). Where they came from was not written down; none is in the
+Nexus Posts or Bugs inbox, so they came from the user's own play or a player who wrote to them directly.
+
 Two of the five reports of 2026-11-19 could not be reproduced unattended (no hand-played takes were available).
 What was tried, and where to pick each up. The other three are fixed: Gulp (`npc-stalls.md`), Bamboo Terrace's
 barrels (`bamboo-barrels.md`), Frozen Altars' lasers (`frozen-altars-lasers.md`).

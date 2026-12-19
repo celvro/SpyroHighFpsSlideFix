@@ -79,7 +79,7 @@ and skeleton notifies handled by name in an anim Blueprint. Same visibility fact
 
 ## Validation (2026-12-12, 70,138 files: 3,231 with Blueprint code, 9,133 with animations, 3,564 particle systems)
 
-**Steps: 11 of 11 known cases found** (245 rows on 165 assets).
+**Steps: 11 of 11 known cases found** (245 rows on 165 assets; 13 of 13 since the Dino Mines rocks, row 21, and the rocket camera, row 35, joined the list).
 
 | Known case (fix) | Row | Asset rank | Finding |
 |---|---|---|---|
@@ -191,6 +191,54 @@ replayed at both through the `level-replay` skill):
 | Spyro 2 boss, robot Gulp | arena start | fight until the fire worms and the orb appear | how far and fast the worms and orb travel |
 | Any Spyro 1 flight level | level start | finish it | the success spin's speed and length |
 | Super Bonus Round (Spyro 3) | the saucer | play until the saucer sinks | how fast it sinks |
+
+## Native frame-counted timers (`tools/Scan-NativeTimers.ps1`, 2026-12-19)
+
+The two scanners above read bytecode, so native code is invisible to them. Spyro 3's native components
+(`SP3_CharacterComponent` abilities, `SP3_SparxComponent`, `SP3_ProjLauncherComponent`) count their delays and
+phases in whole frames, and their parameters sit in the Blueprint defaults, which AssetDump prints. The scanner
+reads every asset whose name table mentions such a parameter (51 of 34,088 plugin assets, ~10 s), dumps them
+(cached in `build\scan\native-dumps\`), and lists each duration with its model
+`t(fps) = (ceil(T * fps) + 1) / fps` at 30 and 320 and the gap between them; per-frame steps (`m_thrustParams`)
+are listed for reading; ability structs whose timing field keeps its native default (not in the asset) get the
+measured default (`m_holdRange` (0.1, 0.175), `char-bentley.md`). Zero delays (often a feature that is off) rank last.
+
+```powershell
+tools\Scan-NativeTimers.ps1                # -> build\scan\native-timers.txt / .csv
+tools\Scan-NativeTimers.ps1 -Only Bentley
+```
+
+**Recall: 6 of 6 shipped fixes** (143 rows on 44 assets). The model's gap matches what was measured: Agent 9's gun
+8.8% (measured 9%), Sparx's shot 25% (25%).
+
+| Shipped fix | Row | Parameter |
+|---|---|---|
+| Byrd flappy climb (`byrdjump.lua`) | 2 | `m_flappyJump.m_thrustParams (-1, 1, 5)`, a per-frame step |
+| Sheila kick, Bentley club (`submelee.lua`) | 3, 4 | `m_melee.m_attacks[0].m_timeMax`, shortest phase 0.05 s: 0.1 at 30, 0.053 at 320 |
+| Sparx shot (`sparxshot.lua`) | 11 | `m_attack.m_level[0].m_cycleDelay 0.12` |
+| held jump (`subjump.lua`) | 14 | `m_jump.m_holdRange`, native default |
+| Agent 9 gun (`sp3gun.lua`) | 29 | `DelayTimes (0, 0, 0.33)` |
+
+Not measured yet, by rank: Mushroom Speedway Hunter jet `DelayTimes 0.025` (1), Agent 9's alternate gun
+`DelayTimes 0.05` (6), Crazy Ed and Hunter `m_landTime 0.05` (7–9), Spyro's camera `m_centerToHoldTime 0.05` on
+`BP_Base_Playable` (10), Sparx underwater (12), Bentley's boxing attacks and the Colossus yeti's
+(`m_attack[i].m_timeMax`, 15–22), Crazy Ed and Hunter `m_jump.m_holdRange (0.1, 0.225)` (23–25), damage
+invulnerability windows `m_damageTime` 0.35–0.75 on the sub-characters and Sparx-realm enemies (6–12% gaps).
+
+## Offline triage of one target (`tools/Triage-Offline.ps1`)
+
+The first step on a new level, character or report (`docs/process-review.md`): every detector's rows for one
+target, plus the docs and properties that already name it, in one file. Seconds once the scanners' CSVs exist.
+
+```powershell
+tools\Triage-Offline.ps1 -Level LS332        # level Blueprints + every class its maps place or import
+tools\Triage-Offline.ps1 -Class Bentley       # any asset or class path containing the text
+tools\Triage-Offline.ps1 -Level LS305 -NoScan # reuse the last scanner CSVs
+```
+
+Output `build\triage\<target>.txt`: findings docs and properties that mention it, step rows, event rows, native
+timer rows, and predicted stalls (onset under `-MaxCap`, default 360), each with the next step. LS332 lists the
+falling rocks (step row 21), Agent 9's gun and held jump, and 14 predicted walkers.
 
 ## Checking a candidate
 

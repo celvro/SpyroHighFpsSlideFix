@@ -4,58 +4,14 @@ param([string] $Caps = '30,320', [string] $Level = 'LS333', [switch] $Map, [stri
 # -Clip (or -Video): an OBS clip per cap; queue -Exclusive -Main. The coordinator looks for "video" in the arguments.
 # -Only firehold,jumphold: just those phases.
 $onlyList = @($Only -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
-$ErrorActionPreference = 'Stop'
-$repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path
-. (Join-Path $repo 'tools\Config.ps1')
-$probe = Join-Path $repo 'tools\Invoke-Probe.ps1'
+. (Join-Path $PSScriptRoot 'Sp3Char.ps1')
+Initialize-Sp3Char -Family 'Agent9' -Level $Level -Regression:$Regression
+$repo = $script:Sp3Repo
+$probe = $script:Sp3Probe
 $luaFile = Join-Path $PSScriptRoot 'char_agent9.lua'
 
-function Invoke-Eval([string] $lua, [int] $Timeout = 20) {
-    $out = & $probe "eval $lua" -Timeout $Timeout 2>&1 | Out-String
-    return $out.Trim()
-}
-
-Add-Type -TypeDefinition @'
-using System; using System.Text; using System.Runtime.InteropServices;
-public static class A9Input {
-    public delegate bool EnumProc(IntPtr h, IntPtr l);
-    [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc f, IntPtr l);
-    [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr h, StringBuilder s, int n);
-    [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
-    [DllImport("user32.dll")] public static extern uint MapVirtualKey(uint code, uint mapType);
-    public static IntPtr UnrealWindow(uint want) {
-        IntPtr found = IntPtr.Zero;
-        EnumWindows((h, l) => {
-            uint pid; GetWindowThreadProcessId(h, out pid);
-            if (pid != want) return true;
-            var c = new StringBuilder(64); GetClassName(h, c, 64);
-            if (c.ToString() != "UnrealWindow") return true;
-            found = h; return false;
-        }, IntPtr.Zero);
-        return found;
-    }
-    public static bool Key(IntPtr w, uint vk, bool down) {
-        long scan = MapVirtualKey(vk, 0) & 0xFF;
-        long lParam = 1 | (scan << 16) | (down ? 0 : (3L << 30));
-        return PostMessage(w, down ? 0x100u : 0x101u, (IntPtr)vk, (IntPtr)lParam);
-    }
-    public static bool Mouse(IntPtr w, bool down) {
-        long lParam = (300L << 16) | 400L; // client coordinates; the game reads the button, not the spot
-        return PostMessage(w, down ? 0x201u : 0x202u, (IntPtr)(down ? 1 : 0), (IntPtr)lParam);
-    }
-}
-'@
-
-$game = Get-Process Spyro-Win64-Shipping -ErrorAction SilentlyContinue |
-    Where-Object { try { $_.Path -ieq $GameExe } catch { $false } } | Select-Object -First 1
-if (-not $game) { Write-Host "no game process at $GameExe"; exit 1 }
-$window = [A9Input]::UnrealWindow([uint32]$game.Id)
-if ($window -eq [IntPtr]::Zero) { Write-Host 'no UnrealWindow'; exit 1 }
-
-$VK = @{ W = 0x57; A = 0x41; S = 0x53; D = 0x44; Space = 0x20; F = 0x46; Q = 0x51; E = 0x45; Two = 0x32; X = 0x58; Enter = 0x0D }
-function Down([string] $k) { if ($k -eq 'LMB') { [void][A9Input]::Mouse($window, $true) } else { [void][A9Input]::Key($window, [uint32]$VK[$k], $true) } }
-function Up([string] $k) { if ($k -eq 'LMB') { [void][A9Input]::Mouse($window, $false) } else { [void][A9Input]::Key($window, [uint32]$VK[$k], $false) } }
+$window = Get-Sp3Window
+if ($window -eq [IntPtr]::Zero) { Write-Host "no game window for $GameExe"; exit 1 }
 
 # The schedule: @(time s, 'd'|'u', key). Phases are labelled for the comparison.
 $schedule = [System.Collections.Generic.List[object]]::new()
@@ -91,33 +47,21 @@ $outDir = Join-Path $repo "build\char_agent9\$stamp"
 New-Item -ItemType Directory -Force $outDir | Out-Null
 $phaseList | Export-Csv -NoTypeInformation (Join-Path $outDir 'phases.csv')
 
-Write-Host (& $probe "settle level=$Level quiet=2 timeout=120" -Timeout 150 2>&1 | Out-String).Trim()
 Write-Host (Invoke-Eval "return dofile([[$luaFile]])")
-$deadline = (Get-Date).AddSeconds(60)
-while ($true) {
-    $info = Invoke-Eval 'return A9.info()'
-    if ($info -match 'Agent9') { break }
-    if ((Get-Date) -gt $deadline) { Write-Host "Agent 9 never took over: $info"; exit 1 }
-    Write-Host "waiting for Agent 9: $info"
-    [void][A9Input]::Key($window, 0x20, $true); Start-Sleep -Milliseconds 70; [void][A9Input]::Key($window, 0x20, $false)
-    Start-Sleep -Seconds 2
-    & $probe "settle level=$Level quiet=2 timeout=30" -Timeout 40 2>&1 | Out-Null
-}
+$err = Enter-Sp3Character 60
+if ($err) { Write-Sp3Regression '-' 'setup' '-' '-' 'ERROR' $err; exit 1 }
+$info = Invoke-Eval 'return A9.info()'
 Write-Host "start: $info"
 Write-Host (Invoke-Eval 'return A9.hook()')
 # The ground at his start is a narrow walkway over water, so the moves run on the probe's test room floor, over the same
 # X/Y so the float32 position grid is the level's.
 if (-not $Map) {
-    Write-Host (Invoke-Eval ('local tr = require("tools.testroom"); A9.room = tr.build(pawn, pc); local c = A9.room.centre; ' +
-        'pawn:K2_SetActorLocation({X=c.X, Y=c.Y, Z=A9.room.spyro.Z}, false, {}, true); pawn.CharacterMovement.Velocity = {X=0, Y=0, Z=0}; ' +
-        'return string.format("test room top %.0f, Agent 9 to %.0f %.0f %.0f", A9.room.top, c.X, c.Y, A9.room.spyro.Z)') -Timeout 60)
-    Start-Sleep -Seconds 2
-    $on = Invoke-Eval 'local l = pawn:K2_GetActorLocation(); return string.format("z %.1f (floor top %.1f) mode %d", l.Z, A9.room.top, pawn.CharacterMovement.MovementMode)'
-    Write-Host "on the floor? $on"
-    if ($on -notmatch 'mode 1') { Write-Host 'Agent 9 is not walking on the test room floor; stopping'; exit 1 }
+    $err = Enter-Sp3Room
+    if ($err) { Write-Sp3Regression '-' 'setup' '-' '-' 'ERROR' $err; exit 1 }
+} else {
+    Write-Host (Invoke-Eval ('local l = pawn:K2_GetActorLocation(); local r = pawn:K2_GetActorRotation(); local c = pc:GetControlRotation(); ' +
+        'A9.home = { x = l.X, y = l.Y, z = l.Z, yaw = r.Yaw, cyaw = c.Yaw, cpitch = c.Pitch }; return string.format("home %.1f %.1f %.1f yaw %.1f ctrl %.1f/%.1f", l.X, l.Y, l.Z, r.Yaw, c.Yaw, c.Pitch)'))
 }
-Write-Host (Invoke-Eval ('local l = pawn:K2_GetActorLocation(); local r = pawn:K2_GetActorRotation(); local c = pc:GetControlRotation(); ' +
-    'A9.home = { x = l.X, y = l.Y, z = l.Z, yaw = r.Yaw, cyaw = c.Yaw, cpitch = c.Pitch }; return string.format("home %.1f %.1f %.1f yaw %.1f ctrl %.1f/%.1f", l.X, l.Y, l.Z, r.Yaw, c.Yaw, c.Pitch)'))
 if ($Map) {
     foreach ($spec in @(@(1500, 100), @(3750, 250))) {
         $res = Invoke-Eval ("local h = A9.home; return A9.groundMap(h.x, h.y, h.z, $($spec[0]), $($spec[1]))") -Timeout 60
@@ -130,8 +74,6 @@ if ($Map) {
         'return "characters within 4000: " .. table.concat(out, " ; ")') -Timeout 60)
     exit 0
 }
-$goHome ='local h = A9.home; pawn:K2_SetActorLocation({X=h.x, Y=h.y, Z=h.z}, false, {}, true); pawn:K2_SetActorRotation({Pitch=0, Yaw=h.yaw, Roll=0}, true); ' +
-    'pc:SetControlRotation({Pitch=h.cpitch, Yaw=h.cyaw, Roll=0}); pawn.CharacterMovement.Velocity = {X=0, Y=0, Z=0}; return "home"'
 
 $exit = 0
 $run = 0
@@ -141,24 +83,16 @@ foreach ($cap in ($Caps -split ',')) {
     $who = Invoke-Eval 'return A9.info()'
     if ($who -notmatch 'Agent9') { Write-Host "Agent 9 is no longer playing before cap $cap ($who); stopping"; $exit = 1; break }
     & $probe "cap $cap" -Timeout 20 | Out-Null
-    Write-Host (Invoke-Eval $goHome)
+    if (-not (Reset-Sp3Home)) { Write-Host "Agent 9 cannot move before cap $cap; stopping"; $exit = 1; break }
     Start-Sleep -Seconds 2
-    Write-Host (Invoke-Eval $goHome) # again: the camera settles behind him after the first
+    [void](Reset-Sp3Home) # again: the camera settles behind him after the first
     Start-Sleep -Seconds 1.5
     Write-Host (& $probe "mode replay actors=off" -Timeout 20 2>&1 | Out-String).Trim()
     $label = "run${run}_cap$cap"
     # OBS first: starting it takes seconds, and the phase windows count from the recorder's start
     if ($Clip) { & (Join-Path $RepoRoot 'tools\Record-Clip.ps1') -Start -Out "a9_$label.mp4" -Label "Agent 9 cap $cap $ClipLabel" | Out-Host }
     Write-Host "== cap $cap -> $(Invoke-Eval "return A9.start('$label')")"
-    $t0 = [Diagnostics.Stopwatch]::StartNew()
-    $log = [System.Collections.Generic.List[string]]::new()
-    foreach ($e in $sorted) {
-        while ($t0.Elapsed.TotalSeconds -lt $e.t) { Start-Sleep -Milliseconds 1 }
-        if ($e.kind -eq 'd') { Down $e.key } else { Up $e.key }
-        $log.Add(('{0:F3},{1},{2},{3:F3}' -f $e.t, $e.kind, $e.key, $t0.Elapsed.TotalSeconds))
-    }
-    foreach ($k in 'W', 'A', 'S', 'D', 'Space', 'F', 'Q', 'E', 'Two', 'X', 'LMB') { Up $k }
-    while ($t0.Elapsed.TotalSeconds -lt $total + 0.5) { Start-Sleep -Milliseconds 20 }
+    $log = Send-Sp3Keys $window $sorted ($total + 0.5)
     if ($Clip) { & (Join-Path $RepoRoot 'tools\Record-Clip.ps1') -Stop | Out-Host }
     $csv = Invoke-Eval 'return A9.stop()'
     $csv = ($csv -replace '^(ok|done):\s*', '').Trim()
@@ -187,7 +121,7 @@ if (-not $exit -and @($Caps -split ',' | Where-Object { [int]$_ -gt 60 }).Count)
         }
     }
 }
-if (-not $Map) { Write-Host (Invoke-Eval 'require("tools.testroom").leave(pawn, A9.room); return "left the test room"') }
+if (-not $Map) { Exit-Sp3Room }
 & $probe 'cap 30' -Timeout 20 | Out-Null
 Write-Host "out: $outDir"
 $compare = Join-Path $PSScriptRoot 'char_agent9_compare.ps1'

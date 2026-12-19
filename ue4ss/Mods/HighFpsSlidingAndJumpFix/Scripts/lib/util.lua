@@ -16,6 +16,16 @@ function util.aboveReferenceFps(dt)
     return dt >= util.MIN_TICK_TIME and dt < util.REFERENCE_DT - 1e-4
 end
 
+-- A native delay of `d` s counted in whole frames, next action a frame later: its 30 FPS gap.
+function util.frameGap30(d)
+    return (math.ceil(d * util.REFERENCE_FPS - 1e-4) + 1) * util.REFERENCE_DT
+end
+
+-- The delay that gives `gap` at frame time `dt`: ceil(D / dt) * dt + dt lands within half a frame of it.
+function util.delayForFrameGap(gap, dt)
+    return math.max(0, gap - 1.5 * dt)
+end
+
 -- Empties a struct out-param table before every call: UE4SS writes three log lines for a filled one.
 function util.clearHit(hit)
     for k in next, hit do hit[k] = nil end

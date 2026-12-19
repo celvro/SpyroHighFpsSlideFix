@@ -7,43 +7,15 @@ param(
     [string] $Only = '',
     [string] $Setup = ''
 )
-$ErrorActionPreference = 'Stop'
-. (Join-Path $PSScriptRoot '..\..\Config.ps1')
-$probe = Join-Path $PSScriptRoot '..\..\Invoke-Probe.ps1'
+. (Join-Path $PSScriptRoot 'Sp3Char.ps1')
+Initialize-Sp3Char -Family 'Bentley' -Level 'LS324'
 $stamp = Get-Date -Format 'yyyyMMdd_HHmmss'
 $outDir = Join-Path (Get-Location) "build\charbentley\${stamp}_$Phase"
 New-Item -ItemType Directory -Force $outDir | Out-Null
 
-function Invoke-P([string] $command, [int] $timeout = 30) {
-    $out = & $probe $command -Timeout $timeout 2>&1 | Out-String
-    return $out.Trim()
-}
-function Invoke-Eval([string] $lua) { return Invoke-P "eval $lua" 20 }
-
-function Get-PawnClass { return (Invoke-Eval 'pawn:GetClass():GetFName():ToString()') -replace '^ok:\s*', '' }
-
-Write-Host (Invoke-P 'settle level=LS324 quiet=2 timeout=150' 170)
-Write-Host "pawn after settle: $(Get-PawnClass)"
+$err = Enter-Sp3Character
+if ($err) { Write-Host "FAIL: $err"; exit 1 }
 Write-Host (Invoke-Eval "require('tools.charbentley') and 'charseq loaded'")
-$deadline = (Get-Date).AddSeconds(90)
-$playAsTried = $false
-while ((Get-Date) -lt $deadline) {
-    $class = Get-PawnClass
-    if ($class -match 'Bentley') { break }
-    if (-not $playAsTried -and $class -match 'CPS1999') {
-        Write-Host "playing $class; play-as Bentley"
-        Write-Host (Invoke-P 'play-as Bentley' 40)
-        $playAsTried = $true
-        continue
-    }
-    # a conversation: Enter for a text box, Space otherwise (the game's continue and skip keys)
-    Write-Host (Invoke-Eval "local d = require('lib.dialogue'); local rk = require('lib.realkeys'); rk.start(); if d.open() then d.advance(); return 'enter' else rk.tap(32); return 'space' end")
-    Start-Sleep -Milliseconds 700
-}
-$class = Get-PawnClass
-Write-Host "pawn: $class"
-if ($class -notmatch 'Bentley') { Write-Host 'FAIL: Bentley never took over'; exit 1 }
-Write-Host (Invoke-P 'settle quiet=2 timeout=60' 80)
 Write-Host (Invoke-P 'state')
 if ($Setup) { Write-Host (Invoke-Eval $Setup) }
 
@@ -92,13 +64,10 @@ if ($Phase -eq 'input') {
     Write-Host "csv: $outDir"
     exit 0
 }
-# Every move starts from the spot he stood on after the load and stays within ~200 units: further on something turns him and takes
-# input away. W is camera-forward.
-$startLua = "local l = pawn:K2_GetActorLocation(); local a = pawn:K2_GetActorRotation(); local c = pc:GetControlRotation(); local cy = pawn.FollowCamera:GetCameraYaw(); rawset(_G, 'CHARB_START', {X=l.X, Y=l.Y, Z=l.Z, yaw=a.Yaw, cp=c.Pitch, cy=c.Yaw, camYaw=cy}); return string.format('start %.2f %.2f %.2f yaw %.1f ctrl %.1f/%.1f cam %.1f', l.X, l.Y, l.Z, a.Yaw, c.Pitch, c.Yaw, cy)"
-Write-Host (Invoke-Eval $startLua)
-# As tools/replay.lua's place: position, zero velocity, the camera snapped behind and turned, then the control rotation.
-# Without the camera W points elsewhere at each cap.
-$resetLua = "local s = rawget(_G, 'CHARB_START'); pawn:K2_TeleportTo({X=s.X, Y=s.Y, Z=s.Z+5}, {Pitch=0, Yaw=s.yaw, Roll=0}); local m = pawn.CharacterMovement; m.Velocity = {X=0, Y=0, Z=0}; pcall(function() pawn.FollowCamera:ResetBehind(true) end); pc:SetControlRotation({Pitch=s.cp, Yaw=s.cy, Roll=0}); pcall(function() pawn.FollowCamera:SetCameraPitchYaw(s.cp, s.camYaw) end); return string.format('reset cam %.1f', pawn.FollowCamera:GetCameraYaw())"
+# Every move starts from one spot on the probe's sky test room: in the level, ~200 units off his start something turns
+# him and takes input away. W is camera-forward.
+$err = Enter-Sp3Room
+if ($err) { Write-Host "FAIL: $err"; exit 1 }
 
 $Moves = [ordered]@{
     # walk off from rest, reach top speed, let go and stop
@@ -123,24 +92,16 @@ $Moves = [ordered]@{
     # F toggles free look, where he cannot move: tap it again to leave
     'f_tap'     = '0:dF,0.06:uF,1:dF,1.06:uF,1.8:end'
 }
-$capList = $Caps -split ','
-# Both caps in the probe's light mode, so they differ only in the cap.
-Write-Host (Invoke-P 'mode replay actors=off')
-foreach ($cap in $capList) {
-    Write-Host "== cap $cap"
-    Write-Host (Invoke-P "cap $cap")
-    Start-Sleep -Milliseconds 500
+Invoke-Sp3Caps $Caps {
+    param($cap)
     foreach ($name in $Moves.Keys) {
         if ($Only -and ($Only -split ',') -notcontains $name) { continue }
-        Write-Host "  $(Invoke-Eval $resetLua)"
+        # still Bentley and free to move? (free look or a hand-over back to Spyro spoils every later move)
+        if (-not (Reset-Sp3Home)) { Write-Host "  stopping cap ${cap} before $name"; return 'stop' }
         Invoke-Seq $name $Moves[$name] 'wait=1 sample=anim'
-        # still Bentley, and free to move? (free look or a hand-over back to Spyro spoils every later move)
-        $st = Invoke-Eval "return pawn:GetClass():GetFName():ToString() .. ' ' .. pawn.Mesh:GetAnimInstance().BaseState:ToString()"
-        if ($st -notmatch 'Bentley\S* (Locomotion|TimeoutIdle|Idle)') { Write-Host "  stopping cap ${cap}: after $name the pawn is '$st'"; break }
     }
 }
-Invoke-P 'cap 30' | Out-Null
-Write-Host (Invoke-P 'mode full')
+Exit-Sp3Room
 Write-Host "csv: $outDir"
 & (Join-Path $PSScriptRoot '..\..\Compare-CharSeq.ps1') -Dir $outDir | Out-Host
 exit 0
