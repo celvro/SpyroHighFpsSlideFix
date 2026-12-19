@@ -426,9 +426,9 @@ H.property {
         H.near(spacing(delay(), 1 / c.fps), spacing(c.delay, 1 / 30), 0.51 / c.fps, "seconds between shots, again")
     end,
     breaks = {
-        { file = "mod:fixes/sp3gun.lua", old = "return gap - 1.5 * dt", new = "return gap - dt" },
+        { file = "mod:lib/util.lua", old = "return math.max(0, gap - 1.5 * dt)", new = "return math.max(0, gap - dt)" },
+        { file = "mod:lib/util.lua", old = "return (math.ceil(d * util.REFERENCE_FPS - 1e-4) + 1) * util.REFERENCE_DT", new = "return d" },
         { file = "mod:fixes/sp3gun.lua", old = "        setDelay(current, current.base)", new = "" },
-        { file = "mod:fixes/sparxshot.lua", old = "t30 - 1.5 * avgDt", new = "t30 - avgDt" },
         { file = "mod:fixes/sparxshot.lua", old = "        restore(c, state)\n        return", new = "        return" },
     },
 }

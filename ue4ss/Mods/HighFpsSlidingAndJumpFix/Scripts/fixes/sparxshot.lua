@@ -40,8 +40,7 @@ local function readOriginals(c)
     for i = 1, levels:GetArrayNum() do
         local d = levels[i].m_cycleDelay
         s.originals[i] = d
-        -- The 30 FPS spacing: whole frames of delay (rounded as the engine does, so 0.12 is 4) plus one.
-        s.t30[i] = (math.ceil(d / util.REFERENCE_DT - 1e-4) + 1) * util.REFERENCE_DT
+        s.t30[i] = util.frameGap30(d)
     end
     return s
 end
@@ -87,7 +86,7 @@ function fix.update(ctx)
     end
     avgDt = avgDt and (avgDt + SMOOTH * (dt - avgDt)) or dt
     for i, t30 in ipairs(state.t30) do
-        wanted[i] = math.max(0, t30 - 1.5 * avgDt)
+        wanted[i] = util.delayForFrameGap(t30, avgDt)
     end
     write(c, state, wanted)
 end

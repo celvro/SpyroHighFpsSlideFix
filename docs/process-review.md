@@ -31,7 +31,7 @@ one commit, so for September fixes the dates come from earlier commit subjects.
 | `tools\Scan-TickSteps.ps1` | 245 rows on 165 assets (same as 2026-12-12) | 11/11 of its `$known` list; plus Dino Mines rocks (asset rank 12 in `scanners.md`'s candidate list) and the S3 rocket camera (#18), both fixed 2026-12-13 from this list, are not yet in `$known` | ~5 s |
 | `tools\Scan-TickEvents.ps1` | 163 rows on 132 assets (same) | 2/2: charge dust asset rank 2, druid notify rank 3 | ~5 s |
 | `tools\Predict-Stalls.ps1` | 742 classes, 549 ranked (onset under 360) | every measured rounding stall agrees (Gulp 150, rams 152, Sheila at Buzz 304, diving ducks 67 at the top of the list, Hunter skater 172 at line 20); not Tub or the lava lizard (collision) | 6.5 min with cached dumps |
-| grep of the predictor's dumps for SP3 native time parameters (`m_cycleDelay`, `m_timeMax`, `m_holdRange`, `m_thrustParams`, `DelayTimes`, ...) | 22 classes | all 5 native whole-frame bugs' parameters (Sparx `m_cycleDelay 0.12`, Sheila `m_timeMax (0.05, 0.2, 0.25, 0.15)`, Bentley/Agent 9/Sheila `m_holdRange`, Byrd `m_thrustParams (-1, 1, 5)`; Agent 9's gun `DelayTimes (0, 0, 0.33)` from `AssetDump BP_CPS3342_Agent9Gun.uasset`) | seconds, no tool yet |
+| grep of the predictor's dumps for SP3 native time parameters (`m_cycleDelay`, `m_timeMax`, `m_holdRange`, `m_thrustParams`, `DelayTimes`, ...) | 22 classes | all 5 native whole-frame bugs' parameters (Sparx `m_cycleDelay 0.12`, Sheila `m_timeMax (0.05, 0.2, 0.25, 0.15)`, Bentley/Agent 9/Sheila `m_holdRange`, Byrd `m_thrustParams (-1, 1, 5)`; Agent 9's gun `DelayTimes (0, 0, 0.33)` from `AssetDump BP_CPS3342_Agent9Gun.uasset`) | seconds; now `tools/Scan-NativeTimers.ps1` (below) |
 
 What the scanners do **not** list (checked by asset name in both CSVs): Buzz, Sheila's Buzz walk, the lava
 lizard, Gulp's walk, the rams, Tub, the gem thief, Hunter's braking, the readjust walk, any SP3 sub-character
@@ -158,6 +158,22 @@ thief, Byrd descent (+3.6%), stuck camera with fast mouse steering, the 4 Spyro 
    tweaks and the native port, each after a day of game work.
 8. **Housekeeping**: add the rocks and rocket camera to `Scan-TickSteps.ps1`'s `$known` list so the recall
    check covers them; give the 2026-11-19/20 report batch a source line in `inbox.md` (their origin is unrecorded).
+
+## What was built from this (2026-12-19)
+
+| Change | Built | Where |
+|---|---|---|
+| 1. Offline tools first | `tools/Triage-Offline.ps1 -Level LS### / -Class <name>`: docs and properties naming the target, then every scanner's and the predictor's rows, in one file | `docs/scanners.md`; stage 1 of the bug-hunt skill |
+| 2. Native timer scanner | `tools/Scan-NativeTimers.ps1`: 143 rows on 44 assets, all 6 shipped native fixes found (rows 2–29); the model's gap matches the measured one (gun 8.8% vs 9%, Sparx 25% vs 25%) | `docs/scanners.md`, "Native frame-counted timers", with the unmeasured candidates |
+| 3. Fix the class | `util.frameGap30` / `util.delayForFrameGap` in the fix mod, used by `sp3gun.lua` and `sparxshot.lua` (the property puts the bug back in the helper); the skill's fix stage says to extend the class's fix | `lib/util.lua`, `mod_spyro_props.lua` |
+| 4. Tour | the input-order artefact behind 21 of the December tour's 25 findings is fixed in the probe (`input.apply` sends a frame's buttons before its axes, a property puts the old order back); `Compare-Autotest.ps1` already had the 30-vs-30 floor; the skill lists the tour as coverage, not a bug finder | `lib/input.lua`, `probelib_input_props.lua` |
+| 5. Character test room | the skill routes a playable character's moves there, judged against 30 FPS. **Not built**: one shared SP3 harness; the five `char_*.ps1` scripts still each carry their own setup, `char_keys.ps1` is the shared key sender | `.claude/skills/spyro-fps-bug-hunt` |
+| 6. A/B with the fix off | `Request-GameTest.ps1 -FixOff FIX_A,FIX_B`: the coordinator deploys the checkout and turns those switches off for that test only (no second worktree); recorded in `result.json` | `docs/gametest.md`, `tools_game.props.ps1` |
+| 7. Offline go/no-go | a line in the skill's stage 1 | skill |
+| 8. Housekeeping | rocks and rocket in `Scan-TickSteps.ps1`'s `$known` (13 of 13). The report batch's source is still unrecorded: `inbox.md` is generated and nothing names where those reports came from | |
+
+The input order changes what replays and the tour send on frames with both a button and the stick, so stored 30 FPS
+regression references made before it may need refreshing where a charge starts with the stick held.
 
 No class has a cheap detector for sweeps refusing tiny moves at edges (wall slide, step-up, lizard, Tub); these
 came from reports and takes and will keep doing so until a geometry probe exists, which is the most expensive

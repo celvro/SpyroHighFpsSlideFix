@@ -156,6 +156,20 @@ function Disable-ForeignCppMods([string] $gameDir, [string] $install) {
     }
 }
 
+# Sets each named FIX_ switch false in the deployed fix mod's config.lua; returns the ones it changed.
+function Disable-FixSwitches([string] $gameDir, [string[]] $names) {
+    $config = Join-Path $gameDir 'Falcon\Binaries\Win64\ue4ss\Mods\HighFpsSlidingAndJumpFix\Scripts\config.lua'
+    if (-not $names -or -not (Test-Path -LiteralPath $config)) { return }
+    $text = [IO.File]::ReadAllText($config)
+    foreach ($n in $names) {
+        if ($n -notmatch '^FIX_\w+$') { throw "not a fix switch: $n" }
+        $re = "(?m)^(\s*$n\s*=\s*)true\b"
+        if ($text -notmatch "(?m)^\s*$n\s*=") { throw "$n is not in $config" }
+        if ($text -match $re) { $text = [regex]::Replace($text, $re, '${1}false'); $n }
+    }
+    [IO.File]::WriteAllText($config, $text, (New-Object Text.UTF8Encoding $false))
+}
+
 function Write-JsonAtomic([string] $path, $object) {
     $tmp = "$path.$PID.tmp"
     [IO.File]::WriteAllText($tmp, ($object | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))

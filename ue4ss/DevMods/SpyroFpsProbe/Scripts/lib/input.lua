@@ -132,9 +132,17 @@ function input.sendLeftStick(pawn, pc, x, y, prevY)
 end
 
 -- `skip`: a set of axis keys left alone, for a caller that sends them itself.
+-- Buttons go first, as the engine sends a frame's actions before its axes (docs/findings/s3-tour-2026-12.md).
 function input.apply(pawn, pc, skip)
     local c = find(pawn, pc)
     if not c then return false end
+    for key, event in pairs(input.BUTTONS) do
+        local want = buttons[key] == true
+        if sent[key] ~= want then
+            sent[key] = want
+            call(c, event, want)
+        end
+    end
     for key, event in pairs(input.AXES) do
         if not (skip and skip[key]) then call(c, event, axes[key] or 0) end
     end
@@ -148,13 +156,6 @@ function input.apply(pawn, pc, skip)
                 axisPropMissing[prop] = true
                 log("input: %s not writable on this character; charge/mouse steering from a script may not work", prop)
             end
-        end
-    end
-    for key, event in pairs(input.BUTTONS) do
-        local want = buttons[key] == true
-        if sent[key] ~= want then
-            sent[key] = want
-            call(c, event, want)
         end
     end
     return true

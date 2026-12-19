@@ -201,3 +201,17 @@ Property 'a colon in the window title does not split OBS''s window string' -Scri
 
 Remove-Item (Join-Path ([IO.Path]::GetTempPath()) "toolsprops_$PID") -Recurse -Force -ErrorAction SilentlyContinue
 Complete-Properties
+
+Property 'a fix-off request turns only the named switches false in the deployed config' -Script 'tools\GameTest.ps1' -Functions 'Disable-FixSwitches' -Cases 3 -Setup $temp -Check {
+        $dir = Join-Path $tempDir 'Falcon\Binaries\Win64\ue4ss\Mods\HighFpsSlidingAndJumpFix\Scripts'
+        $null = New-Item -ItemType Directory -Force $dir
+        $config = Join-Path $dir 'config.lua'
+        [IO.File]::WriteAllLines($config, [string[]]('return {', '    FIX_A = true, -- a', '    FIX_AB = true,', '    FIX_B = true,', '}'))
+        $changed = @(Disable-FixSwitches $tempDir @('FIX_A', 'FIX_B'))
+        if (($changed -join ',') -ne 'FIX_A,FIX_B') { throw "changed: $changed" }
+        $text = (Get-Content $config) -join '|'
+        if ($text -ne 'return {|    FIX_A = false, -- a|    FIX_AB = true,|    FIX_B = false,|}') { throw $text }
+        Test-NoBom $config
+        $threw = $false; try { Disable-FixSwitches $tempDir @('FIX_NOPE') } catch { $threw = $true }
+        if (-not $threw) { throw 'an unknown switch was accepted' }
+    } -Breaks @{ Old = '''${1}false'''; New = '''${1}true''' }
