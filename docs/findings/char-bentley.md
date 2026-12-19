@@ -107,11 +107,39 @@ steps with a swept move.
 Runs `20261219_132709_461` (on) and `_565` (`-FixOff FIX_WALK_LATTICE`). Regression `walk-lattice` (walkRate within
 0.5% of 30 FPS). No clip: a 1.6% speed difference over a 1 s walk is about 3 units, not visible at 854x480.
 
-**Walk: the rest, 2.5 units, is the start (open).** With the fix the 1 s walk covers 185.8–186.6 at 320 against
-188.97 at 30. A 30 FPS frame moves at the speed it has at the frame's end, so getting up to speed covers v·dt/2 more
-than at a high cap: 3.3 units at 30 against 0.3 at 320 for 200 u/s. This is the starting counterpart of the braking
-steps `FIX_BRAKING_30FPS` reproduces; it would need the acceleration in 30 FPS steps, which changes every start from
-rest for every character, so it is left for a decision.
+**Walk: the rest, 2.5 units, is the start (fixed, every playable walker).** With the grid fix alone the 1 s walk
+covered 185.8–186.6 at 320 against 188.97 at 30. A 30 FPS frame moves at the speed it has at the frame's end, so
+getting up to speed covers v·dt/2 more than at a high cap: 3.3 units at 30 against 0.3 at 320 for 200 u/s. It is the
+starting counterpart of the braking steps `FIX_BRAKING_30FPS` reproduces (a stop at 30 covers v·dt/2 less, so at 30
+the two cancel; at a high cap with the braking fix only the start was missing). `FIX_WALK_START_30FPS`
+(`fixes/walking.lua`) runs the 30 FPS velocity steps alongside the engine while the stick is held and adds
+(v30 − v)·dt each frame to the grid carry (`lib/lattice.lua`), so it is applied with the same swept whole-grid moves.
+A character that reaches top speed in one 30 FPS frame gets nothing from it; one that needs several gets the 30 FPS
+lead.
+
+`tools/tests/game/walk_lattice.ps1 -Character <name>`, main game, vsync off, each heading twice per cap. walkDist is the
+1 s walk and its stop; walkLoss is top speed × the time the press was seen, less that distance: the start and the
+stop without the press window (whose length jitters by ±2 ms at 320). Means over both headings:
+
+| character (level) | walkDist 30 | 320 both on | 320 start off | 320 grid off | walkLoss 30 | 320 both on | 320 start off | FPS reached |
+|---|---|---|---|---|---|---|---|---|
+| Spyro (LS301) | 254.50 | 246.6 | 242.5 | 248.1 | 22.95 | 22.65 | 26.66 | 317–319 |
+| Sheila (LS306) | 254.09 | 254.16 | 249.66 | 256.84 | 60.91 | 60.86 | 65.50 | 318–319 |
+| Bentley (LS324) | 188.97 | 189.21 | 186.46 | 183.5 (earlier run) | 11.03 | 10.71 | 13.72 | 318–319 |
+| Agent 9 (LS333) | 269.09 | 268.79 | 265.31 | 272.24 | 5.91 | 5.59 | 9.60 | 313–318 |
+| Sgt. Byrd (LS315) | 206.94 | 207.42 | 204.22 | 205.45 | 14.56 | 14.31 | 17.51 | 308–317 |
+| Sparx (LS309) | 281.06 | 282.10 | 278.34 | 284.62 | 3.94 | 3.25 | 6.91 | 296–306 |
+
+Ground per second at full speed with both on: within 0.2% of 30 FPS for all six; grid off: −1.2% to +1.6% by
+character and level, Spyro +0.5%. Sparx's runs stay at his level's known ceiling (286–301 FPS before,
+`char-sparx.md`), not a new limit. The fix-on runs are `20261219_134704_*`, start off `20261219_140210_*`, grid off
+`20261219_140211_*` (build `walk_lattice`).
+
+**Spyro's walk is still 3% short: his release is a frame late.** In every run, at both caps, Spyro starts moving 2
+frames after the key is seen and slows 3 frames after it is let go (Bentley: 3 and 3), so his stick counts for one
+frame more than it is held: 33 ms at 30 against 3 ms at 320, 8 units at 268.5 u/s. His walkLoss, which leaves the
+press window out, matches (22.65 against 22.95). Not a movement bug; it is the same class as the press rounding below
+(input counted in whole frames at 30), open.
 
 **Tap: the press, not the physics.** Top speed is 1000 u/s² times the time the press was seen at both caps (tapAccel
 999.6–1000.0 at 320, 1000 at 30). What differs is that time: at 30 a release is seen on the next frame, so a press

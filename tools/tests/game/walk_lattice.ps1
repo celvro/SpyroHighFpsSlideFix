@@ -98,6 +98,7 @@ foreach ($yaw in ($Yaws -split ',')) {
     Compare-Sp3To30 @($rows | Where-Object loss) loss "walkLoss$yaw" 5 "$Character walk: top speed x time seen, less distance, heading $yaw" -ExpectDiffer:$StartOff
 }
 $walkTop = ($results | Where-Object kind -like 'walk*' | Measure-Object top -Maximum).Maximum
-Compare-Sp3To30 @($results | Where-Object { $_.kind -like 'tap*' -and $_.accel -and $_.top -lt $walkTop - 0.5 }) accel tapAccel 1.5 "$Character tap top speed per second seen"
+$taps = @($results | Where-Object { $_.kind -like 'tap*' -and $_.accel -and $_.top -lt $walkTop - 0.5 })
+if ($taps | Where-Object { [int] $_.cap -eq 30 }) { Compare-Sp3To30 $taps accel tapAccel 1.5 "$Character tap top speed per second seen" }
 Write-Host "csv: $outDir"
 exit 0

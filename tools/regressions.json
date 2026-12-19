@@ -323,7 +323,7 @@
     { "name": "walk-lattice", "fix": "walking.lua (FIX_WALK_LATTICE, FIX_WALK_START_30FPS)", "doc": "docs/findings/char-bentley.md", "switch": "FIX_WALK_LATTICE",
       "script": "tools/tests/game/walk_lattice.ps1", "level": "LS324", "scriptArgs": { "Character": "Bentley", "Regression": true },
       "what": "Bentley on the sky test room walks 1 s on two headings, twice each, and taps W at each cap with real keys (run it in the main game: queue -Main)",
-      "why": "ground per second at full speed 199.66 at 30, 196.2-196.7 unfixed at 320 (each frame's move cut to the 1/32 grid the same way), 199.73-199.76 fixed; walkRate fails beyond 0.5% of the 30 FPS run" },
+      "why": "ground per second at full speed 199.66 at 30, 196.2-196.7 unfixed at 320 (each frame's move cut to the 1/32 grid the same way), 199.73-199.76 fixed; walkRate fails beyond 0.5% of the 30 FPS run; the 1 s walk and stop 188.97 at 30, 186.46 with FIX_WALK_START_30FPS off, 189.21 on (walkDist, 0.5%)" },
     { "name": "subchar-held-jump", "fix": "subjump.lua (FIX_SUBCHAR_HELD_JUMP)", "doc": "docs/findings/char-bentley.md", "switch": "FIX_SUBCHAR_HELD_JUMP",
       "script": "tools/tests/game/subjump.ps1", "level": "LS324", "scriptArgs": { "Character": "Bentley", "Regression": true },
       "what": "Bentley (he holds the controller as soon as LS324 loads) on the sky test room taps and holds jump with real keys at each cap; the same native jump serves Agent 9 and Sheila",

@@ -23,6 +23,9 @@ Fixes (numbers were recorded in game at 30 FPS and at 144 FPS, before and after 
 - Walking distance: like glides, walking at high FPS covered up to ~2% more or less ground than at 30 FPS,
   depending on which way the character faces.
     Bentley's ground speed:  30 FPS 199.7  |  320 FPS before 196.2-196.7  |  after 199.7-199.8
+- Walking start: at high FPS every character covered a little less ground getting up to speed (about 3-4 units each
+  time they start walking), so walks came up short.
+    Sheila's 1 s walk and stop:  30 FPS 254.1  |  320 FPS before 249.7  |  after 254.2
 - Glide start: a glide pressed early in a jump starts a little sooner at high FPS, while Spyro is still rising,
   so it starts lower and ends shorter.
     Glide start height after a full jump:  30 FPS 68.0  |  320 FPS before 62.9  |  after starts at the same moment as 30 FPS
