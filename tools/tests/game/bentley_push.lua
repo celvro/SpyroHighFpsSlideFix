@@ -10,21 +10,18 @@ function B.block(which)
     end
 end
 
--- Puts the block back where this game first saw it (a block pushed by an earlier test stays where it was left), still.
-B.home = B.home or {}
-function B.goHome(which)
+-- Slides the block to the end of its track behind a push along `yaw` (a swept move stops at the end), still: the game
+-- saves where each block was left, so a push from wherever it is now could run out of track.
+function B.toStart(which, yaw)
     local b = B.block(which)
     if not b then return "no block " .. which end
-    local key = which .. "@" .. b:GetAddress()
-    local home = B.home[key]
-    if not home then
-        local l = b:K2_GetActorLocation()
-        B.home[key] = { X = l.X, Y = l.Y, Z = l.Z }
-        return "home kept"
-    end
-    b:K2_SetActorLocation(home, false, {}, true)
+    local l = b:K2_GetActorLocation()
+    local r = math.rad(yaw)
+    local to = { X = l.X - math.cos(r) * 600, Y = l.Y - math.sin(r) * 600, Z = l.Z }
+    b:K2_SetActorLocation(to, true, {}, false)
     pcall(function() b.Cube_Physics:SetPhysicsLinearVelocity({ X = 0, Y = 0, Z = 0 }, false, "None") end)
-    return "home restored"
+    local e = b:K2_GetActorLocation()
+    return string.format("slid %.1f to its end", math.sqrt((e.X - l.X) ^ 2 + (e.Y - l.Y) ^ 2))
 end
 
 -- Bentley `gap` units from the block's centre on the side opposite `yaw`, standing on the block's floor, facing yaw.

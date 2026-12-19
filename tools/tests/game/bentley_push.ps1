@@ -25,10 +25,10 @@ $end = $Seconds + 0.5
 $rows = @()
 foreach ($cap in ($Caps -split ',' | ForEach-Object { [int] $_ })) {
     $null = Invoke-P "cap $cap"
-    Write-Host "block: $(Invoke-P "eval return BENTLEY_PUSH.goHome('$Block')")"
     Start-Sleep -Seconds 2
     for ($run = 1; $run -le $Runs; $run++) {
         foreach ($yaw in 90, 270) {
+            Write-Host "block: $(Invoke-P "eval return BENTLEY_PUSH.toStart('$Block', $yaw)")"
             $null = Invoke-P "eval return BENTLEY_PUSH.place('$Block', $yaw, 130)"
             Start-Sleep -Seconds 1
             $null = Invoke-P "eval return BENTLEY_PUSH.record('$Block')"
