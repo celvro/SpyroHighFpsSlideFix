@@ -10,7 +10,7 @@ function B.block(which)
     end
 end
 
--- Slides the block to the end of its track behind a push along `yaw` (a swept move stops at the end), still: the game
+-- Slides the block to the end of its track behind a push along `yaw` (a swept move stops at the end): the game
 -- saves where each block was left, so a push from wherever it is now could run out of track.
 function B.toStart(which, yaw)
     local b = B.block(which)
@@ -19,7 +19,6 @@ function B.toStart(which, yaw)
     local r = math.rad(yaw)
     local to = { X = l.X - math.cos(r) * 600, Y = l.Y - math.sin(r) * 600, Z = l.Z }
     b:K2_SetActorLocation(to, true, {}, false)
-    pcall(function() b.Cube_Physics:SetPhysicsLinearVelocity({ X = 0, Y = 0, Z = 0 }, false, "None") end)
     local e = b:K2_GetActorLocation()
     return string.format("slid %.1f to its end", math.sqrt((e.X - l.X) ^ 2 + (e.Y - l.Y) ^ 2))
 end
