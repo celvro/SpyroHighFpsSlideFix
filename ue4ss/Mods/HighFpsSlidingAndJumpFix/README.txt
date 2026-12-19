@@ -95,6 +95,8 @@ Spyro 3: levels and bosses
     Camera turn speed at 285 FPS:  30 FPS 15 deg/s  |  before 143 deg/s  |  after 15 deg/s
 - Seashell Shore sand blocks (Sheila's turret section) drop into a stomped gap three times too fast.
     Drop time at 320 FPS:  30 FPS 0.87 s  |  before 0.27 s  |  after 0.87 s
+- Bentley's Outpost push blocks move several times slower when Bentley pushes them.
+    Time to push a block 200 units:  30 FPS 1.5-1.7 s  |  320 FPS before never (about 50 units in 4 s)  |  after 1.5-1.6 s
 - Bamboo Terrace boulders and barrels (Bentley's section) spin ten times too fast.
     Spin at ~318 FPS:  30 FPS 300 deg/s  |  before 3184 deg/s  |  after 300 deg/s
 - Frozen Altars roof lasers kill enemies far too fast.

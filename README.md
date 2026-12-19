@@ -27,7 +27,7 @@ The before/after numbers measured for each fix are in [`README.txt`](ue4ss/Mods/
 
 **Spyro 2**: Sergeant Tub stuck on his cannon (Zephyr), the Skelos Badlands lizards stuck at their steps, Gulp standing still.
 
-**Spyro 3, levels and bosses**: Buzz running in place, Sheila in the Buzz fight, the Sunrise Spring head-bash egg, Moneybags' rocket camera, Seashell Shore sand blocks, Bamboo Terrace boulders, Frozen Altars lasers, Dino Mines rocks, Hunter sliding on his skateboard in Lost Fleet.
+**Spyro 3, levels and bosses**: Bentley's push blocks barely moving, Buzz running in place, Sheila in the Buzz fight, the Sunrise Spring head-bash egg, Moneybags' rocket camera, Seashell Shore sand blocks, Bamboo Terrace boulders, Frozen Altars lasers, Dino Mines rocks, Hunter sliding on his skateboard in Lost Fleet.
 
 **Spyro 3, the other playable characters**: the held jump of Sheila, Bentley and Agent 9, Sheila's kick, Sgt. Byrd's tap jump, Agent 9's blaster, and Sparx's shot and Sweeper.
 
