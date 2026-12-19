@@ -19,3 +19,4 @@ routes.backup.txt
 # Daily Nexus snapshot (tools/Get-NexusReports.ps1, scheduled task nexus-reports): rewritten every day, kept local
 docs/reports/inbox.md
 docs/reports/inbox.json
+.claude/settings.local.json

@@ -60,6 +60,10 @@ return {
     -- Also record and feed back every character whose AI chooses at random (lib/randomstates.lua).
     REPLAY_RANDOM_AI = true,
 
+    -- Stop a replay at the first point it parts from its recording (lib/divergence.lua): the run is only worth reading
+    -- up to there. false plays the take out and only logs it.
+    REPLAY_STOP_ON_DIVERGENCE = true,
+
     -- Optional reads in lib/row.lua; one that is off leaves its fields NaN or nil.
     ROW_CAMERA = true,     -- camera rotation/location, FOV, FollowCamera yaw, m_radDefault,
                             -- Wanted by camera, charge, supercharge and the world tour.
