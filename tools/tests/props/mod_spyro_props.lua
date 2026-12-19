@@ -155,9 +155,9 @@ H.property {
         H.near(pos.Y - y, 2 * vy, 0.1, "distance along Y")
     end,
     breaks = {
-        { file = GLIDE, old = "if ox ~= 0 or oy ~= 0 then", new = "if false then" },
-        { file = GLIDE, old = "if math.abs(rx) > sx * 1.01 or math.abs(ry) > sy * 1.01 then", new = "if false then" },
-        { file = GLIDE, old = "util.clearHit(SWEEP_HIT)", new = "SWEEP_HIT" },
+        { file = "mod:lib/lattice.lua", old = "if ox == 0 and oy == 0 then", new = "if true then" },
+        { file = "mod:lib/lattice.lua", old = "if math.abs(rx) > sx * 1.01 or math.abs(ry) > sy * 1.01 then", new = "if false then" },
+        { file = "mod:lib/lattice.lua", old = "util.clearHit(SWEEP_HIT)", new = "SWEEP_HIT" },
     },
 }
 
@@ -170,7 +170,7 @@ H.property {
         for _ = 1, 2 * c.fps do frame() end
         assert(pushes() < 1.9 * c.fps, "pushed into the wall " .. pushes() .. " times")
     end,
-    breaks = { { file = GLIDE, old = "last.x, last.y, last.ex, last.ey = moved.X, moved.Y, 0, 0\n            return", new = "" } },
+    breaks = { { file = "mod:lib/lattice.lua", old = "s.x, s.y, s.ex, s.ey = moved.X, moved.Y, 0, 0\n        return true", new = "" } },
 }
 
 -- A charge on the ground at full lock: returns how far the velocity trails the facing once steady.

@@ -38,6 +38,9 @@ local function stop(fps, params, fixOn, origin)
     function pawn:GetAddress() return 1 end
     function pawn:IsPlayingRootMotion() return false end
     function pawn:K2_GetActorLocation() return pos end
+    function pawn:K2_AddActorWorldOffset(o)
+        pos = { X = f32(pos.X + o.X), Y = f32(pos.Y + o.Y), Z = pos.Z }
+    end
     local top, lastTopX, t = 0, nil, 0
     for frame = 1, fps * 4 do
         t = frame * dt
