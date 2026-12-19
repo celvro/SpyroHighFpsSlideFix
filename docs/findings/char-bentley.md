@@ -46,6 +46,10 @@ and 320: see "Held jump" and "Fix".
   distance at a fixed time shifts with it. The comparison therefore also counts from his first move (`accel90`,
   `dMove@0.4`) and from the first slower frame after a release (`brakeTime`, `brakeDist`).
 
+Since 2026-12-19 `char_bentley.ps1` runs on the shared harness (`tools/tests/game/Sp3Char.ps1`): the moves start from
+one spot on the probe's sky test room rather than his start in LS324, and a move is skipped once he is no longer
+Bentley or cannot leave free look. The results below are from the level spot; a first test-room run is queued.
+
 ## Results
 
 Final run: `build/charbentley/20261214_043032_moves` (request `20261214_033015_539`, copy b, exclusive, vsync off).
