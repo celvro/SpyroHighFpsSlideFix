@@ -18,6 +18,24 @@ Above ~80 FPS, Spyro keeps sliding at a constant low speed after a short step. T
 - **Stuck from a standstill at high FPS (reported 2026-09-16 at 320 FPS: Spyro turns but doesn't move; fixed and verified at 320 FPS).** The first frame's move from rest is MaxAcceleration·dt² per unit of heading: 0.048 at 144 FPS but 0.0098 at 320. That's under half the 1/32 spacing, so it rounds to 0 and velocity resets to 0 every frame. With full input it starts at ~253 FPS; with partial stick it happens at lower rates (e.g. 30% stick at ~140 FPS). Whether the unmodded game does it too is untested (the player suspects it may not have, so it isn't listed in the READMEs or Nexus description). `fixWalkingVelocity` returned early at zero velocity to save engine calls, so it never predicted from rest. Now it returns early only when acceleration is also zero.
 
 
+## Stick release: Spyro is pushed one frame longer than the stick is held (fixed 2026-12-19, `FIX_STICK_RELEASE`)
+
+- **Cause.** `RequestGroundMovement` runs from the X and the Y event, each building its push from both stored axes, X
+  first (below). A frame where Y returns to the dead zone still gets the X event's push from the old Y, so forward or
+  back input lasts one frame past the stick: a whole 1/30 s at 30 FPS, a few ms at a high cap, about 8 units less per
+  stop from a run at 320 (`char-bentley.md`, "Walk distance"). Sideways (X) releases add nothing.
+- **Fix (`fixes/stickrelease.lua`).** Hooks `RequestGroundMovement`. Above 30 FPS, on a frame where an earlier request
+  had the stick out and the last one is in the dead zone, it reads that frame's push (`GetPendingMovementInputVector`)
+  and adds it again on the following frames until it has lasted 1/30 s, to the nearest frame. Property in
+  `tools/tests/props/mod_walkoff_props.lua` (one full axis held and let go; the walk and stop within 0.8 units of
+  30 FPS).
+- **Left as is: the press side of a light or diagonal stick.** The frame the stick leaves the dead zone, the X event's
+  push uses last frame's Y (0): with a full Y alone that is nothing and the Y event's push is full anyway, but with
+  |Y| under 1 that frame pushes at |Y| instead of the clamped double, and with X out it pushes sideways alone. At 30
+  FPS that frame lasts 33 ms: in the model, (0, 0.6) held 0.5 s walks 3.7 units less at 30 than at 180, (-0.6, 0.8)
+  1.8 units. It is the "forward input lags half a frame at 30 FPS" above in general; matching it would mean emulating
+  the stale axis on every frame inside the walk-off fix's path.
+
 ## Walking off from rest turns differently above 30 FPS (level replay, 2026-11-16; fixed and measured in game 2026-12-16, `FIX_WALK_OFF_TURN`)
 
 Found by replaying 30 FPS takes uncapped (~250 FPS) with `tools/replay.lua`. The stick and camera are identical at every timestamp in both runs, so this is the game, not the harness (`docs/probe.md`, level replay).

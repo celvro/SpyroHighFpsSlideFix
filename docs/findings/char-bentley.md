@@ -135,18 +135,20 @@ character and level, Spyro +0.5%. Sparx's runs stay at his level's known ceiling
 `char-sparx.md`), not a new limit. The fix-on runs are `20261219_134704_*`, start off `20261219_140210_*`, grid off
 `20261219_140211_*` (build `walk_lattice`).
 
-**Spyro's walk is still 3% short: his release is a frame late.** In every run, at both caps, Spyro starts moving 2
-frames after the key is seen and slows 3 frames after it is let go (Bentley: 3 and 3), so his stick counts for one
-frame more than it is held: 33 ms at 30 against 3 ms at 320, 8 units at 268.5 u/s. His walkLoss, which leaves the
-press window out, matches (22.65 against 22.95). Not a movement bug; it is the same class as the press rounding below
-(input counted in whole frames at 30), open.
+**Spyro's walk was still 3% short: his release is a frame late (fixed, `FIX_STICK_RELEASE`).** In every run, at
+both caps, Spyro starts moving 2 frames after the key is seen and slows 3 frames after it is let go (Bentley: 3 and 3),
+so his stick counts for one frame more than it is held: 33 ms at 30 against 3 ms at 320, 8 units at 268.5 u/s. His
+walkLoss, which leaves the press window out, matched (22.65 against 22.95). The cause and the fix are in
+`sliding-walking.md`, "Stick release". With it the 1 s walk is 254.75–255.59 at 304–318 FPS against 254.50 at 30;
+without it 246.3–247.9 at 312–318 (runs `20261219_151231_627` and `_745`; one 30 FPS walk of the first ran through a
+machine stall at 24 FPS and is no reference, so the script now leaves such runs out).
 
-**Tap: the press, not the physics.** Top speed is 1000 u/s² times the time the press was seen at both caps (tapAccel
-999.6–1000.0 at 320, 1000 at 30). What differs is that time: at 30 a release is seen on the next frame, so a press
-counts as whole frames rounded up (0.1333 s → 4 frames, 0.15 → 5, 0.1667 → 6 when the release lands just past the
-boundary), while 320 sees 0.131, 0.150, 0.167. A player's tap at 30 FPS gets on average half a frame (17 ms) more
-input. Matching that would mean holding releases to the 30 FPS grid at high caps, as the glide start does for its
-press; not done. One fix-off tap at 320 ran through an unexplained ~2 s machine stall (frames of 50–230 ms, no other
+**Tap: the press, not the physics, and not a framerate bug.** Top speed is 1000 u/s² times the time the press
+was seen at both caps (tapAccel 999.6–1000.0 at 320, 1000 at 30). What differs is that time: 0.1333 s → 4 frames at
+30, 0.15 → 5, 0.1667 → 6, against 0.131, 0.150, 0.167 at 320. That rounding up is the harness's: `charseq` posts each
+key on the first frame whose game time has reached its scheduled time, so the release is sent a whole 30 FPS frame
+after the press plus the rounding. A player presses and lets go at random points within a frame; both edges move to
+the next frame start, so the time seen is the time held on average, ±1/30 s each press. Nothing to fix. One fix-off tap at 320 ran through an unexplained ~2 s machine stall (frames of 50–230 ms, no other
 test running); every walk reached 315–319 FPS.
 
 ## Held jump

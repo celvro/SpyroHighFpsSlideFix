@@ -83,6 +83,8 @@ Invoke-Sp3Caps $Caps {
         $r = Measure-Seq $src
         Write-Host ('  {0,-14} cap {1}: seen {2} s, top {3:F2}, ground {4} u/s at full speed, distance {5:F2}, {6:F0} FPS' -f $name, $cap,
             $(if ($r.seen) { $r.seen.ToString('0.0000', $inv) } else { '-' }), $r.top, $(if ($r.rate) { $r.rate.ToString('0.00', $inv) } else { '-' }), $r.dist, $r.fps)
+        # A 30 FPS run through a machine stall is no reference.
+        if ([int] $cap -le 30 -and $r.fps -lt 0.95 * [int] $cap) { Write-Host "  $name left out: $([math]::Round($r.fps)) FPS"; continue }
         $results.Add([pscustomobject]@{ cap = $cap; name = $name; kind = $m.kind; top = $r.top; dist = $r.dist; rate = $r.rate; seen = $r.seen; fps = $r.fps
             accel = if ($r.seen) { $r.top / $r.seen } else { $null }; loss = if ($r.seen) { $r.top * $r.seen - $r.dist } else { $null } })
     }

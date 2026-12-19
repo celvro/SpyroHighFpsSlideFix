@@ -26,6 +26,9 @@ Fixes (numbers were recorded in game at 30 FPS and at 144 FPS, before and after 
 - Walking start: at high FPS every character covered a little less ground getting up to speed (about 3-4 units each
   time they start walking), so walks came up short.
     Sheila's 1 s walk and stop:  30 FPS 254.1  |  320 FPS before 249.7  |  after 254.2
+- Letting go of the stick: at 30 FPS Spyro keeps walking for one frame after you let go of forward or back; at high
+  FPS that frame is much shorter, so his walks ended about 8 units early.
+    Spyro's 1 s walk and stop:  30 FPS 254.5  |  320 FPS before 246.3-247.9  |  after 254.8-255.6
 - Glide start: a glide pressed early in a jump starts a little sooner at high FPS, while Spyro is still rising,
   so it starts lower and ends shorter.
     Glide start height after a full jump:  30 FPS 68.0  |  320 FPS before 62.9  |  after starts at the same moment as 30 FPS
