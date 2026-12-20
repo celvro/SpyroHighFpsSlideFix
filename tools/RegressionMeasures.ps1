@@ -223,7 +223,9 @@ function Invoke-Check($check, $ctx) {
             return New-CheckResult (Format-Num $d '0.0') "<= $($check.max)" ($d -le $check.max) "at $($check.at) s"
         }
         'spyroMaxGap' {
-            $to = [double](Get-Prop $check 'to' (Get-TraceEnd $ctx.ref))
+            # By default only as far as the harness showed the 30 FPS run to repeat the recording.
+            $end = if ($ctx.until -gt 0) { [Math]::Min([double]$ctx.until, (Get-TraceEnd $ctx.ref)) } else { Get-TraceEnd $ctx.ref }
+            $to = [double](Get-Prop $check 'to' $end)
             $g = Get-MaxGap $ctx.ref $ctx.run ([double](Get-Prop $check 'from' 0)) $to
             if (-not $g) { return New-CheckResult $null $check.max $null 'no overlap' }
             return New-CheckResult (Format-Num $g.gap '0.0') "<= $($check.max)" ($g.gap -le $check.max) "max at $(Format-Num $g.at) s"

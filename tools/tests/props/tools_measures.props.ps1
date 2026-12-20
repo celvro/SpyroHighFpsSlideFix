@@ -299,4 +299,16 @@ Property 'the queued suite holds every entry once, each request in one level and
         }
     } -Breaks @{ Old = 'if ($names.Count -and $used + $cost -gt $budget) {'; New = 'if ($false) {' }
 
+Property 'the gap check ends where the harness window does: past it the 30 FPS run is not a reference' -Script 'tools\RegressionMeasures.ps1' `
+    -Functions ($checks + 'Get-MaxGap', 'Get-TraceEnd') -Cases 6 -Setup $helpers -Gen { param($r) @{ until = $r.Next(1, 4); fps = $r.Next(90, 330) } } -Check {
+        param($c)
+        $ref = New-Trace 30 5 { param($t) (300 * $t), 0, 0, 300, 0, 1 }
+        # The run is knocked 100 units sideways just after the window, as the take's own 30 FPS replays are.
+        $run = New-Trace $c.fps 5 { param($t) (300 * $t), $(if ($t -gt $c.until + 0.1) { 100 } else { 0 }), 0, 300, 0, 1 }
+        $r = Invoke-Check ([pscustomobject]@{ kind = 'spyroMaxGap'; max = 20 }) @{ ref = $ref; run = $run; until = [double]$c.until }
+        if (-not $r.pass) { throw "failed within the window ($($r.value) to $($c.until) s)" }
+        $r = Invoke-Check ([pscustomobject]@{ kind = 'spyroMaxGap'; max = 20 }) @{ ref = $ref; run = $run; until = 0 }
+        if ($r.pass) { throw 'no window: the whole take must count' }
+    } -Breaks @{ Old = 'if ($ctx.until -gt 0) {'; New = 'if ($false) {' }
+
 Complete-Properties

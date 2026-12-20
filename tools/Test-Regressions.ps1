@@ -324,7 +324,7 @@ foreach ($e in ($runnable | Sort-Object { if ((Get-EntryLevel $_).Substring(2, 1
                 if (-not $NoReplay) { Save-Reference $hres $traces["30"] $stored }
             }
             if ($null -ne $hres.pass) {
-                $ctx = @{ ref = $ref; run = $null; refActors = $null; runActors = $null }
+                $ctx = @{ ref = $ref; run = $null; refActors = $null; runActors = $null; until = [double]$harness.until }
                 if ($needActors) {
                     $a = $traces["30"] -replace '\.csv$', '_actors.csv'
                     if (-not (Test-Path $a)) { throw "no actors file for the 30 FPS run ($a): REPLAY_ACTORS off in the probe config?" }
