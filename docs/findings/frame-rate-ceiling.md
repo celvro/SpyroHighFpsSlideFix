@@ -887,3 +887,36 @@ All runs below are in the main game with the probe in `mode off`, `cap 0` and vs
 
 Up from 0.19–0.20 ms standing in Stone Hill (2026-11-19): more fixes, each a few µs. The NPC walk fix is still the
 largest allocator (1.2–2.0 KB/frame), then the camera centering switch (0.78) and walking (0.6–1.4).
+
+## Why the 1.7 regression runs fall short of 320 (2026-12-19)
+
+Every short run against its level's own ceiling (the per-level table above, standing uncapped):
+
+| Entry | Level | Reached at cap 320 | Cause |
+|---|---|---|---|
+| roof-laser | LS321 Frozen Altars | 274 | the level (256 standing) |
+| rocket-camera | LS319 Evening Lake | 290 | the level (293) |
+| byrd-jump, sparx-shot | LS315, LS309 | 282–284 | not measured apart; same harness as below |
+| stick-release, walk-lattice | LS301 sky room | 288–313 | the machine: Spyro walking reaches 327 uncapped (below) |
+| tub | LS213 Zephyr | 229–240 | actor trace (the check reads it) on the level's 280 |
+| diving-duck | LS305 Seashell Shore | 164–214 | actor trace ~1.3 ms, and the replay ~0.8 ms slower than on 2026-12-13 |
+
+`tools/tests/game/fps_modes.ps1` (LS301, Spyro, uncapped, probe pings 5 s apart):
+
+| Where | probe off | replay, actors off | replay, actors on | full |
+|---|---|---|---|---|
+| level start, standing | 319 | 303 | 310 | 286 |
+| sky test room, standing | 407 | 369 | 387 | 357 |
+| sky room, a charseq walk | | 327 | | |
+
+The probe modes differ by about ±10 FPS of noise, apart from `full` (~5% slower). A walk leaves 2% headroom over the
+cap, and `t.MaxFPS 320` already paces a little under its value, so those runs land at 288–313.
+
+`fps_ceiling.ps1 -Take LS305_20261213_194518 -Modes 'replay actors=off,replay actors=on'`: 219 and 204 with the
+actor trace off, 168 and 164 with it on. The same take reached 246–274 with the trace off on 2026-12-13. Since then
+the fix mod's walker rule covers every walker (`npcwalk`, 0.26–0.32 ms replaying), and the replay feeds random NPC
+choices and runs the divergence check every frame; which of these accounts for the 0.8 ms is not measured yet.
+
+While measuring this, two coordinator faults showed up and were fixed: a replay whose take stands still (this take
+watches the duck) was stopped as idle after 60 s, and a heartbeat read during its replace made a request start a
+second coordinator.
