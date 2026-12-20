@@ -64,7 +64,7 @@ $ids = foreach ($r in $requests) {
     if ($Caps) { $arguments += '-Caps', $Caps }
     $out = & "$PSScriptRoot\Request-GameTest.ps1" -Script tools\Test-Regressions.ps1 -Arguments $arguments -Level $r.level -Main -Exclusive -Timeout $Timeout -Async
     $id = ($out | Select-String '^queued (\S+)').Matches[0].Groups[1].Value
-    Write-Output ("queued {0}  {1}  {2}" -f $id, $r.level, ($r.names -join ','))
+    Write-Host ("queued {0}  {1}  {2}" -f $id, $r.level, ($r.names -join ','))
     $id
 }
 if (-not $Wait) { return }
