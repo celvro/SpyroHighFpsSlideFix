@@ -1,7 +1,7 @@
 -- Usage: regress <measure> [key=value ...]: done with "value=<number> <details>", or an error when it could not measure.
 -- For fixes a Spyro replay trace cannot show (docs/regressions.md, "Probe entries"). Runs frame by frame on the game thread.
 --   barrel    LS314  deg/s of PandaRock1 rolling beside Spyro (far actors tick less often), over secs=1
---   laser     LS321  s from the first hit of roof laser laser=1 on the clubber to LaserDamage hits=10, then switched off again
+--   laser     LS321  s from the first hit of roof laser laser=1 on the clubber to hits=10 more LaserDamage, then switched off again
 --   druid     LS114  Energize notify time of AM_CES1035_GreenDruid_Casting_Up (the asset, not a cast)
 --   flame     any    the flame breath's muzzle StartVelocity (sum of |table values|)
 --   dust      any    take=<id>: charge dust effects that emit (CustomTimeDilation >= 0.5) per grounded charging second
@@ -102,9 +102,9 @@ measures.laser = function(ctx, args)
         aim:K2_SetActorLocation(target:K2_GetActorLocation(), false, util.clearHit(hit), true)
         local damage = target.LaserDamage
         if not st.first and damage > st.startDamage then st.first = st.t end
-        if st.first and damage >= hits then
+        if st.first and damage - st.startDamage >= hits then
             laser.LaserActive = false
-            return "done", string.format("value=%.3f s from the first hit to LaserDamage %d (now %d), laser tick interval %.3f, target %.3f, %s -> %s",
+            return "done", string.format("value=%.3f s from the first hit to %d more LaserDamage (now %d), laser tick interval %.3f, target %.3f, %s -> %s",
                 st.t - st.first, hits, damage, laser:GetActorTickInterval(), target:GetActorTickInterval(), name(laser), name(target))
         end
         if st.t > 1.0 + timeout then
