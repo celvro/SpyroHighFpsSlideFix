@@ -9,18 +9,23 @@
 3. **No regressions.** Each shipped fix has a replay take or scripted check that is re-run before every release and passes.
 4. **Cheap.** The fix mod stays well under 0.5 ms a frame in the heaviest level (`docs/findings/frame-rate-ceiling.md`).
 
-## Where things stand (2026-12-12)
+## Where things stand (2026-12-20)
 
-Fixed and verified: see the table in `CLAUDE.md`. Still open:
+Fixed and verified: see the table in `CLAUDE.md`. Fixed since 2026-12-12 and shipped in 1.7.0 (2026-12-20): Cloud Temples step edge (`FIX_STEP_UP`), Spyro 3 egg walk, Seashell Shore sand blocks, Dino Mines rocks, Spyro 3 rocket camera, Lost Fleet Hunter braking, braking from full speed (`FIX_BRAKING`), NPC stalls for every walker (`fixes/npcwalk.lua`, no class list), walk-off turn snap, Sgt. Byrd's jump, SP3 held jump, SP3 melee and kick, Sparx shot, Agent 9 gun, gem thief across level reloads, walk distance on the position grid (`FIX_WALK_LATTICE`), short jumps rounded to the nearest step, Bentley's push blocks (`FIX_PUSH_BLOCKS`), the walk start for every playable walker (`FIX_WALK_START`), Spyro's stick release (`FIX_STICK_RELEASE`). Still open:
 
 | Area | Doc | What is left |
 |---|---|---|
+| Light or diagonal stick press | `sliding-walking.md` | the press frame of a light or diagonal stick ("Stick release") |
 | Charge camera | `charge-turn-camera.md` | a charge restarted within ~0.5 s of stopping, steered by mouse at ~210 deg/s |
-| Walk-off turn snap | `sliding-walking.md` | heading fixed 2026-12-16 (`FIX_WALK_OFF_TURN`, regression `walk-off-turn`); 0-12 units of path are left: the extra walking frame on releasing W/S and the first frames from rest |
-| NPC stalls from rest | `npc-stalls.md` | general case (low-acceleration walkers); fixed per class so far |
+| Walk-off turn snap | `sliding-walking.md` | heading fixed (`FIX_WALK_OFF_TURN`); 0-12 units of path are left: the extra walking frame on releasing W/S and the first frames from rest |
+| NPC stalls from rest | `npc-stalls.md` | walkers fixed by the general rule; flying and swimming characters not covered |
+| Native whole-frame timers | `scanners.md`, `process-review.md` | `Scan-NativeTimers.ps1` lists SP3 classes with the same kind of parameter that nobody has measured (Colossus Yeti boxing first) |
 | Tour charge cluster | `tour-2026-11.md`, `s3-tour-2026-12.md` | 13 cross-checked charge findings (LS322/1556 first); with the probe sending buttons first a ~10 deg first-frame turn at 30 FPS is left (Spyro 3: LS321/1509, LS314/1369, LS321/1518, LS304/1151) |
-| Spyro 3 reports | `s3-reports-2026-11.md` | Lost Fleet skateboard wipeouts and laps (wait on hand takes); Hunter sliding fixed 2026-12-13; Spooky Swamp gem rocks explained |
-| Cloud Temples | `jump-glide.md`, `charge-wall-stall.md` | whirlwind glide ending early (not reproduced, needs a hand take at ~180 FPS); ramp beam step-up fix (`FIX_STEP_UP`, 9cd2028) needs a release |
+| Spyro 3 reports | `s3-reports-2026-11.md` | Lost Fleet skateboard wipeouts and laps (wait on hand takes); Spooky Swamp gem rocks explained |
+| Cloud Temples | `jump-glide.md` | whirlwind glide ending early (not reproduced, needs a hand take at ~180 FPS) |
+| Sgt. Byrd | `char-byrd.md` | heading-dependent distances provisional, need a 320 rerun |
+| Coverage | `coverage.md`, `defeat-matrix.md` | 728 of 1116 entries, 18 of 102 levels complete; defeated at both caps: enemies 44/299, fodder 0/84, bosses 0/28, minigames 0/122 (high-cap kill runs not done) |
+| Regression suite | `regressions.md` | 10 entries can't run yet (fights and walls need a hand take) |
 | Animations | `animations.md` | montage sweep measured on one level only |
 | Untested above 270 | `turtle-soup.md` | turtle soup at 320 |
 
