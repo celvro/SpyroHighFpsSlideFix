@@ -271,4 +271,26 @@ Property 'each coordinator run gets its own log, and only the newest ones are ke
         if ((Get-Content $path) -join '|' -ne 'one|two') { throw "log reads $((Get-Content $path) -join '|')" }
     } -Breaks @{ Old = 'Select-Object -Skip $keep'; New = 'Select-Object -Skip 1000' }
 
+Property 'a request with no coordinator starts exactly one, with the copies it last ran with' -Script 'tools\GameTest.ps1' `
+    -Functions 'Start-GameTestCoordinator' -Cases 6 -Setup $temp -Gen { param($r) @{ copies = @('', 'a', 'a,b')[$r.Next(0, 3)]; running = $r.Next(0, 3) -eq 0 } } -Check {
+        param($c)
+        $MainRepoRoot = 'C:\repo'
+        Remove-Item (Get-GameTestPath 'starting') -ErrorAction SilentlyContinue
+        Set-Content (Get-GameTestPath 'last-copies.txt') $c.copies
+        $script:started = @()
+        function Get-GameTestCoordinator { if ($c.running) { @{ pid = 1 } } }
+        function Start-Process { param($FilePath, $WorkingDirectory, $ArgumentList) $script:started += , @($ArgumentList) }
+        $first = Start-GameTestCoordinator; $second = Start-GameTestCoordinator
+        $want = if ($c.running) { 0 } else { 1 }
+        if ($script:started.Count -ne $want) { throw "started $($script:started.Count) coordinator(s) ($first, $second), want $want" }
+        if (-not $c.running) {
+            $a = $script:started[0] -join ' '
+            if ($a -notlike '*C:\repo\tools\Coordinate-GameTests.ps1*') { throw "started $a" }
+            if ($c.copies -and $a -notlike "*-Copies $($c.copies)*") { throw "copies lost: $a" }
+            if ($second -ne 'starting') { throw "second request: $second" }
+        }
+    } -Breaks @(
+        @{ Old = "-lt 90) { return 'starting' }"; New = "-lt 0) { return 'starting' }" }
+        @{ Old = "if (`$copies) { `$arguments += '-Copies', `$copies }"; New = '' })
+
 Complete-Properties

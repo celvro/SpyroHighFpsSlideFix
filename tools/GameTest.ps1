@@ -59,6 +59,21 @@ function Add-GameTestLogLine([string] $path, [string] $line) {
     }
 }
 
+# Starts the coordinator in its own window from the main checkout, with the copies it last ran with, unless one runs
+# or was started in the last 90 s. Returns what it did.
+function Start-GameTestCoordinator {
+    if (Get-GameTestCoordinator) { return 'running' }
+    $mark = Get-GameTestPath 'starting'
+    if ((Test-Path -LiteralPath $mark) -and ((Get-Date) - (Get-Item -LiteralPath $mark).LastWriteTime).TotalSeconds -lt 90) { return 'starting' }
+    Set-Content -LiteralPath $mark -Value (Get-Date -Format o) -Encoding ascii
+    $copiesFile = Get-GameTestPath 'last-copies.txt'
+    $copies = if (Test-Path -LiteralPath $copiesFile) { (Get-Content -LiteralPath $copiesFile -Raw).Trim() } else { '' }
+    $arguments = @('-NoExit', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $MainRepoRoot 'tools\Coordinate-GameTests.ps1'))
+    if ($copies) { $arguments += '-Copies', $copies }
+    Start-Process powershell.exe -WorkingDirectory $MainRepoRoot -ArgumentList $arguments | Out-Null
+    return "started$(if ($copies) { " with copies $copies" })"
+}
+
 # Worker or checkout name -> priority. Dormant ones belong to finished sessions and still apply.
 function Get-PriorityMap {
     $map = @{}

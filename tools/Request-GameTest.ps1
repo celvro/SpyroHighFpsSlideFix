@@ -156,7 +156,8 @@ $request = [ordered]@{
 Write-JsonAtomic (Join-Path $queue "$id.json") $request
 Write-Output "queued $id"
 if (-not (Get-GameTestCoordinator)) {
-    Write-Warning "The coordinator is not running; the test waits until it starts (tools\Coordinate-GameTests.ps1)."
+    # It closes itself once every test is done, so the next request starts it again.
+    Write-Output "coordinator: $(Start-GameTestCoordinator)"
 }
 if ($Async) { exit 0 }
 

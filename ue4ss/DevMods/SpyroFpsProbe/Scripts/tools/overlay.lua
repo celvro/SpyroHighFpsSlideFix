@@ -88,7 +88,38 @@ local function build(pc)
     return true
 end
 
--- Show `text` (multi-line, \\n). Builds the widget on first use.
+-- Characters a line holds inside a 640-wide game window at the overlay's font.
+overlay.WIDTH = 70
+
+-- Each line of `text` longer than `width` broken at spaces (continued lines indented two spaces, a longer word cut);
+-- shorter lines are left as they are, spacing and all.
+function overlay.wrap(text, width)
+    width = width or overlay.WIDTH
+    local out = {}
+    for line in (text .. "\n"):gmatch("(.-)\n") do
+        if #line <= width then out[#out + 1] = line goto next end
+        local cur, started = "", false
+        for word in line:gmatch("%S+") do
+            while word ~= "" do
+                local lead = cur ~= "" and (cur .. " ") or (started and "  " or "")
+                if #lead + #word <= width then
+                    cur, word = lead .. word, ""
+                elseif cur ~= "" then
+                    out[#out + 1], cur, started = cur, "", true
+                else
+                    local n = width - #lead
+                    out[#out + 1], started = lead .. word:sub(1, n), true
+                    word = word:sub(n + 1)
+                end
+            end
+        end
+        if cur ~= "" then out[#out + 1] = cur end
+        ::next::
+    end
+    return table.concat(out, "\n")
+end
+
+-- Show `text` (multi-line, \\n), wrapped to the window. Builds the widget on first use.
 function overlay.set(pc, text)
     if failed then return end
     if not built and not build(pc) then return end
@@ -96,7 +127,8 @@ function overlay.set(pc, text)
     pcall(function() widget:SetVisibility(VIS_HITTEST_INVISIBLE) end)
     if text ~= lastText then
         lastText = text
-        pcall(function() textBlock:SetText(ftext(text)) end)
+        local shown = overlay.wrap(text)
+        pcall(function() textBlock:SetText(ftext(shown)) end)
     end
 end
 

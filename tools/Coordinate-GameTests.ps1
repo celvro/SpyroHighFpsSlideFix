@@ -54,6 +54,10 @@ param(
     [string] $CopiesRoot = $(if ($env:SPYRO_COPIES_ROOT) { $env:SPYRO_COPIES_ROOT } else { 'C:\SpyroCopies' }),
     [switch] $DryRun,
     [switch] $Once,
+    # Seconds with every test done (queue empty, nothing running) before the coordinator closes; 0 keeps it open.
+    [int] $IdleExitSeconds = 60,
+    # No input guard (tools/Start-InputGuard.ps1): the player's keys and mouse reach the game during tests.
+    [switch] $NoInputGuard,
     [switch] $NoRestore,
     [int] $Poll = 2,
     [int] $HangSeconds = 90,
@@ -466,6 +470,8 @@ function New-Slot([string] $name, [string] $dir) {
 
 # -Copies a,b from powershell -File arrives as one string.
 $Copies = @($Copies | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+# A request that finds no coordinator starts one with the same copies (Start-GameTestCoordinator).
+if (-not $DryRun) { Set-Content -LiteralPath (Get-GameTestPath 'last-copies.txt') -Value ($Copies -join ',') -Encoding ascii }
 $slots = New-Object System.Collections.Generic.List[object]
 $slots.Add((New-Slot 'main' $GameDir))
 foreach ($c in $Copies) {
@@ -500,6 +506,12 @@ $badInARow = 0
 $SlotName = 'coord'
 $env:SPYRO_GAMETEST_LOG = New-CoordinatorLog
 Log "log: $env:SPYRO_GAMETEST_LOG"
+if (-not $NoInputGuard -and -not $DryRun) {
+    $guard = Start-Process powershell.exe -WindowStyle Hidden -PassThru -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass',
+        '-File', (Join-Path $PSScriptRoot 'Start-InputGuard.ps1'), '-CoordinatorPid', $PID)
+    Log "input guard: pid $($guard.Id) (your keys and mouse stay out of the game during a test; Alt+Tab gets out)"
+}
+$idleSince = $null
 
 # A checkout without Get-GameProcesses would close every copy's game too.
 function Test-CopyAware([string] $checkout) {
@@ -855,7 +867,14 @@ try {
                 $restored = $true
             }
             if ($Once) { break }
-        }
+            if ($IdleExitSeconds -gt 0 -and $state.state -eq 'idle') {
+                if (-not $idleSince) { $idleSince = Get-Date }
+                elseif (((Get-Date) - $idleSince).TotalSeconds -ge $IdleExitSeconds) {
+                    Log "every test done for $IdleExitSeconds s: closing (a new request starts it again)"
+                    break
+                }
+            } else { $idleSince = $null }
+        } else { $idleSince = $null }
         Start-Sleep -Seconds $Poll
     }
 } finally {
