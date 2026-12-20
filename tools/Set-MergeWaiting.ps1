@@ -26,7 +26,9 @@ if ($Prune) {
     # A branch main already contains is merged; a name that is no branch (a checkout folder) stays until removed.
     foreach ($n in @($list)) {
         $tip = & git -C $RepoRoot rev-parse --verify --quiet "refs/heads/$n" 2>$null
-        if ($tip -and (& git -C $RepoRoot merge-base --is-ancestor $tip main 2>$null; $LASTEXITCODE -eq 0)) {
+        if (-not $tip) { continue }
+        & git -C $RepoRoot merge-base --is-ancestor $tip main 2>$null
+        if ($LASTEXITCODE -eq 0) {
             [void]$list.Remove($n); Write-Output "merged, no longer first: $n"
         }
     }
