@@ -45,15 +45,19 @@ H.property {
     check = function(w, c)
         local dt = 1 / c.fps
         if 0.233 % dt < 2e-4 then return end -- the timer fires on a frame's edge
-        if c.release then -- both framerates see the release on the same 30 FPS frame
-            c.release = math.ceil(c.release * 30) / 30 - 1 / 60
+        local ref = c.release
+        if c.release then -- 30 FPS floats for the whole frames nearest the hold
+            local frames = c.release * 30
+            if math.abs(frames % 1 - 0.5) < 0.1 then return end -- a tie: either frame is right
+            ref = (math.max(1, math.floor(frames + 0.5)) - 0.5) / 30
         end
-        local reference = jumpApex(H.world("mod"), 30, c.speed, c.release)
+        local reference = jumpApex(H.world("mod"), 30, c.speed, ref)
         H.near(jumpApex(w, c.fps, c.speed, c.release), reference, 1.05 * c.speed * dt + 0.5, "apex")
     end,
     breaks = {
         { file = JUMP, old = "(math.ceil(holdTime * REFERENCE_FPS - 1e-4) + lagFrames)", new = "math.ceil(holdTime * REFERENCE_FPS - 1e-4)" },
         { file = JUMP, old = "local EMULATE_RELEASE_ROUNDING = true", new = "local EMULATE_RELEASE_ROUNDING = false" },
+        { file = JUMP, old = "math.floor(releaseTime * REFERENCE_FPS + 0.5)", new = "math.ceil(releaseTime * REFERENCE_FPS - 1e-4)" },
         { file = JUMP, old = "local vz2 = vel.Z * vel.Z + 2 * g * j.vz * leftover", new = "local vz2 = vel.Z * vel.Z + 2 * g * leftover * 1000" },
     },
 }

@@ -1,7 +1,7 @@
 # Bentley's push blocks (Bentley's Outpost, LS324)
 
-Reported on Nexus (bug 1195499, 2026-12-18, mod 1.6.0): "pushing boxes with Bently is incredibly slow". **Reproduced, not
-fixed.**
+Reported on Nexus (bug 1195499, 2026-12-18, mod 1.6.0): "pushing boxes with Bently is incredibly slow". **Fixed and
+verified 2026-12-19** (`fixes/pushblock.lua`, `FIX_PUSH_BLOCKS`; regression `push-blocks`).
 
 ## Measurement (2026-12-19)
 
@@ -40,6 +40,53 @@ blocking hits per second at each cap is the next measurement.
 
 The class `Pushblock` (`GameplayCommon/LevelMechanics/Pushblocks`) is shared, so push blocks elsewhere probably behave
 the same.
+
+## Cause (2026-12-19, per-frame trace: `bentley_push.ps1 -Dump`)
+
+At 30 FPS Bentley stays against the block: the block moves ~4.7 units in each physics step, his next step covers that and
+ends blocked, and the walking velocity the CMC rebuilds from that step is about the block's speed (139.7 against the
+block's 140.7 once settled). So his capsule hits the block every frame and the engine's push force lands every frame.
+
+At 320 the block moves ~0.05 units a step, less than the sweep's pull-back, so Bentley's blocked step barely moves him
+and his rebuilt velocity is **0**. He then needs 5-8 frames to accelerate back into the block, and the force (750000
+for one physics step, 2.3 units/s of block speed per hit at 584 mass) lands once every 5-8 frames instead of every frame.
+The block settles at ~14 units/s instead of ~140.
+
+## Fix
+
+`fixes/pushblock.lua`, while the player walks into a block along its free axis and touches it (within 1 unit of the
+closest it has come, plus the block's 30 FPS step), above 30 FPS:
+
+- **Follow the block**: the player's velocity along the axis is raised to the block's, as a 30 FPS step leaves it.
+- **Each push carries the time since the last**: the push force for this frame is scaled by the push time owed since the
+  last push landed (a push shows as the block speeding up beyond its damped speed), at most two 30 FPS frames.
+- **30 FPS damping**: a damped body integrates the force, then keeps (1 - damping x dt) of its speed, so the same force
+  settles faster with short steps; the force is scaled by (1 - damping/30) / (1 - damping x dt).
+
+The force goes through `CharacterMovement.PushForceFactor` (restored once the push ends), so the engine still decides
+when and where the push lands. Offline: `tools/tests/props/mod_pushblock_props.lua` (a damped block pushed every 1-10
+frames at 60-500 FPS settles within 4% of 30 FPS; the follow speed).
+
+## Verification (2026-12-19, real keys, main game, vsync off)
+
+Each push starts with the block slid to the end of its track (`BENTLEY_PUSH.toStart`: the game saves where a block was
+left, so a fresh game does not reset it), and is timed from the block's first move to 200 units:
+
+| | 30 FPS | 120 FPS, fixed | 320 FPS, unfixed | 320 FPS, fixed |
+|---|---|---|---|---|
+| 200 units of push | 1.50-1.73 s | 1.525 s | never (41-64 units in 3-4 s) | 1.533-1.561 s |
+| FPS reached | 30 | 120 | 305-319 | 307-318 |
+
+Fixed 320 runs about 6% quicker than 30 FPS: the start (the engine's impulse below 1 unit/s, then the first force frames)
+is shorter. Regression `push-blocks` (script entry, `push200` within 10% of the 30 FPS time): PASS fixed (-0.144 s at
+318 FPS), FAIL with `-FixOff FIX_PUSH_BLOCKS` (never reached 200 units). The 305-307 FPS runs are the clip runs, with
+OBS recording.
+
+Clips (854x480): `build\video\bentley_push_side.mp4` (30 | 320 unfixed | 320 fixed, contact sheet
+`bentley_push_side.sheet.jpg`), from `build\gametest\done\20261219_152832_170_merge-four-fixes` (fix off) and
+`20261219_153032_695_merge-four-fixes` (fix on).
+
+Not measured: the LS329 X/Y blocks (same class and fix, other level).
 
 ## World time in a long session
 

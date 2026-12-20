@@ -92,6 +92,19 @@ function Invoke-ProbeCmd([double] $timeout, [string[]] $words) {
     [pscustomobject]@{ code = $LASTEXITCODE; text = ($out -join "`n").Trim() }
 }
 
+# Three quiet states in a row: no travel or swap running, in -Level when given. A travel started while a swap's game
+# still streamed in crashed the game (exe+0x115F48B).
+function Wait-Settled([string] $what, [string] $level) {
+    $deadline = (Get-Date).AddSeconds(90); $settled = 0
+    while ($settled -lt 3) {
+        if ((Get-Date) -gt $deadline) { throw "$what did not settle within 90 s" }
+        Start-Sleep -Seconds 4
+        $st = Invoke-ProbeCmd 60 @('state')
+        $inLevel = -not $level -or $st.text -match "level=$level "
+        if ($st.code -eq 0 -and $inLevel -and $st.text -match 'travelling=false swapping=false') { $settled++ } else { $settled = 0 }
+    }
+}
+
 function Enter-Level([string] $level) {
     $st = Invoke-ProbeCmd 150 @('state')
     if ($st.code -ne 0) { throw "state failed: $($st.text)" }
@@ -101,18 +114,13 @@ function Enter-Level([string] $level) {
         Write-Host "  swap $($level.Substring(2, 1)) (in $here)"
         $r = Invoke-ProbeCmd 240 @('swap', $level.Substring(2, 1))
         if ($r.code -ne 0) { throw "swap failed: $($r.text)" }
+        Wait-Settled "the swap to Spyro $($level.Substring(2, 1))"
     }
     Write-Host "  travel $level"
     $r = Invoke-ProbeCmd 240 @('travel', $level)
     if ($r.code -ne 0) { throw "travel $level failed: $($r.text)" }
-    # A swap answers "done" while its sublevels still stream in; a replay started then crashes the game.
-    $deadline = (Get-Date).AddSeconds(90); $settled = 0
-    while ($settled -lt 3) {
-        if ((Get-Date) -gt $deadline) { throw "$level did not settle within 90 s after the travel" }
-        Start-Sleep -Seconds 4
-        $st = Invoke-ProbeCmd 60 @('state')
-        if ($st.code -eq 0 -and $st.text -match "level=$level " -and $st.text -match 'travelling=false swapping=false') { $settled++ } else { $settled = 0 }
-    }
+    # A travel answers "done" while its sublevels still stream in; a replay started then crashes the game.
+    Wait-Settled "$level after the travel" $level
 }
 
 function Resolve-ProbeFile([string] $p) { if ([IO.Path]::IsPathRooted($p)) { $p } else { Join-Path $ProbeDir $p } }
@@ -204,7 +212,8 @@ function Invoke-Replay([string] $take, [int] $cap, [double] $timeout) {
         if (-not $files.Count) { throw "no existing run of $take at $cap (-NoReplay)" }
         return ($files | Sort-Object LastWriteTime | Select-Object -Last 1).FullName
     }
-    $r = Invoke-ProbeCmd $timeout @('replay', "take=$take", "cap=$cap")
+    # Played to the end: each entry judges its own drift.
+    $r = Invoke-ProbeCmd $timeout @('replay', "take=$take", "cap=$cap", 'diverge=go')
     if ($r.code -ne 0) { throw "replay at $cap failed: $($r.text)" }
     if ($r.text -notmatch 'trace=(.+)$') { throw "replay at $cap answered without a trace: $($r.text)" }
     Resolve-ProbeFile $Matches[1].Trim()
@@ -228,12 +237,6 @@ $game = ''
 if (-not $NoReplay) {
     $st = Invoke-ProbeCmd 150 @('state')
     if ($st.code -eq 0 -and $st.text -match 'level=LS(\d)') { $game = $Matches[1] }
-}
-function Get-EntryLevel($e) {
-    if ($e.take) { return $e.take.Substring(0, 5) }
-    if (-not $e.probe) { return [string]$e.level }
-    if ($e.probe.level) { return $e.probe.level }
-    if ([string](Get-Prop $e.probe 'args' '') -match 'take=(LS\d{3})') { $Matches[1] } else { 'LS999' }
 }
 foreach ($e in ($runnable | Sort-Object { if ((Get-EntryLevel $_).Substring(2, 1) -eq $game) { 0 } else { 1 } }, { Get-EntryLevel $_ })) {
     $level = Get-EntryLevel $e

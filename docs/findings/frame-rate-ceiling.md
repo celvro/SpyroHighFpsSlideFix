@@ -873,3 +873,17 @@ All runs below are in the main game with the probe in `mode off`, `cap 0` and vs
   | LS224_20261212_210309 | 292.5 | 295.9 | +3.4 ± 1.0 |
 
   That is about 1–2%. An earlier round of 3 pairs, before the re-apply, gave +5.5 ± 6.8, +4.1 ± 1.9 and −4.5 ± 2.2.
+
+## Fix mod cost before the 1.7 release (2026-12-19)
+
+`npcwalk_cost.ps1` with `PROFILE` + `GC_PROFILE`, uncapped, branch `claude/release-prep` (push blocks included):
+
+| | fixes avg | share of frame | allocation |
+|---|---|---|---|
+| Stone Hill LS102, standing | 0.21–0.22 ms | 8.0–8.4% (2.5–2.75 ms frames) | 5.2–5.3 KB/frame |
+| Stone Hill LS102, replaying the ram take | 0.26–0.32 ms | 7.8–9.2% | 6.7–7.4 KB/frame |
+| Zephyr LS213, standing | 0.27 ms | 8.7% | 5.7 KB/frame |
+| Zephyr LS213, replaying the Tub take | 0.27 ms | 8.3% | 5.7 KB/frame |
+
+Up from 0.19–0.20 ms standing in Stone Hill (2026-11-19): more fixes, each a few µs. The NPC walk fix is still the
+largest allocator (1.2–2.0 KB/frame), then the camera centering switch (0.78) and walking (0.6–1.4).

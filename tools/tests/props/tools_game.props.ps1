@@ -242,4 +242,55 @@ Property 'a test is idle only when the probe is writing, nothing happened for th
                 @{ Old = 'if ($now - $written -gt 5) { return $null }'; New = '' },
                 @{ Old = '[Math]::Max($last, $waitUntil)'; New = '$last' })
 
+Property 'a request from a branch waiting to merge runs before every other, whatever their priority' -Script 'tools\GameTest.ps1' `
+    -Functions 'Get-PriorityMap', 'Get-MergeWaiting', 'Get-AgedPriority', 'Get-GameTestQueue' -Cases 10 -Setup $temp `
+    -Gen { param($r) @{ other = $r.Next(0, 999); by = @('branch', 'checkout')[$r.Next(0, 2)] } } -Check {
+        param($c)
+        $GameTestMergePriority = 1000; $GameTestAgePerMinute = 5; $GameTestAgeCap = 300
+        $q = Get-GameTestPath 'queue'; $null = New-Item -ItemType Directory -Force $q
+        Get-ChildItem $q | Remove-Item
+        [IO.File]::WriteAllText((Join-Path $q '20261219_100000_000_busy.json'), "{`"worker`":`"busy`",`"priority`":$($c.other),`"checkout`":`"C:\\w\\busy`",`"branch`":`"claude/busy`"}")
+        [IO.File]::WriteAllText((Join-Path $q '20261219_110000_000_ready.json'), '{"worker":"ready","priority":0,"checkout":"C:\\w\\ready-wt","branch":"claude/ready"}')
+        Set-Content (Get-GameTestPath 'merge-waiting.txt') $(if ($c.by -eq 'branch') { 'claude/ready' } else { 'ready-wt' })
+        $first = (Get-GameTestQueue)[0].Id
+        if ($first -notlike '*_ready') { throw "first: $first (other priority $($c.other), waiting by $($c.by))" }
+    } -Breaks @{ Old = 'foreach ($name in Get-MergeWaiting) {'; New = 'foreach ($name in @()) {' }
+
+Property 'each coordinator run gets its own log, and only the newest ones are kept' -Script 'tools\GameTest.ps1' `
+    -Functions 'New-CoordinatorLog', 'Add-GameTestLogLine' -Cases 8 -Setup $temp `
+    -Gen { param($r) @{ old = $r.Next(0, 30); keep = $r.Next(1, 25) } } -Check {
+        param($c)
+        $dir = Get-GameTestPath 'logs'
+        Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue; $null = New-Item -ItemType Directory -Force $dir
+        foreach ($i in 1..([Math]::Max(1, $c.old))) { if ($c.old) { [IO.File]::WriteAllText((Join-Path $dir ('coordinator_20261201_{0:D6}_1.log' -f $i)), 'x') } }
+        $path = New-CoordinatorLog $c.keep ([datetime]'2026-12-19 10:00:00')
+        Add-GameTestLogLine $path 'one'; Add-GameTestLogLine $path 'two'
+        $left = @(Get-ChildItem $dir -Filter 'coordinator_*.log' | Sort-Object Name)
+        if ($left.Count -ne [Math]::Min($c.keep, $c.old + 1)) { throw "$($left.Count) logs left of $($c.old + 1), keep $($c.keep)" }
+        if ($left[-1].FullName -ne $path) { throw "the new log $path was rotated out" }
+        if ((Get-Content $path) -join '|' -ne 'one|two') { throw "log reads $((Get-Content $path) -join '|')" }
+    } -Breaks @{ Old = 'Select-Object -Skip $keep'; New = 'Select-Object -Skip 1000' }
+
+Property 'a request with no coordinator starts exactly one, with the copies it last ran with' -Script 'tools\GameTest.ps1' `
+    -Functions 'Start-GameTestCoordinator' -Cases 6 -Setup $temp -Gen { param($r) @{ copies = @('', 'a', 'a,b')[$r.Next(0, 3)]; running = $r.Next(0, 3) -eq 0 } } -Check {
+        param($c)
+        $MainRepoRoot = 'C:\repo'
+        Remove-Item (Get-GameTestPath 'starting') -ErrorAction SilentlyContinue
+        Set-Content (Get-GameTestPath 'last-copies.txt') $c.copies
+        $script:started = @()
+        function Get-GameTestCoordinator { if ($c.running) { @{ pid = 1 } } }
+        function Start-Process { param($FilePath, $WorkingDirectory, $ArgumentList) $script:started += , @($ArgumentList) }
+        $first = Start-GameTestCoordinator; $second = Start-GameTestCoordinator
+        $want = if ($c.running) { 0 } else { 1 }
+        if ($script:started.Count -ne $want) { throw "started $($script:started.Count) coordinator(s) ($first, $second), want $want" }
+        if (-not $c.running) {
+            $a = $script:started[0] -join ' '
+            if ($a -notlike '*C:\repo\tools\Coordinate-GameTests.ps1*') { throw "started $a" }
+            if ($c.copies -and $a -notlike "*-Copies $($c.copies)*") { throw "copies lost: $a" }
+            if ($second -ne 'starting') { throw "second request: $second" }
+        }
+    } -Breaks @(
+        @{ Old = "-lt 90) { return 'starting' }"; New = "-lt 0) { return 'starting' }" }
+        @{ Old = "if (`$copies) { `$arguments += '-Copies', `$copies }"; New = '' })
+
 Complete-Properties

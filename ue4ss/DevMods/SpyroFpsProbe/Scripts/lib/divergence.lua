@@ -12,6 +12,7 @@ local STOP_TO = 40          -- ...falling under this...
 local STOP_WITHIN = 0.15    -- ...within this many seconds (a wall, an enemy, a ledge)
 local FALL_MODE = 3         -- EMovementMode Falling
 local FALL_DROP = 150       -- a fall is a Falling stretch that ends this far below where it began
+local FREEFALL = 1.0         -- seconds falling while the recording, MATCH either way, is on the ground
 local MATCH = 0.4           -- seconds either way an event of the run may be from the recording's and still match
 local GAPS = { 25, 100, 500 }
 local PARTING_GAP = 100     -- a gap this big counts as parting when no event came first
@@ -61,6 +62,15 @@ function divergence.new(refRows)
         if r.x and r.y and r.z then findEvents(f, r.t, r.x, r.y, r.z, r.speed or 0, r.mode or 0, list) end
     end
     d.runFinder = newFinder()
+    -- The recording's Falling stretches, widened by MATCH, for the freefall check.
+    d.refFalls, d.fallI = {}, 1
+    for _, r in ipairs(d.ref) do
+        if r.mode == FALL_MODE then
+            local last = d.refFalls[#d.refFalls]
+            if last and r.t - last.to <= 2 * MATCH then last.to = r.t + MATCH
+            else d.refFalls[#d.refFalls + 1] = { from = r.t - MATCH, to = r.t + MATCH } end
+        end
+    end
     return d
 end
 
@@ -99,6 +109,20 @@ function divergence.step(d, t, x, y, z, speed, mode, dt)
         new[#new + 1] = e
     end
     findEvents(d.runFinder, t, x, y, z, speed or 0, mode or 0, mine)
+    -- Freefall: falling on and on where the recording stood (a misplaced start, a missed ledge). A recorded fall
+    -- near the same time does not excuse a much longer one.
+    while d.fallI <= #d.refFalls and d.refFalls[d.fallI].to < t do d.fallI = d.fallI + 1 end
+    local stretch = d.refFalls[d.fallI]
+    local refFalling = stretch and stretch.from <= t
+    if mode == FALL_MODE and not refFalling and #d.ref > 0 then
+        d.freeFrom = d.freeFrom or t
+        if not d.freefallSeen and t - d.freeFrom >= FREEFALL then
+            d.freefallSeen = true
+            new[#new + 1] = { kind = "freefall", t = d.freeFrom, side = "run", secs = t - d.freeFrom, z = z }
+        end
+    else
+        d.freeFrom = nil
+    end
     for _, e in ipairs(mine) do
         if e.kind == "teleport" then d.lastTeleport = t end
         -- Teleports both had are the game (a transporter, a reset the take also had); one-sided ones are a finding.
@@ -285,7 +309,8 @@ end
 local WHAT = {
     run = { stop = "stopped (a wall, an edge, an enemy?) where the recording kept going",
             fall = "fell where the recording did not",
-            teleport = "was teleported (respawn, reset) where the recording was not" },
+            teleport = "was teleported (respawn, reset) where the recording was not",
+            freefall = "fell for over a second where the recording was on the ground (a misplaced start, a missed ledge?)" },
     recording = { stop = "kept going where the recording stopped",
                   fall = "did not fall where the recording did",
                   teleport = "was not teleported where the recording was (respawn, reset)" },
@@ -302,7 +327,8 @@ function divergence.describe(e)
     end
     local detail = e.kind == "stop" and string.format(" (speed %.0f -> under %d)", e.from or 0, STOP_TO)
         or e.kind == "fall" and string.format(" (dropped %.0f)", e.drop or 0)
-        or e.kind == "teleport" and string.format(" (%.0f units)", e.size or 0) or ""
+        or e.kind == "teleport" and string.format(" (%.0f units)", e.size or 0)
+        or e.kind == "freefall" and string.format(" (%.1f s so far, z %.0f)", e.secs or 0, e.z or 0) or ""
     return string.format("%.2f s: %s%s", e.t, WHAT[e.side][e.kind], detail)
 end
 

@@ -7,12 +7,18 @@ library (`lib/util.lua`, `lib/movement.lua`, ...), so a fix that breaks is caugh
 
 ## Running it
 
-While the game test coordinator runs (the usual case, `docs/gametest.md`), queue it:
+While the game test coordinator runs (the usual case, `docs/gametest.md`), queue it a level per request:
 
 ```powershell
-.\tools\Request-GameTest.ps1 -Script tools\Test-Regressions.ps1 -Timeout 2400
-.\tools\Request-GameTest.ps1 -Script tools\Test-Regressions.ps1 -Arguments 'rams,step-up' -Timeout 1200
+.\tools\Queue-Regressions.ps1 -Wait
+.\tools\Queue-Regressions.ps1 -Only rams,step-up -Wait
 ```
+
+Each request starts the game straight in its level (`-Level`), so no entry follows a game swap and travel: on
+2026-12-19 the whole suite in one request crashed on travels into a game still streaming in (exe+0x115F48B, four of
+four), and a diving-duck replay entered by travel left its recording at 1.4 s where one started in LS305 matched.
+`-List` shows the requests. One request for everything still works (`Request-GameTest.ps1 -Script
+tools\Test-Regressions.ps1`) but needs splitting under the coordinator's 420 s exclusive limit.
 
 The entries for the game that is loaded run first, then the rest by take; after a swap or travel the suite waits until Spyro has stood in the level for ~12 s (a replay reset started while a swapped-in level was still streaming crashed the game, 2026-12-12). Pass entry names **positionally** (`-Arguments 'rams,step-up'`): the coordinator starts the script with `powershell -File`, which takes `'-Only','a,b'` sent from bash as one token `-Only,a,b`; that is now refused as an unknown parameter rather than running everything. Without a coordinator,
 with the game running and the probe deployed, run it directly: `.\tools\Test-Regressions.ps1 [-Only ...]`.

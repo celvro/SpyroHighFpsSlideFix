@@ -1,365 +1,214 @@
 [center][size=6][b]Spyro High FPS Gameplay Fixes[/b][/size]
-[size=3]Play Spyro Reignited Trilogy at high framerates and have it play exactly like it does at 30 FPS: same jumps and glides, same stops, same charge, same camera, wizards that keep working, fire dragons you can actually hit, and a Buzz fight that works.[/size][/center]
+[size=3]Play Spyro Reignited Trilogy at any framerate and have it play exactly like it does at 30 FPS, the framerate the game was tuned for.[/size][/center]
 [line]
-[size=5][b]Disclaimer: AI-generated code[/b][/size]
-[b]All of the code in this mod was written by AI[/b] (Claude Opus 5), under my direction. That includes the Lua mod itself and every tool used to investigate the bugs. My part was directing the work and testing everything in game.
-The bugs were measured with frame-by-frame recordings of the game, and I tested the fixes in game at 30 FPS and at 144 FPS or higher (up to about 550 FPS). Even so, please keep in mind that no human wrote this code by hand. Bug reports are welcome in the Posts or Bugs tab.
-[line]
-[size=5][b]What it fixes[/b][/size]
-Spyro Reignited Trilogy was made for 30 FPS. At higher framerates the game quietly plays differently:
+[size=5][b]What it does[/b][/size]
+At high framerates Reignited quietly plays differently: Spyro jumps lower, slides after you let go, charges wider, some glides fall short, and some enemies, bosses and level machinery stop working. This mod fixes [b]about 40 of these bugs across all three games[/b], so every framerate plays like 30 FPS.
+
+The ones you're most likely to notice:
 [list]
-[*][b]Sliding:[/b] above about 80 FPS, Spyro keeps sliding slowly after you let go of the stick.[/*]
-[*][b]Jump height:[/b] jumps and the hover at the end of a glide don't go as high, so some ledges and glides are out of reach.[/*]
-[*][b]Speeding up:[/b] Spyro picks up speed unevenly, quicker in some directions and slower in others.[/*]
-[*][b]Charge turning:[/b] Spyro swings wider in charge turns.[/*]
-[*][b]Mouse charge steering:[/b] the same mouse movement turns a charging Spyro much less.[/*]
-[*][b]Camera during charges:[/b] the camera falls further behind Spyro when he turns.[/*]
-[*][b]Camera lock in charges:[/b] the camera can get stuck swinging slowly beside or behind a charging Spyro instead of locking on behind him. The game does this at every framerate, but at high framerates it happens far more easily.[/*]
-[*][b]Charge dust:[/b] the dust cloud behind a charge is gone at 60 FPS and above.[/*]
-[*][b]Wizards in Alpine Ridge:[/b] the wizards stop moving their stairs, doors and walkways after one spell.[/*]
-[*][b]Fire dragons in Fireworks Factory:[/b] the dragons' body sections bunch up right behind the head, which makes them much harder to hit.[/*]
-[*][b]Flame breath:[/b] long, thin flame streaks stick out of Spyro's flame, pointing straight up, sideways or diagonally.[/*]
-[*][b]Freed dragons (Spyro 1):[/b] after touching a dragon statue, Spyro starts his walk up to the dragon late and walks too slowly at very high framerates (~500 FPS), so he barely gets there.[/*]
-[*][b]Glide distance:[/b] a glide goes up to 1% further or shorter depending on which way Spyro faces.[/*]
-[*][b]Glide start:[/b] a glide pressed early in a jump starts while Spyro is still rising, so it starts lower and ends shorter.[/*]
-[*][b]Walls:[/b] Spyro can get stuck against a wall or pole he's charging or running along, crawling or stopping dead until he turns away.[/*]
-[*][b]Balloonist (Spyro 1):[/b] as the loading screen after a balloon ride ends, the camera whirls around the balloon instead of drifting slowly.[/*]
-[*][b]Buzz (Spyro 3 boss):[/b] his running attack often plays the run animation without moving, and after his rolling attack he can keep sliding.[/*]
-[*][b]Sheila in the Buzz fight:[/b] she stands still or crawls between her spots, so she can be on the far side of the arena when it's time to stomp Buzz.[/*]
-[*][b]Skelos Badlands lizards (Spyro 2):[/b] in the orb mission, the lizard with the longest walk stops at the two steps near the end, and can stay stuck there until the mission gives up on it.[/*]
-[*][b]Sergeant Tub in Zephyr (Spyro 2):[/b] after you first talk to him he never walks off his cannon, so the rest of his conversations by the turret cannot happen.[/*]
-[*][b]Stone Hill rams (Spyro 1):[/b] they get going more slowly when they start walking.[/*]
-[*][b]Gulp (Spyro 2 boss):[/b] he stands still instead of charging for most of the fight.[/*]
-[*][b]Bamboo Terrace boulders and barrels (Spyro 3):[/b] in Bentley's section they spin ten times too fast.[/*]
-[*][b]Frozen Altars lasers (Spyro 3):[/b] the roof lasers kill enemies far too fast.[/*]
-[*][b]Sunrise Spring head-bash egg (Spyro 3):[/b] after the egg under the rock hatches, Spyro stands inside it for a few seconds and then slides away, instead of walking to his spot.[/*]
-[*][b]Seashell Shore sand blocks (Spyro 3):[/b] in Sheila's turret section, a sand block drops into the gap below it three times too fast after Sheila stomps.[/*]
-[*][b]Idle animation while running:[/b] a character that starts running away can keep its standing-still animation for the rest of the level, sliding along in its idle pose (the Artisans gem thief, and any other NPC or enemy).[/*]
+[*][b]Jumps and glides[/b] reach the same height and distance as at 30 FPS again, so no ledge or glide is out of reach.[/*]
+[*][b]No more sliding[/b]: Spyro stops when you let go of the stick, in the same distance as at 30 FPS.[/*]
+[*][b]Charging[/b] turns, steers (also with a mouse) and moves the camera as at 30 FPS, and the camera no longer gets stuck beside a charging Spyro.[/*]
+[*][b]Bosses, quests and puzzles that broke[/b]: Buzz runs instead of running in place, Gulp charges, Sergeant Tub walks off his cannon, the Alpine Ridge wizards keep casting, the Skelos Badlands lizards climb their steps, Bentley's push blocks move.[/*]
+[*][b]Spyro 3's other characters[/b]: Sheila, Bentley, Agent 9, Sgt. Byrd and Sparx jump, kick and shoot as at 30 FPS.[/*]
 [/list]
-With this mod, all of these behave [b]the same as at 30 FPS[/b], at any framerate (the camera lock is fixed at every framerate).
-[b]At 30 FPS the mod changes nothing[/b], except the camera lock fix, which fixes a bug the game also has at 30 FPS.
-[line]
-[size=5][b]Before and after[/b][/size]
-Every number below was recorded in game with a frame-by-frame logger, at 30 FPS and at a high framerate (144 FPS unless stated) with and without the mod. The goal is for the high framerate with the mod to match 30 FPS.
+[b]At 30 FPS the mod changes nothing[/b], apart from one camera fix for a bug the game has at every framerate. Every fix can be turned off on its own (see [b]Turning fixes off[/b]).
 
-[size=4][b]Sliding[/b][/size]
-How long Spyro takes to stop after you let go of the stick:
-[list]
-[*]30 FPS: [b]under 0.2 seconds[/b][/*]
-[*]144 FPS without the mod: [color=#ff6666][b]seconds, or until something stops him[/b][/color][/*]
-[*]144 FPS with the mod: [color=#6aa84f][b]0.1 to 0.2 seconds[/b][/color][/*]
-[/list]
-[size=4][b]Jump height[/b][/size]
-How high each jump peaks (game units):
-[list]
-[*]Full jump: 30 FPS [b]84.6[/b] · without the mod [color=#ff6666][b]79.7[/b][/color] · with the mod [color=#6aa84f][b]84.7[/b][/color][/*]
-[*]Charge jump: 30 FPS [b]74.5[/b] · without the mod [color=#ff6666][b]68.7 to 70.4[/b][/color] · with the mod [color=#6aa84f][b]74.6[/b][/color][/*]
-[*]Hover at the end of a glide: 30 FPS [b]48.9[/b] · without the mod [color=#ff6666][b]42.5[/b][/color] · with the mod [color=#6aa84f][b]49.0[/b][/color][/*]
-[/list]
-[size=4][b]Speeding up[/b][/size]
-[list]
-[*]Speed gained per second: 30 FPS [b]1000[/b] · without the mod [color=#ff6666][b]about 650 or 1300[/b][/color], depending on direction · with the mod [color=#6aa84f][b]1000[/b][/color][/*]
-[*]Charge from standing still to speed 400: 30 FPS [b]0.40 s[/b] · with the mod [color=#6aa84f][b]0.40 s[/b][/color][/*]
-[*]Top running and charging speeds were already the same at every framerate.[/*]
-[/list]
-[size=4][b]Charge turning[/b][/size]
-In a full charge turn, how far the direction Spyro actually moves lags behind the way he faces:
-[list]
-[*]30 FPS: [b]9.4°[/b][/*]
-[*]144 FPS without the mod: [color=#ff6666][b]12.1° to 12.5°[/b][/color][/*]
-[*]144 FPS with the mod: [color=#6aa84f][b]9.4° to 9.5°[/b][/color][/*]
-[/list]
-[size=4][b]Mouse charge steering[/b][/size]
-Turn speed when moving the mouse at the same slow, steady speed:
-[list]
-[*]30 FPS: [b]181° per second[/b][/*]
-[*]144 FPS without the mod: [color=#ff6666][b]about 42° per second[/b][/color] (calculated from the recorded steering formula)[/*]
-[*]144 FPS with the mod: [color=#6aa84f][b]180° per second[/b][/color] (60 FPS: 180°)[/*]
-[/list]
-Fast mouse flicks hit the game's turn limit (210° per second) either way.
-[size=4][b]Camera during charges[/b][/size]
-How far the camera trails behind Spyro in a full charge turn:
-[list]
-[*]30 FPS: [b]33.0°[/b][/*]
-[*]144 FPS without the mod: [color=#ff6666][b]36.5°[/b][/color][/*]
-[*]144 FPS with the mod: [color=#6aa84f][b]33.0°[/b][/color][/*]
-[/list]
-[size=4][b]Camera lock in charges[/b][/size]
-Starting a charge with the camera a little to one side of Spyro, then turning fully away from it:
-[list]
-[*]Starting 12° off: 30 FPS [b]locks on[/b] · 144 FPS without the mod [color=#ff6666][b]stuck[/b][/color] · with the mod [color=#6aa84f][b]locks on[/b][/color] (33° behind, as normal)[/*]
-[*]Starting 33° off: 30 FPS without the mod [color=#ff6666][b]stuck[/b][/color] · 144 FPS without the mod [color=#ff6666][b]stuck[/b][/color] · with the mod [color=#6aa84f][b]locks on at both[/b][/color][/*]
-[/list]
-[size=4][b]Charge dust[/b][/size]
-Dust bursts per second behind a ground charge:
-[list]
-[*]30 FPS: [b]30[/b][/*]
-[*]144 FPS without the mod: [color=#ff6666][b]0[/b][/color] (no dust at all)[/*]
-[*]144 FPS with the mod: [color=#6aa84f][b]29 to 31[/b][/color][/*]
-[/list]
-[size=4][b]Wizards in Alpine Ridge[/b][/size]
-Wizard spells that actually moved the stairs, doors or walkways:
-[list]
-[*]30 FPS: [b]all of them[/b][/*]
-[*]144 FPS without the mod: [color=#ff6666][b]at most the first one[/b][/color], then none (apart from the odd lucky one)[/*]
-[*]144 FPS with the mod: [color=#6aa84f][b]all of them[/b][/color] (78 out of 78 recorded)[/*]
-[/list]
-[size=4][b]Fire dragons in Fireworks Factory[/b][/size]
-Average gap between the dragons' body sections while they fly (game units):
-[list]
-[*]30 FPS: [b]58 to 64[/b][/*]
-[*]144 FPS without the mod: [color=#ff6666][b]13[/b][/color] (the whole body squeezed up behind the head)[/*]
-[*]144 FPS with the mod: [color=#6aa84f][b]58 to 60[/b][/color][/*]
-[/list]
-The dragons' flying speed and how quickly lost body sections grow back were already the same at every framerate.
-[size=4][b]Flame breath[/b][/size]
-Stray flame streaks sticking out of Spyro's flame (recorded at 320 FPS, where they show up most):
-[list]
-[*]30 FPS: [b]none[/b][/*]
-[*]320 FPS without the mod: [color=#ff6666][b]up to 2 per breath[/b][/color][/*]
-[*]320 FPS with the mod: [color=#6aa84f][b]none[/b][/color][/*]
-[/list]
-The streaks are only visual: the flame's damage comes from separate hit checks that don't use them.
-[size=4][b]Freed dragons[/b][/size]
-After touching a dragon statue, when Spyro reaches his spot and when he turns to the dragon (same dragon, same starting spot):
-[list]
-[*]30 FPS: arrives at [b]1.27 s[/b], turns at [b]1.47 s[/b][/*]
-[*]About 500 FPS without the mod: [color=#ff6666][b]starts about 0.25 s late and walks at 100 to 200 instead of 268[/b][/color], reaching the spot near the end of the dragon's animation[/*]
-[*]About 365 FPS with the mod: [color=#6aa84f][b]arrives at 1.21 s, turns at 1.46 s[/b][/color][/*]
-[/list]
-[size=4][b]Glide distance[/b][/size]
-Glide speed over the ground (game units per second):
-[list]
-[*]30 FPS: [b]367.4[/b][/*]
-[*]320 FPS without the mod: [color=#ff6666][b]364.0 to 370.7[/b][/color], depending on direction (up to about 45 units over a long glide)[/*]
-[*]320 FPS with the mod: [color=#6aa84f][b]366.8 to 366.9[/b][/color][/*]
-[/list]
-[size=4][b]Glide start[/b][/size]
-Glide start height after a full jump with glide pressed early:
-[list]
-[*]30 FPS: [b]68.0[/b][/*]
-[*]320 FPS without the mod: [color=#ff6666][b]62.9[/b][/color][/*]
-[*]320 FPS with the mod: [color=#6aa84f][b]starts at the same moment as at 30 FPS[/b][/color][/*]
-[/list]
-[size=4][b]Walls[/b][/size]
-Frames touching a wall where Spyro stops dead:
-[list]
-[*]30 FPS: [b]none[/b][/*]
-[*]320 FPS without the mod: [color=#ff6666][b]275 of 781[/b][/color][/*]
-[*]320 FPS with the mod: [color=#6aa84f][b]17 of 1213[/b][/color], each followed by a normal frame, so he keeps his speed[/*]
-[/list]
-[size=4][b]Balloonist[/b][/size]
-How fast the camera turns around the balloon at the end of the loading screen:
-[list]
-[*]30 FPS: [b]15° per second[/b][/*]
-[*]320 FPS without the mod: [color=#ff6666][b]160° per second[/b][/color][/*]
-[*]320 FPS with the mod: [color=#6aa84f][b]15° per second[/b][/color][/*]
-[/list]
-[size=4][b]Buzz[/b][/size]
-How far his running attack takes him in its 2 seconds (game units):
-[list]
-[*]30 FPS: [b]980 to 1100[/b][/*]
-[*]320 to 550 FPS without the mod: [color=#ff6666][b]0 to 930[/b][/color] (often standing still for up to half a second, sometimes the whole attack)[/*]
-[*]320 to 550 FPS with the mod: [color=#6aa84f][b]970 to 1080[/b][/color][/*]
-[/list]
-Stopping after his rolling attack: 30 FPS [b]0.13 s[/b] · without the mod [color=#ff6666][b]up to 1.3 s[/b][/color] · with the mod [color=#6aa84f][b]0.09 s[/b][/color]
-[size=4][b]Sheila in the Buzz fight[/b][/size]
-How long Sheila takes to reach full walking speed:
-[list]
-[*]30 FPS: [b]0.20 s[/b][/*]
-[*]400 to 530 FPS without the mod: [color=#ff6666][b]0.4 to 1.1 s, or never[/b][/color] (short walks cover 5 to 60 units instead of 100 to 250)[/*]
-[*]380 to 550 FPS with the mod: [color=#6aa84f][b]0.17 to 0.18 s[/b][/color][/*]
-[/list]
-[size=4][b]Skelos Badlands lizards[/b][/size]
-How long the mission lizard takes to walk its route past the two steps:
-[list]
-[*]30 FPS: [b]6.9 s[/b], standing still for [b]0.1 s[/b] of it[/*]
-[*]160 to 210 FPS without the mod: [color=#ff6666][b]9.8 s, or stuck for good[/b][/color] (standing still for 3.0 s of it, and in one run 12.8 s of a 17.0 s walk before the mission gave up on it)[/*]
-[*]200 to 220 FPS with the mod: [color=#6aa84f][b]6.8 s[/b][/color], standing still for [b]0.15 s[/b][/*]
-[/list]
-[size=4][b]Sergeant Tub in Zephyr[/b][/size]
-How far he walks off his cannon after your first talk:
-[list]
-[*]30 FPS: [b]about 300 units in 3 s[/b], down to the turret[/*]
-[*]220 to 300 FPS without the mod: [color=#ff6666][b]about 10 units[/b][/color], then he gives up and stays on the cannon for good[/*]
-[*]With the mod: [color=#6aa84f][b]the same spot as at 30 FPS[/b][/color], at most about 0.3 s behind[/*]
-[/list]
-[size=4][b]Stone Hill rams[/b][/size]
-How long a ram takes to reach walking speed:
-[list]
-[*]30 FPS: [b]0.33 s[/b][/*]
-[*]About 250 FPS without the mod: [color=#ff6666][b]0.44 to 0.46 s[/b][/color][/*]
-[*]With the mod: [color=#6aa84f][b]0.32 s[/b][/color][/*]
-[/list]
-[size=4][b]Gulp[/b][/size]
-How far he walks and charges in the first 45 seconds of the fight:
-[list]
-[*]30 FPS: [b]1493 units[/b], his charges reaching top speed in 0.3 to 1.0 s[/*]
-[*]About 400 FPS without the mod: [color=#ff6666][b]212 units[/b][/color], standing still for 35 s of it[/*]
-[*]With the mod: [color=#6aa84f][b]his charges reach the same speeds as at 30 FPS[/b][/color], 0.3 to 1.0 s to top speed[/*]
-[/list]
-[size=4][b]Bamboo Terrace boulders and barrels[/b][/size]
-How fast a rolling boulder spins:
-[list]
-[*]30 FPS: [b]300° per second[/b][/*]
-[*]About 318 FPS without the mod: [color=#ff6666][b]3184° per second[/b][/color][/*]
-[*]With the mod: [color=#6aa84f][b]300° per second[/b][/color][/*]
-[/list]
-[size=4][b]Frozen Altars lasers[/b][/size]
-How long a roof laser takes to burn a Clubber Rhynoc:
-[list]
-[*]30 FPS: [b]0.8 to 1.0 s[/b][/*]
-[*]About 300 FPS without the mod: [color=#ff6666][b]0.12 s[/b][/color][/*]
-[*]With the mod: [color=#6aa84f][b]0.97 s[/b][/color][/*]
-[/list]
-[size=4][b]Sunrise Spring head-bash egg[/b][/size]
-How long Spyro takes to reach his spot after the egg under the rock hatches:
-[list]
-[*]30 FPS: [b]1.0 s[/b][/*]
-[*]240 to 320 FPS without the mod: [color=#ff6666][b]about 5.5 s[/b][/color] (standing inside the egg for about 4.5 s, then sliding)[/*]
-[*]With the mod: [color=#6aa84f][b]1.25 to 1.5 s[/b][/color][/*]
-[/list]
-[size=4][b]Seashell Shore sand blocks[/b][/size]How long a sand block takes to drop into the gap after Sheila stomps the one below it:[list][*]30 FPS: [b]0.87 s[/b][/*][*]320 FPS without the mod: [color=#ff6666][b]0.27 s[/b][/color][/*][*]With the mod: [color=#6aa84f][b]0.87 s[/b][/color][/*][/list]
-[spoiler]
-[b]Why these happen, in plain words[/b]
-
-The game does its work in steps, one per frame. At 30 FPS each step is 1/30 of a second long; at 144 FPS the steps are almost five times shorter. Many small calculations were only ever tuned for the long steps, so shorter steps add up to slightly different results.
-
-[b]Sliding[/b]
-Levels are placed very far from the center of the game world, where the engine can only store positions in steps of 1/32 of a unit. The game works out Spyro's walking speed from how far he actually moved. At high framerates, the tiny bit of braking in each short step gets rounded away, so his speed never drops. The mod keeps track of the braking the game intended and applies it.
-
-[b]Speeding up[/b]
-The same rounding also changes how fast Spyro speeds up: each short step's gain gets rounded up or down depending on the direction he's going. The mod applies the speed-up the game intended.
-
-[b]Jump height[/b]
-A jump switches gravity off for 0.233 seconds, but gravity can only come back on at the end of a frame. That usually adds one extra frame of rising, which is 33 ms at 30 FPS but only 7 ms at 144 FPS. The mod keeps gravity off exactly as long as it would be at 30 FPS, and corrects the last partial frame so the jump peaks at the same height.
-
-[b]Charge turning[/b]
-Each frame, the game pulls Spyro's movement a little towards the way he faces. Many small pulls don't add up to the same as a few big ones, so his path trails further behind at high framerates. The mod adjusts the pull strength during charges so it adds up to the 30 FPS result.
-
-[b]Mouse charge steering[/b]
-While charging, the game treats the mouse movement of each frame like how far a stick is pushed. At 144 FPS the same hand movement is split into five times smaller pieces, so it looks like the stick is barely pushed and Spyro hardly turns. The mod gives the game the mouse movement of the last 1/30 of a second instead, just like a 30 FPS frame sees.
-
-[b]Camera during charges[/b]
-The camera closes part of the gap to Spyro each frame. Like the charge turning, many small steps don't add up to the same as a few big ones. The mod adjusts the camera's catch-up speed so it trails Spyro by the same angle as at 30 FPS.
-
-[b]Camera lock in charges[/b]
-When the camera starts swinging back behind Spyro, it picks a swing speed from how far off it is, and only switches to smoothly locking on once it gets close enough. If it starts only a little off, that speed is very slow, and if Spyro turns away faster than that, the camera never gets close enough to switch; it keeps crawling until he turns a full circle or stops charging. The game does this at every framerate. How close counts as close enough also depends on how far Spyro turned in one frame, which is much less at high framerates, so there a few degrees are enough to get stuck. The mod makes that check use the 30 FPS turn amount, and when the camera is clearly falling further behind, it lets it switch to locking on.
-
-[b]Charge dust[/b]
-The game replaces the dust cloud behind a charge with a brand new one every frame, and each one only gets a single frame to make dust. A 30 FPS frame is long enough for one burst; a 60+ FPS frame isn't, so no dust appears at all. The mod gives one new cloud every 1/30 of a second a full 30 FPS frame's worth of time, and keeps the ones in between quiet.
-
-[b]Wizards[/b]
-The wizards move their stairs, doors and walkways at one exact moment in their spell animation, and they take turns between two spells. In one of them, that moment comes 0.9 ms after the animation starts to end. At 30 FPS one frame jumps past both at once, so the spell works. At 60, 120 and 144 FPS a frame lands exactly on the end first, so the spell is cut off before it can work. The wizard only switches to his other spell when a spell works, so he keeps repeating the broken one. The mod moves that moment 1 ms earlier, to the same moment as in the other spell, which works at every framerate.
-
-[b]Fire dragons[/b]
-Each frame, every body section moves part of the way towards the section in front of it. The game treats every frame as at least 1/30 of a second long for this, so at 144 FPS each section gets a full 30 FPS pull almost five times as often. The sections catch up far too quickly and end up squeezed behind the head. The mod gives each section a smaller pull at high framerates, sized so it trails the section ahead by the same distance as at 30 FPS.
-
-[b]Flame breath[/b]
-Close to Spyro's mouth, the flame has a small effect of long, thin streaks that point the way they're moving. They move very slowly, and the game works out their direction from how far they moved since the last frame. At very high framerates that distance is so tiny that the direction becomes unreliable, and a streak can flip to point straight up or sideways. The mod makes those streaks move as far each frame as they do at 30 FPS, so they keep pointing the way they move.
-
-[b]Freed dragons[/b]
-When you touch a dragon statue, the game walks Spyro to his spot the same way it walks computer-controlled characters, with no stick input. At around 500 FPS that walk runs into the same position rounding as the sliding bug: the first step rounds to nothing, and after that the walking speed snaps to rounded values. The mod now recognizes the scripted walk and applies the speed-up the game intended, like it does for normal walking.
-
-[b]Glide distance[/b]
-The same position rounding also nudges every step of a glide slightly, more in some directions than others. Over a long glide that adds up to as much as 45 units. The mod keeps the glide moving exactly as far each step as the game intended.
-
-[b]Glide start[/b]
-After a jump, the game only lets a glide start once a 0.3 second wait is over, and that wait begins one frame into the jump. At 30 FPS that first frame is 1/30 of a second long, so an early-pressed glide starts later, when Spyro has risen higher. At high framerates the first frame is so short that the glide starts about 0.03 seconds sooner, lower down. The mod starts the glide at the same moment as at 30 FPS.
-
-[b]Walls[/b]
-Running or charging along a wall, each short step is so small that rounding can leave both the step and its slide along the wall pointing into the wall. The step is blocked, the game sets Spyro's speed to zero, and from zero the next steps are too small to get going. The mod slides his speed along the wall the way a 30 FPS step does.
-
-[b]Balloonist[/b]
-At the end of the balloon's loading screen, the camera turns around the balloon by a fixed half degree every frame. That's 15° per second at 30 FPS, but more than ten times faster at 320 FPS. The mod turns it by the same amount per second as at 30 FPS.
-
-[b]Buzz[/b]
-Buzz's arena also sits far from the center of the world. His running attack builds up his speed from how far he moved the frame before, and at high framerates his first step from standing still rounds to nothing. So he runs in place until a hitch gets him going, and even then he can stay stuck at a crawl. Once his rolling attack ends, his braking hits the same rounding as Spyro's sliding. The mod keeps track of the speed the game intended for him, as it does for Spyro.
-
-[b]Sheila[/b]
-Sheila walks between spots around Buzz's arena, and her first step from standing still rounds to nothing in the same way. She stands still or crawls, and can end up far from Buzz when it's time for the stomp. The mod keeps track of her intended speed too.
-
-[b]Skelos Badlands lizards[/b]
-The lizards of the orb mission walk a set route, asking the game to carry them forward a little each frame. Against the face of a step, a short frame's move is small enough that the game blocks it outright and moves them nothing, so they are still in front of the step on the next frame, and the next. At 30 FPS each move is long enough to be let up the step. The mod hands a blocked lizard its time in 30 FPS-sized pieces, so the game lets it up the step exactly as it does at 30 FPS.
-
-[b]Sergeant Tub and the rams[/b]
-Zephyr and Stone Hill also sit far from the center of the world, so these characters' first steps from standing still round to nothing, as Sheila's do. Tub also has to step off the edge of the cannon's top, and a short frame's step is blocked there outright, as the lizards' are at their steps. The mod keeps track of the speed the game intended for them, and gives Tub his time in 30 FPS-sized pieces while the edge holds him. Gulp's arena is far from the center too, and his charge starts from standing still in the same way.
-
-[b]Bamboo Terrace boulders and barrels[/b]
-A rolling boulder or barrel turns by the same small angle every frame, however short the frame is, so at high framerates it spins many times faster. The mod scales each frame's turn by the frame's length.
-
-[b]Frozen Altars lasers[/b]
-The roof laser burns an enemy once per frame it touches it, and the enemy dies after a set number of burns, so at high framerates it dies many times sooner. The mod runs the lasers and the enemies they burn at 30 updates a second, as the game was tuned.
-
-[b]Sunrise Spring head-bash egg[/b]
-After the rock breaks, the game walks Spyro along a path to a spot facing the egg. At high framerates he lands on top of the rock before it breaks and drops a moment later, so the walk is asked for a little later, and its path stops beside the egg instead of reaching the spot. The game then waits a few seconds before sliding him over. The mod asks for the walk again when it stops short.
-
-[b]Seashell Shore sand blocks[/b]
-A falling sand block moves down by its speed once per frame, and its speed grows the same amount per second at any framerate, so with more frames it falls further each second. The mod moves it the way it falls at 30 FPS.
-
-[b]Idle animation while running[/b]
-A character tells its animations how fast it is going. When one of them starts running from a standstill after the level has been alive for a long time, that speed can come out as "not a number", which sticks: the animation stays at standing still for the rest of the level while the character slides along in its idle pose. The mod puts the character's real speed back, and the game carries on from there.[/spoiler]
+[i]All code in this mod was written by AI under my direction, and every fix was measured in game before and after; see [b]How the fixes are tested[/b] and the note at the end.[/i]
 [line]
 [size=5][b]Requirements[/b][/size]
 [list]
-[*]Spyro Reignited Trilogy ([b]Steam[/b] version, the only one tested)[/*]
-[*][url=https://github.com/UE4SS-RE/RE-UE4SS/releases/tag/experimental-latest]UE4SS experimental build[/url], tested with [b]v3.0.1-1133-gb4cefa18[/b][/*]
+[*]Spyro Reignited Trilogy, [b]Steam[/b] version (the only one tested)[/*]
+[*][url=https://github.com/UE4SS-RE/RE-UE4SS/releases/tag/experimental-latest]UE4SS experimental build[/url], tested with [b]v3.0.1-1133-gb4cefa18[/b]. [color=#ff6666][b]The older "stable" UE4SS v3.0.1 release will not work.[/b][/color][/*]
 [/list]
-[color=#ff6666][b]The older "stable" UE4SS v3.0.1 release will not work.[/b][/color] You need the experimental build.
-[line]
 [size=5][b]Installation[/b][/size]
-[b]1. Find the game folder[/b]
-In Steam, right-click [b]Spyro Reignited Trilogy[/b] → [b]Manage[/b] → [b]Browse local files[/b]. Usually:
+[b]1. Find the game folder.[/b] In Steam, right-click [b]Spyro Reignited Trilogy[/b] → [b]Manage[/b] → [b]Browse local files[/b]. Usually:
 [code]C:\Program Files (x86)\Steam\steamapps\common\Spyro Reignited Trilogy[/code]
-[b]2. Install UE4SS[/b]
+[b]2. Install UE4SS.[/b]
 [list=1]
-[*]From the [url=https://github.com/UE4SS-RE/RE-UE4SS/releases/tag/experimental-latest]UE4SS experimental release[/url], download the file named [b]UE4SS_v3.0.1-....zip[/b]. Don't download the ones starting with zDEV or zCustomGameConfigs.[/*]
-[*]Extract it into [b]Falcon\Binaries\Win64[/b], the folder that contains [b]Spyro-Win64-Shipping.exe[/b].[/*]
-[*]Check that [b]dwmapi.dll[/b] is now directly next to [b]Spyro-Win64-Shipping.exe[/b], with a [b]ue4ss[/b] folder beside it.[/*]
-[*][b][color=#3d85c6]LINUX ONLY[/color] - [/b]In Steam launch options add WINEDLLOVERRIDES="dwmapi.dll=n,b"[/*]
+[*]From the [url=https://github.com/UE4SS-RE/RE-UE4SS/releases/tag/experimental-latest]UE4SS experimental release[/url], download [b]UE4SS_v3.0.1-....zip[/b] (not the zDEV or zCustomGameConfigs ones).[/*]
+[*]Extract it into [b]Falcon\Binaries\Win64[/b], the folder with [b]Spyro-Win64-Shipping.exe[/b]. [b]dwmapi.dll[/b] should end up right next to the exe, with a [b]ue4ss[/b] folder beside it.[/*]
+[*][b][color=#3d85c6]Linux and Steam Deck only:[/color][/b] set the game's Steam launch options to [b]WINEDLLOVERRIDES="dwmapi.dll=n,b" %command%[/b] (the [b]%command%[/b] part is needed for UE4SS to load).[/*]
 [/list]
-[b]3. Install this mod[/b]
-Extract the mod zip into the [b]game folder[/b] (Spyro Reignited Trilogy), [u]not[/u] into Win64. The zip already contains the right folders, so the mod ends up in:
+[b]3. Install this mod.[/b] Extract the mod zip into the [b]game folder[/b] (Spyro Reignited Trilogy), [u]not[/u] into Win64. It ends up in:
 [code]Spyro Reignited Trilogy\Falcon\Binaries\Win64\ue4ss\Mods\HighFpsSlidingAndJumpFix\[/code]
-The folder keeps the mod's original name, so a new version replaces an older one. If Windows asks whether to merge folders, choose Yes.
-[b]4. Check that it works[/b]
-Start the game. No window or message appears in game; that's normal. Open this file in Notepad:
-[code]Spyro Reignited Trilogy\Falcon\Binaries\Win64\ue4ss\UE4SS.log[/code]
-Near the end you should see a line like this (the number is the mod version):
+A new version replaces the old one; if Windows asks whether to merge folders, choose Yes.
+[b]4. Check that it works.[/b] Start the game (nothing shows in game; that's normal) and open [b]Falcon\Binaries\Win64\ue4ss\UE4SS.log[/b] in Notepad. Near the end it should say:
 [code][HighFpsSlidingAndJumpFix] v1.6.0 loaded[/code]
+[size=5][b]Turning fixes off[/b][/size]
+Every fix is on by default. To turn one off, copy [b]settings.example.txt[/b] in the mod folder to [b]settings.txt[/b] in the same folder, change that fix's [b]on[/b] to [b]off[/b], and restart the game. Updates never replace settings.txt, and UE4SS.log lists each setting it used.
+[line]
+[size=5][b]All fixes[/b][/size]
+Each fix shows how the bug looks at high FPS, then numbers measured in game: [b]30 FPS[/b] · [color=#ff6666][b]high FPS without the mod[/b][/color] · [color=#6aa84f][b]high FPS with the mod[/b][/color]. High FPS is 144 FPS unless stated; units are the game's own.
+
+[size=4][b]Spyro's movement (all three games)[/b][/size]
+[list]
+[*][b]Sliding:[/b] above about 80 FPS Spyro keeps sliding slowly after you let go of the stick.
+Time to stop: [b]under 0.2 s[/b] · [color=#ff6666][b]seconds, or until something stops him[/b][/color] · [color=#6aa84f][b]0.1–0.2 s[/b][/color][/*]
+[*][b]Stopping from full speed:[/b] Spyro (and Sheila) slide about 60% further.
+Stop distance at 320 FPS: [b]8.9[/b] · [color=#ff6666][b]14.3[/b][/color] · [color=#6aa84f][b]9.0[/b][/color][/*]
+[*][b]Speeding up:[/b] Spyro gains speed unevenly, faster in some directions than others.
+Speed gained per second: [b]1000[/b] · [color=#ff6666][b]about 650 or 1300[/b][/color] · [color=#6aa84f][b]1000[/b][/color][/*]
+[*][b]Walking distance:[/b] walking covers up to 2% more or less ground depending on which way the character faces.
+Bentley's ground speed at 320 FPS: [b]199.7[/b] · [color=#ff6666][b]196.2–196.7[/b][/color] · [color=#6aa84f][b]199.7–199.8[/b][/color][/*]
+[*][b]Walking start:[/b] every character covers a little less ground getting up to speed, 3–4 units each time.
+Sheila's 1 s walk and stop at 320 FPS: [b]254.1[/b] · [color=#ff6666][b]249.7[/b][/color] · [color=#6aa84f][b]254.2[/b][/color][/*]
+[*][b]Letting go of the stick:[/b] Spyro's walks end about 8 units early, as the frame after you let go is much shorter.
+Spyro's 1 s walk and stop at 320 FPS: [b]254.5[/b] · [color=#ff6666][b]246.3–247.9[/b][/color] · [color=#6aa84f][b]254.8–255.6[/b][/color][/*]
+[*][b]Walking off:[/b] setting off from a standstill, Spyro turns differently, most of all when turning right around.
+Furthest from the 30 FPS heading at ~300 FPS: [color=#ff6666][b]20°[/b][/color] · [color=#6aa84f][b]2°[/b][/color][/*]
+[*][b]Jump height:[/b] jumps and the hover at the end of a glide don't go as high, so some ledges and glides are out of reach.
+Full jump: [b]84.6[/b] · [color=#ff6666][b]79.7[/b][/color] · [color=#6aa84f][b]84.7[/b][/color]. Charge jump: [b]74.5[/b] · [color=#ff6666][b]68.7–70.4[/b][/color] · [color=#6aa84f][b]74.6[/b][/color]. Glide hover: [b]48.9[/b] · [color=#ff6666][b]42.5[/b][/color] · [color=#6aa84f][b]49.0[/b][/color][/*]
+[*][b]Glide distance:[/b] a glide goes up to 1% further or shorter depending on which way Spyro faces (up to 45 units on a long glide).
+Glide speed at 320 FPS: [b]367.4[/b] · [color=#ff6666][b]364.0–370.7[/b][/color] · [color=#6aa84f][b]366.8–366.9[/b][/color][/*]
+[*][b]Glide start:[/b] a glide pressed early in a jump starts while Spyro is still rising, so it starts lower and ends shorter.
+Start height at 320 FPS: [b]68.0[/b] · [color=#ff6666][b]62.9[/b][/color] · [color=#6aa84f][b]starts at the same moment as at 30 FPS[/b][/color][/*]
+[*][b]Walls:[/b] Spyro can get stuck against a wall or pole he's running or charging along, crawling or stopping dead until he turns away.
+Frames against a wall where he stops dead, at 320 FPS: [b]none[/b] · [color=#ff6666][b]275 of 781[/b][/color] · [color=#6aa84f][b]17 of 1213, each followed by a normal frame[/b][/color][/*]
+[*][b]Small sloped ledges:[/b] above about 180 FPS Spyro can't step up onto them and charges in place against the edge (for example the beam at the top of Cloud Temples' first ramp).
+At 320 FPS: [b]steps up[/b] · [color=#ff6666][b]stuck 1.2–1.7 s every run[/b][/color] · [color=#6aa84f][b]steps up, 6 of 6 runs[/b][/color][/*]
+[/list]
+[size=4][b]Charging and the camera (all three games)[/b][/size]
+[list]
+[*][b]Charge turning:[/b] Spyro's path swings wider in a charge turn.
+How far his path lags behind where he faces: [b]9.4°[/b] · [color=#ff6666][b]12.1–12.5°[/b][/color] · [color=#6aa84f][b]9.4–9.5°[/b][/color][/*]
+[*][b]Mouse charge steering:[/b] the same mouse movement turns a charging Spyro much less.
+Turn speed, same slow mouse movement: [b]181°/s[/b] · [color=#ff6666][b]about 42°/s[/b][/color] · [color=#6aa84f][b]180°/s[/b][/color] (fast flicks hit the game's 210°/s limit either way)[/*]
+[*][b]Camera in charges:[/b] the camera falls further behind Spyro in charge turns.
+Camera angle behind Spyro: [b]33.0°[/b] · [color=#ff6666][b]36.5°[/b][/color] · [color=#6aa84f][b]33.0°[/b][/color][/*]
+[*][b]Camera lock in charges (fixed at every framerate):[/b] starting a charge with the camera a little to one side and turning away from it, the camera can get stuck swinging slowly beside Spyro instead of locking on behind him. The game does this at 30 FPS too, but at high FPS a much smaller angle is enough.
+Starting 12° off: [b]locks on[/b] · [color=#ff6666][b]stuck[/b][/color] · [color=#6aa84f][b]locks on[/b][/color]. Starting 33° off: [color=#ff6666][b]stuck at 30 and 144 FPS[/b][/color] · [color=#6aa84f][b]locks on at both[/b][/color][/*]
+[*][b]Charge dust:[/b] the dust cloud behind a charge is gone at 60 FPS and above.
+Dust bursts per second: [b]30[/b] · [color=#ff6666][b]0[/b][/color] · [color=#6aa84f][b]29–31[/b][/color][/*]
+[*][b]Flame breath:[/b] long, thin flame streaks stick out of Spyro's flame, pointing up or sideways (only visual).
+Stray streaks per breath at 320 FPS: [b]none[/b] · [color=#ff6666][b]up to 2[/b][/color] · [color=#6aa84f][b]none[/b][/color][/*]
+[/list]
+[size=4][b]Characters and enemies (all three games)[/b][/size]
+[list]
+[*][b]Slow to get going:[/b] characters that walk on their own can start walking far more slowly, crawl, or stand still where they should move. The mod fixes this for every walking character; the ones below are those where it broke something.[/*]
+[*][b]Idle animation while running:[/b] a character that runs off from a standstill can keep its standing animation for the rest of the level and slide along in its idle pose (the Artisans gem thief, and any other character).[/*]
+[/list]
+[size=4][b]Spyro 1[/b][/size]
+[list]
+[*][b]Freed dragons:[/b] at very high framerates (~500 FPS) Spyro's walk up to a freed dragon starts late and crawls, so he only gets there near the end of the dragon's animation.
+Arrives / turns to the dragon: [b]1.27 / 1.47 s[/b] · [color=#ff6666][b]late and slow[/b][/color] · [color=#6aa84f][b]1.21 / 1.46 s[/b][/color][/*]
+[*][b]Balloonist:[/b] at the end of the loading screen after a balloon ride, the camera whirls around the balloon.
+Camera turn speed at 320 FPS: [b]15°/s[/b] · [color=#ff6666][b]160°/s[/b][/color] · [color=#6aa84f][b]15°/s[/b][/color][/*]
+[*][b]Stone Hill rams[/b] get going more slowly.
+Time to walking speed at ~250 FPS: [b]0.33 s[/b] · [color=#ff6666][b]0.44–0.46 s[/b][/color] · [color=#6aa84f][b]0.32 s[/b][/color][/*]
+[*][b]Alpine Ridge wizards[/b] stop moving their stairs, doors and walkways after one spell at most.
+Spells that moved something: [b]all[/b] · [color=#ff6666][b]at most the first[/b][/color] · [color=#6aa84f][b]all, 78 of 78[/b][/color][/*]
+[*][b]Fireworks Factory fire dragons:[/b] their body sections bunch up behind the head, which makes them much harder to hit.
+Gap between sections: [b]58–64[/b] · [color=#ff6666][b]13[/b][/color] · [color=#6aa84f][b]58–60[/b][/color][/*]
+[/list]
+[size=4][b]Spyro 2[/b][/size]
+[list]
+[*][b]Sergeant Tub (Zephyr)[/b] never walks off his cannon after you first talk to him, so his other conversations can't happen.
+Walk off the cannon at 220–300 FPS: [b]~300 units in 3 s[/b] · [color=#ff6666][b]~10 units, then gives up[/b][/color] · [color=#6aa84f][b]the same spot, at most ~0.3 s behind[/b][/color][/*]
+[*][b]Skelos Badlands lizards:[/b] in the orb mission, the lizard with the longest walk stops at two steps near the end, sometimes until the mission gives up on it.
+Time to walk its route at 160–220 FPS: [b]6.9 s[/b] · [color=#ff6666][b]9.8 s, or stuck for good[/b][/color] · [color=#6aa84f][b]6.8 s[/b][/color][/*]
+[*][b]Gulp (boss)[/b] stands still instead of charging for most of the fight.
+Ground covered in the first 45 s at ~400 FPS: [b]1493 units[/b] · [color=#ff6666][b]212 units, 35 s standing still[/b][/color] · [color=#6aa84f][b]charges at 30 FPS speeds[/b][/color][/*]
+[/list]
+[size=4][b]Spyro 3: levels and bosses[/b][/size]
+[list]
+[*][b]Buzz (boss)[/b] runs in place in his running attack, and can keep sliding after his rolling attack.
+Running attack distance at 320–550 FPS: [b]980–1100[/b] · [color=#ff6666][b]0–930[/b][/color] · [color=#6aa84f][b]970–1080[/b][/color]. Stop after a roll: [b]0.13 s[/b] · [color=#ff6666][b]up to 1.3 s[/b][/color] · [color=#6aa84f][b]0.09 s[/b][/color][/*]
+[*][b]Sheila in the Buzz fight[/b] stands still or crawls between her spots, so she can be far away when it's time to stomp Buzz.
+Time to full walking speed at 380–550 FPS: [b]0.20 s[/b] · [color=#ff6666][b]0.4–1.1 s, or never[/b][/color] · [color=#6aa84f][b]0.17–0.18 s[/b][/color][/*]
+[*][b]Sunrise Spring head-bash egg:[/b] after the egg under the rock hatches, Spyro stands inside it and then slides away instead of walking to his spot.
+Time to his spot at 240–320 FPS: [b]1.0 s[/b] · [color=#ff6666][b]~5.5 s[/b][/color] · [color=#6aa84f][b]1.25–1.5 s[/b][/color][/*]
+[*][b]Moneybags' rocket (Evening Lake):[/b] the camera whirls around the rocket.
+Camera turn speed at 285 FPS: [b]15°/s[/b] · [color=#ff6666][b]143°/s[/b][/color] · [color=#6aa84f][b]15°/s[/b][/color][/*]
+[*][b]Seashell Shore sand blocks:[/b] in Sheila's turret section, a block drops into the gap below it three times too fast.
+Drop time at 320 FPS: [b]0.87 s[/b] · [color=#ff6666][b]0.27 s[/b][/color] · [color=#6aa84f][b]0.87 s[/b][/color][/*]
+[*][b]Bentley's Outpost push blocks[/b] move several times slower when Bentley pushes them.
+Time to push a block 200 units at 320 FPS: [b]1.5–1.7 s[/b] · [color=#ff6666][b]never (about 50 units in 4 s)[/b][/color] · [color=#6aa84f][b]1.5–1.6 s[/b][/color][/*]
+[*][b]Bamboo Terrace boulders and barrels[/b] spin ten times too fast in Bentley's section.
+Spin at ~318 FPS: [b]300°/s[/b] · [color=#ff6666][b]3184°/s[/b][/color] · [color=#6aa84f][b]300°/s[/b][/color][/*]
+[*][b]Frozen Altars roof lasers[/b] kill enemies far too fast.
+Time to burn a Clubber Rhynoc at ~300 FPS: [b]0.8–1.0 s[/b] · [color=#ff6666][b]0.12 s[/b][/color] · [color=#6aa84f][b]0.97 s[/b][/color][/*]
+[*][b]Dino Mines falling rocks[/b] drop about ten times too fast in the tunnel.
+Fall speed at 300 FPS: [b]390[/b] · [color=#ff6666][b]3930[/b][/color] · [color=#6aa84f][b]396[/b][/color][/*]
+[*][b]Lost Fleet: Hunter on his skateboard[/b] keeps sliding slowly once something nudges him, for example while you talk to him after the race.
+After a small push at 320 FPS: [b]stops within 0.5 s[/b] · [color=#ff6666][b]never stops[/b][/color] · [color=#6aa84f][b]stops within 0.5 s[/b][/color][/*]
+[/list]
+[size=4][b]Spyro 3: the other playable characters[/b][/size]
+[list]
+[*][b]Held jump (Sheila, Bentley, Agent 9):[/b] with jump held, they jump higher.
+At 320 FPS, Bentley: [b]34.5[/b] · [color=#ff6666][b]37.4[/b][/color] · [color=#6aa84f][b]34.5[/b][/color]. Sheila: [b]117.4[/b] · [color=#ff6666][b]122.5[/b][/color] · [color=#6aa84f][b]117.4[/b][/color][/*]
+[*][b]Sheila's kick[/b] ends a little early, and she slows down less after it.
+Kick length at 120–320 FPS: [b]0.70 s[/b] · [color=#ff6666][b]0.65 s[/b][/color] · [color=#6aa84f][b]0.70 s[/b][/color]. Speed after a walking kick at 320 FPS: [b]106[/b] · [color=#ff6666][b]196[/b][/color] · [color=#6aa84f][b]107[/b][/color][/*]
+[*][b]Sgt. Byrd:[/b] a quick tap of jump flaps him about 25% higher.
+Height of a tap at 290–306 FPS: [b]33.6[/b] · [color=#ff6666][b]42.1–42.3[/b][/color] · [color=#6aa84f][b]33.3–33.6[/b][/color][/*]
+[*][b]Agent 9's blaster[/b] fires about 10% faster with fire held.
+Time between shots at 320 FPS: [b]0.367 s[/b] · [color=#ff6666][b]0.335 s[/b][/color] · [color=#6aa84f][b]0.367 s[/b][/color][/*]
+[*][b]Sparx (Crawdad Farm and the other shooter levels):[/b] his shot fires a third faster, and the Sweeper power-up four times as fast.
+Time between shots at ~300 FPS: [b]0.167 s[/b] · [color=#ff6666][b]0.125 s[/b][/color] · [color=#6aa84f][b]0.166 s[/b][/color]. Sweeper shots in 1.5 s at ~150 FPS: [b]44[/b] · [color=#ff6666][b]176[/b][/color] · [color=#6aa84f][b]45[/b][/color][/*]
+[/list]
+[line]
+[size=5][b]How the fixes are tested[/b][/size]
+Every fix was found and proven by measurement, not by eye:
+[list]
+[*][b]Measured in game, before and after.[/b] A frame-by-frame logger records positions, speeds, timers and animations. Each fix is measured at 30 FPS and at a high framerate (usually 320 FPS, about the game's limit), with the fix off and on; those are the numbers above.[/*]
+[*][b]A regression suite of about 40 in-game checks.[/b] Real play is recorded once and replayed with the same inputs at 30 and 320 FPS, and scripted tests drive each playable character with real key presses. Each check must match 30 FPS within a set tolerance with the fix on, and must fail with it off. The whole suite runs before every release.[/*]
+[*][b]Over 200 automated tests that need no game.[/b] Each fix's math is checked against hundreds of random framerates and inputs, and every test is also run with the original bug put back, to prove it would catch it. They run on every change.[/*]
+[*][b]The whole game is scanned for this kind of bug.[/b] Tools read every level's and character's compiled game logic for anything that steps a fixed amount per frame, and a scripted tour visits the levels of all three games at several framerates looking for differences.[/*]
+[*][b]Video clips[/b] of the newer fixes at 30 FPS and at a high framerate, side by side.[/*]
+[/list]
+The tools, the measurements and the notes behind each fix are all on [url=https://github.com/celvro/SpyroHighFpsSlideFix]GitHub[/url].
+[spoiler]
+[b]Why these happen, in plain words[/b]
+
+The game does its work in steps, one per frame. At 30 FPS each step is 1/30 of a second; at 320 FPS it is ten times shorter. A lot of the game was only ever tuned for the long steps, and most of these bugs come from one of four causes.
+
+[b]1. Positions are rounded far from the world's center.[/b] Levels sit very far from the center of the game world, where the engine can only store positions in steps of about 1/32 of a unit. A short frame's tiny move gets rounded: braking is rounded away (sliding, Hunter), speed gained is rounded up or down depending on direction (speeding up, walking and glide distance), and a first step from a standstill can round to nothing, so a character never gets going (Buzz, Sheila, Gulp, Tub, the rams, freed dragons). Against a wall or a step, a move that small can be blocked outright (walls, ledges, the Skelos lizards). The mod keeps track of the movement the game intended and applies it.
+
+[b]2. A fixed amount per frame.[/b] Some things move, turn or count by the same amount every frame, however short it is, so they run several times too fast at high FPS: the balloon and rocket cameras, the Bamboo Terrace boulders, the Dino Mines rocks and Seashell Shore sand blocks, the Frozen Altars lasers (one burn per frame), and the fire dragons' body sections. The mod scales them to the frame's length, or runs them at 30 updates a second.
+
+[b]3. Timers that end on a frame.[/b] A timer can only run out at the end of a frame. At 30 FPS that often adds a frame, 33 ms; at 320 FPS only 3 ms. Jumps keep gravity off for 0.233 s and so rose less; shots, kicks and Byrd's flap come out shorter or more often. The mod gives each one the time it gets at 30 FPS. A short jump tap is rounded to the nearest 1/30 s, as 30 FPS does on average.
+
+[b]4. Many small steps don't add up to a few big ones.[/b] Charge turning and the camera catch up a fraction of the gap each frame, and mouse steering reads each frame's mouse movement like how far a stick is pushed, so at high FPS they trail further or turn less. The mod sizes each step so it adds up to the 30 FPS result.
+
+[b]The rest[/b]
+[list]
+[*][b]Camera lock:[/b] the camera only switches to locking on once it is close enough, and "close enough" depends on how far Spyro turned that frame, which is tiny at high FPS. The mod uses the 30 FPS turn amount, and lets a camera that's clearly falling behind lock on.[/*]
+[*][b]Charge dust:[/b] each dust cloud only gets one frame to make dust, too short above 60 FPS. The mod gives one cloud every 1/30 s a full 30 FPS frame.[/*]
+[*][b]Wizards:[/b] one of their two spells works 0.9 ms before its animation ends. At 60–144 FPS a frame lands on the end first, so the spell is cut off and the wizard keeps repeating it. The mod moves that moment 1 ms earlier.[/*]
+[*][b]Flame breath:[/b] streaks point the way they moved since the last frame; at very high FPS that distance is too tiny to give a reliable direction. The mod moves them as far per frame as at 30 FPS.[/*]
+[*][b]Glide start:[/b] a 0.3 s wait before a glide begins one frame into the jump, so it ends sooner at high FPS. The mod starts the glide at the 30 FPS moment.[/*]
+[*][b]Walking off:[/b] below 75% walk speed the game snaps Spyro's direction to 8 ways, decided anew each frame. The mod decides it as often as 30 FPS does.[/*]
+[*][b]Sunrise Spring egg:[/b] Spyro lands on the rock a moment before it breaks, so his walk to the egg is asked for late and stops short. The mod asks again.[/*]
+[*][b]Idle animation:[/b] a character's speed can come out as "not a number" when it starts running, which sticks in its animation. The mod puts the real speed back.[/*]
+[/list]
+[/spoiler]
 [line]
 [size=5][b]Troubleshooting[/b][/size]
 [list]
-[*][b]No UE4SS.log file:[/b] UE4SS isn't loading. Make sure [b]dwmapi.dll[/b] is directly next to [b]Spyro-Win64-Shipping.exe[/b]. Some antivirus programs quarantine this file, so check your antivirus history.[/*]
+[*][b]No UE4SS.log file:[/b] UE4SS isn't loading. Make sure [b]dwmapi.dll[/b] is directly next to [b]Spyro-Win64-Shipping.exe[/b]; some antivirus programs quarantine it. On Linux and Steam Deck, check the launch options in step 2.[/*]
 [*][b]Log exists, but no "loaded" line:[/b] check that the mod folder matches step 3, including [b]enabled.txt[/b].[/*]
-[*][b]Log shows "EngineTick hook unavailable" or a Lua error:[/b] you're probably on the old stable UE4SS. Install the experimental build.[/*]
-[*][b]Log shows "... fix disabled":[/b] one of the fixes switched itself off to stay safe; the others keep working. Please post that log line in the Bugs tab.[/*]
-[*][b]Game crashed after pressing Ctrl+R:[/b] that's UE4SS's mod reload, which can crash this game. Restart the game instead.[/*]
-[*][b]Want to see the UE4SS log window?[/b] Set [b]ConsoleEnabled = 1[/b] in [b]Win64\ue4ss\UE4SS-settings.ini[/b].[/*]
+[*][b]"EngineTick hook unavailable" or a Lua error in the log:[/b] you're probably on the old stable UE4SS. Install the experimental build.[/*]
+[*][b]"... fix disabled" in the log:[/b] one fix switched itself off to stay safe; the others keep working. Please post that line in the Bugs tab.[/*]
+[*][b]Game crashed after Ctrl+R:[/b] that's UE4SS's mod reload, which can crash this game. Restart the game instead.[/*]
+[*][b]Want the UE4SS log window?[/b] Set [b]ConsoleEnabled = 1[/b] in [b]Win64\ue4ss\UE4SS-settings.ini[/b].[/*]
 [/list]
 [size=5][b]Reporting a bug[/b][/size]
 Please use the Bugs tab and include: the game and level, what happens and how to make it happen, your FPS cap (and the FPS you actually get), whether vsync is on, controller or mouse and keyboard, and the mod version from UE4SS.log. Most framerate bugs only show at some settings, so these details matter.
-[line]
-[size=5][b]Uninstall[/b][/size]
-[list]
-[*][b]Remove this mod:[/b] delete [b]Falcon\Binaries\Win64\ue4ss\Mods\HighFpsSlidingAndJumpFix[/b].[/*]
-[*][b]Remove UE4SS entirely:[/b] also delete [b]dwmapi.dll[/b] and the [b]ue4ss[/b] folder from [b]Falcon\Binaries\Win64[/b].[/*]
-[/list]
-[line]
 [size=5][b]Notes[/b][/size]
 [list]
-[*][b]Performance:[/b] all fixes together measured about 0.1 ms per frame at 144 FPS (0.08 to 0.15 ms, 1 to 2% of a frame), and about 0.3 ms per frame in Fireworks Factory, where the dragons are (about 4% of a frame).[/*]
-[*][b]Short hops:[/b] tapping jump is also matched to 30 FPS, which rounds the release up to the next 1/30 of a second. At high framerates, short hops can hang in the air up to 33 ms longer than they did before.[/*]
-[*][b]Camera after a turn:[/b] the camera matches 30 FPS exactly while Spyro turns, but swings back behind him 5 to 8% faster than at 30 FPS once the turn ends. Matching both at once isn't possible.[/*]
-[*][b]Not covered:[/b] how fast Spyro speeds up while swimming or flying.[/*]
-[*][b]Wizards elsewhere:[/b] the wizard fix also applies to the same spell in the other Magic Crafters levels, but was only tested in Alpine Ridge.[/*]
-[*][b]Not yet tested:[/b] non-Steam versions of the game.[/*]
-[*][b]Compatibility:[/b] other UE4SS Lua mods should work alongside it. Mods that change Spyro's movement, jumps, charge or camera may conflict.[/*]
+[*][b]Performance:[/b] all fixes together cost about 0.2–0.3 ms per frame. That does not show at 60 or 144 FPS; uncapped at around 300 FPS it is up to about 8% of each frame.[/*]
+[*][b]Camera after a turn:[/b] the camera matches 30 FPS while Spyro turns, but swings back behind him 5–8% faster once the turn ends. Matching both isn't possible.[/*]
+[*][b]Not covered yet:[/b] how fast Spyro speeds up while swimming or flying, and characters that fly or swim on their own.[/*]
+[*][b]Wizards elsewhere:[/b] the wizard fix also covers the same spell in the other Magic Crafters levels, but was only tested in Alpine Ridge.[/*]
+[*][b]Compatibility:[/b] other UE4SS Lua mods should work alongside it. Mods that change Spyro's movement, jumps, charge or camera may conflict. Only the Steam version was tested.[/*]
 [/list]
+[size=5][b]Uninstall[/b][/size]
+Delete [b]Falcon\Binaries\Win64\ue4ss\Mods\HighFpsSlidingAndJumpFix[/b]. To remove UE4SS too, also delete [b]dwmapi.dll[/b] and the [b]ue4ss[/b] folder from [b]Falcon\Binaries\Win64[/b].
 [line]
+[size=5][b]About the code: AI-written[/b][/size]
+[b]All of the code in this mod was written by AI[/b] (Claude), under my direction: the mod itself and every tool used to find and measure the bugs. My part was directing the work and checking the results in game. No human wrote this code by hand, which is why every fix is held to the measurements and tests above. Bug reports are welcome in the Posts or Bugs tab.
 [size=5][b]Source and license[/b][/size]
-Source code, research notes and the investigation tools: [url=https://github.com/celvro/SpyroHighFpsSlideFix]GitHub[/url]
-Released under the [b]MIT License[/b].
+Source code, research notes and the investigation tools: [url=https://github.com/celvro/SpyroHighFpsSlideFix]GitHub[/url]. Released under the [b]MIT License[/b].
 [size=5][b]Credits[/b][/size]
 [list]
 [*][url=https://github.com/UE4SS-RE/RE-UE4SS]UE4SS[/url] team, for the mod loader[/*]

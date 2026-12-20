@@ -10,6 +10,19 @@ function B.block(which)
     end
 end
 
+-- Slides the block to the end of its track behind a push along `yaw` (a swept move stops at the end): the game
+-- saves where each block was left, so a push from wherever it is now could run out of track.
+function B.toStart(which, yaw)
+    local b = B.block(which)
+    if not b then return "no block " .. which end
+    local l = b:K2_GetActorLocation()
+    local r = math.rad(yaw)
+    local to = { X = l.X - math.cos(r) * 600, Y = l.Y - math.sin(r) * 600, Z = l.Z }
+    b:K2_SetActorLocation(to, true, {}, false)
+    local e = b:K2_GetActorLocation()
+    return string.format("slid %.1f to its end", math.sqrt((e.X - l.X) ^ 2 + (e.Y - l.Y) ^ 2))
+end
+
 -- Bentley `gap` units from the block's centre on the side opposite `yaw`, standing on the block's floor, facing yaw.
 function B.place(which, yaw, gap)
     local b = B.block(which)
@@ -54,8 +67,36 @@ function B.tick()
     local p = require("lib.controller").get().Pawn
     local pv = p.CharacterMovement.Velocity
     local dt = require("UEHelpers").GetGameplayStatics():GetWorldDeltaSeconds(p)
-    B.samples[#B.samples + 1] = { dt = dt, v = math.sqrt(v.X * v.X + v.Y * v.Y), pv = math.sqrt(pv.X * pv.X + pv.Y * pv.Y) }
+    local bl, pl = b:K2_GetActorLocation(), p:K2_GetActorLocation()
+    B.samples[#B.samples + 1] = { dt = dt, v = math.sqrt(v.X * v.X + v.Y * v.Y), pv = math.sqrt(pv.X * pv.X + pv.Y * pv.Y),
+        by = bl.Y, py = pl.Y, vy = v.Y, pvy = pv.Y }
 end
+-- Writes every sample to <probe>/bentley_push_<name>.csv: dt, block Y and speed, Bentley Y and speed.
+function B.dump(tag)
+    local path = require("lib.paths").modDir .. "\\bentley_push_" .. tag .. ".csv"
+    local f = io.open(path, "w")
+    if not f then return "cannot write " .. path end
+    f:write("i,dt,by,vy,py,pvy\n")
+    for i, s in ipairs(B.samples) do
+        f:write(string.format("%d,%.6f,%.3f,%.3f,%.3f,%.3f\n", i, s.dt, s.by, s.vy, s.py, s.pvy))
+    end
+    f:close()
+    return path
+end
+
+-- Seconds from the block's first move to `units` of travel along Y, or nil when it never got that far.
+function B.timeTo(units)
+    local first, t, start = B.samples[1], 0, nil
+    if not first then return nil end
+    for _, s in ipairs(B.samples) do
+        t = t + s.dt
+        local d = math.abs(s.by - first.by)
+        if not start and d > 0.5 then start = t end
+        if start and d >= units then return t - start end
+    end
+    return nil
+end
+
 function B.summary()
     B.recording = false
     local n, still, moving, sum, t, psum = #B.samples, 0, 0, 0, 0, 0

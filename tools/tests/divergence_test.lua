@@ -135,5 +135,22 @@ check(divergence.talkLasting(d, "box", 5.2, 10, matched) == nil, "10 s in a box 
 local stuck = divergence.talkLasting(d, "box", 5.2, 30, matched)
 check(stuck, "30 s in a box the recording sat 3 s in was not caught")
 
+-- Freefall: a run placed off its start falls from 0.5 s on while the recording walks; and a fall the recording
+-- also had, but 0.3 s long against the run's 3 s; and a 2 s fall both had.
+local function falling(from, len) return function(t, row) if t >= from and t < from + len then row.mode = 3; row.speed = 0; row.z = 100 - 400 * (t - from) end end end
+local fd, ffirst = run(ref, trace(1 / 320, 10, falling(0.5, 3)))
+local free = nil
+for _, e in ipairs(fd.events) do if e.kind == "freefall" then free = e end end
+check(free and math.abs(free.t - 0.5) < 0.05, "a run falling from a misplaced start: " .. divergence.describe(free))
+check(ffirst and ffirst.t <= 0.55, "the misplaced start's fall is not the first parting: " .. divergence.describe(ffirst))
+local shortRef = trace(1 / 30, 10, falling(6, 0.3))
+fd = run(shortRef, trace(1 / 320, 10, falling(6, 3)))
+free = nil
+for _, e in ipairs(fd.events) do if e.kind == "freefall" then free = e end end
+check(free and free.t > 6.3 and free.t < 7.0, "a 3 s fall where the recording fell 0.3 s: " .. divergence.describe(free))
+local longRef = trace(1 / 30, 10, falling(4, 2))
+fd, ffirst = run(longRef, trace(1 / 320, 10, falling(4, 2)))
+check(ffirst == nil, "a 2 s fall both had parts: " .. divergence.describe(ffirst))
+
 if failures > 0 then print(failures .. " failure(s)") os.exit(1) end
 print("divergence_test: all checks passed")

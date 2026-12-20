@@ -685,7 +685,7 @@ local function diverged(s, pawn, pc, e)
         file:close()
     end
     lastDivergence = { text = string.format("%s @%d: %s", s.take.id, s.cap, text), untilClock = os.clock() + DIVERGENCE_SHOWN }
-    if config.REPLAY_STOP_ON_DIVERGENCE ~= false then
+    if config.REPLAY_STOP_ON_DIVERGENCE ~= false and not s.keepGoing then
         finishRun(pawn, pc, "DIVERGED " .. text)
         return true
     end
@@ -796,6 +796,7 @@ local function startReplay(pawn, pc, r, setFpsCap, trim)
         take = take, cap = cap, file = file, path = path,
         origin = { x = origin.X, y = origin.Y },
         phase = "reload", next = 1, elapsed = 0, settled = 0, progressAt = PROGRESS_EVERY,
+        keepGoing = trim and trim.keepGoing or false,
         -- Who was alive at the start frame, and where; nil for older takes.
         start = config.REPLAY_ACTOR_START and actorstart.read(take.id, startAt and startAt.t) or nil,
         startAt = startAt, untilT = untilT,
@@ -1166,7 +1167,7 @@ function replay.requestRecord() pending = "record" end
 function replay.requestReplay() pending = "end" end
 function replay.requestReset() pending = "reset" end
 
--- Plays one take by id (nil: the newest) without the picker. trim = { from = s, to = s }, either may be nil.
+-- Plays one take by id (nil: the newest) without the picker. trim = { from = s, to = s, keepGoing = past a divergence }, each may be nil.
 function replay.requestPlay(id, trim)
     pending, pendingId, pendingTrim = "play", id, trim
 end

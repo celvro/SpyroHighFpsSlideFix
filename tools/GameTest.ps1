@@ -41,6 +41,39 @@ function Assert-GameFree([string] $Action, [switch] $IdleOk) {
         "by creating $(Get-GameTestPath 'stop').")
 }
 
+# A new log file for this coordinator run in build\gametest\logs; only the newest $keep runs' logs are kept.
+function New-CoordinatorLog([int] $keep = 20, [datetime] $now = (Get-Date)) {
+    $dir = Get-GameTestPath 'logs'
+    New-Item -ItemType Directory -Force $dir | Out-Null
+    $path = Join-Path $dir ('coordinator_{0:yyyyMMdd_HHmmss}_{1}.log' -f $now, $PID)
+    [IO.File]::WriteAllText($path, '')
+    Get-ChildItem -LiteralPath $dir -Filter 'coordinator_*.log' | Sort-Object Name -Descending | Select-Object -Skip $keep |
+        Remove-Item -Force -ErrorAction SilentlyContinue
+    return $path
+}
+
+# One line onto a log several processes write: a few tries when another holds the file.
+function Add-GameTestLogLine([string] $path, [string] $line) {
+    foreach ($try in 1..5) {
+        try { [IO.File]::AppendAllText($path, $line + "`r`n"); return } catch { Start-Sleep -Milliseconds 20 }
+    }
+}
+
+# Starts the coordinator in its own window from the main checkout, with the copies it last ran with, unless one runs
+# or was started in the last 90 s. Returns what it did.
+function Start-GameTestCoordinator {
+    if (Get-GameTestCoordinator) { return 'running' }
+    $mark = Get-GameTestPath 'starting'
+    if ((Test-Path -LiteralPath $mark) -and ((Get-Date) - (Get-Item -LiteralPath $mark).LastWriteTime).TotalSeconds -lt 90) { return 'starting' }
+    Set-Content -LiteralPath $mark -Value (Get-Date -Format o) -Encoding ascii
+    $copiesFile = Get-GameTestPath 'last-copies.txt'
+    $copies = if (Test-Path -LiteralPath $copiesFile) { (Get-Content -LiteralPath $copiesFile -Raw).Trim() } else { '' }
+    $arguments = @('-NoExit', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $MainRepoRoot 'tools\Coordinate-GameTests.ps1'))
+    if ($copies) { $arguments += '-Copies', $copies }
+    Start-Process powershell.exe -WorkingDirectory $MainRepoRoot -ArgumentList $arguments | Out-Null
+    return "started$(if ($copies) { " with copies $copies" })"
+}
+
 # Worker or checkout name -> priority. Dormant ones belong to finished sessions and still apply.
 function Get-PriorityMap {
     $map = @{}
@@ -50,6 +83,15 @@ function Get-PriorityMap {
         try { (Get-Content -LiteralPath $pfile -Raw | ConvertFrom-Json).PSObject.Properties | ForEach-Object { $map[$_.Name] = [int] $_.Value } } catch { }
     }
     return $map
+}
+
+# Branches or checkout folder names waiting to merge into main (one per line in merge-waiting.txt): their tests run
+# first. tools\Set-MergeWaiting.ps1 adds them; Update-AfterMerge.ps1 drops the merged ones.
+$GameTestMergePriority = 1000
+function Get-MergeWaiting {
+    $file = Get-GameTestPath 'merge-waiting.txt'
+    if (-not (Test-Path -LiteralPath $file)) { return @() }
+    @(Get-Content -LiteralPath $file | ForEach-Object { $_.Trim() } | Where-Object { $_ -and $_ -notmatch '^#' })
 }
 
 # Aging: a waiting request gains this much priority a minute, up to the cap.
@@ -64,11 +106,13 @@ function Get-AgedPriority([int] $priority, [string] $id, [datetime] $now = (Get-
 
 function Get-GameTestQueue {
     $map = Get-PriorityMap
+    foreach ($name in Get-MergeWaiting) { $map[$name] = [Math]::Max($GameTestMergePriority, [int]$map[$name]) }
     $now = Get-Date
     $items = foreach ($f in Get-ChildItem (Get-GameTestPath 'queue') -Filter *.json -ErrorAction SilentlyContinue) {
         try { $r = Get-Content -LiteralPath $f.FullName -Raw | ConvertFrom-Json } catch { continue }
         $p = if ($r.PSObject.Properties['priority'] -and $r.priority -ne $null) { [int] $r.priority } else { 0 }
-        foreach ($key in @($r.worker, $(if ($r.checkout) { Split-Path -Leaf $r.checkout }))) {
+        $branch = if ($r.PSObject.Properties['branch']) { $r.branch } else { $null }
+        foreach ($key in @($r.worker, $(if ($r.checkout) { Split-Path -Leaf $r.checkout }), $branch)) {
             if ($key -and $map.ContainsKey($key) -and $map[$key] -gt $p) { $p = $map[$key] }
         }
         [pscustomobject]@{ File = $f; Id = $f.BaseName; Priority = (Get-AgedPriority $p $f.BaseName $now); BasePriority = $p; Request = $r }
