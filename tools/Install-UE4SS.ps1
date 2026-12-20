@@ -50,7 +50,7 @@ if (-not $ModsOnly) {
 
     $settings = Join-Path $gameUe4ss 'UE4SS-settings.ini'
     $ini = Get-Content $settings -Raw
-    $ini = $ini -replace '(?m)^ConsoleEnabled = .*$', 'ConsoleEnabled = 1'
+    $ini = $ini -replace '(?m)^ConsoleEnabled = .*$', 'ConsoleEnabled = 0'
     # Reloading a mod crashes the stock UE4SS.dll; bin\ue4ss-dist has the patched one (tools\ue4ss-patches).
     $ini = $ini -replace '(?m)^EnableHotReloadSystem = .*$', 'EnableHotReloadSystem = 1'
     $ini = $ini -replace '(?m)^EnableAutoReloadingLuaMods = .*$', 'EnableAutoReloadingLuaMods = 1'
