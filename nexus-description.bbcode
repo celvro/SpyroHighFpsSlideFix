@@ -1,6 +1,3 @@
-[center][size=6][b]Spyro High FPS Gameplay Fixes[/b][/size]
-[size=3]Play Spyro Reignited Trilogy at any framerate and have it play exactly like it does at 30 FPS, the framerate the game was tuned for.[/size][/center]
-[line]
 [size=5][b]What it does[/b][/size]
 At high framerates Reignited quietly plays differently: Spyro jumps lower, slides after you let go, charges wider, some glides fall short, and some enemies, bosses and level machinery stop working. This mod fixes [b]about 40 of these bugs across all three games[/b], so every framerate plays like 30 FPS.
 
@@ -28,7 +25,7 @@ The ones you're most likely to notice:
 [list=1]
 [*]From the [url=https://github.com/UE4SS-RE/RE-UE4SS/releases/tag/experimental-latest]UE4SS experimental release[/url], download [b]UE4SS_v3.0.1-....zip[/b] (not the zDEV or zCustomGameConfigs ones).[/*]
 [*]Extract it into [b]Falcon\Binaries\Win64[/b], the folder with [b]Spyro-Win64-Shipping.exe[/b]. [b]dwmapi.dll[/b] should end up right next to the exe, with a [b]ue4ss[/b] folder beside it.[/*]
-[*][b][color=#3d85c6]Linux and Steam Deck only:[/color][/b] set the game's Steam launch options to [b]WINEDLLOVERRIDES="dwmapi.dll=n,b" %command%[/b] (the [b]%command%[/b] part is needed for UE4SS to load).[/*]
+[*][b][color=#3d85c6]Linux and Steam Deck only:[/color][/b] set the game's Steam launch options to [code]WINEDLLOVERRIDES="dwmapi.dll=n,b" %command%[/code][/*]
 [/list]
 [b]3. Install this mod.[/b] Extract the mod zip into the [b]game folder[/b] (Spyro Reignited Trilogy), [u]not[/u] into Win64. It ends up in:
 [code]Spyro Reignited Trilogy\Falcon\Binaries\Win64\ue4ss\Mods\HighFpsSlidingAndJumpFix\[/code]
@@ -39,7 +36,7 @@ A new version replaces the old one; if Windows asks whether to merge folders, ch
 Every fix is on by default. To turn one off, copy [b]settings.example.txt[/b] in the mod folder to [b]settings.txt[/b] in the same folder, change that fix's [b]on[/b] to [b]off[/b], and restart the game. Updates never replace settings.txt, and UE4SS.log lists each setting it used.
 [line]
 [size=5][b]All fixes[/b][/size]
-Each fix shows how the bug looks at high FPS, then numbers measured in game: [b]30 FPS[/b] · [color=#ff6666][b]high FPS without the mod[/b][/color] · [color=#6aa84f][b]high FPS with the mod[/b][/color]. High FPS is 144 FPS unless stated; units are the game's own.
+Each fix shows how the bug looks at high FPS, then numbers measured in game: [b]30 FPS[/b] · [color=#ff6666][b]high FPS without the mod[/b][/color] · [color=#6aa84f][b]high FPS with the mod[/b][/color]. High FPS is around 300 FPS unless stated; units are the game's own.
 
 [size=4][b]Spyro's movement (all three games)[/b][/size]
 [list]
@@ -85,7 +82,7 @@ Stray streaks per breath at 320 FPS: [b]none[/b] · [color=#ff6666][b]up to 2[/b
 [/list]
 [size=4][b]Characters and enemies (all three games)[/b][/size]
 [list]
-[*][b]Slow to get going:[/b] characters that walk on their own can start walking far more slowly, crawl, or stand still where they should move. The mod fixes this for every walking character; the ones below are those where it broke something.[/*]
+[*][b]Slow to accelerate:[/b] characters that walk on their own can accelerate far more slowly, crawl, or stand still where they should move. The mod fixes this for every walking character; the ones below are those where it broke something.[/*]
 [*][b]Idle animation while running:[/b] a character that runs off from a standstill can keep its standing animation for the rest of the level and slide along in its idle pose (the Artisans gem thief, and any other character).[/*]
 [/list]
 [size=4][b]Spyro 1[/b][/size]
@@ -94,7 +91,7 @@ Stray streaks per breath at 320 FPS: [b]none[/b] · [color=#ff6666][b]up to 2[/b
 Arrives / turns to the dragon: [b]1.27 / 1.47 s[/b] · [color=#ff6666][b]late and slow[/b][/color] · [color=#6aa84f][b]1.21 / 1.46 s[/b][/color][/*]
 [*][b]Balloonist:[/b] at the end of the loading screen after a balloon ride, the camera whirls around the balloon.
 Camera turn speed at 320 FPS: [b]15°/s[/b] · [color=#ff6666][b]160°/s[/b][/color] · [color=#6aa84f][b]15°/s[/b][/color][/*]
-[*][b]Stone Hill rams[/b] get going more slowly.
+[*][b]Stone Hill rams[/b] accelerate more slowly.
 Time to walking speed at ~250 FPS: [b]0.33 s[/b] · [color=#ff6666][b]0.44–0.46 s[/b][/color] · [color=#6aa84f][b]0.32 s[/b][/color][/*]
 [*][b]Alpine Ridge wizards[/b] stop moving their stairs, doors and walkways after one spell at most.
 Spells that moved something: [b]all[/b] · [color=#ff6666][b]at most the first[/b][/color] · [color=#6aa84f][b]all, 78 of 78[/b][/color][/*]
@@ -162,7 +159,7 @@ The tools, the measurements and the notes behind each fix are all on [url=https:
 
 The game does its work in steps, one per frame. At 30 FPS each step is 1/30 of a second; at 320 FPS it is ten times shorter. A lot of the game was only ever tuned for the long steps, and most of these bugs come from one of four causes.
 
-[b]1. Positions are rounded far from the world's center.[/b] Levels sit very far from the center of the game world, where the engine can only store positions in steps of about 1/32 of a unit. A short frame's tiny move gets rounded: braking is rounded away (sliding, Hunter), speed gained is rounded up or down depending on direction (speeding up, walking and glide distance), and a first step from a standstill can round to nothing, so a character never gets going (Buzz, Sheila, Gulp, Tub, the rams, freed dragons). Against a wall or a step, a move that small can be blocked outright (walls, ledges, the Skelos lizards). The mod keeps track of the movement the game intended and applies it.
+[b]1. Positions are rounded far from the world's center.[/b] Levels sit very far from the center of the game world, where the engine can only store positions in steps of about 1/32 of a unit. A short frame's tiny move gets rounded: braking is rounded away (sliding, Hunter), speed gained is rounded up or down depending on direction (speeding up, walking and glide distance), and a first step from a standstill can round to nothing, so a character never accelerates (Buzz, Sheila, Gulp, Tub, the rams, freed dragons). Against a wall or a step, a move that small can be blocked outright (walls, ledges, the Skelos lizards). The mod keeps track of the movement the game intended and applies it.
 
 [b]2. A fixed amount per frame.[/b] Some things move, turn or count by the same amount every frame, however short it is, so they run several times too fast at high FPS: the balloon and rocket cameras, the Bamboo Terrace boulders, the Dino Mines rocks and Seashell Shore sand blocks, the Frozen Altars lasers (one burn per frame), and the fire dragons' body sections. The mod scales them to the frame's length, or runs them at 30 updates a second.
 

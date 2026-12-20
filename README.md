@@ -21,7 +21,7 @@ The before/after numbers measured for each fix are in [`README.txt`](ue4ss/Mods/
 - **Charge dust** missing above 60 FPS, and stray **flame breath** streaks.
 
 **Characters and enemies (all three games)**
-- **Slow to get going**: characters that walk on their own crawling or standing still. Fixed for every walking character.
+- **Slow to accelerate**: characters that walk on their own accelerating slowly, crawling or standing still. Fixed for every walking character.
 - **Idle animation while running**, e.g. the Artisans gem thief sliding along in his idle pose.
 
 **Spyro 1**: freed dragons' walk-in, the balloonist camera, Stone Hill rams, Alpine Ridge wizards, Fireworks Factory fire dragons.
@@ -71,7 +71,7 @@ Win64\
     └── Mods\
 ```
 
-**Linux and Steam Deck:** set the game's Steam launch options to `WINEDLLOVERRIDES="dwmapi.dll=n,b" %command%` (the `%command%` part is needed for UE4SS to load).
+**Linux and Steam Deck:** set the game's Steam launch options to `WINEDLLOVERRIDES="dwmapi.dll=n,b" %command%`
 
 ### 3. Install the mod
 

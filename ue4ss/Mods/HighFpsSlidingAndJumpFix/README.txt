@@ -9,7 +9,7 @@ The mod changes nothing at 30 FPS, except for the camera lock fix below, which f
 has at every framerate.
 
 Fixes, grouped by game. Numbers were measured in game: 30 FPS | high FPS before | after (with the mod).
-High FPS is 144 unless stated.
+High FPS is around 300 unless stated.
 
 Spyro's movement (all three games)
 - Sliding: above ~80 FPS Spyro keeps sliding slowly after you let go of the stick.
@@ -59,7 +59,7 @@ Charging and the camera (all three games)
     Stray streaks per breath at 320 FPS:  30 FPS none  |  before up to 2  |  after none
 
 Characters and enemies (all three games)
-- Slow to get going: characters that walk on their own can start far more slowly, crawl or stand still.
+- Slow to accelerate: characters that walk on their own can accelerate far more slowly, crawl or stand still.
   Fixed for every walking character; the cases where it broke something are listed under each game.
 - Idle animation while running: a character that runs off from a standstill can keep its standing animation
   for the rest of the level (the Artisans gem thief, and any other character).
@@ -69,7 +69,7 @@ Spyro 1
     Arrives / turns to the dragon:  30 FPS 1.27 / 1.47 s  |  before late and slow  |  after 1.21 / 1.46 s
 - Balloonist: after a balloon ride, the camera whirls around the balloon at the end of the loading screen.
     Camera turn speed at 320 FPS:  30 FPS 15 deg/s  |  before 160 deg/s  |  after 15 deg/s
-- Stone Hill rams get going more slowly.
+- Stone Hill rams accelerate more slowly.
     Time to walking speed at ~250 FPS:  30 FPS 0.33 s  |  before 0.44-0.46 s  |  after 0.32 s
 - Alpine Ridge wizards stop moving their stairs, doors and walkways after one spell at most.
     Spells that moved something:  30 FPS all  |  before at most the first  |  after all (78 of 78)
