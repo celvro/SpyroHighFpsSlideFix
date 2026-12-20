@@ -275,4 +275,28 @@ Property 'the suite plays every replay to its end, past a divergence from the re
         if ($script:sent -notcontains 'diverge=go') { throw "replay sent as '$($script:sent -join ' ')': the probe stops it at the first divergence" }
     } -Breaks @{ Old = ", 'diverge=go')"; New = ')' }
 
+Property 'the queued suite holds every entry once, each request in one level and within its budget' -Script 'tools\Queue-Regressions.ps1' `
+    -Functions 'Get-LevelRequests' -Cases 30 -Setup ([scriptblock]::Create(". '$((Resolve-Path "$PSScriptRoot\..\..\RegressionMeasures.ps1").Path)'; `$ANYWHERE = 'LS102'")) `
+    -Gen { param($r)
+        $n = $r.Next(1, 12)
+        @{ budget = $r.Next(1, 6); entries = @(foreach ($i in 1..$n) {
+            switch ($r.Next(0, 3)) {
+                0 { [pscustomobject]@{ name = "e$i"; take = "LS10$($r.Next(1, 4))_20261116_223337" } }
+                1 { [pscustomobject]@{ name = "e$i"; script = 'x.ps1'; level = "LS30$($r.Next(1, 4))" } }
+                2 { [pscustomobject]@{ name = "e$i"; probe = [pscustomobject]@{ measure = 'm' } } }
+            } }) }
+    } -Check {
+        param($c)
+        $reqs = @(Get-LevelRequests $c.entries $c.budget)
+        $names = @($reqs | ForEach-Object { $_.names })
+        if (($names | Sort-Object) -join ',' -ne (($c.entries.name | Sort-Object) -join ',')) { throw "entries $($names -join ',') against $($c.entries.name -join ',')" }
+        foreach ($q in $reqs) {
+            $mine = @($c.entries | Where-Object { $q.names -contains $_.name })
+            $levels = @($mine | ForEach-Object { $l = Get-EntryLevel $_; if ($l -eq 'LS999') { 'LS102' } else { $l } } | Sort-Object -Unique)
+            if ($levels.Count -ne 1 -or $levels[0] -ne $q.level) { throw "request $($q.level) holds $($levels -join ',')" }
+            $cost = ($mine | ForEach-Object { if ($_.script) { 3 } else { 1 } } | Measure-Object -Sum).Sum
+            if ($mine.Count -gt 1 -and $cost -gt $c.budget) { throw "request $($q.names -join ',') costs $cost over $($c.budget)" }
+        }
+    } -Breaks @{ Old = 'if ($names.Count -and $used + $cost -gt $budget) {'; New = 'if ($false) {' }
+
 Complete-Properties

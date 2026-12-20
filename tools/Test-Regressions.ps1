@@ -238,12 +238,6 @@ if (-not $NoReplay) {
     $st = Invoke-ProbeCmd 150 @('state')
     if ($st.code -eq 0 -and $st.text -match 'level=LS(\d)') { $game = $Matches[1] }
 }
-function Get-EntryLevel($e) {
-    if ($e.take) { return $e.take.Substring(0, 5) }
-    if (-not $e.probe) { return [string]$e.level }
-    if ($e.probe.level) { return $e.probe.level }
-    if ([string](Get-Prop $e.probe 'args' '') -match 'take=(LS\d{3})') { $Matches[1] } else { 'LS999' }
-}
 foreach ($e in ($runnable | Sort-Object { if ((Get-EntryLevel $_).Substring(2, 1) -eq $game) { 0 } else { 1 } }, { Get-EntryLevel $_ })) {
     $level = Get-EntryLevel $e
     $caps = if ($Caps) { @($Caps | Sort-Object) } else { @(Get-Prop $e 'caps' $m.defaults.caps) }

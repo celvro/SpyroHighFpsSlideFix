@@ -388,3 +388,11 @@ function Test-ProbeValue($c, $value, $refValue) {
     }
     New-CheckResult (Format-Num $value '0.####') ($limits -join ', ') $pass ($notes -join '; ')
 }
+
+# The level an entry runs in; LS999 for a probe measure that runs anywhere.
+function Get-EntryLevel($e) {
+    if ($e.take) { return $e.take.Substring(0, 5) }
+    if (-not $e.probe) { return [string]$e.level }
+    if ($e.probe.level) { return $e.probe.level }
+    if ([string](Get-Prop $e.probe 'args' '') -match 'take=(LS\d{3})') { $Matches[1] } else { 'LS999' }
+}
