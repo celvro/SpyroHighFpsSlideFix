@@ -346,7 +346,7 @@
       "why": "held apex 117.35 at 30, 122.50 unfixed at 320 (+4.4%), 117.35 fixed; heldApex and tapApex fail beyond 2% of the 30 FPS run" },
     { "name": "sheila-braking", "fix": "walking.lua (FIX_BRAKING)", "doc": "docs/findings/braking.md", "switch": "FIX_BRAKING",
       "script": "tools/tests/game/char_sheila.ps1", "level": "LS306", "scriptArgs": { "Only": "walk", "Passes": 3, "Regression": true },
-      "what": "Sheila walks off from rest with W for 1.4 s (full speed 315) and lets go, three times per cap; braking-30fps covers Spyro by replay, this one a sub-character by real keys",
+      "what": "Sheila walks off from rest with W for 0.9 s (further out she walks into something) (full speed 315) and lets go, three times per cap; braking-30fps covers Spyro by replay, this one a sub-character by real keys",
       "why": "stop distance 10.3 at 30, 16.5 unfixed at 320 (engine braking sub-steps of 1/33 s); stopDist fails beyond 1.5 units of the 30 FPS run" },
     { "name": "subchar-double-jump", "fix": "subjump.lua (FIX_SUBCHAR_HELD_JUMP)", "doc": "docs/findings/char-sheila.md", "switch": "FIX_SUBCHAR_HELD_JUMP",
       "script": "tools/tests/game/char_sheila.ps1", "level": "LS306", "scriptArgs": { "Only": "double", "Passes": 2, "Regression": true },

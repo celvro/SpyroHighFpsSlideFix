@@ -262,8 +262,8 @@ if ($Regression) {
         foreach ($g in Get-Moves $file.FullName) {
             $rows = @($g.Group)
             if ($rows[0].move -ne 'walk') { continue }
-            # the release reaches the game some frames after 1.4 s, so count from her last frame at full speed
-            $full = $rows | Where-Object { $_.t -ge 1.0 -and (Hs $_) -ge 314 } | Select-Object -Last 1
+            # the release reaches the game some frames after 0.9 s, so count from her last frame at full speed
+            $full = $rows | Where-Object { $_.t -ge 0.6 -and (Hs $_) -ge 314 } | Select-Object -Last 1
             if (-not $full) { continue }
             if (-not $stops.ContainsKey($cap)) { $stops[$cap] = @{ d = @(); fps = @() } }
             $stops[$cap].d += Hd $rows[-1] $full

@@ -17,7 +17,7 @@ local SETTLE_AFTER_DEATH = 7 -- a respawn takes her input away for a few seconds
 local MOVES = {
     -- The spawn's flat ground is X -300..500, Y -200..400; a trigger at X -340..-150, Y 40..110 hands the player back to Spyro.
     -- The 4th field keeps a move's path clear of both: a fall blocks her input for a long respawn.
-    { "walk",      3.0, { { 0, "d", "W" }, { 1.4, "u", "W" } }, { -250, 0 } },
+    { "walk",      3.0, { { 0, "d", "W" }, { 0.9, "u", "W" } }, { -250, 0 } }, -- 250 units out she walks into something
     { "turn",      3.0, { { 0, "d", "W" }, { 0.6, "u", "W" }, { 0.6, "d", "D" }, { 1.4, "u", "D" } }, { 100, 0 } },
     { "sidestart", 2.5, { { 0, "d", "D" }, { 1.0, "u", "D" } }, { 100, 0 } },
     { "jumptap",   2.0, { { 0, "d", "SPACE" }, { 0.05, "u", "SPACE" } } },

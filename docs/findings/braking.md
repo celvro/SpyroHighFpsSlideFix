@@ -50,3 +50,11 @@ The walking take `LS102_20261116_223337` (854x480, contact sheet beside each), i
 - 320, fix off: `20261214_061658_415_braking-fixoff\LS102_20261116_223337_cap320.mp4`
 
 The difference is about 5 units at the stop at 2.6 s, a few pixels at this size: the regression check is the proof, the clips show nothing else changed.
+
+## The sheila-braking entry walks 0.9 s (2026-12-19)
+
+From 2026-12-14 18:39 on, every run of `char_sheila.ps1 -Only walk` slowed Sheila from 315 to ~120 at about 1.05 s with W
+still held, at 30 and 320 alike: about 250 units out from her start spot she walks into something (the first run, at
+12:34 that day, had a clear path). At 320 she reaches full speed sooner and hits it before 1.0 s, so the measure (her
+last full-speed frame after 1.0 s) found no stop and wrote no REGRESSION line. The walk now lets go at 0.9 s and the
+stop is counted from her last full-speed frame after 0.6 s; she is at 315 from ~0.8 s at both caps.
