@@ -93,7 +93,7 @@
       "switch": "FIX_STEP_UP",
       "take": "LS224_20261212_210309",
       "what": "Cloud Temples: charge up the first ramp over the bevelled beam",
-      "harness": { "until": 4, "max": 5, "why": "covers the measured window; the 30 FPS runs part by ~6 units at 9 s" },
+      "harness": { "until": 4, "max": 10, "why": "covers the measured window; since 2026-12-19 every 30 FPS run parts from the recording by 7-9 units at 1.6 s, with the 1.6.0 fix mod and the old input order too (cause in the probe or the game, not the fix; regressions.md)" },
       "checks": [
         { "kind": "spyroMinSpeed", "from": 1.5, "to": 3.3, "charging": true, "min": 200, "all": true, "why": "stuck = charging under speed 200 between 1.5 and 3.3 s; 30 FPS stays at 458, unfixed drops to 0 at the beam (charge-wall-stall.md)" },
         { "kind": "spyroGap", "at": 3.0, "max": 25, "why": "fixed runs match 30 FPS within ~15 units at 3.0 s" }

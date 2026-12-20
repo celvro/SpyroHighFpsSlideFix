@@ -300,3 +300,13 @@ now written ~30 times a second (4-8 times fewer rows in four measured 320 FPS ru
 
 Checked in game the same day: `tub` and `diving-duck` pass at 30 and 320; their 320 FPS traces shrank from 9.3 to 2.3 MB
 and from 36.8 to 8.0 MB before compression. The framerate did not rise (235 and 196 FPS, 240 and 214 before).
+
+## step-up's harness at 10 units (2026-12-19)
+
+From 2026-12-19 every 30 FPS replay of `LS224_20261212_210309` leaves its recording by 6.6-9.1 units at 1.57-1.60 s
+(it passed at 1.5-2.8 until 2026-12-16), so the entry stopped at its harness check. Bisected in game at 30 FPS: with
+`FIX_WALK_START`, `FIX_STICK_RELEASE` and `FIX_WALK_LATTICE` off 9.1; with the probe's old input order (buttons after
+axes) 8.8; with the whole fix mod as of 2026-12-16 (v1.6.0) 8.8. So neither the fix mod nor the input order; the
+probe's replay otherwise, or the game, is left. The harness limit is 10 meanwhile. With it the fix is clear: on, min
+charging speed 459 and 6.5 units from 30 FPS at 3.0 s (295 FPS); off, stuck at the beam (speed 0) and 619 units off
+(300 FPS). Cloud Temples' own ceiling is 233 standing, so 295-300 is the level's limit.
