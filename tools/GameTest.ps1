@@ -52,6 +52,15 @@ function Get-PriorityMap {
     return $map
 }
 
+# Branches or checkout folder names waiting to merge into main (one per line in merge-waiting.txt): their tests run
+# first. tools\Set-MergeWaiting.ps1 adds them; Update-AfterMerge.ps1 drops the merged ones.
+$GameTestMergePriority = 1000
+function Get-MergeWaiting {
+    $file = Get-GameTestPath 'merge-waiting.txt'
+    if (-not (Test-Path -LiteralPath $file)) { return @() }
+    @(Get-Content -LiteralPath $file | ForEach-Object { $_.Trim() } | Where-Object { $_ -and $_ -notmatch '^#' })
+}
+
 # Aging: a waiting request gains this much priority a minute, up to the cap.
 $GameTestAgePerMinute = if ($env:SPYRO_GAMETEST_AGING) { [double] $env:SPYRO_GAMETEST_AGING } else { 5 }
 $GameTestAgeCap = 300
@@ -64,11 +73,13 @@ function Get-AgedPriority([int] $priority, [string] $id, [datetime] $now = (Get-
 
 function Get-GameTestQueue {
     $map = Get-PriorityMap
+    foreach ($name in Get-MergeWaiting) { $map[$name] = [Math]::Max($GameTestMergePriority, [int]$map[$name]) }
     $now = Get-Date
     $items = foreach ($f in Get-ChildItem (Get-GameTestPath 'queue') -Filter *.json -ErrorAction SilentlyContinue) {
         try { $r = Get-Content -LiteralPath $f.FullName -Raw | ConvertFrom-Json } catch { continue }
         $p = if ($r.PSObject.Properties['priority'] -and $r.priority -ne $null) { [int] $r.priority } else { 0 }
-        foreach ($key in @($r.worker, $(if ($r.checkout) { Split-Path -Leaf $r.checkout }))) {
+        $branch = if ($r.PSObject.Properties['branch']) { $r.branch } else { $null }
+        foreach ($key in @($r.worker, $(if ($r.checkout) { Split-Path -Leaf $r.checkout }), $branch)) {
             if ($key -and $map.ContainsKey($key) -and $map[$key] -gt $p) { $p = $map[$key] }
         }
         [pscustomobject]@{ File = $f; Id = $f.BaseName; Priority = (Get-AgedPriority $p $f.BaseName $now); BasePriority = $p; Request = $r }

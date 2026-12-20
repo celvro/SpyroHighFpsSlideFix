@@ -140,6 +140,7 @@ $request = [ordered]@{
     id        = $id
     worker    = $Worker
     checkout  = $RepoRoot
+    branch    = [string](& git -C $RepoRoot rev-parse --abbrev-ref HEAD 2>$null)
     script    = (Resolve-Path -LiteralPath $scriptPath).Path
     arguments = @($Arguments)
     level     = $Level

@@ -38,6 +38,7 @@ $branch = git -C $RepoRoot rev-parse --abbrev-ref HEAD
 if ($branch -ne 'main') { throw "The main checkout is on '$branch', not main." }
 
 $CoordinatorFiles = 'tools/Coordinate-GameTests.ps1', 'tools/GameTest.ps1', 'tools/Config.ps1'
+& (Join-Path $PSScriptRoot 'Set-MergeWaiting.ps1') -Prune
 
 $hb = Get-GameTestCoordinator
 if (-not $hb) { Write-Output 'no coordinator running: nothing to restart'; return }

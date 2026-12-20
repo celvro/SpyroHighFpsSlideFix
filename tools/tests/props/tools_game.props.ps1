@@ -242,4 +242,18 @@ Property 'a test is idle only when the probe is writing, nothing happened for th
                 @{ Old = 'if ($now - $written -gt 5) { return $null }'; New = '' },
                 @{ Old = '[Math]::Max($last, $waitUntil)'; New = '$last' })
 
+Property 'a request from a branch waiting to merge runs before every other, whatever their priority' -Script 'tools\GameTest.ps1' `
+    -Functions 'Get-PriorityMap', 'Get-MergeWaiting', 'Get-AgedPriority', 'Get-GameTestQueue' -Cases 10 -Setup $temp `
+    -Gen { param($r) @{ other = $r.Next(0, 999); by = @('branch', 'checkout')[$r.Next(0, 2)] } } -Check {
+        param($c)
+        $GameTestMergePriority = 1000; $GameTestAgePerMinute = 5; $GameTestAgeCap = 300
+        $q = Get-GameTestPath 'queue'; $null = New-Item -ItemType Directory -Force $q
+        Get-ChildItem $q | Remove-Item
+        [IO.File]::WriteAllText((Join-Path $q '20261219_100000_000_busy.json'), "{`"worker`":`"busy`",`"priority`":$($c.other),`"checkout`":`"C:\\w\\busy`",`"branch`":`"claude/busy`"}")
+        [IO.File]::WriteAllText((Join-Path $q '20261219_110000_000_ready.json'), '{"worker":"ready","priority":0,"checkout":"C:\\w\\ready-wt","branch":"claude/ready"}')
+        Set-Content (Get-GameTestPath 'merge-waiting.txt') $(if ($c.by -eq 'branch') { 'claude/ready' } else { 'ready-wt' })
+        $first = (Get-GameTestQueue)[0].Id
+        if ($first -notlike '*_ready') { throw "first: $first (other priority $($c.other), waiting by $($c.by))" }
+    } -Breaks @{ Old = 'foreach ($name in Get-MergeWaiting) {'; New = 'foreach ($name in @()) {' }
+
 Complete-Properties
