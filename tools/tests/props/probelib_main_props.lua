@@ -194,3 +194,24 @@ H.property {
         { file = ACTIVITY, old = "p.x, p.y, p.z = loc.x, loc.y, loc.z", new = "" },
     },
 }
+
+H.property {
+    name = "a level loading or a replay playing counts as activity, however still the player stands",
+    world = "probe",
+    cases = 40,
+    gen = function(r) return { loading = r:int(0, 1) == 1, replaying = r:int(0, 1) == 1 } end,
+    check = function(w, c)
+        local clockNow = 1000
+        w.env.os = setmetatable({ time = function() return clockNow end }, { __index = os })
+        local a = w.require("lib.activity")
+        a.state.last = 0
+        a.sources(c.loading, c.replaying)
+        local marked = a.state.last == clockNow
+        assert(marked == (c.loading or c.replaying),
+            string.format("loading %s, replaying %s: activity %s", tostring(c.loading), tostring(c.replaying), marked and "marked" or "not marked"))
+    end,
+    breaks = {
+        { file = ACTIVITY, old = 'elseif replaying then activity.busy("a replay playing")', new = "" },
+        { file = ACTIVITY, old = 'if loading then activity.busy("loading a level")', new = "if false then" },
+    },
+}

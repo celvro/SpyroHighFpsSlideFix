@@ -17,8 +17,14 @@ function Get-GameTestPath([string] $name) { Join-Path $GameTestDir $name }
 
 function Get-GameTestCoordinator {
     $file = Get-GameTestPath 'coordinator.json'
-    if (-not (Test-Path -LiteralPath $file)) { return $null }
-    try { $hb = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json } catch { return $null }
+    # A read can land while the coordinator replaces the file: missing or locked for a moment.
+    $hb = $null
+    for ($try = 1; $try -le 10 -and -not $hb; $try++) {
+        if ($try -gt 1) { Start-Sleep -Milliseconds 100 }
+        if (-not (Test-Path -LiteralPath $file)) { continue }
+        try { $hb = Get-Content -LiteralPath $file -Raw -ErrorAction Stop | ConvertFrom-Json } catch { }
+    }
+    if (-not $hb) { return $null }
     $p = if ($hb.pid) { Get-Process -Id $hb.pid -ErrorAction SilentlyContinue }
     if (-not $p) { return $null }
     try { if ($p.StartTime.ToString('o') -ne $hb.processStart) { return $null } } catch { }
@@ -68,7 +74,8 @@ function Start-GameTestCoordinator {
     Set-Content -LiteralPath $mark -Value (Get-Date -Format o) -Encoding ascii
     $copiesFile = Get-GameTestPath 'last-copies.txt'
     $copies = if (Test-Path -LiteralPath $copiesFile) { (Get-Content -LiteralPath $copiesFile -Raw).Trim() } else { '' }
-    $arguments = @('-NoExit', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $MainRepoRoot 'tools\Coordinate-GameTests.ps1'))
+    # No -NoExit: its window, and the input guard tied to it, close when it does.
+    $arguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $MainRepoRoot 'tools\Coordinate-GameTests.ps1'))
     if ($copies) { $arguments += '-Copies', $copies }
     Start-Process powershell.exe -WorkingDirectory $MainRepoRoot -ArgumentList $arguments | Out-Null
     return "started$(if ($copies) { " with copies $copies" })"

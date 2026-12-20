@@ -1,6 +1,6 @@
-# Game-test script: why a 320 FPS replay falls short, under each probe mode, twice each. Queue: -Exclusive -Main, -Level <the take's level>.
+﻿# Game-test script: why a 320 FPS replay falls short, under each probe mode, twice each. Queue: -Exclusive -Main, -Level <the take's level>.
 # Per run: mode=<m> run=<n> fps=<reached> others=<CPU % of the machine used by everything but this game> top=<name pct,...>
-param([Parameter(Mandatory)] [string] $Take, [int] $Repeat = 2)
+param([Parameter(Mandatory)] [string] $Take, [int] $Repeat = 2, [string[]] $Modes = @('full', 'replay actors=off'))
 $probe = "$PSScriptRoot\..\..\Invoke-Probe.ps1"
 $cores = [Environment]::ProcessorCount
 $gameIds = @(Get-Process Spyro-Win64-Shipping -ErrorAction SilentlyContinue | ForEach-Object Id)
@@ -8,7 +8,7 @@ $gameIds = @(Get-Process Spyro-Win64-Shipping -ErrorAction SilentlyContinue | Fo
 function Get-CpuTimes { $h = @{}; foreach ($p in Get-Process) { if ($p.CPU) { $h[$p.Id] = @{ n = $p.ProcessName; c = $p.CPU } } }; $h }
 
 $bad = 0
-foreach ($mode in 'full', 'replay actors=off') {
+foreach ($mode in @($Modes | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })) {
     & $probe "mode $mode" -Quiet | Out-Null
     for ($n = 1; $n -le $Repeat; $n++) {
         $t0 = Get-Date; $a = Get-CpuTimes

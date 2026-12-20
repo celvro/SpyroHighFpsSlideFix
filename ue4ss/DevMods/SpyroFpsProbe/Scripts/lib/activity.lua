@@ -18,6 +18,11 @@ end
 
 function activity.busy(what) s.last, s.what = now(), what end
 
+-- What a tool is doing counts while it runs: a level loading, or a replay (whose take may stand still a long time).
+function activity.sources(loading, replaying)
+    if loading then activity.busy("loading a level") elseif replaying then activity.busy("a replay playing") end
+end
+
 function activity.wait(seconds, why)
     s.waitUntil = math.max(s.waitUntil, now() + seconds)
     s.why = why or "a test asked to wait"

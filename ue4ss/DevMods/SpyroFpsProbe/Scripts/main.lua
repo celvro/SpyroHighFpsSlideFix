@@ -106,7 +106,7 @@ local function noteActivity(r)
 end
 
 local function sample()
-    if quicksave.travelling() or gameswap.running() then activity.busy("loading a level") end
+    activity.sources(quicksave.travelling() or gameswap.running(), replaytest.running())
     activity.write(ACTIVITY_FILE, os.clock())
     local current = mode.get()
     if current == "off" then

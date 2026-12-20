@@ -293,4 +293,19 @@ Property 'a request with no coordinator starts exactly one, with the copies it l
         @{ Old = "-lt 90) { return 'starting' }"; New = "-lt 0) { return 'starting' }" }
         @{ Old = "if (`$copies) { `$arguments += '-Copies', `$copies }"; New = '' })
 
+Property 'a coordinator whose heartbeat is being replaced still counts as running' -Script 'tools\GameTest.ps1' `
+    -Functions 'Get-GameTestCoordinator' -Cases 4 -Setup $temp -Gen { param($r) @{ gone = $r.Next(1, 4) } } -Check {
+        param($c)
+        $file = Get-GameTestPath 'coordinator.json'
+        $me = Get-Process -Id $PID
+        $script:reads = 0
+        # The file is missing for the first reads, as during a replace, then back.
+        function Test-Path { param([string] $LiteralPath) $script:reads++; if ($script:reads -le $c.gone) { return $false }; [IO.File]::Exists($LiteralPath) }
+        Set-Content $file (@{ pid = $PID; processStart = $me.StartTime.ToString('o') } | ConvertTo-Json)
+        if (-not (Get-GameTestCoordinator)) { throw "missing for $($c.gone) read(s): taken for no coordinator" }
+        Remove-Item $file
+        $script:reads = 99
+        if (Get-GameTestCoordinator) { throw 'a coordinator with no heartbeat at all' }
+    } -Breaks @(@{ Old = '$try -le 10 -and'; New = '$try -le 1 -and' })
+
 Complete-Properties
