@@ -9,6 +9,7 @@ The before/after numbers measured for each fix are in [`README.txt`](ue4ss/Mods/
 **Spyro's movement (all three games)**
 - **Sliding** after you let go of the stick, and **stopping** about 60% further from full speed.
 - **Speeding up** unevenly, faster in some directions than others, and **walking distance** up to 2% off depending on heading.
+- **Walks coming up short**: a little lost getting up to speed (every character), and Spyro stopping early when you let go of the stick.
 - **Walking off** from a standstill turning differently, most of all when turning right around.
 - **Jump height** and the glide-end hover peaking lower, so some ledges and glides are out of reach.
 - **Glide distance** up to 1% off depending on heading, and an early **glide start** beginning lower.
