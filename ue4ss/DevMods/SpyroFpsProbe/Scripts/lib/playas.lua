@@ -9,7 +9,7 @@ local subworld = require("lib.subworld")
 local playas = {}
 
 -- The word in both the NPC's class (the route's note) and the playable pawn's class.
-local FAMILIES = { "Sheila", "SgtByrd", "Byrd", "Bentley", "Agent9" }
+local FAMILIES = { "Sheila", "SgtByrd", "Byrd", "Bentley", "Agent9", "Sparx" }
 local SPYRO = "CPS1999"           -- every Spyro pawn class (BP_CPS1999_Playable_C)
 local WALK_TIMEOUT = 15           -- seconds of walking in before giving up
 local SETTLE = 0.5                -- seconds standing on the spot before the walk

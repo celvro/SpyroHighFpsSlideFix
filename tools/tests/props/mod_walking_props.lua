@@ -46,7 +46,7 @@ H.property {
     world = "mod", cases = 40,
     gen = function(r) return { fps = highFps(r), angle = heading(r) } end,
     check = function(w, c)
-        assert(stopDistance(w, M.SPYRO, M.FAR, c.fps, c.angle, { FIX_BRAKING_30FPS = false }), "he slides on for ever")
+        assert(stopDistance(w, M.SPYRO, M.FAR, c.fps, c.angle, { FIX_BRAKING = false }), "he slides on for ever")
     end,
     breaks = { { file = WALKING, old = "setVelocity(cmc, bx, by, bz)", new = "" } },
 }
@@ -62,7 +62,7 @@ H.property {
     breaks = {
         { file = WALKING, old = "local wx, wy = movement.unbrake(cmc, b30.x, b30.y, dt)", new = "local wx, wy = b30.x, b30.y" },
         { file = WALKING, old = "if new > 0 then b30.left = b30.left - (old - new) * over / new end", new = "" },
-        { file = WALKING, old = "if config.FIX_BRAKING_30FPS and quantized", new = "if false and quantized" },
+        { file = WALKING, old = "if config.FIX_BRAKING and quantized", new = "if false and quantized" },
     },
 }
 
@@ -82,9 +82,43 @@ H.property {
         H.near(p.body.pos.Y - y, vy, 0.1, "distance along Y in 1 s")
     end,
     breaks = {
-        { file = WALKING, old = "if mx and config.FIX_WALK_LATTICE", new = "if false and mx" },
-        { file = WALKING, old = "        return bx, by\n    else", new = "    else" },
+        { file = WALKING, old = "lx, ly, config.FIX_WALK_LATTICE)", new = "lx, ly, false)" },
+        { file = "mod:lib/lattice.lua", old = "if grid == false then rx, ry = 0, 0 end", new = "rx, ry = 0, 0" },
         { file = "mod:lib/lattice.lua", old = "if ox == 0 and oy == 0 then", new = "if true then" },
+    },
+}
+
+-- Ground covered by holding the stick from rest for `seconds`, then letting go until he stands.
+local function walkDistance(w, params, origin, fps, angle, seconds, switches)
+    local p = player(w, params, origin, switches)
+    for _ = 1, 3 do p.frame(1 / fps) end
+    local x, y = p.body.pos.X, p.body.pos.Y
+    push(p, angle, params.MaxAcceleration)
+    for _ = 1, math.floor(seconds * fps + 0.5) do p.frame(1 / fps) end
+    push(p, angle, 0)
+    for _ = 1, 3 * fps do
+        p.frame(1 / fps)
+        if M.speed(p.cmc) == 0 then break end
+    end
+    return math.sqrt((p.body.pos.X - x) ^ 2 + (p.body.pos.Y - y) ^ 2)
+end
+
+H.property {
+    name = "a walk from rest and its stop cover the 30 FPS distance",
+    world = "mod", cases = 40,
+    gen = function(r)
+        -- Whole 30 FPS frames of hold at every framerate, so both runs hold the stick equally long.
+        return { fps = 30 * r:int(2, 16), angle = heading(r), who = r:pick { "SPYRO", "SHEILA" }, origin = r:pick { 0, M.FAR },
+            seconds = r:pick { 0.2, 0.5, 1 } }
+    end,
+    check = function(w, c)
+        local reference = walkDistance(H.world("mod"), M[c.who], c.origin, 30, c.angle, c.seconds)
+        H.near(walkDistance(w, M[c.who], c.origin, c.fps, c.angle, c.seconds), reference, 0.6, "distance")
+    end,
+    breaks = {
+        { file = WALKING, old = "if config.FIX_WALK_START and not braking", new = "if false and not braking" },
+        { file = WALKING, old = "if not continuing then s30.x, s30.y, s30.left = px, py, 0 end", new = "s30.x, s30.y, s30.left = px, py, 0" },
+
     },
 }
 

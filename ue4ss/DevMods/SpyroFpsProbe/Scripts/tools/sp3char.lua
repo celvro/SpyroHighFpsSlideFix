@@ -11,7 +11,7 @@ local room, spot = nil, nil
 
 local function fmt(...) return string.format(...) end
 
--- The playing character's family (Spyro, Sheila, SgtByrd, Bentley, Agent9) and class.
+-- The playing character's family (Spyro, Sheila, SgtByrd, Bentley, Agent9, Sparx) and class.
 function sp3char.who(pawn)
     local family, class = playas.current(pawn)
     return fmt("%s %s", tostring(family), tostring(class))

@@ -19,22 +19,24 @@ local function wholeSteps(err, spacing)
     return math.floor(err / spacing + 0.5) * spacing
 end
 
--- Once per frame while it applies, with the velocity this frame's move used; true the frame it moved the pawn.
--- A frame off by more than one step (a wall, a script) or a blocked correction starts the count again.
-function lattice.carry(s, pawn, vx, vy, dt)
+-- Once per frame while it applies, with the velocity this frame's move used and any ground to add (lx, ly);
+-- grid false adds only that. True the frame it moved the pawn. A frame off by more than a step starts again.
+function lattice.carry(s, pawn, vx, vy, dt, lx, ly, grid)
+    lx, ly = lx or 0, ly or 0
     local loc = pawn:K2_GetActorLocation()
     local x, y = loc.X, loc.Y
     if s.x == nil then
-        s.x, s.y, s.ex, s.ey = x, y, 0, 0
+        s.x, s.y, s.ex, s.ey = x, y, lx, ly
         return false
     end
     local sx, sy = movement.floatSpacing(x), movement.floatSpacing(y)
     local rx, ry = vx * dt - (x - s.x), vy * dt - (y - s.y)
     if math.abs(rx) > sx * 1.01 or math.abs(ry) > sy * 1.01 then
-        s.x, s.y, s.ex, s.ey = x, y, 0, 0
+        s.x, s.y, s.ex, s.ey = x, y, lx, ly
         return false
     end
-    local ex, ey = s.ex + rx, s.ey + ry
+    if grid == false then rx, ry = 0, 0 end
+    local ex, ey = s.ex + rx + lx, s.ey + ry + ly
     local ox, oy = wholeSteps(ex, sx), wholeSteps(ey, sy)
     if ox == 0 and oy == 0 then
         s.x, s.y, s.ex, s.ey = x, y, ex, ey

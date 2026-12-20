@@ -31,6 +31,8 @@ local steps = { normals = {}, count = 0, lowestZ = math.huge, walkableZ = 0.7 }
 local tracked, tx, ty, tz = false, 0, 0, 0
 -- The current 1/30 s braking step: its velocity and the time left in it.
 local b30 = { on = false, x = 0, y = 0, left = 0 }
+-- While the stick is held, the 1/30 s step a 30 FPS frame would be in: its velocity and the time left in it.
+local s30 = { on = false, x = 0, y = 0, left = 0 }
 -- Written into by-value struct properties and out-params; reused for the same reason.
 local VELOCITY = { X = 0, Y = 0, Z = 0 }
 local REQUEST = { X = 0, Y = 0, Z = 0 }
@@ -186,6 +188,22 @@ end
 local stepFailed = false
 
 -- Whether (dx, dy) heads into any unwalkable surface hit this frame, rather than along it.
+-- Ground a 30 FPS frame covers beyond this frame's move: it moves at the velocity it ends with, so a start leads.
+local function startLead(cmc, accel, px, py, bx, by, dt, continuing)
+    if not continuing then s30.x, s30.y, s30.left = px, py, 0 end
+    s30.on = true
+    local lx, ly, t = 0, 0, 0
+    while s30.left <= dt do
+        local part = s30.left - t
+        lx, ly = lx + (s30.x - bx) * part, ly + (s30.y - by) * part
+        t = s30.left
+        s30.x, s30.y = movement.calcWalkingVelocity(cmc, s30.x, s30.y, accel.X, accel.Y, REFERENCE_DT)
+        s30.left = s30.left + REFERENCE_DT
+    end
+    s30.left = s30.left - dt
+    return lx + (s30.x - bx) * (dt - t), ly + (s30.y - by) * (dt - t)
+end
+
 local function headingInto(dx, dy, count)
     local normals = steps.normals
     for i = 1, count * 2, 2 do
@@ -194,7 +212,8 @@ local function headingInto(dx, dy, count)
     return false
 end
 
--- Returns the velocity this frame's move used when the model followed it exactly, for the grid carry.
+-- Returns the velocity this frame's move used when the model followed it exactly, for the grid carry,
+-- and while the stick is held the ground a 30 FPS frame would have covered beyond it.
 local function step(ctx)
     local pawn, cmc, dt = ctx.pawn, ctx.cmc, ctx.dt
     -- Hits since the last update belong to the move that produced ctx.vel; start collecting afresh.
@@ -210,8 +229,8 @@ local function step(ctx)
         -- Registered as both the pre and the post callback: this UE4SS build only calls one for Blueprints.
         lookup.registerBlueprintHook(walls, HIT_FUNCTION, onHitGuarded, onHitGuarded, "wall slide")
     end
-    local brakingOn = b30.on -- each path below that keeps the model on says so again
-    b30.on = false
+    local brakingOn, leading = b30.on, s30.on -- each path below that keeps a model on says so again
+    b30.on, s30.on = false, false
     if ctx.mode ~= MOVE_WALKING then tracked = false return end
     local vel = ctx.vel
     local vx, vy, vz = vel.X, vel.Y, vel.Z
@@ -280,7 +299,7 @@ local function step(ctx)
     local quantized = math.abs(vx - bx) <= tolerance and math.abs(vy - by) <= tolerance and math.abs(vz - bz) <= tolerance
 
     -- unbrake inverts a single engine braking step, so longer frames are left to the engine.
-    if config.FIX_BRAKING_30FPS and quantized and braking and not request and wallCount == 0
+    if config.FIX_BRAKING and quantized and braking and not request and wallCount == 0
         and util.aboveReferenceFps(dt) and dt <= movement.MAX_BRAKING_STEP then
         if not brakingOn then
             -- This frame already moved at the engine's speed: cut the step short by the extra distance.
@@ -318,6 +337,9 @@ local function step(ctx)
             setVelocity(cmc, bx, by, bz)
         end
         if bx == 0 and by == 0 and bz == 0 then tracked = false else track(bx, by, bz) end
+        if config.FIX_WALK_START and not braking and util.aboveReferenceFps(dt) then
+            return bx, by, startLead(cmc, accel, px, py, bx, by, dt, leading)
+        end
         return bx, by
     else
         -- Something other than quantization changed the velocity (collision, script): follow the engine.
@@ -328,16 +350,16 @@ end
 local carry = lattice.new()
 
 function fix.update(ctx)
-    local mx, my = step(ctx)
-    if mx and config.FIX_WALK_LATTICE and util.aboveReferenceFps(ctx.dt) then
-        lattice.carry(carry, ctx.pawn, mx, my, ctx.dt)
+    local mx, my, lx, ly = step(ctx)
+    if mx and (config.FIX_WALK_LATTICE or lx) and util.aboveReferenceFps(ctx.dt) then
+        lattice.carry(carry, ctx.pawn, mx, my, ctx.dt, lx, ly, config.FIX_WALK_LATTICE)
     else
         lattice.reset(carry)
     end
 end
 
 function fix.reset()
-    tracked = false
+    tracked, s30.on = false, false
     lattice.reset(carry)
 end
 

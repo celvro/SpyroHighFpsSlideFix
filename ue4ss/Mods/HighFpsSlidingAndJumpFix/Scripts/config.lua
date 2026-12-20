@@ -3,7 +3,9 @@ return {
     FIX_WALKING_ACCELERATION = true,      -- false: only fix braking (the original sliding fix)
     FIX_WALL_SLIDE = true,                -- false: blocked frames against walls reset the velocity (charge stalls)
     FIX_STEP_UP = true,                   -- false: stuck at bevelled step edges above ~180 FPS (Cloud Temples ramp beam)
-    FIX_BRAKING_30FPS = true,             -- false: stops from full speed slide ~60% further at high FPS (walking.lua)
+    FIX_BRAKING = true,                   -- false: stops from full speed slide ~60% further at high FPS (walking.lua)
+    FIX_WALK_START = true,                -- false: a walk from rest covers ~3 units less at high FPS (a 30 FPS frame moves at the speed it ends with)
+    FIX_STICK_RELEASE = true,             -- false: letting go of forward/back pushes Spyro 1/30 s at 30 FPS but only one frame at high FPS (~8 units shorter walks)
     FIX_WALK_LATTICE = true,              -- false: far from the origin, walking covers up to ~2% more or less ground at high FPS, by heading
     FIX_GLIDE_START = true,               -- false: early-pressed glides start ~5 units lower at high FPS
     FIX_GLIDE_DISTANCE = true,            -- false: glides drift up to 1% long or short at high FPS (position rounding)
