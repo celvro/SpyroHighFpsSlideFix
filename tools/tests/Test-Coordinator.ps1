@@ -247,6 +247,28 @@ $startAt = [array]::FindIndex([string[]]$vout, [Predicate[string]]{ param($l) $l
 Check ($closeAt -ge 0 -and $startAt -gt $closeAt) "video: the copies' games are closed before it starts (close line $closeAt, start line $startAt)"
 Check ($v.vxB.Start -ge $v.videoV.End) 'video: the exclusive request behind it waits for it'
 
+# Drained: the main game a test ran in is closed; after a fix-off test main's mods go back in, without a restart.
+function Invoke-OneSlot([string] $name, [string[]] $fixOff) {
+    Add-Request $name 1 0
+    $file = Get-ChildItem "$gt\queue" -Filter "*_$name.json" | Select-Object -First 1
+    $j = Get-Content $file.FullName -Raw | ConvertFrom-Json
+    $j | Add-Member -NotePropertyName fixOff -NotePropertyValue $fixOff -Force
+    $j | ConvertTo-Json | Set-Content $file.FullName -Encoding ascii
+    $env:SPYRO_GAMETEST_DIR = $gt
+    try {
+        @(& powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'tools\Coordinate-GameTests.ps1') `
+            -DryRun -Once -Poll 1 -GameProcess 'NoSuchProcessForTest' | ForEach-Object { "$_" })
+    } finally { Remove-Item Env:\SPYRO_GAMETEST_DIR }
+}
+$plain = Invoke-OneSlot 'dr1' @()
+$off = Invoke-OneSlot 'dr2' @('FIX_STEP_UP')
+$closeAt = [array]::FindIndex([string[]]$plain, [Predicate[string]]{ param($l) $l -match 'would close the game in slot main' })
+$doneAt = [array]::FindIndex([string[]]$plain, [Predicate[string]]{ param($l) $l -match 'dr1 passed' })
+Check ($closeAt -gt $doneAt -and $doneAt -ge 0) 'drained: the main game a test ran in is closed after it'
+Check (-not ($plain -match 'would deploy|putting the main checkout')) 'drained: main''s own test leaves the mods as they are'
+Check (@($off -match 'putting the main checkout''s mods back').Count -eq 1 -and @($off -match 'would deploy').Count -eq 1) 'drained: after a fix-off test main''s mods are deployed again'
+Check (-not ($off -match 'would restart .* with .* deployed' | Where-Object { [array]::IndexOf([string[]]$off, $_) -gt [array]::FindIndex([string[]]$off, [Predicate[string]]{ param($l) $l -match 'dr2 passed' }) })) 'drained: the redeploy does not start the game again'
+
 # A script's own -Clip switch counts as video. The names avoid "video", so only the switch can match.
 Add-Request 'kipA' 2 0 -clip
 Add-Request 'koB' 2 0
