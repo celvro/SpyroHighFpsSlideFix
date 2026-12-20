@@ -256,4 +256,19 @@ Property 'a request from a branch waiting to merge runs before every other, what
         if ($first -notlike '*_ready') { throw "first: $first (other priority $($c.other), waiting by $($c.by))" }
     } -Breaks @{ Old = 'foreach ($name in Get-MergeWaiting) {'; New = 'foreach ($name in @()) {' }
 
+Property 'each coordinator run gets its own log, and only the newest ones are kept' -Script 'tools\GameTest.ps1' `
+    -Functions 'New-CoordinatorLog', 'Add-GameTestLogLine' -Cases 8 -Setup $temp `
+    -Gen { param($r) @{ old = $r.Next(0, 30); keep = $r.Next(1, 25) } } -Check {
+        param($c)
+        $dir = Get-GameTestPath 'logs'
+        Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue; $null = New-Item -ItemType Directory -Force $dir
+        foreach ($i in 1..([Math]::Max(1, $c.old))) { if ($c.old) { [IO.File]::WriteAllText((Join-Path $dir ('coordinator_20261201_{0:D6}_1.log' -f $i)), 'x') } }
+        $path = New-CoordinatorLog $c.keep ([datetime]'2026-12-19 10:00:00')
+        Add-GameTestLogLine $path 'one'; Add-GameTestLogLine $path 'two'
+        $left = @(Get-ChildItem $dir -Filter 'coordinator_*.log' | Sort-Object Name)
+        if ($left.Count -ne [Math]::Min($c.keep, $c.old + 1)) { throw "$($left.Count) logs left of $($c.old + 1), keep $($c.keep)" }
+        if ($left[-1].FullName -ne $path) { throw "the new log $path was rotated out" }
+        if ((Get-Content $path) -join '|' -ne 'one|two') { throw "log reads $((Get-Content $path) -join '|')" }
+    } -Breaks @{ Old = 'Select-Object -Skip $keep'; New = 'Select-Object -Skip 1000' }
+
 Complete-Properties

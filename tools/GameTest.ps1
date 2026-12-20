@@ -41,6 +41,24 @@ function Assert-GameFree([string] $Action, [switch] $IdleOk) {
         "by creating $(Get-GameTestPath 'stop').")
 }
 
+# A new log file for this coordinator run in build\gametest\logs; only the newest $keep runs' logs are kept.
+function New-CoordinatorLog([int] $keep = 20, [datetime] $now = (Get-Date)) {
+    $dir = Get-GameTestPath 'logs'
+    New-Item -ItemType Directory -Force $dir | Out-Null
+    $path = Join-Path $dir ('coordinator_{0:yyyyMMdd_HHmmss}_{1}.log' -f $now, $PID)
+    [IO.File]::WriteAllText($path, '')
+    Get-ChildItem -LiteralPath $dir -Filter 'coordinator_*.log' | Sort-Object Name -Descending | Select-Object -Skip $keep |
+        Remove-Item -Force -ErrorAction SilentlyContinue
+    return $path
+}
+
+# One line onto a log several processes write: a few tries when another holds the file.
+function Add-GameTestLogLine([string] $path, [string] $line) {
+    foreach ($try in 1..5) {
+        try { [IO.File]::AppendAllText($path, $line + "`r`n"); return } catch { Start-Sleep -Milliseconds 20 }
+    }
+}
+
 # Worker or checkout name -> priority. Dormant ones belong to finished sessions and still apply.
 function Get-PriorityMap {
     $map = @{}

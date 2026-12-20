@@ -98,7 +98,12 @@ function Get-TestTimeout($request) {
     [Math]::Min([int] $request.timeout, $cap)
 }
 
-function Log([string] $text) { Write-Host ("[{0:HH:mm:ss}] [{1}] {2}" -f (Get-Date), $SlotName, $text) }
+# Also into this coordinator run's log file (build\gametest\logs), which its slot processes inherit.
+function Log([string] $text) {
+    $line = "[{0:HH:mm:ss}] [{1}] {2}" -f (Get-Date), $SlotName, $text
+    Write-Host $line
+    if ($env:SPYRO_GAMETEST_LOG) { Add-GameTestLogLine $env:SPYRO_GAMETEST_LOG $line }
+}
 
 function Get-SlotGame {
     if ($GameProcess -ne 'Spyro-Win64-Shipping') { return Get-Process -Name $GameProcess -ErrorAction SilentlyContinue | Select-Object -First 1 }
@@ -493,6 +498,8 @@ Update-Heartbeat
 
 $badInARow = 0
 $SlotName = 'coord'
+$env:SPYRO_GAMETEST_LOG = New-CoordinatorLog
+Log "log: $env:SPYRO_GAMETEST_LOG"
 
 # A checkout without Get-GameProcesses would close every copy's game too.
 function Test-CopyAware([string] $checkout) {
