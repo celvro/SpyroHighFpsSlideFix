@@ -326,7 +326,7 @@ Mostly not, for `spyro-fps-bug-hunt`:
 
 - Seven of its 12 misses are covered by its own words: a reported difference, a check whether something is real, or a
   measured difference to fix. The five character tests are a partial gap: they start as "measure this character at 30
-  and 320", and the description only speaks of a bug that is reported or suspected.
+  and 320", and the description then only spoke of a bug that is reported or suspected.
 - Naming the skill did not settle it either. Four briefs told a session to use two skills each; of those 8
   instructions 2 were loaded, 2 were read by hand and 4 were ignored (one of the 4, `level-replay` in the charge
   session, is not in the table above because the work used tour stops, not takes).
@@ -350,5 +350,40 @@ For `restart-game` the sessions ran `tools/Restart-Game.ps1` directly. Its descr
   Nexus triage runs, and restarts done by the test coordinator, which `CLAUDE.md` tells sessions to leave to it.
 - One reader judged the matches, so the borderline ones could move the total by several either way. The order holds:
   without the five character tests, bug-hunt still has the most misses (7).
-- A miss is not a failure: most of these sessions still finished their fix. Whether loading the skill would have made
-  them cheaper or better was not measured.
+- A miss is not a failure: 10 of the 12 bug-hunt misses still produced a fix. The next section has what they lost.
+
+## What the bug-hunt misses cost (2026-12-22)
+
+**About 55 of roughly 620 active minutes (9%) in the 12 tasks went on noise, about 50 of them in one session, and
+another 50 or so (8%) on runs that measured nothing.** No wrong fix was found. Five of the 12 skipped a check the skill
+asks for. Ten produced a fix; Scorch needed none, and the Nexus session confirmed the push block bug.
+
+| Lost on | Active time | What |
+|---|---|---|
+| Noise, NPC stall fix (`8092a40d`) | ~50 min | diving ducks that wander at random; two deaths at 30 FPS that were chance |
+| Noise, walk-off turn (`334da40a`) | ~5 min | one wrong turn in an exact 180-degree reversal |
+| Void runs, Sheila, Byrd, Bentley, Agent 9, Sparx | ~40 min | probe input that Spyro 3 characters ignore, falls, lost control, harness bugs |
+| Void runs, walk-off turn | ~11 min | a script bug, then a take that never moved Spyro and still ended in PASS |
+
+Not counted as noise: 25 minutes making replays repeat the ducks' random choices (now a tool), and 27 on the Professor
+report that did not reproduce. The void stretches lasted 1 to 8 hours by the clock per character, mostly queueing.
+
+Checks skipped, all in the skill since 2026-11-15:
+
+- **Two fast caps must agree:** rams, NPC stall, rocks and rocket, Scorch and Sparx relied on one high cap. The rocks
+  were 10x too fast, so it mattered little there.
+- **Repeat it:** Scorch's "matches 30 FPS" rests on one run per angle and cap; one pair differed by 0.17 s, put down to
+  a different start and not rerun. The weakest conclusion of the 12.
+- **Claimed too early:** the NPC session's "ready" and the walk-off session's "coin flip" were withdrawn when
+  challenged, then settled with repeats.
+
+Would the skill have helped? With the noise, possibly. With the void runs mostly not: its real-keys advice dates from
+2026-12-19, after them. Neither was tested.
+
+Changed as a result: the skill now covers finding and judging a bug and points to `CLAUDE.md` for the fix and
+write-up; its description names measuring a character or level; `CLAUDE.md` says to load it, to repeat runs and to
+check a second fast cap.
+
+Method: condensed logs (messages and game commands) of the 12 tasks, read by one reader, so small detours may be
+missing. Active time counts gaps under 5 minutes between log entries, which leaves out queue waits. The lost stretches
+are upper bounds, since other work ran in them.
