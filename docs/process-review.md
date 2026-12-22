@@ -179,3 +179,40 @@ regression references made before it may need refreshing where a charge starts w
 No class has a cheap detector for sweeps refusing tiny moves at edges (wall slide, step-up, lizard, Tub); these
 came from reports and takes and will keep doing so until a geometry probe exists, which is the most expensive
 tool on this list and not recommended before 1–5.
+
+## Finished without correction: the project skills (2026-12-22)
+
+**1 of 9 skill runs was clean.** The user corrected 3 of the 9; the other 5 that were not clean had a step done again
+without the user stepping in. Nine runs are too few for a rate per skill.
+
+| Skill | Clean / runs | Corrected by the user | What was done again |
+|---|---|---|---|
+| `spyro-fps-bug-hunt` | 0 / 4 | 1 | Cloud Temples (12-13): glide trials aborted or died, and the user redirected the hunt to another bug; five player reports (11-20): test spots, reads and a crashed reset repeated; charge cluster (12-13): queued tests with broken arguments, two groups queued again; Spyro 3 tour (12-13): a wrong stop pattern ended the first run, the Hunter test queued again after a variable clash |
+| `level-replay` | 0 / 3 | 2 | uncapped check (11-17): the compare step rerun after fixes to the compare script; Spyro 3 hand takes (12-15): takes restarted because recording broke the intro and removed characters; Icy Peak thief (12-19): replayed again after a run with the thief missing |
+| `npc-accel-check` | 0 / 1 | 0 | npcwalk cost check (11-20): the Tub replay ran before the game had settled, was rerun, then replaced by a direct test |
+| `restart-game` | 1 / 1 | 0 | nothing (11-17): both restarts reached the level first time; the second loaded a fix to the code under test |
+| `enemy-animtest` | no runs | | |
+
+**Method.** Every session and subagent log of this repo and its worktrees on this PC was searched (126 files,
+2026-09-14 to 2026-12-22) for Skill tool calls and typed slash commands naming a project skill. Entries that resumed
+or compacted sessions repeat were counted once, by tool call id. All nine runs were Skill tool calls, none was typed,
+and none was in a subagent. Each run was then judged by hand from a condensed
+timeline (messages, tool-call titles, errors), reading on only until it was clearly not clean.
+
+- **Redone**: a step the skill describes (start, record, replay, measure, compare, fix, verify) was carried out again
+  because its first result failed, was wrong or could not be used. Planned repeats do not count (another cap, an A/B,
+  a second pass), nor does a rerun because the code under test had changed.
+- **Corrected**: the user said a result or the way of working was wrong, or redirected the run. New requests, answers
+  to questions and messages from other sessions do not count.
+- A run is clean when neither happened.
+
+**Limits.**
+
+- The rule is strict for long runs: a bug hunt lasts hours, and one test queued again makes it not clean. The number
+  says how often a run went straight through, not how often it reached a right result.
+- One reader judged the runs. The closest call is the uncapped `level-replay` check, where the script was at fault
+  and not the replay; counting it as clean gives 2 of 9.
+- 12 more sessions opened a `SKILL.md` as a file without calling the skill, some to follow it and some to edit it.
+  They are not counted, because the log does not show where such a run starts or whether the skill was followed.
+- Sessions run in the cloud, or whose logs were deleted, would not be in this count. The skills date from mid-November, so the
+  runs cover about five weeks, and the skills changed during them.
