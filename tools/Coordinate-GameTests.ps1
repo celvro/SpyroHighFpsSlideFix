@@ -27,7 +27,7 @@
 
     -MaxBadInARow crashes, hangs or failed restarts in a row pause the queue (build\gametest\pause, with
     the reason inside). While it runs, Install-UE4SS.ps1, Restart-Game.ps1 and Invoke-Probe.ps1 refuse
-    anyone else for the games in its slots. When the queue drains, the copies' games are closed and the
+    anyone else for the games in its slots. When the queue drains, every game a test ran in is closed and the
     main checkout's mods are put back (unless -NoRestore).
 
     Create build\gametest\pause to hold new tests (to play), build\gametest\stop to exit after the
@@ -129,6 +129,15 @@ function Restart-WithCheckout([string] $checkout, [string] $level, [string[]] $f
     $guard = "; foreach (`$n in @(Disable-ForeignCppMods '$GameDir' '$install')) { Write-Host `"Disabled C++ mod `$n (the test's checkout does not deploy it)`" }"
     $whileClosed = [scriptblock]::Create("& '$install' -ModsOnly -Probe$guard$note$off")
     & (Join-Path $PSScriptRoot 'Restart-Game.ps1') -WhileClosed $whileClosed -Wait 240
+}
+
+# Deploys $checkout's mods into the main game while it is closed.
+function Install-Checkout([string] $checkout) {
+    if ($DryRun) { Log "(dry run) would deploy $checkout into $GameDir"; return }
+    $install = Join-Path $checkout 'tools\Install-UE4SS.ps1'
+    if (-not (Test-Path $install)) { throw "No tools\Install-UE4SS.ps1 in $checkout" }
+    $null = & $install -ModsOnly -Probe
+    foreach ($n in @(Disable-ForeignCppMods $GameDir $install)) { Log "  disabled C++ mod $n (the checkout does not deploy it)" }
 }
 
 # A swap or travel answers "done" while its sublevels still stream in; a reload then crashes the game.
@@ -464,7 +473,7 @@ if ($existing -and $existing.pid -ne $PID) { throw "Another coordinator is runni
 # phase: idle, preparing (loading ahead), ready (loaded and frozen) or running.
 function New-Slot([string] $name, [string] $dir) {
     [pscustomobject]@{ name = $name; gameDir = $dir; proc = $null; request = $null; runningFile = $null; started = $null
-        deployed = $null; gameOpen = $true; phase = 'idle'; preload = $false; frozen = $false; frozenPids = @(); goAt = $null; readyAt = $null; order = 0
+        deployed = $null; gameOpen = $true; used = $false; fixOff = $false; phase = 'idle'; preload = $false; frozen = $false; frozenPids = @(); goAt = $null; readyAt = $null; order = 0
         priority = 0; basePriority = 0; placement = 'default'; placedPids = '' }
 }
 
@@ -644,7 +653,12 @@ function Close-SlotGame($slot) {
     Resume-SlotGame $slot   # a frozen process can't be asked to close
     if ($DryRun) { if ($slot.gameOpen) { Log "(dry run) would close the game in slot $($slot.name)" }; $slot.gameOpen = $false; return }
     $procs = @(Get-GameProcesses -Dir $slot.gameDir)
-    if ($procs.Count) { Log "closing the game in slot $($slot.name)" }
+    if ($procs.Count) {
+        Log "closing the game in slot $($slot.name)"
+        # Closing can fault in Steam's crash handler; the stamp tells tools\Watch-Game.ps1 it was meant.
+        $stamp = Join-Path $slot.gameDir 'Falcon\Binaries\Win64\ue4ss\Mods\SpyroFpsProbe\restart.stamp'
+        try { Set-Content -LiteralPath $stamp -Value (Get-Date -Format o) -Encoding ascii -ErrorAction Stop } catch { }
+    }
     foreach ($p in $procs) { $null = $p.CloseMainWindow() }
     foreach ($p in $procs) { if (-not $p.WaitForExit(20000)) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue } }
     $slot.gameOpen = $false
@@ -657,7 +671,8 @@ function Start-SlotRequest($slot, $file, $request, [switch] $Preload, [int] $Pri
     Write-JsonAtomic $runningFile $request
     Resume-SlotGame $slot   # an idle game frozen during an exclusive test; the child restarts it
     $script:startOrder++
-    $slot.request = $request; $slot.runningFile = $runningFile; $slot.started = Get-Date; $slot.gameOpen = $true
+    $slot.request = $request; $slot.runningFile = $runningFile; $slot.started = Get-Date; $slot.gameOpen = $true; $slot.used = $true
+    if (@($request.fixOff | Where-Object { $_ }).Count) { $slot.fixOff = $true }   # its switches stay off until a redeploy
     $slot.preload = [bool] $Preload; $slot.phase = if ($Preload) { 'preparing' } else { 'running' }; $slot.goAt = $null; $slot.order = $script:startOrder
     $slot.basePriority = $Priority; $slot.priority = Get-AgedPriority $Priority $request.id
     Update-Heartbeat
@@ -854,14 +869,18 @@ try {
         $state.state = if ($busy.Count) { 'testing' } elseif ($paused) { 'paused' } else { 'idle' }
         Update-Heartbeat
         if (-not $busy.Count -and ($paused -or -not $queued)) {
-            # Drained: close the copies' games, and leave the main game as main has it.
+            # Drained: close every game a test ran in (each test starts its own), then put main's mods back.
             if (-not $restored -and $state.state -eq 'idle') {
                 foreach ($s in $slots | Select-Object -Skip 1) { if ($s.gameOpen) { Close-SlotGame $s } }
                 $main = $slots[0]
-                if (-not $NoRestore -and $main.deployed -and $main.deployed -ne $MainRepoRoot) {
+                if ($main.used) { Close-SlotGame $main; $main.used = $false }
+                if (-not $NoRestore -and $main.deployed -and ($main.deployed -ne $MainRepoRoot -or $main.fixOff)) {
                     Log "queue empty: putting the main checkout's mods back"
                     $SlotName = 'main'
-                    try { Restart-WithCheckout $MainRepoRoot; $main.deployed = $MainRepoRoot } catch { Log "  restore failed: $_" }
+                    try {
+                        if ($main.gameOpen) { Restart-WithCheckout $MainRepoRoot } else { Install-Checkout $MainRepoRoot }
+                        $main.deployed = $MainRepoRoot; $main.fixOff = $false
+                    } catch { Log "  restore failed: $_" }
                     $SlotName = 'coord'
                 }
                 $restored = $true

@@ -186,3 +186,11 @@ behind, so the next hunt doesn't trip over it and the probe folder doesn't fill 
 - Delete scratch extracts and helper scripts from `build/` and the scratchpad, and remove temporary
   debug logging from the fix.
 - Leave `resume.txt` pointing at a level the user plays, not a test spot.
+
+## 7. Report
+
+End with the evidence, not a verdict: one table per measured quantity, its value at 30 FPS and at each
+high cap with the fix on and with it off (and the FPS each run reached), then a list of everything the runs
+showed that the fix doesn't explain (a death, a stall, an outlier, a run cut short) and anything verified only
+offline. Say "fixed" or "ready to merge" only when the fix-off runs show the bug, the fix-on runs match 30 FPS
+and that list is empty; otherwise name what is missing. The branch stays committed and unmerged.
