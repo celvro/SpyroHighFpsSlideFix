@@ -179,3 +179,23 @@ regression references made before it may need refreshing where a charge starts w
 No class has a cheap detector for sweeps refusing tiny moves at edges (wall slide, step-up, lizard, Tub); these
 came from reports and takes and will keep doing so until a geometry probe exists, which is the most expensive
 tool on this list and not recommended before 1–5.
+
+## Tokens per fix, short and long sessions (2026-12-22)
+
+From the session logs: 26 sessions that produced 40 fixes, each fix credited to the session that wrote it (by commits
+and first use of its switch; some September ones by hand). Cost is in millions of input-token equivalents: cache read
+0.1, cache write 1.25, output 5. The main dispatch session (3645 steps, 116 in cost, 1 fix of its own) is left out.
+
+| Session length | Sessions | Fixes | Raw tokens per fix | Cost per fix |
+|---|---|---|---|---|
+| up to 150 steps | 12 | 18 | 17M | 2.5 |
+| 151-300 | 8 | 10 | 49M | 6.6 |
+| over 300 | 6 | 12 | 82M | 10.3 |
+
+- Sessions with two or more fixes cost 4.2 per fix, with one 8.2.
+- In December alone 151-300 and over 300 steps cost the same (7.3 and 7.6); only one session was shorter (1.3, 2 fixes).
+- A step costs 19k input equivalents at 100-200k of context, 37k at 300-400k and 58k above 400k, nearly all of it
+  re-reading the conversation.
+- Limits: hard bugs make sessions long, and December's sessions also carry A/B runs, regression entries and clips that
+  September's did not, so the 4x is not all caused by length. The rise per step is.
+- All Spyro sessions together cost 646; the fix sessions are 235 of it. The rest is tools, tours, docs and dispatch.

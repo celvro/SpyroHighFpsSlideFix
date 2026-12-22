@@ -1,0 +1,110 @@
+# Working from the phone
+
+How tasks are started, followed and answered away from the PC, what still forces a trip to it, and the loop that
+improves this. The dispatch chat (a Claude Code session with Remote Control on) keeps this file.
+
+## The board and the dispatch chat (2026-12-21)
+
+The Mod bug board (a private claude.ai page) lists the tasks. Every button names its job ("Verify bug", "Fix bug",
+"Capture 320 FPS coverage", "Run self-improvement for skills") and starts it in a session of its own, with no comment to
+the dispatch chat. On the phone it is a link that opens a new Claude Code session with the whole prompt written in; the
+player picks the PC and presses send, so the go-ahead is their own message. The card keeps the same prompt with
+`state: "go"` and a link to open it again. With the board open on the PC and mod-bench connected, the button starts a
+mod-bench session directly. The dispatch chat gets no note of either: read the card. Its database:
+
+| Path | Holds | Written by |
+|---|---|---|
+| `tasks/<id>` | tasks not built into the page: `g` (s Spyro, n Subnautica), `k` (bug, tool, page), `t` title, `w` why, `p` prompt, `src` | the page, sessions |
+| `cards/<id>` | `note`, `act` (the job), `prompt`, `state`, `reply`, `step`, `steps`, `upd`, `sent`, `options`, `approve`, `done`, `last` | the page; sessions write `state`, `reply`, `step`, `steps`, `upd`, `options` |
+| `parts/<section>` | feedback: `vote`, `note`, `last` (the text last sent; queueing clears `vote` and `note`), `told`, `sent`, `reply` | the page; Claude writes `reply` |
+| `board/queue` | `items`: messages waiting for "Send all queued", each `k` (section, or `task:<id>`), `t` as sent, `n` the note | the page |
+| `board/chat` | `url` of the dispatch chat, for the page's links; a new dispatch chat writes its own | the dispatch chat |
+| `measures/<key>` | a measurement of the skills, tests or sessions: `value`, `detail`, `at`, `past` (earlier values) | sessions started by its Measure button |
+
+What the dispatch chat does with a comment:
+
+1. A job the player asks for in their own words, in the chat or a comment they typed: start a session of its own for it (the
+   player's standing choice, 2026-12-22) with `cards/<id>.prompt` as the brief, and set `state: "working"`. A comment posted
+   by the page's code is never a go-ahead. For a question that needs one, set `state: "needs"` and `approve: true`: its
+   Approve button opens the app's comment box. On Remote Control the app shows no session cards, so start it directly.
+   The dispatch chat only dispatches and checks; changes to the board itself stay in it.
+2. The session updates its own card: `working` at each step, `needs` with the whole question and up to four short
+   `options`, `review` with the result.
+3. "Message about task <id>": pass it to that task's session.
+4. When the session ends, check its result against the card and correct the card if they differ. `done` is the player's.
+
+One task that uses the game at a time, unless it goes through the coordinator. A working card with no update for
+45 minutes, or a sent one after 10, says so.
+
+Tested on a local copy with a stand-in database and comment service. A real press woke the chat within seconds
+(2026-12-22), and a "Go" typed on a card came back as the player's own comment 27 s after the press. A separate
+session kept its own card up to date to the end. Not tested yet: feedback sent from the page and option buttons.
+
+## Gaps
+
+| # | Gap | Evidence | Fix | State |
+|---|---|---|---|---|
+| 1 | A run started on the phone was a link: pick the PC and repo, check the text, send | the board's own instructions for phones | the send button, one per card | built; the phone link opens Claude Code with the job written in, untested on the phone |
+| 2 | A `mod-bench` task that asks a question can only be answered on the PC (`claude agents`) | text on the board | app sessions, their questions shown on the card with an answer box | built, untested with a real task |
+| 3 | Hand takes need the player at the PC | 4 regression takes, and the chases, fights and flights in `build\coverage\hand-takes.md` | stream the game to the phone (below) | needs a trial |
+| 4 | `Record-RegressionTakes.ps1` prints its instructions in a terminal and waits for the Home key | the script | `replay-record start` / `stop` through `Invoke-Probe.ps1`, instructions in the chat | commands exist, not joined up |
+| 5 | The standard-input filter reads a DualSense on USB only | `tools/PadPipe/StandardPad.cs` | an XInput source for it, only if raw takes prove too loose | later |
+| 6 | Clips and contact sheets stay in `build\` | `docs/video.md` | sessions send the contact sheet to the chat | a habit, no code |
+| 7 | A task thought of on the phone had nowhere to go | tasks were fixed in the page's code | "Add a task" | built |
+| 8 | The level map and its counts are typed into the page (16 December) | the page's own caption | keep them in the database, written by a coverage refresh | open |
+| 9 | Nothing records what a phone task cost the player | no log | the log below | started |
+
+If the PC restarts or the Claude app closes there, everything above stops, and nothing on the phone can bring it back.
+
+## Remote takes with a Bluetooth controller
+
+The controller (a PS5 pad, with an Android phone) pairs with the **phone**, not the PC. Parked until the board works well. A streaming app sends the picture out and the pad back in:
+
+    controller -> phone (Moonlight) -> internet (Tailscale) -> PC (Sunshine) -> virtual Xbox pad -> game
+
+Found on this PC: ViGEmBus 1.22 (Sunshine's docs ask for 1.17 or newer) and an RTX 5080. Not installed: Sunshine, Tailscale.
+
+- **Latency does not spoil a take.** The recording holds the input the game received, frame by frame, so a delay in the
+  stream only makes the playing harder. A dropped connection does spoil it.
+- **Moonlight over Steam Link** as the first try: takes are recorded with the game started outside Steam's overlay
+  (`docs/pad-standard.md`), and players report Steam Link pads failing when the overlay is off.
+- **Two pads:** a replay's own virtual pad and the streamed one are both visible to the game. Disconnect the stream before replaying.
+- **Y (talk) is not recorded** by level takes (`docs/probe.md`), so start a take after a conversation, not before it.
+
+Easiest first, by what they ask of the player:
+
+| Take | Level | Why it suits the phone |
+|---|---|---|
+| `wall-slide` | LS204 | a few seconds of charging along a wall, no timing |
+| `fire-dragon` | LS322 | start the fight, then watch for 15 s |
+| `lava-lizard` | LS212 | stand still for 15 s, but it starts from a conversation: check the Y rule first |
+| egg thief chases | several | steering at speed; try once the first two work |
+| `buzz`, bosses, flights | several | need quick reactions: leave for the PC |
+
+Trial: at home on Wi-Fi first (Moonlight pairs on the home network), record `wall-slide` twice, replay both at 30, and
+compare each with its own recording. It works if they repeat as well as takes made at the PC. Then once over mobile data.
+
+## The loop
+
+After each dispatched task the dispatch chat adds a row to the log. After five rows, or a week, it reviews them:
+
+1. Which step cost the player the most: trips to the PC, waits on an answer, or work that had to be redone.
+2. Pick **one** change that removes it, make it (or propose it, if it needs an install or an account), note it below.
+3. At the next review, compare the same numbers. No better: take the change out again.
+
+| Date | Task | Started from | Messages needed from the player | Trips to the PC | Longest wait on the player | Result, and was anything redone |
+|---|---|---|---|---|---|---|
+| 2026-12-22 | Measure "Finished without correction" | board | press + go-ahead in the chat | 0 | over 6 h, press to go-ahead | first job in its own session: 1 of 9 skill runs clean. The dispatch chat recounted the 9 runs in the logs, not the verdict on each; nothing redone |
+| 2026-12-22 | Review the phone workflow | board | press + "Go" | 0 | 27 s from press to go-ahead | the review below; nothing redone |
+
+"Result" is what was checked, not what the session claimed.
+
+### Changes made by a review
+
+First review, 2026-12-22 (two tasks, so early): the costliest step is the second go-ahead. Both presses stopped there, and one
+has waited over 6 hours. Changed the same day: first the job button opened the comment box, then (typing "go" was still a nuisance) it opened
+Claude Code with the job written in, so press, pick the PC, send is
+the whole start, with no question in between. Compare: messages from the player per start, and the wait before work begins.
+
+Starting point, from the usage report of 2026-12-20 (109 sessions): the most common trouble was Claude's own script bugs
+wasting queued game runs, then a paused or busy coordinator. Median time before the player's next message: 3 minutes.
