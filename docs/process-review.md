@@ -180,39 +180,91 @@ No class has a cheap detector for sweeps refusing tiny moves at edges (wall slid
 came from reports and takes and will keep doing so until a geometry probe exists, which is the most expensive
 tool on this list and not recommended before 1–5.
 
-## Finished without correction: the project skills (2026-12-22)
+## How well the project skills work (2026-12-22)
 
-**1 of 9 skill runs was clean.** The user corrected 3 of the 9; the other 5 that were not clean had a step done again
-without the user stepping in. Nine runs are too few for a rate per skill.
+**8 of 9 skill runs worked or mostly worked: 1 worked, 7 mostly worked, 1 failed.** Open: 2 fundamental fixes and
+7 edge cases. This replaces the earlier strict count of 1 of 9, which marked a run down for any repeated step.
 
-| Skill | Clean / runs | Corrected by the user | What was done again |
+| Run | Outcome | Goal, and what went wrong on the way |
+|---|---|---|
+| `restart-game` 11-17 | worked | both restarts reached the level first time |
+| `level-replay` 11-17, uncapped check | mostly worked | found the walk-off turn, since fixed; two bugs in the compare script gave false gaps first |
+| `level-replay` 12-15, Spyro 3 hand takes | mostly worked | the takes were usable and are kept; the first ones broke the intro and lost story characters |
+| `level-replay` 12-19, Icy Peak thief | **failed** | one take recorded, but no replay matched it far enough to compare 30 with 320 FPS |
+| `npc-accel-check` 11-20 | mostly worked | caught a change that broke Tub, and confirmed the repair; the replay alone could not say why he stood still |
+| `spyro-fps-bug-hunt` 11-20, five reports | mostly worked | three fixed, two not reproduced and reported as such |
+| `spyro-fps-bug-hunt` 12-13, Cloud Temples | mostly worked | the reported glide was never reproduced; the user redirected it to the ramp stall, which it fixed |
+| `spyro-fps-bug-hunt` 12-13, charge cluster | mostly worked | traced the findings to the tour's input order; 7 of 12 stops and the camera A/B were still queued at its report |
+| `spyro-fps-bug-hunt` 12-13, Spyro 3 tour | mostly worked | coverage 101 to 309 entries, Hunter's slide fixed; first run cut short, most findings were the tour's own |
+
+`enemy-animtest` has no runs.
+
+### Corrections and repeated steps, by type
+
+One row per cause; "covered" was checked in the files on local `main` at c759900, not tested in game.
+
+| Type | Cause (run) | Needs | On `main` |
 |---|---|---|---|
-| `spyro-fps-bug-hunt` | 0 / 4 | 1 | Cloud Temples (12-13): glide trials aborted or died, and the user redirected the hunt to another bug; five player reports (11-20): test spots, reads and a crashed reset repeated; charge cluster (12-13): queued tests with broken arguments, two groups queued again; Spyro 3 tour (12-13): a wrong stop pattern ended the first run, the Hunter test queued again after a variable clash |
-| `level-replay` | 0 / 3 | 2 | uncapped check (11-17): the compare step rerun after fixes to the compare script; Spyro 3 hand takes (12-15): takes restarted because recording broke the intro and removed characters; Icy Peak thief (12-19): replayed again after a run with the thief missing |
-| `npc-accel-check` | 0 / 1 | 0 | npcwalk cost check (11-20): the Tub replay ran before the game had settled, was rerun, then replaced by a direct test |
-| `restart-game` | 1 / 1 | 0 | nothing (11-17): both restarts reached the level first time; the second loaded a fix to the code under test |
-| `enemy-animtest` | no runs | | |
+| Skill instructions | no stopping point for a report that scripts can't reproduce (Cloud Temples, five reports) | edge case | open |
+| | recording resets the level, which breaks a new save's story (hand takes) | edge case | open in the skill; `Watch-HandTakes.ps1` turns it off |
+| | race eggs already collected, so the thief was missing (thief) | edge case | partly: the divergence check stops the run |
+| | a PS5 pad needs a launch through Steam (hand takes) | edge case | open |
+| | Sheila's inputs are not recorded (hand takes) | edge case | open in the skill; `docs/pad-replay.md` does it |
+| | a walk started by a story event (npc check) | edge case | open |
+| | logging too much, no crash watcher, reached FPS not checked (Cloud Temples) | nothing more | covered in the bug-hunt skill |
+| Script or tool | random choices are replayed a frame late (thief) | fundamental | open |
+| | replays fall short of 320 FPS (thief) | fundamental | open |
+| | queued arguments merged into one when sent from Bash (charge cluster) | edge case | open |
+| | compare script: stale timestamps, jump height (uncapped check) | nothing more | covered |
+| | the tour sent the stick before the button (charge cluster, tour) | nothing more | covered, with a property |
+| | replay played on past a missing thief; `egg-reset` picked the wrong quest (thief) | nothing more | covered |
+| | tour stop pattern; hand-take watcher start and log errors; crash watcher acting on a planned restart | nothing more | covered |
+| Skill not followed | deployed into a running game, which crashed (Cloud Temples) | nothing | covered |
+| | absolute coordinates; file read too early; two PowerShell names differing only in case | nothing (one-off) | the last has no check |
+| Game or environment | game window took focus and mouse (Cloud Temples) | nothing more | covered by the coordinator's input guard |
+| | opening movie blocked Spyro (five reports); travel crash after a game swap (charge cluster) | nothing more | covered by `settle` |
+| | native hang on a level change (tour); a crash after a 320 run (thief); a crash in a level reset (five reports) | not known | the hang is documented; the crashes' causes were not confirmed |
+| User changed direction | ramp instead of glide; hand session cancelled, resumed, then moved to Sheila | not a fault | |
 
-**Method.** Every session and subagent log of this repo and its worktrees on this PC was searched (126 files,
-2026-09-14 to 2026-12-22) for Skill tool calls and typed slash commands naming a project skill. Entries that resumed
-or compacted sessions repeat were counted once, by tool call id. All nine runs were Skill tool calls, none was typed,
-and none was in a subagent. Each run was then judged by hand from a condensed
-timeline (messages, tool-call titles, errors), reading on only until it was clearly not clean.
+### Changes needed
 
-- **Redone**: a step the skill describes (start, record, replay, measure, compare, fix, verify) was carried out again
-  because its first result failed, was wrong or could not be used. Planned repeats do not count (another cap, an A/B,
-  a second pass), nor does a rerun because the code under test had changed.
-- **Corrected**: the user said a result or the way of working was wrong, or redirected the run. New requests, answers
-  to questions and messages from other sessions do not count.
-- A run is clean when neither happened.
+Fundamental:
 
-**Limits.**
+1. **Feed random choices without the extra frame.** In the thief replay at 30 FPS the forced jump branch started one
+   frame late (about 40 units), and Spyro hit the thief a second early. Any take that meets an enemy choosing at random
+   can part the same way. `docs/probe.md` still describes it. File: `ue4ss/DevMods/SpyroFpsProbe/Scripts/lib/npcmoves.lua`.
+2. **Get replays back to 320 FPS.** The thief runs reached 148–229 FPS with the character trace and 185–285 without;
+   a later run in LS305 measured 164–168 and 204–219 (`docs/findings/frame-rate-ceiling.md`). The cause is not split
+   up yet. The divergence check needs that trace for other characters. Files: `lib/npcmoves.lua`, `lib/divergence.lua`,
+   `lib/actortrace.lua`; the `level-replay` skill should also name `mode replay actors=off`.
 
-- The rule is strict for long runs: a bug hunt lasts hours, and one test queued again makes it not clean. The number
-  says how often a run went straight through, not how often it reached a right result.
-- One reader judged the runs. The closest call is the uncapped `level-replay` check, where the script was at fault
-  and not the replay; counting it as clean gives 2 of 9.
-- 12 more sessions opened a `SKILL.md` as a file without calling the skill, some to follow it and some to edit it.
-  They are not counted, because the log does not show where such a run starts or whether the skill was followed.
-- Sessions run in the cloud, or whose logs were deleted, would not be in this count. The skills date from mid-November, so the
-  runs cover about five weeks, and the skills changed during them.
+Edge cases:
+
+1. `spyro-fps-bug-hunt`: when scripted tries at two caps don't show a player's report, stop and ask for a hand take.
+2. `level-replay`: on a new save or during a story scene, record with `REPLAY_RESET_BEFORE_RECORD` off, or use
+   `tools/Watch-HandTakes.ps1`, which the skill doesn't mention.
+3. `level-replay`: before a take or replay of an egg race or quest, reset its eggs (`egg-reset`).
+4. `level-replay`: launch through Steam when the player uses a controller.
+5. `level-replay`: its limits still say Spyro only; point to `docs/pad-replay.md` for other characters.
+6. `npc-accel-check`: for a walk that a conversation or event starts, trigger the event directly and compare with the
+   fix off (Tub's `MissionAlert`, `docs/probe.md`).
+7. `tools/Request-GameTest.ps1` or `docs/gametest.md`: `powershell -File` turns an `-Arguments` list into one string;
+   `-Command` keeps it a list (checked with a small script). Split it, or say so.
+
+Also out of date, though it broke no run: `level-replay` step 4 says the game PC has no Python. The compare script ran
+there on 11-17, and Python 3.14 answers today.
+
+### Method and limits
+
+- 126 session and subagent logs on this PC (2026-09-14 to 2026-12-22) were searched for Skill calls and typed slash
+  commands; repeats from resumed or compacted sessions were counted once. All nine runs were Skill calls.
+- **Worked**: reached the goal. **Mostly worked**: reached it with steps corrected or done again. **Failed**: goal not
+  reached, wrong result, or approach dropped. Length and the number of repeats don't count. None was unclear.
+- One reader followed each run to its closing report in a condensed timeline (messages, tool titles, errors), opening
+  full tool output only where a cause was unclear. Small slips may be missing from the table.
+- Closest calls: the thief run, where the recording itself worked and the user turned the session to the divergence
+  check; and Cloud Temples, graded on the bug the user redirected it to. The hand-take run ends where the Spyro takes
+  end; the controller replay built afterwards was a new tool.
+- Nine runs are too few for a rate per skill, and several used versions of the skills that have since changed.
+- 12 more sessions opened a `SKILL.md` without calling the skill and are not counted. Cloud sessions and deleted logs
+  would not show up.
