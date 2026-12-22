@@ -189,9 +189,11 @@ local function finish(run, pawn, pc, reason)
     end -- a script that never pushes the stick proves nothing either way
     local locked = (run.lockedStops or 0) > 0
     run.lockedFor = 0
-    log("autotest %d FPS %s stop %d (%s, %s): %s after %.1f s, %d samples",
+    log("autotest %d FPS %s stop %d (%s, %s): %s after %.1f s, %d samples, ran at %.0f FPS",
         run.step.cap, entry.stop.level, entry.id, entry.stop.script, entry.stop.note,
-        reason, run.elapsed or 0, run.samples or 0)
+        reason, run.elapsed or 0, run.samples or 0,
+        (run.playTime or 0) > 0 and run.playFrames / run.playTime or 0)
+    run.playFrames, run.playTime = nil, nil
     -- A text box left open takes the next stop with it.
     igc.close(pc, pawn, entry.stop.level)
     run.checkNext = locked or nil
@@ -466,6 +468,7 @@ end
 
 -- False lets the caller go straight on to the next stop.
 function play.step(run, pawn, pc, cmc, r)
+    run.playFrames, run.playTime = (run.playFrames or 0) + 1, (run.playTime or 0) + r.dt
     local now = subworld.character(pawn)
     if now and run.character and now ~= run.character and not run.inSubworld then
         run.inSubworld, run.subworldFor = now, 0

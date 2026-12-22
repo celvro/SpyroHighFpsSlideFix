@@ -300,6 +300,21 @@ H.property {
 }
 
 H.property {
+    name = "each stop's line says the framerate that stop ran at",
+    world = "probe",
+    gen = function(r) return { first = r:int(30, 320), second = r:int(30, 320) } end,
+    check = function(w, c)
+        local play, run, pawn, pc = player(w), runOf({ script = "flame" }), actor("Spyro"), controller()
+        for _, fps in ipairs { c.first, c.second } do
+            run.phase, run.elapsed, run.x0, run.y0, run.z0 = "play", 0, 0, 0, 0
+            while run.phase == "play" do play.step(run, pawn, pc, {}, row(pawn, 1 / fps)) end
+            assert(w.logs[#w.logs]:find("ran at " .. fps .. " FPS", 1, true), w.logs[#w.logs])
+        end
+    end,
+    breaks = { { file = PLAY, old = "run.playFrames, run.playTime = nil, nil", new = "" } },
+}
+
+H.property {
     name = "only a stop that pushes the stick can clear the locked count",
     world = "probe",
     gen = function(r) return { script = r:pick { "flame", "hop", "jump", "idle", "walk" } } end,

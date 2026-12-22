@@ -172,7 +172,12 @@ From a session, one request per level, 30 FPS in the game copies:
 .\tools\Queue-KillRuns.ps1
 ```
 
-Each run writes `build\kills\<level>_30[_p<K>of<N>]\` (`autotest_anims.csv`, `autotest.log`), which the
+`-Cap 320` queues the same runs at a high cap: `-Exclusive`, 300 s budget, and by default only the levels with a
+class a kill run killed at 30 and nothing has at a high cap. The tour needs the probe's `mode full`, so
+`tour_part.ps1` only turns the per-frame trace CSV off, and it prints the framerate the stops reached
+(`reached at cap 320: ...`). The matrix files a kill under the cap, not under the framerate reached.
+
+Each run writes `build\kills\<level>_<cap>[_p<K>of<N>]\` (`autotest_anims.csv`, `autotest.log`), which the
 matrix reads, as it reads `build\tour\` and `build\s3tour\` in every checkout (this one, main and each
 worktree). `lua tools\tests\killplan_test.lua` checks the plan offline. A second pass over some levels takes
 `-Suffix r2` (folders `<level>_30_r2`), so it adds to the first pass's results instead of overwriting them.

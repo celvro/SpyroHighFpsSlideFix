@@ -311,4 +311,31 @@ Property 'the gap check ends where the harness window does: past it the 30 FPS r
         if ($r.pass) { throw 'no window: the whole take must count' }
     } -Breaks @{ Old = 'if ($ctx.until -gt 0) {'; New = 'if ($false) {' }
 
+Property 'a high-cap kill run is alone in the queue, within the coordinator''s limit, and only for what 30 FPS already killed' -Script 'tools\Queue-KillRuns.ps1' `
+    -Functions 'Get-KillRunRequest', 'Get-KillRunLevels' -Gen { param($r) @{ cap = @(0, 30, 60, 120, 320)[$r.Next(0, 5)]; budget = @(0, 200)[$r.Next(0, 2)] } } -Check {
+        param($c)
+        $high = $c.cap -eq 0 -or $c.cap -gt 60
+        $q = Get-KillRunRequest $c.cap $c.budget
+        if ($q.Exclusive -ne $high) { throw "cap $($c.cap) exclusive: $($q.Exclusive)" }
+        if ($high -and $q.Timeout -gt 420) { throw "timeout $($q.Timeout)" }
+        $row = { param($level, $status, $how) [pscustomobject]@{ level = $level; status = $status; how = $how } }
+        $matrix = [pscustomobject]@{ tourLevels = @('LS101', 'LS102'); rows = @((& $row 'LS102' 'none' 'kill run'), (& $row 'LS101' '30 only' 'kill run (hunt)'), (& $row 'LS306' '30 only' 'hand take (Sheila)')) }
+        $got = @(Get-KillRunLevels $matrix $c.cap) -join ','
+        $want = if ($high) { 'LS101' } else { 'LS101,LS102' }
+        if ($got -ne $want) { throw "cap $($c.cap): levels $got, want $want" }
+    } -Breaks @(
+        @{ Old = '$high = $Cap -le 0 -or $Cap -gt 60'; New = '$high = $false' }
+        @{ Old = 'if ($high) { 300 } else { 480 }'; New = '480' }
+        @{ Old = '$_.status -eq ''30 only'' -and '; New = '' })
+
+Property 'a kill run says when a stop ran below its cap' -Script 'tools\tests\game\tour_part.ps1' -Functions 'Get-ReachedFps' `
+    -Gen { param($r) @{ fps = @(1..$r.Next(1, 8) | ForEach-Object { $r.Next(150, 322) }) } } -Check {
+        param($c)
+        $lines = @($c.fps | ForEach-Object { "[SpyroFpsProbe] autotest 320 FPS LS115 stop 7 (killFlame, BP_X_C): killed its target after 2.1 s, 22 samples, ran at $_ FPS" }) + 'autotest: LS115 at 320 FPS'
+        $got = @(Get-ReachedFps $lines)
+        $low = ($c.fps | Measure-Object -Minimum).Minimum
+        if ($got.Count -ne 1 -or $got[0].Lowest -ne $low -or $got[0].Stops -ne $c.fps.Count) { throw "$($got | Out-String)" }
+        if ($got[0].Short -ne ($low -lt 304)) { throw "lowest $low, short: $($got[0].Short)" }
+    } -Breaks @{ Old = '$s[0] -lt 0.95 * [int] $cap'; New = '$false' }
+
 Complete-Properties
