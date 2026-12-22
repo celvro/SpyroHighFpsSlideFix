@@ -106,12 +106,7 @@ So `chunk1\Plugins\Levels\...` is the game path `Falcon/Plugins/Levels/...`. Pro
 Only what no test can see belongs here, a few lines each, without history.
 
 - **Worktree sessions stay off GitHub**: no `git fetch`/`pull`/`push`/`ls-remote`, no `gh`, no github.com fetches. Rebase onto local `main` only after a merge has moved it; merging and pushing happen in the main checkout when the user asks.
-- **Run independent parts in parallel when that saves time**, steps that depend on each other in order. A script for
-  repetitive or mechanical work (few tokens), subagents only for separate parts that need reading or judgement, each
-  with a narrow brief, and small things yourself. Game tests still go through the coordinator.
-- **Before measuring a bug, decide which shows it most cheaply: logs, screenshots or video**, and say why in one line.
-  Find the cause with that one. Confirm a fix with all three, fix off and on, at 30 and a high cap; if one of them can't
-  show the bug, say so.
+- **Work in parallel where parts are independent and it saves time**: a script for mechanical work (few tokens), subagents only for parts that need judgement, small things yourself. **Before measuring a bug, pick what shows it most cheaply** (logs, screenshots or video) and say why; confirm the fix with all three, off and on, at 30 and a high cap, and say so if one of them can't show the bug.
 - **A high-cap run below 320 FPS is the top-priority bug**, ahead of the work you were doing: a bug that only shows above that framerate goes unseen. Find out why (probe mode, other processes, the level's own limit: `tools/tests/game/fps_ceiling.ps1 -Take <id>`, queued `-Exclusive -Main`) and report the framerate reached and its cause with the result (`docs/findings/frame-rate-ceiling.md`).
 - **High-cap runs switch the probe to `mode replay actors=off`** (`actors=on` only if the run reads the actor trace) and back to `mode full` afterwards. Turn on only the trackers a run needs.
 - **Shadows are off in every game**, the player's included, and tests run with vsync off; the coordinator and `Restart-Game.ps1` do both. A bug a player reported is tested with vsync on and off, with the framerate reached in each.
