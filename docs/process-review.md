@@ -288,3 +288,67 @@ there on 11-17, and Python 3.14 answers today.
 - Nine runs are too few for a rate per skill, and several used versions of the skills that have since changed.
 - 12 more sessions opened a `SKILL.md` without calling the skill and are not counted. Cloud sessions and deleted logs
   would not show up.
+
+## Missed uses of the project skills (2026-12-22)
+
+**19 of 37 matching tasks ran without the skill's text: the skill was neither loaded nor its file read.** Another 9
+read `SKILL.md` as a plain file, so 28 of 37 never called the Skill tool. Missed most: `spyro-fps-bug-hunt`, 12 of 17.
+
+| Skill | Matching tasks | Loaded | File read by hand | Missed |
+|---|---|---|---|---|
+| `spyro-fps-bug-hunt` | 17 | 4 | 1 | **12** |
+| `restart-game` | 8 | 1 | 3 | 4 |
+| `level-replay` | 10 | 3 | 4 | 3 |
+| `npc-accel-check` | 2 | 1 | 1 | 0 |
+| `enemy-animtest` | 0 | 0 | 0 | 0 |
+
+### The misses
+
+| Task (session) | Skill | Why it matches |
+|---|---|---|
+| Stone Hill rams, 11-19 (`372db9c6`) | bug-hunt | user: "accelerating more slowly at high fps", then "fix the rams" |
+| General NPC stall fix, 12-13 (`8092a40d`) | bug-hunt | turns a measured difference into a fix; the brief names the skill |
+| Walk-off turn, 12-13 (`334da40a`) | bug-hunt, level-replay | same, with a scripted take at 30, 144 and 320; the brief names both skills |
+| Dino Mines rocks and rocket camera, 12-13 (`ff1d235f`) | bug-hunt | fix two confirmed framerate bugs |
+| Scorch's sliding boxes, 12-14 (`5cb792e7`) | bug-hunt | is it the framerate or the design (it was the design) |
+| Sheila, Byrd, Bentley, Agent 9, Sparx, 12-14 (5 sessions) | bug-hunt | compare at 30 and 320, fix what differs; all five wrote a fix |
+| Nexus report, 12-18 (`95abb43`) | bug-hunt, restart-game | user: "Verify the bugs in that report and start the fixes" |
+| Bentley's push blocks, 12-19 (`24c23cc`) | bug-hunt | fix for a reproduced player report |
+| Scorch hand take, 12-14 (`24c23cc`) | level-replay | user: "while I record the replay" |
+| Cloud Temples ramp, 12-13 (`d34b9b3`) | level-replay | user: "use the latest replay"; bug-hunt was loaded |
+| Fodder and replay work, 11-17 (`372db9c6`) | restart-game | restarted the game about 30 times to load Lua changes |
+| Why uncapped stops at 220 FPS, 11-19 (`4206643a`) | restart-game | restarted 6 times to load changes |
+| Spyro 3 hand takes, 12-15 (`24c23cc`) | restart-game | started the game into Spyro 3 for the user |
+
+### Does the description explain it?
+
+Mostly not, for `spyro-fps-bug-hunt`:
+
+- Seven of its 12 misses are covered by its own words: a reported difference, a check whether something is real, or a
+  measured difference to fix. The five character tests are a partial gap: they start as "measure this character at 30
+  and 320", and the description only speaks of a bug that is reported or suspected.
+- Naming the skill did not settle it either. Four briefs told a session to use two skills each; of those 8
+  instructions 2 were loaded, 2 were read by hand and 4 were ignored (one of the 4, `level-replay` in the charge
+  session, is not in the table above because the work used tour stops, not takes).
+- Nine of the 12 were child sessions working from a long brief. The seven whose brief did not name the skill all missed it.
+- Likely but not proven: the briefs and `CLAUDE.md` already carry the fix recipe, so the session had steps to follow
+  without the skill. The logs show those sessions going to `CLAUDE.md`, the findings docs and the fix modules first.
+
+For `restart-game` the sessions ran `tools/Restart-Game.ps1` directly. Its description fits, but the script covers the need.
+
+### Method and limits
+
+- Sample: the 56 sessions on this PC from 2026-11-17 to 2026-12-22 whose log shows the project skills being offered
+  (10 are the daily Nexus check), and 15 subagents. Earlier logs do not record what was offered. The session doing
+  this count is left out. `npc-accel-check` exists from 11-19.
+- Every user message and brief was read against the five descriptions, whose wording has not changed since each skill
+  was added. A match needs the task itself to be what the description names; one task counts once per skill.
+- Loaded: a Skill call, or one earlier in the same session. By hand: `SKILL.md` opened for the task, whole or in large
+  part. Searching or editing the file does not count. The dispatch session had opened the bug-hunt file on 12-15 to
+  turn rules into tests; its push block task on 12-19 is still a miss.
+- Left out as unclear: building replay, tour and coverage tools, framerate ceiling work, the origin experiment, the
+  Nexus triage runs, and restarts done by the test coordinator, which `CLAUDE.md` tells sessions to leave to it.
+- One reader judged the matches, so the borderline ones could move the total by several either way. The order holds:
+  without the five character tests, bug-hunt still has the most misses (7).
+- A miss is not a failure: most of these sessions still finished their fix. Whether loading the skill would have made
+  them cheaper or better was not measured.
