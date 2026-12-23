@@ -42,7 +42,7 @@ the two halves can run on different games. Pass `-Level` so the coordinator star
 | `-List` | the runnable entries and the fixes that still need a take |
 
 It needs the probe with `REPLAY_ACTORS` on (the default) for the NPC entries. Exit 0 only when every
-entry passed. The report is also written to `build\regressions\<stamp>.txt`.
+entry passed. The report is also written to `build\regressions\<stamp>_<pid>.txt` in the main checkout.
 
 **The runner looks after itself** (2026-12-16): above 60 FPS a take replays in the probe's `mode replay` (full mode
 costs ~40 FPS; `actors=off` unless a check reads other characters), each row's note gives the framerate reached, a

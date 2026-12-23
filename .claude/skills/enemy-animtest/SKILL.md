@@ -22,7 +22,7 @@ What it does, in order:
 3. **Spawn.** The enemy is spawned in the middle of the floor, 600 units in front of Spyro, facing him, with its AI controller.
 4. **Animations.** `tools/animtest.lua` (`spawn=` option) plays every montage loaded for the enemy's skeleton at each cap in turn, each from the same spot, with the enemy's AI ticks off and its mesh forced to tick every frame. Per montage and cap it records duration, root-motion distance, and the particle and audio components its notifies made.
 5. **Clean up.** The enemy and the floor are destroyed and Spyro goes back where he was.
-6. **Compare.** This run's rows go to `build\animtest\<stamp>_<enemy>\animtest.csv`, and `Compare-Animtest.ps1` writes `compare.txt` next to it.
+6. **Compare.** This run's rows go to `build\animtest\<stamp>_<enemy>\animtest.csv` in the main checkout, and `Compare-Animtest.ps1` writes `compare.txt` next to it.
 
 ## Naming the enemy
 

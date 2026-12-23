@@ -34,7 +34,7 @@
 #>
 param(
     [int] $HighCap = 120,          # lowest cap that counts as "high" (uncapped counts too)
-    [string] $BuildDir,            # tours and animtests (default: this checkout's build\, else the main checkout's)
+    [string] $BuildDir,            # tours and animtests (default: the main checkout's build\)
     [string] $ProbeDir,            # deployed probe folder (default: tools\Config.ps1)
     [string] $ContentDir,          # unpacked paks folder holding chunk0/1/2 (default: the game's)
     [string] $RoutesFile,          # route seed (default: ue4ss\DevMods\SpyroFpsProbe\routes.txt)
@@ -100,10 +100,8 @@ function Get-MainCheckout {
 }
 if (-not $BuildDir) {
     $BuildDir = Join-Path $RepoRoot 'build'
-    if (-not (Test-Path (Join-Path $BuildDir 'tour')) -and -not (Test-Path (Join-Path $BuildDir 'animtest'))) {
-        $main = Get-MainCheckout
-        if ($main -and (Test-Path (Join-Path $main 'build'))) { $BuildDir = Join-Path $main 'build' }
-    }
+    $main = Get-MainCheckout
+    if ($main -and (Test-Path (Join-Path $main 'build'))) { $BuildDir = Join-Path $main 'build' }
 }
 if (-not $PSBoundParameters.ContainsKey('ProbeDir')) { $ProbeDir = $defaultProbe }
 if (-not $ContentDir) { $ContentDir = Join-Path $GameDir 'Falcon\Content\Paks' }

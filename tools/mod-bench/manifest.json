@@ -1,0 +1,31 @@
+{
+  "manifest_version": "0.3",
+  "name": "mod-bench",
+  "display_name": "mod-bench",
+  "version": "1.1.0",
+  "description": "Runs Mod bug board actions on this PC: starts Claude Code tasks in the Spyro and QuickSlots+ repos, and runs a fixed list of their scripts.",
+  "author": { "name": "celvro" },
+  "server": {
+    "type": "node",
+    "entry_point": "server/index.js",
+    "mcp_config": {
+      "command": "node",
+      "args": ["${__dirname}/server/index.js"],
+      "env": { "SPYRO_DIR": "${user_config.spyro_dir}", "QUICKSLOTS_DIR": "${user_config.quickslots_dir}", "CLAUDE_PATH": "${user_config.claude_path}" }
+    }
+  },
+  "tools": [
+    { "name": "list_actions", "description": "List the approved scripts" },
+    { "name": "start_task", "description": "Start a Claude Code background task" },
+    { "name": "run_script", "description": "Run an approved script" },
+    { "name": "list_runs", "description": "List tasks and scripts with their state" },
+    { "name": "run_log", "description": "Read the end of a run's output" },
+    { "name": "stop_run", "description": "Stop a run" }
+  ],
+  "user_config": {
+    "spyro_dir": { "type": "directory", "title": "SpyroFpsFixes folder", "description": "Your Spyro mod repo", "required": true, "default": "${HOME}/code/SpyroFpsFixes" },
+    "quickslots_dir": { "type": "directory", "title": "QuickSlotsPlus folder", "description": "Your QuickSlots+ repo", "required": true, "default": "${HOME}/code/QuickSlotsPlus" },
+    "claude_path": { "type": "string", "title": "Path to claude.exe", "description": "Only needed if Claude Code isn't found by itself", "required": false, "default": "" }
+  },
+  "compatibility": { "platforms": ["win32"], "runtimes": { "node": ">=18.0.0" } }
+}

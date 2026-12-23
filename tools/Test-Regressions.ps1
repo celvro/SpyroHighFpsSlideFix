@@ -67,6 +67,7 @@ param(
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\Config.ps1"
 . "$PSScriptRoot\RegressionMeasures.ps1"
+. "$PSScriptRoot\GameTest.ps1"
 
 if (-not $Manifest) { $Manifest = Join-Path $PSScriptRoot 'regressions.json' }
 $m = Get-Content -LiteralPath $Manifest -Raw | ConvertFrom-Json
@@ -377,9 +378,9 @@ $report.Add("ERROR $($errored.Count): $($errored -join ', ')")
 if ($todo.Count) { $report.Add("TODO  $($todo.Count) fixes without a take (tools\Test-Regressions.ps1 -List): $(($todo | ForEach-Object { $_.name }) -join ', ')") }
 $report | ForEach-Object { Write-Output $_ }
 
-$outDir = Join-Path $RepoRoot 'build\regressions'
+$outDir = Join-Path $MainRepoRoot 'build\regressions'
 New-Item -ItemType Directory -Force $outDir | Out-Null
-$outFile = Join-Path $outDir ("{0:yyyyMMdd_HHmmss}.txt" -f $started)
+$outFile = Join-Path $outDir ("{0:yyyyMMdd_HHmmss}_{1}.txt" -f $started, $PID)
 [IO.File]::WriteAllLines($outFile, [string[]]$report)
 Write-Output "report: $outFile"
 if ($failed.Count -or $errored.Count -or -not $rows.Count) { exit 1 }

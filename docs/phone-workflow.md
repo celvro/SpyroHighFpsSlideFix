@@ -10,7 +10,19 @@ The Mod bug board (a private claude.ai page) lists the tasks. Every button names
 the dispatch chat. On the phone it is a link that opens a new Claude Code session with the whole prompt written in; the
 player picks the PC and presses send, so the go-ahead is their own message. The card keeps the same prompt with
 `state: "go"` and a link to open it again. With the board open on the PC and mod-bench connected, the button starts a
-mod-bench session directly. The dispatch chat gets no note of either: read the card. Its database:
+mod-bench session directly. The dispatch chat gets no note of either: read the card.
+
+Each job names the cheapest model and effort that suits it (`PICKS` and `LIGHT` in the page; a choice by kind of work,
+not measured): Sonnet low runs a script and reports, Sonnet medium follows a written method or drafts, Opus medium finds
+causes and fixes; anything not listed gets Opus medium. How it reaches the session:
+
+- **On the PC**: `start_task` takes `model` and `effort` and always starts in Auto mode, from mod-bench 1.1.0
+  (`tools/mod-bench`, packed by `tools\Package-ModBench.ps1`; open the `.mcpb` to install). An older one uses the PC's
+  defaults. These sessions use the `claude` command's own login (`claude auth status`), not the desktop app's.
+- **Through a link**: Claude Code's links carry only the prompt, so the prompt asks the session to switch its own model
+  and effort first (untested). The permission mode can only be picked by hand before sending.
+
+Its database:
 
 | Path | Holds | Written by |
 |---|---|---|

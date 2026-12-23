@@ -338,14 +338,16 @@ Property 'a kill run says when a stop ran below its cap' -Script 'tools\tests\ga
         if ($got[0].Short -ne ($low -lt 304)) { throw "lowest $low, short: $($got[0].Short)" }
     } -Breaks @{ Old = '$s[0] -lt 0.95 * [int] $cap'; New = '$false' }
 
+$readFps = { . ([scriptblock]::Create((Get-FunctionSource 'tools\TestRuns.ps1' 'Read-ReachedFps'))) }
 Property 'a level''s framerate by day averages each test''s fastest run at a cap that aims for 320' -Script 'tools\Get-LevelFps.ps1' `
-    -Functions 'Read-ReachedFps', 'Get-LevelDays' -Gen { param($r) @{ slow = $r.Next(200, 250); fast = $r.Next(251, 320); other = $r.Next(200, 320) } } -Check {
+    -Functions 'Test-HighCap', 'Get-LevelDays' -Setup $readFps -Gen { param($r) @{ slow = $r.Next(200, 250); fast = $r.Next(251, 320); other = $r.Next(200, 320) } } -Check {
         param($c)
         $first = @("done: take=LS102_1_2 cap=320 completed after 5.0 of 5.0 s fps=$($c.slow).0 trace=x", "cap 320: reached $($c.fast) FPS",
             'cap 30: reached 30.0 FPS', 'mode=full          run=1 fps=446.3 others=1.5%', "cap 320: $($c.other) FPS reached -> replay_LS224_1.csv")
         $tests = @(
             [pscustomobject]@{ day = '2026-12-13'; runs = @($first[0, 1, 2, 4] | ForEach-Object { Read-ReachedFps $_ 'LS102' }) }
             [pscustomobject]@{ day = '2026-12-13'; runs = @(Read-ReachedFps $first[3] 'LS102') }
+            [pscustomobject]@{ day = '2026-12-12'; runs = @(Read-ReachedFps $first[2] 'LS102') }
             [pscustomobject]@{ day = '2026-12-14'; runs = @(Read-ReachedFps "reached at cap 320: median $($c.slow) FPS, lowest stop 200, 3 stop(s)" 'LS102') })
         $got = Get-LevelDays $tests
         $day = $got['LS102'][0].Values -join ','
@@ -353,10 +355,33 @@ Property 'a level''s framerate by day averages each test''s fastest run at a cap
         if ($day -ne $want) { throw "LS102 $day, want $want" }
         if ($got['LS102'].Count -ne 2 -or $got['LS102'][1].avg -ne $c.slow) { throw 'the second day is wrong' }
         if ($got['LS224'].Count -ne 1 -or $got['LS224'][0].avg -ne $c.other) { throw 'a replay counts for its own level' }
-        if (Read-ReachedFps 'cap 30: reached 30.0 FPS' 'LS102') { throw 'a 30 FPS run counts' }
     } -Breaks @(
         @{ Old = 'Measure-Object -Maximum).Maximum'; New = 'Measure-Object -Minimum).Minimum' }
-        @{ Old = '-and [int] $cap -lt 300'; New = '-and $false' }
-        @{ Old = '[math]::Min(320, [double] $fps)'; New = '[double] $fps' })
+        @{ Old = '$run.cap -ge 300'; New = '$true' }
+        @{ Old = '[math]::Min(320.0, ($g.Group.fps | Measure-Object -Maximum).Maximum)'; New = '($g.Group.fps | Measure-Object -Maximum).Maximum' })
+
+Property 'the history line of a test keeps its verdict, fixes off and the fastest run per level and cap' -Script 'tools\TestRuns.ps1' `
+    -Functions 'Read-ReachedFps', 'Get-RunLine' -Gen { param($r) @{ slow = $r.Next(200, 250); fast = $r.Next(251, 320) } } -Check {
+        param($c)
+        $result = [pscustomobject]@{ id = 'x'; status = 'failed'; exitCode = 1; level = 'LS102'; script = 'tools\tests\game\a.ps1'
+            fixOff = @('FIX_A', $null); checkout = 'C:\w\some-tree' }
+        $run = Get-RunLine $result @("cap 320: reached $($c.slow) FPS", "cap 320: reached $($c.fast) FPS", 'cap 30: reached 30.0 FPS', 'noise') | ConvertFrom-Json
+        $got = "$($run.status) $($run.script) $($run.checkout) $($run.fixOff -join '+') " + (($run.reached | ForEach-Object { "$($_.level):$($_.cap):$($_.fps)" }) -join ' ')
+        $want = "failed a.ps1 some-tree FIX_A LS102:320:$($c.fast) LS102:30:30"
+        if ($got -ne $want) { throw "got '$got', want '$want'" }
+    } -Breaks @(
+        @{ Old = 'Measure-Object -Maximum).Maximum'; New = 'Measure-Object -Minimum).Minimum' }
+        @{ Old = 'Group-Object level, cap'; New = 'Group-Object level' })
+
+Property 'a second result with the same name never lands in the first one''s folder' -Script 'tools\TestRuns.ps1' -Functions 'New-ResultFolder' -Cases 2 `
+    -Check {
+        param($c)
+        $MainRepoRoot = Join-Path ([IO.Path]::GetTempPath()) ('results_' + [guid]::NewGuid().ToString('N'))
+        try {
+            $a = New-ResultFolder 'kills' 'LS102_320'; $b = New-ResultFolder 'kills' 'LS102_320'
+            if ($a -eq $b -or -not (Test-Path $a) -or -not (Test-Path $b)) { throw "both in $a" }
+            if (-not $a.StartsWith("$MainRepoRoot\build\kills\")) { throw "not in the main checkout: $a" }
+        } finally { Remove-Item -LiteralPath $MainRepoRoot -Recurse -Force -ErrorAction SilentlyContinue }
+    } -Breaks @{ Old = 'if (Test-Path -LiteralPath $dir)'; New = 'if ($false)' }
 
 Complete-Properties

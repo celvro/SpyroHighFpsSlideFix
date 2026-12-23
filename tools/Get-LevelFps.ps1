@@ -13,31 +13,16 @@
 #>
 . "$PSScriptRoot\Config.ps1"
 . "$PSScriptRoot\GameTest.ps1"
+. "$PSScriptRoot\TestRuns.ps1"
 
-# The level, cap and framerate a line of test output reports, or nothing.
-function Read-ReachedFps([string] $line, [string] $level) {
-    $n = '(\d+(?:\.\d+)?)'
-    if ($line -match "take=(LS\d{3})\S* cap=(\d+) .*?completed.*?fps=$n") { $level = $Matches[1]; $cap = $Matches[2]; $fps = $Matches[3] }
-    elseif ($line -match "reached at cap (\d+): median $n FPS") { $cap = $Matches[1]; $fps = $Matches[2] }
-    elseif ($line -match "\bcap (\d+): $n FPS reached(?:.*?replay_(LS\d{3}))?") {
-        $cap = $Matches[1]; $fps = $Matches[2]
-        if ($Matches[3]) { $level = $Matches[3] }
-    }
-    elseif ($line -match "\bcap (\d+): reached $n FPS") { $cap = $Matches[1]; $fps = $Matches[2] }
-    elseif ($line -match "^\s*run\d+_cap(\d+): .*?mean $n FPS") { $cap = $Matches[1]; $fps = $Matches[2] }
-    elseif ($line -match "^\s*mode=\S+\s+run=\d+ fps=$n") { $cap = 0; $fps = $Matches[1] }
-    elseif ($line -match "^\[[\d:]+\] (?:r\d+ )?base\s+$n FPS") { $cap = 0; $fps = $Matches[1] }
-    else { return }
-    if ($level -notmatch '^LS\d{3}$') { return }
-    if ([int] $cap -ne 0 -and [int] $cap -lt 300) { return }
-    [pscustomobject]@{ level = $level; fps = [math]::Min(320, [double] $fps) }
-}
+# A run that aimed for 320 FPS or was uncapped.
+function Test-HighCap($run) { $run.cap -eq 0 -or $run.cap -ge 300 }
 
 # Tests ({ day, runs }) to each level's days, oldest first.
 function Get-LevelDays($tests) {
     $best = foreach ($t in $tests) {
-        foreach ($g in $t.runs | Group-Object level) {
-            [pscustomobject]@{ level = $g.Name; day = $t.day; fps = ($g.Group.fps | Measure-Object -Maximum).Maximum }
+        foreach ($g in $t.runs | Where-Object { Test-HighCap $_ } | Group-Object level) {
+            [pscustomobject]@{ level = $g.Name; day = $t.day; fps = [math]::Min(320.0, ($g.Group.fps | Measure-Object -Maximum).Maximum) }
         }
     }
     $levels = [ordered]@{}
@@ -57,7 +42,7 @@ $tests = foreach ($dir in Get-ChildItem (Get-GameTestPath 'done') -Directory) {
     $result = Read-JsonObject (Join-Path $dir.FullName 'result.json')
     if (-not $result.script -or -not (Test-Path -LiteralPath $output)) { continue }
     if ($skyRoom -contains (Split-Path -Leaf $result.script)) { continue }
-    $runs = @(foreach ($line in [IO.File]::ReadAllLines($output)) { Read-ReachedFps $line $result.level })
+    $runs = @(foreach ($line in [IO.File]::ReadAllLines($output)) { Read-ReachedFps $line $result.level }) | Where-Object { Test-HighCap $_ }
     if ($runs) { [pscustomobject]@{ day = $dir.Name.Substring(0, 8) -replace '(....)(..)(..)', '$1-$2-$3'; runs = $runs } }
 }
 $levels = Get-LevelDays $tests

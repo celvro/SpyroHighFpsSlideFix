@@ -43,7 +43,7 @@ Each request costs one restart (about 1–2 minutes), so put everything a change
 - `-DryRun -Once` runs the queue without touching the game (tests the loop itself).
 - **Dashboard:** `.\tools\Show-GameTestDashboard.ps1` serves a live page at http://localhost:8765/ (in the Claude app: the browser pane's `gametest-dashboard` launch config). Read-only, refreshed every 3 s. Top: progress towards the roadmap's goal: coverage at 30 and a high cap (`tools\Get-Coverage.ps1`, regenerated in the background when over 30 min old), open divergences, fixes with a regression take (`tools\regressions.json`), the roadmap's open items as next steps (its "Where things stand" table, so keep that table current) and the levels to record next. Below: the slots and what each runs, the queue in serving order with priorities, and the last 30 results.
 
-Files: `build\gametest\queue\`, `running\`, `done\<id>\` (`result.json`, `output.txt`, `ue4ss.log`), `coordinator.json` (pid and state). The queue is always in the main checkout's `build\`, found from any worktree through git.
+Files: `build\gametest\queue\`, `running\`, `done\<id>\` (`result.json`, `output.txt`, `ue4ss.log`), `runs.jsonl` (one line per finished test: level, cap and framerate reached, fixes off, verdict; search it with `tools\Find-TestRuns.ps1`), `coordinator.json` (pid and state). The queue is always in the main checkout's `build\`, found from any worktree through git.
 
 ## Nothing happening (idle check)
 
