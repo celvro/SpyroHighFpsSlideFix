@@ -9,7 +9,7 @@ As of **2026-12-23**, seen signed out. Page: https://www.nexusmods.com/spyroreig
 | Title, version | High FPS Gameplay Fixes, 1.7.0 |
 | Category, tags | Miscellaneous; AI-Generated Content, Gameplay, Bug Fixes |
 | Description | `nexus-description.bbcode` |
-| Header | `header.jpg`: laughing Spyro in front of a desert fort, yellow "HIGH FPS SLIDE AND GLIDE FIX" (the mod's old name) |
+| Header | `header.jpg`, since 2026-12-23: Stone Hill glide, Skelos Badlands lava lizard, Buzz charging; no text |
 | Images, videos | 9 images, no video |
 
 `main.jpg` is the main picture, added 2026-12-23. `page-top.jpg` (the top of the page) and `gallery.jpg` (the other eight images) are from before it; full-size copies are in the main checkout's `build/gallery/current/`.
@@ -18,7 +18,7 @@ As of **2026-12-23**, seen signed out. Page: https://www.nexusmods.com/spyroreig
 
 `gallery.jpg` is in upload order, not page order. Page order (the first is the main picture):
 
-1. No title: slide trail with and without the mod, `main.jpg`; **main picture**
+1. Slide fixed: slide trail with and without the mod, `main.jpg`; **main picture**
 2. Jump Height (compare): Spyro over the Stone Hill well, "AFTER", `286-1789363160-486662839`
 3. Alpine Ridge wizards fixed: `286-1789446817-1638932741`
 4. Buzz Fight fixes: `286-1789767625-763997187`
@@ -34,7 +34,7 @@ Captions are yellow Arial capitals with a thin black outline; unreadable at thum
 
 - **Header**: served as 1300x372 (3.49:1), `object-fit: cover`, centred. The breadcrumb, mod title, stats and download button cover the left half, and a black gradient covers the bottom, so keep the subject and any text on the right, in the upper two thirds.
 - **Main picture**: gallery images are 16:9 (1920x1080 or 2560x1440). Nexus makes a 385x216 thumbnail, shown about 325x182 in search results, 224x126 on the images tab and 176x99 under the header, all uncropped for a 16:9 picture. On the images tab the name covers the bottom left.
-- **Upload limits** (edit page, needs a sign-in in the user's Chrome: `https://www.nexusmods.com/games/spyroreignitedtrilogy/mods/286/edit/media`): .jpg, .png or .gif up to 8 MB; recommended 1300x372 for the header, 1920x1080 for images. "Set as thumbnail" in an image's menu makes it the main picture and moves it first; reload to check, it can fail with a 403.
+- **Upload limits** (edit page, needs a sign-in in the user's Chrome: `https://www.nexusmods.com/games/spyroreignitedtrilogy/mods/286/edit/media`): .jpg, .png or .gif up to 8 MB; recommended 1300x372 for the header, 1920x1080 for images. "Set as thumbnail" in an image's menu makes it the main picture and moves it first. The header can only be deleted and added again. The first change after an upload fails with a 403: reload the page, then make it.
 
 ## Making the pictures
 
