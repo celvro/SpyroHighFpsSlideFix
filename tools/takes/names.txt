@@ -36,3 +36,5 @@ sunrise-hand                 LS301_20261119_231021  hand-played, coverage eviden
 aquaria-characters           LS207_20261213_035002  coverage evidence: characters traced at 30 and above
 magmacone-characters         LS217_20261213_035304  coverage evidence: characters traced at 30 and above
 ls326-characters             LS326_20261213_183144  coverage evidence for the characters near its start; too short for anything else
+colossus-level-enemies       LS204_20261223_050440  hand-played at 30: beating the level and its enemies, 11 characters died; no ice skating or statues
+colossus-ice-skating         LS204_20261223_053714  hand-played at 30: two full ice skating matches, both orbs won (227 s)
