@@ -1,10 +1,12 @@
-# The board's extension (tools\mod-bench) with a stand-in for Claude: a task starts in Auto mode on the model and effort asked for,
-# and a queueing script starts while the game is open and leaves the coordinator it started alone when stopped.
+# The board's extension (tools\mod-bench) with a stand-in for Claude: a task gets the mode, model, effort and agent asked for, only nexus
+# may change a page, and a queueing script starts while the game is open and leaves its coordinator alone when stopped.
 $ErrorActionPreference = 'Stop'
 if (-not (Get-Command node -ErrorAction SilentlyContinue)) { Write-Host 'skipped: no node'; exit 0 }
 $repo = Split-Path (Split-Path (Split-Path $PSScriptRoot))
 $dir = Join-Path ([IO.Path]::GetTempPath()) ('modbench_' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory $dir | Out-Null
+New-Item -ItemType Directory "$dir\.claude\agents" | Out-Null
+'nexus', 'screenshots' | ForEach-Object { [IO.File]::WriteAllText("$dir\.claude\agents\$_.md", 'x') }
 $source = [IO.File]::ReadAllText("$repo\tools\mod-bench\server\index.js")
 [IO.File]::WriteAllText("$dir\claude.js", 'require("fs").writeFileSync(__dirname + "/args.json", JSON.stringify(process.argv.slice(2)))')
 [IO.File]::WriteAllText("$dir\ask.js", @'
@@ -14,11 +16,11 @@ p.stdout.once("data", () => p.kill());
 p.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "start_task",
   arguments: { repo: "spyro", name: "t", prompt: "hello", ...JSON.parse(process.argv[2].replace(/'/g, '"')) } } }) + "\n");
 '@)
-function Get-Arguments([string] $js, [string] $extra) {
+function Get-Arguments([string] $js, [string] $extra, [int] $last = 8) {
     [IO.File]::WriteAllText("$dir\server.js", $js)
     Remove-Item "$dir\args.json" -ErrorAction SilentlyContinue
     & node "$dir\ask.js" $extra
-    if (Test-Path "$dir\args.json") { @([IO.File]::ReadAllText("$dir\args.json") | ConvertFrom-Json | ForEach-Object { $_ })[0..8] -join ' ' }
+    if (Test-Path "$dir\args.json") { @([IO.File]::ReadAllText("$dir\args.json") | ConvertFrom-Json | ForEach-Object { $_ })[0..$last] -join ' ' }
 }
 New-Item -ItemType Directory "$dir\tools" | Out-Null
 [IO.File]::WriteAllText("$dir\keep.js", 'require("fs").writeFileSync(__dirname + "/keep.pid", String(process.pid)); setTimeout(() => {}, 30000)')
@@ -50,12 +52,18 @@ function Test-Server([string] $js) {
     $a = Get-Arguments $js '{}'
     if ($a -notlike '--bg --name t --permission-mode auto Started*') { return "asked for nothing: $a" }
     if (Get-Arguments $js "{'model':'--add-dir'}") { return 'a model off the list was passed on' }
+    $a = Get-Arguments $js "{'agent':'screenshots'}" 99
+    if ($a -notlike '--bg --name t --permission-mode auto --agent screenshots Started*upload or post anything*') { return "asked for screenshots: $a" }
+    $a = Get-Arguments $js "{'agent':'nexus','model':'opus'}" 99
+    if ($a -notlike '*--agent nexus --chrome --model opus Started*only after I approve that exact change*' -or $a -like '*upload or post anything*') { return "asked for nexus: $a" }
+    if (Get-Arguments $js "{'agent':'nosuch'}") { return 'an agent the repo does not have was passed on' }
 }
 $failed = 0
 try {
     $why = Test-Server $source
     if ($why) { $failed++; Write-Host "FAIL mod-bench: $why" }
-    foreach ($b in @('"--permission-mode", "auto", ', ''), @('...pick, ', ''), @('!MODELS.includes(model)', 'false')) {
+    foreach ($b in @('"--permission-mode", "auto", ', ''), @('...pick, ', ''), @('!MODELS.includes(model)', 'false'),
+        @('...role, ', ''), @('!agents(cwd).includes(agent)', 'false'), @('rules(agent) + prompt', 'rules() + prompt'), @('["--chrome"]', '[]')) {
         if (-not $source.Contains($b[0])) { $failed++; Write-Host "FAIL mod-bench: PATCH text not found: $($b[0])"; continue }
         if (-not (Test-Server $source.Replace($b[0], $b[1]))) { $failed++; Write-Host "FAIL mod-bench: passes without $($b[0])" }
     }

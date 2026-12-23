@@ -4,15 +4,17 @@
 "use strict";
 const { spawn } = require("node:child_process");
 const fs = require("node:fs"), os = require("node:os"), path = require("node:path");
-const VERSION = "1.1.2", WIN = process.platform === "win32";
+const VERSION = "1.2.0", WIN = process.platform === "win32";
 const env = k => { const v = (process.env[k] || "").trim(); return v.startsWith("${") ? "" : v; };
 const REPOS = {
   spyro: env("SPYRO_DIR") || path.join(os.homedir(), "code", "SpyroFpsFixes"),
   quickslots: env("QUICKSLOTS_DIR") || path.join(os.homedir(), "code", "QuickSlotsPlus"),
 };
 const GAMES = { spyro: ["Spyro-Win64-Shipping.exe"], quickslots: ["Subnautica.exe", "SubnauticaZero.exe"] };
-const RULES = "Started from the Mod bug board. Rules for this task: follow the repo's CLAUDE.md. Don't push, open a pull request, publish, " +
-  "upload or post anything. Don't close, restart or take over a game without asking me first. If you need a decision, stop and ask.\n\n";
+// The nexus agent may change a page, but only after a yes to that exact change; every other task publishes nothing.
+const rules = agent => "Started from the Mod bug board. Rules for this task: follow the repo's CLAUDE.md. " + (agent === "nexus"
+  ? "Don't push, open a pull request or publish a release. Change a Nexus page or post there only after I approve that exact change in this session. "
+  : "Don't push, open a pull request, publish, upload or post anything. ") + "Don't close, restart or take over a game without asking me first. If you need a decision, stop and ask.\n\n";
 // What a caller may pick for a task; left out, the user's own default applies.
 const MODELS = ["haiku", "sonnet", "opus", "fable"], EFFORTS = ["low", "medium", "high"];
 const LEVEL = /^LS[123]\d\d$/, NAME = /^[A-Za-z0-9-]{1,60}$/;
@@ -34,6 +36,8 @@ const ACTIONS = {
   "qsp-selftest": { repo: "quickslots", title: "Run one in-game self-test", file: "tools/Run-SelfTest.ps1", args: [], arg: { flag: "-Only", re: NAME, hint: "a test name such as WheelVehicles" }, game: true },
 };
 
+// The roles a repo defines, one file each.
+const agents = cwd => { try { return fs.readdirSync(path.join(cwd, ".claude", "agents")).filter(f => f.endsWith(".md")).map(f => f.slice(0, -3)); } catch { return []; } };
 const clean = s => s.replace(/\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07]*(\x07|\x1b\\)/g, "").replace(/\r(?!\n)/g, "\n");
 const fail = m => { const e = new Error(m); e.expected = true; throw e; };
 const own = (o, k) => (Object.prototype.hasOwnProperty.call(o, k) ? o[k] : undefined);
@@ -89,20 +93,23 @@ async function openGames(repo) {
 
 const TOOLS = {
   list_actions: {
-    description: "Lists the scripts run_script can run, which ones use the game, and the folders in use.", ro: true, props: {},
-    async run() { return { version: VERSION, models: MODELS, efforts: EFFORTS, repos: REPOS, actions: Object.entries(ACTIONS).map(([id, a]) => ({ id, title: a.title, repo: a.repo, usesGame: !!(a.game || a.queues), argument: a.arg ? a.arg.hint : "" })) }; } },
+    description: "Lists the scripts run_script can run, which ones use the game, the agents start_task can start, and the folders in use.", ro: true, props: {},
+    async run() { return { version: VERSION, models: MODELS, efforts: EFFORTS, agents: Object.fromEntries(Object.entries(REPOS).map(([r, d]) => [r, agents(d)])), repos: REPOS, actions: Object.entries(ACTIONS).map(([id, a]) => ({ id, title: a.title, repo: a.repo, usesGame: !!(a.game || a.queues), argument: a.arg ? a.arg.hint : "" })) }; } },
   start_task: {
-    description: "Starts a Claude Code background task on this computer, in the Spyro or QuickSlots+ repo, in Auto permission mode, on the given model and effort. It keeps running after this call. Follow it with list_runs.",
+    description: "Starts a Claude Code background task on this computer, in the Spyro or QuickSlots+ repo, in Auto permission mode, on the given model and effort, as the given agent (a role from the repo's .claude/agents). It keeps running after this call. Follow it with list_runs.",
     props: { repo: { type: "string", enum: Object.keys(REPOS) }, name: { type: "string", description: "Short label, shown in the task list" }, prompt: { type: "string" },
-      model: { type: "string", enum: MODELS }, effort: { type: "string", enum: EFFORTS } }, req: ["repo", "name", "prompt"],
-    async run({ repo, name, prompt, model, effort }) {
+      model: { type: "string", enum: MODELS }, effort: { type: "string", enum: EFFORTS }, agent: { type: "string", description: "One of list_actions' agents for that repo" } }, req: ["repo", "name", "prompt"],
+    async run({ repo, name, prompt, model, effort, agent }) {
       const cwd = repoDir(repo);
       if (typeof prompt !== "string" || !prompt.trim() || prompt.length > 12000) fail("The prompt must be 1 to 12,000 characters.");
       if (model !== undefined && !MODELS.includes(model)) fail("Unknown model. Use " + MODELS.join(", ") + ".");
       if (effort !== undefined && !EFFORTS.includes(effort)) fail("Unknown effort. Use " + EFFORTS.join(", ") + ".");
+      if (agent !== undefined && !agents(cwd).includes(agent)) fail("That repo has no agent with this name. It has: " + (agents(cwd).join(", ") || "none") + ".");
+      // Nexus refuses every browser but the player's own Chrome.
+      const role = [...(agent ? ["--agent", agent] : []), ...(agent === "nexus" ? ["--chrome"] : [])];
       const pick = [...(model ? ["--model", model] : []), ...(effort ? ["--effort", effort] : [])];
       const label = String(name || "").replace(/[^\w .,:'()+\[\]-]/g, "").replace(/^[-\s]+/, "").slice(0, 90) || "Board task";
-      const r = await claude(["--bg", "--name", label, "--permission-mode", "auto", ...pick, RULES + prompt], { cwd, timeout: 90000 });
+      const r = await claude(["--bg", "--name", label, "--permission-mode", "auto", ...role, ...pick, rules(agent) + prompt], { cwd, timeout: 90000 });
       const text = (r.out + "\n" + r.err).trim();
       if (r.code) fail(/not trusted/i.test(text) ? "Claude Code doesn't trust this folder yet. Run claude once in " + cwd + " and accept, then try again." : "Claude Code didn't start: " + text.slice(0, 500));
       return { started: true, name: label, message: text.slice(0, 600) };
