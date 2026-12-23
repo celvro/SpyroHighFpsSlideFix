@@ -34,3 +34,12 @@ Captions are yellow Arial capitals with a thin black outline; unreadable at thum
 - **Header**: served as 1300x372 (3.49:1), `object-fit: cover`, centred. The breadcrumb, mod title, stats and download button cover the left half, and a black gradient covers the bottom, so keep the subject and any text on the right, in the upper two thirds.
 - **Main picture**: gallery images are 16:9 (1920x1080 or 2560x1440). Nexus makes a 385x216 thumbnail, shown about 325x182 in search results, 224x126 on the images tab and 176x99 under the header, all uncropped for a 16:9 picture. On the images tab the name covers the bottom left.
 - **Upload limits**: not confirmed. The edit page (`https://www.nexusmods.com/games/spyroreignitedtrilogy/mods/286/edit/media`, the user's Chrome) needs a sign-in; the old Nexus wiki says 1400x400 for headers.
+
+## Making the pictures
+
+Game captures only, text drawn by `New-NexusImages.ps1` (never an image generator), so every version matches. Captures, the probe rig (`rig.lua`) and the steps that shot them are in the main checkout's `build/gallery/`.
+
+1. `tools/tests/game/gallery_session.ps1` holds the game and runs capture steps (`steps*/*.done` are examples). An exclusive request ends after 420 s.
+2. `console HighResShot 2560x1440` shoots without the HUD. Read Spyro's location first: a level's world offset differs per launch.
+3. Main picture: `New-SlideTrail.ps1 -Dir captures\s5 -Colors '#00E5FF','#FFF200','#FF2BD6' -Tint 0.75 -Glow 0 -Opacity 0.75 -Oldest 0.4 -Bright 0.8`, then `New-NexusImages.ps1 -Main -Split 0.73 -LeftX 0.11 -RightX 0.08`. The spots are staged along a slide, 38 units apart; the real one without the mod drifts 45 units/s.
+4. Header: `New-NexusImages.ps1 -Header`, from real glides started in the air with real keys (`captures\g\f`, `gs4\120`, `gs3\p2`).
