@@ -31,6 +31,7 @@ Investigation logs live in `docs/`; each fix module in `ue4ss/Mods/HighFpsSlidin
 - `docs/findings/stall-prediction.md`: static predictor of stalls from rest
 - `docs/findings/origin-recenter.md`: world-origin rebasing, no-go
 - `docs/reports/inbox.md`: Nexus posts and bug reports (Quick Slots Plus: `subnautica/` and `belowzero/` beside it)
+- `docs/nexus-page/README.md`: the Nexus page as last seen (header, gallery, sizes); **read it instead of fetching Nexus**, update it after a page change
 - `docs/findings/jump-glide.md`: jump and hover height, glide distance and start
 - `docs/findings/sliding-walking.md`: braking slide, acceleration, stuck from standstill, turn from rest, stick release
 - `docs/findings/braking.md`: stops from full speed
