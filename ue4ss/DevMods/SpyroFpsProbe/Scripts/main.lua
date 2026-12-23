@@ -91,6 +91,7 @@ local regressTool = require("tools.regress") -- regress <measure>: level-actor m
 local playas = require("lib.playas")
 local dumpstate = require("tools.dumpstate")
 local debugunlock = require("tools.debugunlock")
+local skillpoints = require("lib.skillpoints")
 
 local KEEP_SPARX_FULL = true
 local DEFAULT_SIM_STEP = 0.05 -- engine default MaxSimulationTimeStep; the game never changes it
@@ -134,6 +135,7 @@ local function sample()
     local cmc = pawn.CharacterMovement
     if not cmc:IsValid() then return end
     if full then glide.register() end -- after the pawn exists: its abilities are loaded by then
+    skillpoints.update() -- gives back what a take cut short left taken away (lib/skillpoints.lua)
     debugunlock.update(pawn) -- once per pawn: guidebook to any level, Spyro 2/3 moves (config DEBUG_UNLOCKS)
     -- Before the pause check: leaving a minigame goes through the pause menu.
     playas.update(pawn, pc, cmc)
@@ -293,7 +295,9 @@ RegisterKeyBind(Key.C, function() minigame.request("next") end)
 RegisterKeyBind(Key.H, scan.request)
 -- Some UE4SS builds' Key table lacks these.
 if Key.HOME then
-    RegisterKeyBind(Key.HOME, replaytest.requestRecord)
+    RegisterKeyBind(Key.HOME, function()
+        if padtake.ownsHome() then padtake.pressHome() else replaytest.requestRecord() end
+    end)
 else
     log("replay: this UE4SS build has no Key.HOME; recording has no key")
 end

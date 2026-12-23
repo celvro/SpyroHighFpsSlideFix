@@ -55,6 +55,10 @@ if (-not $changed -and -not $Force) {
     return
 }
 Write-Output "coordinator code differs from main ($what): restarting it"
+if (@($hb.slots | Where-Object { $_.PSObject.Properties['byHand'] -and $_.byHand }).Count) {
+    Write-Output 'the player has the game (a by-hand session): left alone. The coordinator closes itself afterwards; run this again then if it still runs.'
+    return
+}
 
 $copies = @($hb.slots | Where-Object { $_.name -ne 'main' } | ForEach-Object { $_.name })
 Write-Output "stopping the coordinator (pid $($hb.pid)) after its current tests..."

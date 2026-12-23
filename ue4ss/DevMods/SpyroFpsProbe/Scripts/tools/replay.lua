@@ -16,6 +16,8 @@ local log = require("lib.log")
 local paths = require("lib.paths")
 local playerready = require("lib.playerready")
 local replaystate = require("lib.replaystate")
+local skillpoints = require("lib.skillpoints")
+local recordflag = require("lib.recordflag")
 local npcmoves = require("lib.npcmoves")
 local quicksave = require("tools.quicksave")
 local overlay = require("tools.overlay")
@@ -108,6 +110,8 @@ local function drawOverlay(pc, pawn, r)
     if rec then
         lines[#lines + 1] = string.format("[REC] %s   %d frames   %.1fs    (Home stops)",
             rec.level, rec.frames, rec.lastT or 0)
+    elseif recordflag.current() then
+        lines[#lines + 1] = string.format("[REC] %s   (Home stops)", recordflag.current())
     elseif run then
         local total = run.take.rows[#run.take.rows].t
         lines[#lines + 1] = string.format("[%s] %s  @%d fps   %s   %.1f/%.1fs    (End aborts)",
@@ -435,9 +439,11 @@ local function startRecord(pawn, pc, r)
     end
     -- The chests already broken now stay broken in its replays; the rest come back whole (lib/chestreset.lua).
     if config.REPLAY_CHEST_RESET then chestreset.noteBroken(id, level) end
+    if config.REPLAY_WORLD_STATE then skillpoints.hold(pawn, level) end
     if config.REPLAY_WORLD_STATE then replaystate.save(id, pawn) end -- spirit particles (lib/replaystate.lua)
     rec.ev = replayevents.open(id, true) -- pauses, text boxes and deaths (lib/replayevents.lua)
     rec.npc = npcmoves.openRecord(string.format("%s\\replay_%s_npcmoves.csv", paths.modDir, id), config.REPLAY_NPC_MOVES, config.REPLAY_RANDOM_AI)
+    recordflag.set(id)
     log("replay: RECORDING %s (stop with Home). Play the level; avoid dying.", id)
 end
 
@@ -445,6 +451,8 @@ local function stopRecord(reason)
     local r = rec
     rec = nil
     if not r then return end
+    recordflag.set(nil)
+    skillpoints.release(true)
     r.inputs:close()
     r.ref:close()
     actortrace.close(r.actors)
@@ -622,6 +630,7 @@ local function finishRun(pawn, pc, reason)
     run = nil
     injectAxes = nil
     if not s then return end
+    skillpoints.release(false)
     levelreset.cancel() -- a boss-arena re-entry still running for this run calls back no more
     input.clear(pawn, pc)
     if s.spaceDown then realkeys.up(realkeys.SPACE) end -- never leave the player's Space held
@@ -809,6 +818,7 @@ local function startReplay(pawn, pc, r, setFpsCap, trim)
         #take.rows, take.rows[#take.rows].t)
     if config.REPLAY_CHEST_RESET then chestreset.clearSpawned() end
     replaystate.applyAndLog(pawn, run.world, "before the reload") -- the reloaded gates read it
+    if config.REPLAY_WORLD_STATE then skillpoints.hold(pawn, level) end
     if not levelreset.reload(pawn, level, function(fresh, failed)
         if failed then if run then run.failed, run.phase = failed, "place" end return end
         if run then replaystate.applyAndLog(pawn, run.world, "after the reload") end

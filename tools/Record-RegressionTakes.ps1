@@ -16,8 +16,13 @@
       3. play what it says, press Home again. The script picks the take up, copies it and moves on.
     Ctrl+C stops between takes; -Only reruns some.
 
+    The pad goes through the standard filter (tools\PadFilter.ps1) the whole time. A take with `pad` is a pad session
+    (docs\pad-replay.md): it also catches talking, races and other characters, starts from a copy of the save taken
+    first (build\saves\<name>-<stamp>), and is named in tools\takes\names.txt.
+
 .PARAMETER Only
-    Names from the list (wall-slide, lava-lizard, buzz, fire-dragon), or a level (LS320) for a take of anything there.
+    Names from the list (-List), the start of several (lostfleet: all of them in turn), or a level (LS320) for a take
+    of anything there.
 
 .PARAMETER List
     Return the list instead.
@@ -28,6 +33,7 @@ param([Parameter(Position = 0)] [string[]] $Only, [switch] $List)
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\Config.ps1"
 . "$PSScriptRoot\GameTest.ps1"
+. "$PSScriptRoot\PadFilter.ps1"
 
 $takes = @(
     @{ name = 'wall-slide'; level = 'LS204'; fix = 'FIX_WALL_SLIDE'
@@ -38,11 +44,19 @@ $takes = @(
        do = "Buzz's Dungeon: press Home just before the fight starts, then play the first ~40 s: dodge his charge runs and rolls, let Sheila patrol and stomp. Covers Buzz and Sheila (sheila-buzz)." }
     @{ name = 'fire-dragon'; level = 'LS322'; fix = 'FIX_DRAGON_SEGMENTS'
        do = 'Fireworks Factory: press Home just before you walk into the fire-dragon fight, start it, then stand where you can see a dragon fly past for ~15 s.' }
+    @{ name = 'lostfleet-sololap'; level = 'LS320'; fix = 'skateboard laps and skill point'; pad = $true; cap = 0
+       do = 'Stand still beside Hunter, press Home, start the solo skateboard run for the skill point (its record is reset, so you can earn it again). Halfway round lap 1 crash on purpose just before a gate and push forward as Spyro comes back; again just after another gate. Then finish and beat the time.' }
+    @{ name = 'lostfleet-wipeout30'; level = 'LS320'; fix = 'skateboard wipeouts'; pad = $true; cap = 30
+       do = 'Stand still, press Home, skate for about 2 minutes without trying to crash.' }
+    @{ name = 'lostfleet-wipeoutfast'; level = 'LS320'; fix = 'skateboard wipeouts'; pad = $true; cap = 0
+       do = 'The same route again for about 2 minutes, now at full framerate.' }
+    @{ name = 'lostfleet-hunterrace'; level = 'LS320'; fix = 'FIX_NPC_WALK (Hunter)'; pad = $true; cap = 30
+       do = 'Stand still beside Hunter, press Home, race him to the end, talk to him again, then let go of the pad for 10 seconds.' }
 )
 if ($List) { return $takes | ForEach-Object { [pscustomobject]$_ } }
 if ($Only) {
     $Only = @($Only | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
-    $takes = @($takes | Where-Object { $Only -contains $_.name }) +
+    $takes = @($takes | Where-Object { $n = $_.name; @($Only | Where-Object { $n -eq $_ -or $n -like "$_-*" }).Count }) +
         @($Only | Where-Object { $_ -match '^LS[123]\d\d$' } | ForEach-Object { @{ name = $_; level = $_; fix = 'any take'; do = 'Play what you want recorded.' } })
 }
 
@@ -52,9 +66,10 @@ function Probe([double] $timeout, [string[]] $words) {
     [pscustomobject]@{ code = $LASTEXITCODE; text = ($out -join "`n").Trim() }
 }
 
+function Test-GameOpen { @(Get-GameProcesses -Names 'Spyro-Win64-Shipping').Count -gt 0 }
 function Wait-Recording([string] $want) {
-    while ((Probe 30 @('eval', 'require("tools.replay").recording()')).text -ne $want) {
-        if (-not @(Get-GameProcesses -Names 'Spyro-Win64-Shipping').Count) { throw 'The game closed before the take was saved.' }
+    while ((Probe 30 @('eval', "require('tools.$tool').recording()")).text -ne $want) {
+        if (-not (Test-GameOpen)) { throw 'The game closed before the take was saved.' }
         Start-Sleep -Milliseconds 500
     }
 }
@@ -73,7 +88,10 @@ if ($hb) {
 
 $saved = @()
 try {
+    Start-PadFilter
     foreach ($t in $takes) {
+        if ($saved.Count -and -not (Test-GameOpen)) { break }
+        $tool = if ($t.pad) { 'padtake' } else { 'replay' }
         Write-Host ''
         Write-Host "=== $($t.name) ($($t.fix)) in $($t.level)" -ForegroundColor Cyan
         $st = Probe 150 @('state')
@@ -87,25 +105,35 @@ try {
             Write-Host "  travelling to $($t.level) ..."
             $r = Probe 240 @('travel', $t.level); if ($r.code -ne 0) { throw "travel: $($r.text)" }
         }
-        $null = Probe 30 @('cap', '30')
-        $before = (Probe 30 @('eval', 'require("tools.replay").lastSaved()')).text
-        Write-Host "  30 FPS set. $($t.do)" -ForegroundColor Yellow
+        $cap = if ($null -ne $t.cap) { $t.cap } else { 30 }
+        $null = Probe 30 @('mode', 'full')
+        $null = Probe 30 @('cap', "$cap")
+        $null = Probe 30 @('pad-record', "home=$([int] [bool] $t.pad)")
+        if ($t.pad) { & "$PSScriptRoot\Save-GameSnapshot.ps1" ("{0}-{1:yyyyMMdd-HHmmss}" -f $t.name, (Get-Date)) 3>$null 6>$null }
+        $before = (Probe 30 @('eval', "require('tools.$tool').lastSaved()")).text
+        Write-Host "  $(if ($cap) { "$cap FPS" } else { 'Full framerate' }) set. $($t.do)" -ForegroundColor Yellow
         Write-Host '  Press Home in the game to start recording, Home again to stop.'
         Wait-Recording 'true'
         Write-Host '  recording ...' -ForegroundColor Green
         Wait-Recording 'false'
-        $after = (Probe 30 @('eval', 'require("tools.replay").lastSaved()')).text
-        if ($after -eq $before -or $after -notmatch 'id=(LS\d{3}_\d{8}_\d{6})') { Write-Warning "  no new take saved ($after)"; continue }
+        $after = (Probe 30 @('eval', "require('tools.$tool').lastSaved()")).text
+        if ($after -eq $before -or $after -notmatch '(LS\d{3}_\d{8}_\d{6})') { Write-Warning "  no new take saved ($after)"; continue }
         $id = $Matches[1]
-        New-Item -ItemType Directory -Force (Join-Path $PSScriptRoot 'takes') | Out-Null
-        foreach ($suffix in '_inputs.csv', '_ref.csv') {
-            $src = Join-Path $ProbeDir "replay_$id$suffix"
-            if (Test-Path -LiteralPath $src) { Copy-Item -LiteralPath $src (Join-Path $PSScriptRoot 'takes') }
+        $to = if ($t.pad) { Join-Path $RepoRoot "build\padsessions\$($t.name)_$id" } else { Join-Path $PSScriptRoot 'takes' }
+        New-Item -ItemType Directory -Force $to | Out-Null
+        $files = if ($t.pad) { "pad_$id.csv", "pad_${id}_ref.csv", '..\..\UE4SS.log' } else { "replay_${id}_inputs.csv", "replay_${id}_ref.csv" }
+        foreach ($f in $files) { Copy-Item -LiteralPath (Join-Path $ProbeDir $f) $to -ErrorAction SilentlyContinue }
+        if ($t.pad) {
+            $names = Join-Path $PSScriptRoot 'takes\names.txt'
+            $taken = @([IO.File]::ReadAllLines($names) | Where-Object { $_ -match "^$($t.name)(-\d+)?\s" }).Count
+            $name = if ($taken) { "$($t.name)-$($taken + 1)" } else { $t.name }
+            [IO.File]::AppendAllText($names, ("{0,-28} {1}  hand-played pad session: {2}`n" -f $name, $id, $t.fix))
         }
-        Write-Host "  saved $id ($after), copied to tools\takes" -ForegroundColor Green
+        Write-Host "  saved $id, copied to $to" -ForegroundColor Green
         $saved += "$($t.name) $id"
     }
 } finally {
+    Stop-PadFilter
     if ($pausedHere) { Remove-Item -LiteralPath (Get-GameTestPath 'pause') -ErrorAction SilentlyContinue }
     if ($saved.Count) {
         $out = Join-Path $RepoRoot 'build\regressions'

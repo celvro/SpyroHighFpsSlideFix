@@ -232,6 +232,8 @@ Evidence: the log (`skaterace` lines), which counts wipeouts and ignored checkpo
   started by script, and putting Spyro in the skate volume did not start skating on 2026-12-23 (he reappeared walking).
 - Takes are **pad sessions** (`pad-record`, `docs/pad-replay.md`) on the PS5 pad: the level replay (Home) never
   captures Triangle, so it cannot start a conversation or a race.
+- **Easiest: "Record a take" on the board with `lostfleet`** (or `tools\Start-HandSession.ps1 -Take lostfleet`): all four in
+  turn, Home starts and stops each, and the save copy, cap, filter, log copy and name are done for you. By hand:
 - Before recording: `tools\Save-GameSnapshot.ps1 lostfleet-before-takes` (a pad replay starts from that save), Spyro 3
   in Lost Fleet, probe `mode full`. Start and stop each take with `tools\Invoke-Probe.ps1 'pad-record start'` /
   `'pad-record stop'`; stand still where it starts. Copy `UE4SS.log` afterwards: the next launch truncates it.

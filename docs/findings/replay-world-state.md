@@ -314,3 +314,17 @@ Proof:
 Still open: a boss take's fight starts about 16–18 s after the re-entry. The settle's skip presses are 1 s
 apart, so the fight's script may not stand at exactly the same point in every run. Compare the actor
 traces of a longer take before trusting a boss replay to the frame.
+
+## Skill points (2026-12-23)
+
+The game never gives a skill point twice, so a take of earning one could be recorded once and its replay never earned it.
+`lib/skillpoints.lua` takes the level's points away while a level take or a pad session is recorded or replayed. After a
+recording the player has what they had plus what it earned; after a replay, exactly what they had. If the game closes or
+crashes in between, `skillpoints_held.txt` in the probe folder gives them back at the next start.
+
+- Earned points are item type 36 of `GameState.PhasmidObjectSave.objectSaveData` (one save param per point, its value the
+  `ESkillPoint`), which `GetSkillPointObtained` and `SetSkillPointObtained` read; the same list is in the save object's
+  `Global` record. Clearing only the saved one changes nothing in the game.
+- Test: `tools/tests/game/skillpoint_reset.ps1`, regressions `skill-point-s1`, `-s2`, `-s3` (LS102, LS204, LS320), only in a
+  game copy. All 8 checks passed in each on 2026-12-23. It earns the point by the game's own call, not by playing for it.
+- Not covered: what a skill point counts on besides the flag (the skateboard's record time was not looked at).

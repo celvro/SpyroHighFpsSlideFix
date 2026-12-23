@@ -97,7 +97,8 @@ $ErrorActionPreference = 'Stop'
 # What a queued session of the player's waits for.
 function Get-HandWait($heartbeat, [bool] $paused, [int] $ahead) {
     if ($paused) { return 'Waiting: the test queue is paused (build\gametest\pause).' }
-    if ($heartbeat -and $heartbeat.waitingFor) { return "Waiting: $($heartbeat.waitingFor)" }
+    if (-not $heartbeat) { return 'Starting the test queue.' }
+    if ($heartbeat.waitingFor) { return "Waiting: $($heartbeat.waitingFor)" }
     if ($ahead) { return "Waiting: $ahead before this one." }
     return 'Waiting for the tests in progress to end.'
 }
@@ -155,7 +156,14 @@ $queue = Get-GameTestPath 'queue'
 New-Item -ItemType Directory -Force $queue | Out-Null
 $safe = $Worker -replace '[^\w-]', ''
 if ($safe.Length -gt 24) { $safe = $safe.Substring(0, 24) }
-$id = '{0}_{1}' -f (Get-Date -Format 'yyyyMMdd_HHmmss_fff'), $safe
+# Two sessions can ask in the same millisecond: the one that makes the folder has the id.
+$ids = Get-GameTestPath 'ids'
+New-Item -ItemType Directory -Force $ids | Out-Null
+Get-ChildItem -LiteralPath $ids -Directory | Where-Object { $_.CreationTime -lt (Get-Date).AddHours(-1) } | Remove-Item -ErrorAction SilentlyContinue
+while ($true) {
+    $id = '{0}_{1}' -f (Get-Date -Format 'yyyyMMdd_HHmmss_fff'), $safe
+    try { $null = New-Item -ItemType Directory (Join-Path $ids $id) -ErrorAction Stop; break } catch { Start-Sleep -Milliseconds 3 }
+}
 $request = [ordered]@{
     id        = $id
     worker    = $Worker
@@ -190,7 +198,10 @@ $lastPos = $null
 $idleShown = $false
 $seen = New-Object System.Collections.Generic.List[string]
 $outFile = Join-Path (Split-Path $resultFile) 'output.txt'
+try {
 while (-not (Test-Path -LiteralPath $resultFile)) {
+    # One that closed as this was queued, or died since, is started again.
+    if ($ByHand -and -not (Get-GameTestCoordinator)) { $null = Start-GameTestCoordinator }
     if ((Get-Date) -gt $deadline) {
         Write-Error "No result for $id within $Wait s. Check later with: tools\Request-GameTest.ps1 -Result $id" -ErrorAction Continue
         exit 2
@@ -205,6 +216,10 @@ while (-not (Test-Path -LiteralPath $resultFile)) {
     if (-not $idleShown -and (Test-Path -LiteralPath $idleFile)) { Write-Output "  $(Get-Content -LiteralPath $idleFile -Raw)"; $idleShown = $true }
     if ($ByHand) { Show-NewOutput $outFile $seen }
     Start-Sleep -Seconds $(if ($ByHand) { 1 } else { 5 })
+}
+} finally {
+    # Given up before its turn (Ctrl+C too).
+    if ($ByHand) { Remove-Item -LiteralPath (Join-Path $queue "$id.json") -ErrorAction SilentlyContinue }
 }
 if ($ByHand) {
     Show-NewOutput $outFile $seen

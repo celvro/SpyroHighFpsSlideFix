@@ -11,7 +11,7 @@
     Where to play. Ends when the player closes the game.
 
 .PARAMETER Take
-    A take of tools\Record-RegressionTakes.ps1 (wall-slide, ...), or a level for a take of anything there.
+    A take of tools\Record-RegressionTakes.ps1 (wall-slide, ...), the start of several (lostfleet), or a level for a take of anything there.
 
 .EXAMPLE
     .\tools\Start-HandSession.ps1 -Take wall-slide
@@ -24,7 +24,7 @@ $ErrorActionPreference = 'Stop'
 $request = @{ Script = 'tools\tests\game\play_by_hand.ps1'; Priority = 1500 }
 if ($Take) {
     $known = & "$PSScriptRoot\Record-RegressionTakes.ps1" -List
-    $found = @($known | Where-Object { $_.name -eq $Take })[0]
+    $found = @($known | Where-Object { $_.name -eq $Take -or $_.name -like "$Take-*" })[0]
     $Level = if ($found) { $found.level } else { $Take }
     if ($Level -notmatch '^LS[123]\d\d$') { Write-Host "No take called '$Take'. Known: $($known.name -join ', '), or a level such as LS320."; exit 1 }
     $request = @{ Script = 'tools\Record-RegressionTakes.ps1'; Arguments = @('-Only', $Take); Priority = 2000 }

@@ -1,6 +1,7 @@
 // Options of "PadPipe std", the player's DualSense (HID) through StandardFilter to a virtual Xbox pad (mute button: standard / raw):
 //   --source <csv>   play rows t,lx,ly,rx,ry,lt,rt,buttons instead of the DualSense, then exit
 //   --raw            start unfiltered
+//   --standard-while <file>   filtered while the file exists, unfiltered otherwise; the mute button still switches
 //   --invert-ry      negate the right stick's Y
 using System.Globalization;
 using System.Runtime.InteropServices;
@@ -54,6 +55,7 @@ static class StandardPad
     {
         string? source = null; bool raw = args.Contains("--raw"), inv = args.Contains("--invert-ry");
         int si = Array.IndexOf(args, "--source"); if (si >= 0) source = args[si + 1];
+        int wi = Array.IndexOf(args, "--standard-while"); string? flag = wi >= 0 ? args[wi + 1] : null; bool flagged = false; int look = 0;
         timeBeginPeriod(1);
         using var quit = new EventWaitHandle(false, EventResetMode.AutoReset, QuitEvent);
         quit.Reset();
@@ -105,6 +107,10 @@ static class StandardPad
             {
                 raw = !raw; Console.WriteLine(raw ? "RAW input" : "STANDARD input");
                 int hz = raw ? 400 : 1200; ThreadPool.QueueUserWorkItem(_ => Console.Beep(hz, 120));
+            }
+            if (flag != null && look++ % 50 == 0 && File.Exists(flag) != flagged)
+            {
+                flagged = !flagged; raw = !flagged; Console.WriteLine(raw ? "RAW input" : "STANDARD input");
             }
             var o = filter.Step(p, now); // also while raw, so a switch back starts from the pad's real state
             if (raw) o = p;

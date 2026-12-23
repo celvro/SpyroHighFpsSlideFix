@@ -108,6 +108,8 @@ function Log([string] $text) {
     if ($env:SPYRO_GAMETEST_LOG) { Add-GameTestLogLine $env:SPYRO_GAMETEST_LOG $line }
 }
 
+function Get-GameKey($process) { if ($process) { try { "$($process.Id) $($process.StartTime.Ticks)" } catch { "$($process.Id)" } } }
+
 function Get-SlotGame {
     if ($GameProcess -ne 'Spyro-Win64-Shipping') { return Get-Process -Name $GameProcess -ErrorAction SilentlyContinue | Select-Object -First 1 }
     return Get-GameProcesses -Names 'Spyro-Win64-Shipping' | Select-Object -First 1
@@ -344,11 +346,21 @@ function Invoke-Request($request) {
         $hangDump = $null
         $activityFile = Join-Path $GameDir 'Falcon\Binaries\Win64\ue4ss\Mods\SpyroFpsProbe\activity.txt'
         while (-not $p.WaitForExit(2000)) {
+            if ($request.byHand -and -not (Get-Process -Id $request.waiter -ErrorAction SilentlyContinue)) {
+                & taskkill.exe /T /F /PID $p.Id | Out-Null
+                $status = 'failed'; $note = 'the player stopped it'
+                break
+            }
             if ($game) {
                 $game.Refresh()
                 if ($game.HasExited) {
                     # The player closes their own game: the script sees it and ends by itself.
-                    if ($request.byHand -and $p.WaitForExit(40000)) { break }
+                    if ($request.byHand -and $p.WaitForExit(40000)) {
+                        if (@(Get-ChildItem (Join-Path $SavedDir 'Crashes') -Directory -ErrorAction SilentlyContinue | Where-Object { $_.CreationTime -ge $started }).Count) {
+                            $status = 'crashed'; $note = 'the game crashed'
+                        }
+                        break
+                    }
                     & taskkill.exe /T /F /PID $p.Id | Out-Null
                     $status = 'crashed'; $note = "the game exited during the test$(try { if ($game.ExitCode -ne $null) { " (exit code $($game.ExitCode))" } } catch { })"
                     break
@@ -475,7 +487,7 @@ if ($existing -and $existing.pid -ne $PID) { throw "Another coordinator is runni
 # phase: idle, preparing (loading ahead), ready (loaded and frozen) or running.
 function New-Slot([string] $name, [string] $dir) {
     [pscustomobject]@{ name = $name; gameDir = $dir; proc = $null; request = $null; runningFile = $null; started = $null
-        deployed = $null; gameOpen = $true; used = $false; fixOff = $false; phase = 'idle'; preload = $false; frozen = $false; frozenPids = @(); goAt = $null; readyAt = $null; order = 0
+        deployed = $null; gameOpen = $true; used = $false; fixOff = $false; ownGame = $null; phase = 'idle'; preload = $false; frozen = $false; frozenPids = @(); goAt = $null; readyAt = $null; order = 0
         priority = 0; basePriority = 0; placement = 'default'; placedPids = '' }
 }
 
@@ -717,6 +729,8 @@ function Complete-Slot($slot) {
     if ($res.deployed) { $slot.deployed = $res.deployed }
     if (-not $DryRun) { try { Add-GameTestLogLine $RunsFile (Read-RunLine $doneDir) } catch { Log "history: $_" } }
     $wasExclusive = [bool] $slot.request.exclusive
+    # The game this test left open, so a later one of the player's own is told apart from it.
+    if ($slot -eq $slots[0]) { $slot.ownGame = Get-GameKey (Get-SlotGame) }
     Resume-SlotGame $slot   # a child that died while its game was frozen
     foreach ($x in $slot.runningFile, "$($slot.runningFile).ready", "$($slot.runningFile).go") { Remove-Item -LiteralPath $x -ErrorAction SilentlyContinue }
     $slot.proc = $null; $slot.request = $null; $slot.runningFile = $null; $slot.started = $null
@@ -812,7 +826,8 @@ try {
                     foreach ($s in @($slots | Where-Object { $_.proc -and $_.preload -and $_.phase -ne 'running' })) { Undo-SlotPreload $s 'the player goes first' }
                     # Nothing behind it starts, so the machine is soon free.
                     if (@($slots | Where-Object { $_.proc }).Count) { break }
-                    if (-not $slots[0].used -and (Get-SlotGame)) { $state.waitingFor = 'close the game that is open, then yours starts.'; break }
+                    $open = Get-GameKey (Get-SlotGame)
+                    if ($open -and $open -ne $slots[0].ownGame) { $state.waitingFor = 'close the game that is open, then yours starts.'; break }
                     foreach ($s in $slots | Select-Object -Skip 1) { if ($s.gameOpen) { Close-SlotGame $s } }
                     $restored = $false
                     $null = Start-SlotRequest $slots[0] $next $request
