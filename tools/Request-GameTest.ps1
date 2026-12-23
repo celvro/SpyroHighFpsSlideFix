@@ -49,6 +49,10 @@
     The test needs a high framerate (uncapped or 320 FPS replays) but not frame-time precision: it runs in
     the main game while the copies go on with ordinary tests, so report the framerate the test reached.
 
+.PARAMETER ByHand
+    The player plays it (tools\Start-HandSession.ps1): alone in the main game, in a larger window, with their keys let
+    through and no idle stop, and its output printed as it comes.
+
 .PARAMETER Async
     Queue and return the request id without waiting.
 
@@ -76,6 +80,7 @@ param(
     [switch] $Exclusive,
     [switch] $HighCap,
     [switch] $Main,
+    [switch] $ByHand,
     [ValidateSet('on', 'off')] [string] $VSync = 'off',
     [string[]] $FixOff = @(),
     [string] $Worker,
@@ -88,6 +93,21 @@ param(
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\Config.ps1"
 . "$PSScriptRoot\GameTest.ps1"
+
+# What a queued session of the player's waits for.
+function Get-HandWait($heartbeat, [bool] $paused, [int] $ahead) {
+    if ($paused) { return 'Waiting: the test queue is paused (build\gametest\pause).' }
+    if ($heartbeat -and $heartbeat.waitingFor) { return "Waiting: $($heartbeat.waitingFor)" }
+    if ($ahead) { return "Waiting: $ahead before this one." }
+    return 'Waiting for the tests in progress to end.'
+}
+
+# The lines a running test added to its output since $seen (a list of what was printed).
+function Show-NewOutput([string] $path, $seen) {
+    if (-not (Test-Path -LiteralPath $path)) { return }
+    $lines = @(Get-Content -LiteralPath $path -ErrorAction SilentlyContinue)
+    for ($i = $seen.Count; $i -lt $lines.Count; $i++) { Write-Host $lines[$i]; $seen.Add($lines[$i]) }
+}
 
 function Show-Result([string] $id) {
     $dir = Join-Path (Get-GameTestPath 'done') $id
@@ -146,18 +166,21 @@ $request = [ordered]@{
     level     = $Level
     timeout   = $Timeout
     priority  = $Priority
-    exclusive = [bool] $Exclusive
+    exclusive = [bool] $Exclusive -or [bool] $ByHand
     highCap   = [bool] $HighCap -and -not $Exclusive
-    main      = [bool] $Main
+    main      = [bool] $Main -or [bool] $ByHand
+    byHand    = [bool] $ByHand
+    waiter    = $(if ($ByHand) { $PID } else { $null })
     vsync     = $VSync
     fixOff    = @($FixOff)
     created   = (Get-Date -Format o)
 }
 Write-JsonAtomic (Join-Path $queue "$id.json") $request
-Write-Output "queued $id"
+if (-not $ByHand) { Write-Output "queued $id" }
 if (-not (Get-GameTestCoordinator)) {
     # It closes itself once every test is done, so the next request starts it again.
-    Write-Output "coordinator: $(Start-GameTestCoordinator)"
+    $how = Start-GameTestCoordinator
+    if (-not $ByHand) { Write-Output "coordinator: $how" }
 }
 if ($Async) { exit 0 }
 
@@ -165,6 +188,8 @@ $resultFile = Join-Path (Join-Path (Get-GameTestPath 'done') $id) 'result.json'
 $deadline = (Get-Date).AddSeconds($Wait)
 $lastPos = $null
 $idleShown = $false
+$seen = New-Object System.Collections.Generic.List[string]
+$outFile = Join-Path (Split-Path $resultFile) 'output.txt'
 while (-not (Test-Path -LiteralPath $resultFile)) {
     if ((Get-Date) -gt $deadline) {
         Write-Error "No result for $id within $Wait s. Check later with: tools\Request-GameTest.ps1 -Result $id" -ErrorAction Continue
@@ -173,10 +198,19 @@ while (-not (Test-Path -LiteralPath $resultFile)) {
     $order = @(Get-GameTestQueue | ForEach-Object Id)
     $ahead = [Math]::Max(0, [Array]::IndexOf($order, $id))
     $running = Test-Path -LiteralPath (Join-Path (Get-GameTestPath 'running') "$id.json")
-    $pos = if ($running) { 'running' } else { "$ahead ahead in the queue" }
+    $pos = if ($ByHand) { if ($running) { "Starting the game in $Level. This takes about a minute." } else { Get-HandWait (Get-GameTestCoordinator) (Test-Path (Get-GameTestPath 'pause')) $ahead } }
+        elseif ($running) { 'running' } else { "$ahead ahead in the queue" }
     if ($pos -ne $lastPos) { Write-Output "  $pos"; $lastPos = $pos }
     $idleFile = Join-Path (Join-Path (Get-GameTestPath 'done') $id) 'idle.txt'
     if (-not $idleShown -and (Test-Path -LiteralPath $idleFile)) { Write-Output "  $(Get-Content -LiteralPath $idleFile -Raw)"; $idleShown = $true }
-    Start-Sleep -Seconds 5
+    if ($ByHand) { Show-NewOutput $outFile $seen }
+    Start-Sleep -Seconds $(if ($ByHand) { 1 } else { 5 })
+}
+if ($ByHand) {
+    Show-NewOutput $outFile $seen
+    $res = Get-Content -LiteralPath $resultFile -Raw | ConvertFrom-Json
+    if ($res.status -eq 'passed') { exit 0 }
+    if ($res.note) { Write-Host $res.note }
+    exit 1
 }
 exit (Show-Result $id)

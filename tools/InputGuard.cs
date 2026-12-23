@@ -61,10 +61,10 @@ public static class InputGuard
         return CallNextHookEx(IntPtr.Zero, code, w, l);
     }
 
-    // A test runs: the coordinator's heartbeat names a current request (its own or a slot's).
+    // A test runs: the coordinator's heartbeat names a current request (its own or a slot's), and the player isn't the one playing it.
     public static bool Testing(string heartbeat)
     {
-        try { return Regex.IsMatch(File.ReadAllText(heartbeat), "\"current\"\\s*:\\s*\""); } catch { return false; }
+        try { string s = File.ReadAllText(heartbeat); return Regex.IsMatch(s, "\"current\"\\s*:\\s*\"") && !Regex.IsMatch(s, "\"byHand\"\\s*:\\s*true"); } catch { return false; }
     }
 
     static bool Alive(int pid)

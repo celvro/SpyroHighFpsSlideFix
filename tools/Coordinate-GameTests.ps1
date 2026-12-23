@@ -24,14 +24,12 @@
     Exclusive requests (-Exclusive) run with nothing beside them. In frozen batch mode (the default with
     copies, -PreloadMax) they load ahead in free slots, wait frozen and run one at a time.
     High-cap requests (-HighCap) run in the main slot while the copies go on with ordinary tests.
+    The player's own sessions (-ByHand) run alone in the main game, once a game they have open is closed.
 
     -MaxBadInARow crashes, hangs or failed restarts in a row pause the queue (build\gametest\pause, with
     the reason inside). While it runs, Install-UE4SS.ps1, Restart-Game.ps1 and Invoke-Probe.ps1 refuse
     anyone else for the games in its slots. When the queue drains, every game a test ran in is closed and the
     main checkout's mods are put back (unless -NoRestore).
-
-    Create build\gametest\pause to hold new tests (to play), build\gametest\stop to exit after the
-    current ones. Run it in a terminal of its own.
 
     Create build\gametest\pause to hold new tests (to play), build\gametest\stop to exit after the
     current ones. Run it in a terminal of its own; it keeps going until stopped.
@@ -99,7 +97,7 @@ $env:SPYRO_GAMETEST_COORDINATOR = '1'
 $dumpInfo = Join-Path $MainRepoRoot 'build\DumpInfo\DumpInfo.exe'
 
 function Get-TestTimeout($request) {
-    $cap = if ($request.exclusive) { $MaxExclusiveTimeout } else { $MaxTimeout }
+    $cap = if ($request.byHand) { [int]::MaxValue } elseif ($request.exclusive) { $MaxExclusiveTimeout } else { $MaxTimeout }
     [Math]::Min([int] $request.timeout, $cap)
 }
 
@@ -293,6 +291,7 @@ function Invoke-Request($request) {
     $vsync = if ("$($request.vsync)" -eq 'on') { 'on' } else { 'off' }; $vsyncSet = $null
     $shadows = 'off'; $shadowsSet = $null; $settingsChanged = $null; $gameStarted = $null
     $settingsBefore = Read-UserSettings
+    if ($request.byHand) { $env:SPYRO_MAIN_WINDOW = '160,40,1600,900' }
     try {
         Log "test $id ($($request.worker)$(if ($request.exclusive) { ', exclusive' } elseif ($request.highCap) { ', high cap' })$(if ($vsync -eq 'on') { ', vsync on' })$(if ($request.fixOff) { ", fix off: $($request.fixOff -join ' ')" })): $($request.script)"
         Restart-WithCheckout $request.checkout $request.level @($request.fixOff | Where-Object { $_ })
@@ -348,6 +347,8 @@ function Invoke-Request($request) {
             if ($game) {
                 $game.Refresh()
                 if ($game.HasExited) {
+                    # The player closes their own game: the script sees it and ends by itself.
+                    if ($request.byHand -and $p.WaitForExit(40000)) { break }
                     & taskkill.exe /T /F /PID $p.Id | Out-Null
                     $status = 'crashed'; $note = "the game exited during the test$(try { if ($game.ExitCode -ne $null) { " (exit code $($game.ExitCode))" } } catch { })"
                     break
@@ -365,7 +366,7 @@ function Invoke-Request($request) {
                     }
                 } else { $notResponding = $null }
             }
-            if ($game -and -not $DryRun) {
+            if ($game -and -not $DryRun -and -not $request.byHand) {
                 $text = try { [IO.File]::ReadAllText($activityFile) } catch { '' }
                 $v = Get-IdleVerdict $text ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds()) $IdleSeconds
                 if ($v) {
@@ -401,13 +402,13 @@ function Invoke-Request($request) {
             if ($err) { Add-Content -LiteralPath $out -Value "`n--- stderr ---`n$err" }
             Remove-Item -LiteralPath $errFile
         }
-        if ($game -and $status -in 'passed', 'failed', 'timeout', 'idle') {
+        if ($game -and -not $request.byHand -and $status -in 'passed', 'failed', 'timeout', 'idle') {
             Start-Sleep -Seconds 2
             $game.Refresh()
             if ($game.HasExited) { $note = "the game exited right after the test (script status $status)"; $status = 'crashed' }
         }
         $settingsAfter = Read-UserSettings
-        if ((Get-UserSettingsPath) -and (Get-BytesKey $settingsAtScript) -ne (Get-BytesKey $settingsAfter)) {
+        if (-not $request.byHand -and (Get-UserSettingsPath) -and (Get-BytesKey $settingsAtScript) -ne (Get-BytesKey $settingsAfter)) {
             $diff = @(Compare-UserSettings $settingsAtScript $settingsAfter)
             if (-not $diff.Count) { $diff = @('rewritten, no value changed') }
             if ($settingsAtScript) { [IO.File]::WriteAllBytes((Get-UserSettingsPath), $settingsAtScript) }
@@ -493,7 +494,7 @@ foreach ($c in $Copies) {
     $slots.Add((New-Slot $c $dir))
 }
 
-$state = @{ state = 'starting' }
+$state = @{ state = 'starting'; waitingFor = $null }
 $myStart = (Get-Process -Id $PID).StartTime.ToString('o')
 # The commit this code was loaded from: tools\Update-AfterMerge.ps1 compares it.
 $myCode = try { git -C $RepoRoot rev-parse HEAD 2>$null } catch { $null }
@@ -503,9 +504,9 @@ function Update-Heartbeat {
     $main = $slots[0]
     try {
     Write-JsonAtomic (Get-GameTestPath 'coordinator.json') ([ordered]@{
-        pid = $PID; processStart = $myStart; code = $myCode; loaded = $myLoaded; state = $state.state
+        pid = $PID; processStart = $myStart; code = $myCode; loaded = $myLoaded; state = $state.state; waitingFor = $state.waitingFor
         current = $(if ($main.request) { $main.request.id } else { $null })
-        slots = @($slots | ForEach-Object { [ordered]@{ name = $_.name; gameDir = $_.gameDir; current = $(if ($_.request) { $_.request.id } else { $null }); exclusive = [bool]($_.request -and $_.request.exclusive); highCap = [bool]($_.request -and $_.request.highCap); phase = $_.phase; frozen = [bool] $_.frozen; placement = $_.placement } })
+        slots = @($slots | ForEach-Object { [ordered]@{ name = $_.name; gameDir = $_.gameDir; current = $(if ($_.request) { $_.request.id } else { $null }); exclusive = [bool]($_.request -and $_.request.exclusive); highCap = [bool]($_.request -and $_.request.highCap); byHand = [bool]($_.request -and $_.request.byHand); phase = $_.phase; frozen = [bool] $_.frozen; placement = $_.placement } })
         updated = (Get-Date -Format o); dryRun = [bool] $DryRun
     })
     } catch { Write-Warning "heartbeat not written: $_" }
@@ -787,6 +788,7 @@ try {
         # The queue in serving order (docs/multicopy.md). The scan comes before the let-go, so a higher-priority exclusive request starts loading before a lower loaded one is let go.
         $exclusiveRunning = @($busy | Where-Object { $_.request.exclusive -and $_.phase -eq 'running' }).Count -gt 0
         foreach ($s in $slots) { if ($s.request) { $s.priority = Get-AgedPriority $s.basePriority $s.request.id } }
+        $state.waitingFor = $null
         if (-not $paused -and -not $exclusiveRunning) {
             $holdOrdinary = $false
             $preloadTop = @($slots | Where-Object { $_.proc -and $_.preload } | ForEach-Object { $_.priority } | Sort-Object -Descending) | Select-Object -First 1
@@ -801,6 +803,21 @@ try {
                 $request = $null
                 try { $request = Get-Content -LiteralPath $next.FullName -Raw | ConvertFrom-Json } catch { }
                 if (-not $request) { continue }
+                if ($request.byHand) {
+                    if (-not (Get-Process -Id $request.waiter -ErrorAction SilentlyContinue)) {
+                        Log "test $($request.id): nobody waits for it any more, dropped"
+                        Remove-Item -LiteralPath $next.FullName -ErrorAction SilentlyContinue
+                        continue
+                    }
+                    foreach ($s in @($slots | Where-Object { $_.proc -and $_.preload -and $_.phase -ne 'running' })) { Undo-SlotPreload $s 'the player goes first' }
+                    # Nothing behind it starts, so the machine is soon free.
+                    if (@($slots | Where-Object { $_.proc }).Count) { break }
+                    if (-not $slots[0].used -and (Get-SlotGame)) { $state.waitingFor = 'close the game that is open, then yours starts.'; break }
+                    foreach ($s in $slots | Select-Object -Skip 1) { if ($s.gameOpen) { Close-SlotGame $s } }
+                    $restored = $false
+                    $null = Start-SlotRequest $slots[0] $next $request
+                    break
+                }
                 $copyAware = Test-CopyAware $request.checkout
                 if (-not $copyAware -and $slots.Count -gt 1 -and -not $request.exclusive) {
                     $request | Add-Member -NotePropertyName exclusive -NotePropertyValue $true -Force

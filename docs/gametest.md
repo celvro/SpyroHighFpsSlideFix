@@ -57,6 +57,15 @@ A test that stands still on purpose (frame-time and CPU measurements) first send
 `wait <seconds> <reason>`; `Measure-FrameTime.ps1` does it itself. A probe that stops writing (loading, frozen, hung)
 is left to the hang check.
 
+## The player's own sessions
+
+`tools\Start-HandSession.ps1 -Level LS204` (play) or `-Take wall-slide` (record), also buttons on the Mod bug board, queue a
+`-ByHand` request, and start the coordinator when none runs. Recordings have priority 2000, playing 1500, above branches
+waiting to merge (1000). The request runs alone in the main game, in a 1600x900 window, with the player's keys let through
+and no idle stop. No new test starts while one waits; tests loaded ahead go back to the queue, running ones finish. A game
+that the coordinator did not start is left alone: the request waits until the player closes it. Closing the game ends a
+session, and stopping the script while it waits takes it off the queue.
+
 ## Keep tests short
 
 A test holds its game for its whole run, and an exclusive one holds every game, so the queue behind it waits. Queue one focused check per request (a replay or two, one measurement), not a batch that idles at the title screen or waits on something else; split long work into several requests so others' tests interleave. Use `-Exclusive` only when the framerate must not be shared (frame-time measurements, cap sweeps, video capture), and keep those shortest. A test that needs a high framerate but not frame-time precision (a replay at 320 judged by where things end up) is queued with `-HighCap`: it runs in `main` while the copies keep running ordinary tests, one high-cap test at a time, and its framerate drops while the copies restart and load levels: a Stone Hill replay at 320 reached 153–157 FPS next to two busy copies against 243–247 alone (2026-12-13). So it must report the framerate it reached (replays print `fps=`) and judge against that, and a bug that only shows above ~200 FPS stays `-Exclusive` (`docs/multicopy.md`). The coordinator enforces it: a script is stopped after `-MaxTimeout` (600 s) or, exclusive, `-MaxExclusiveTimeout` (420 s), whatever `-Timeout` the request asked for.

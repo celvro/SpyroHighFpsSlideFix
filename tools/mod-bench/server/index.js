@@ -4,7 +4,7 @@
 "use strict";
 const { spawn } = require("node:child_process");
 const fs = require("node:fs"), os = require("node:os"), path = require("node:path");
-const VERSION = "1.2.0", WIN = process.platform === "win32";
+const VERSION = "1.3.0", WIN = process.platform === "win32";
 const env = k => { const v = (process.env[k] || "").trim(); return v.startsWith("${") ? "" : v; };
 const REPOS = {
   spyro: env("SPYRO_DIR") || path.join(os.homedir(), "code", "SpyroFpsFixes"),
@@ -30,6 +30,8 @@ const ACTIONS = {
   "spyro-timers": { repo: "spyro", title: "Scan for native frame-counted timers", file: "tools/Scan-NativeTimers.ps1", args: [] },
   "spyro-regression": { repo: "spyro", title: "Queue one regression check", file: "tools/Queue-Regressions.ps1", args: [], arg: { flag: "-Only", re: NAME, hint: "an entry name such as rams" }, queues: true },
   "spyro-killrun": { repo: "spyro", title: "Queue a 30 FPS kill run", file: "tools/Queue-KillRuns.ps1", args: [], arg: { flag: "-Levels", re: LEVEL, hint: "a level such as LS311" }, queues: true },
+  "spyro-play": { repo: "spyro", title: "Start the game in a level", file: "tools/Start-HandSession.ps1", args: [], arg: { flag: "-Level", re: LEVEL, hint: "a level such as LS204" }, queues: true },
+  "spyro-record": { repo: "spyro", title: "Record a take", file: "tools/Start-HandSession.ps1", args: [], arg: { flag: "-Take", re: NAME, hint: "a take such as wall-slide, or a level such as LS320" }, queues: true },
   "qsp-status": { repo: "quickslots", title: "Is Subnautica running?", file: "tools/Game.ps1", args: ["Status"] },
   "qsp-checks": { repo: "quickslots", title: "Run the QuickSlots+ release checks", file: "tools/Test-Release.ps1", args: [] },
   "qsp-deps": { repo: "quickslots", title: "Check for a newer Nautilus", file: "tools/Update-Deps.ps1", args: [] },
@@ -125,8 +127,9 @@ const TOOLS = {
       if (a.arg) { if (typeof argument !== "string" || !a.arg.re.test(argument)) fail("This script needs " + a.arg.hint + "."); args.push(a.arg.flag, argument); }
       else if (argument) fail("This script takes no argument.");
       if (a.game && force !== true) { const g = await openGames(a.repo); if (g.length) fail("GAME_OPEN: " + g.join(", ") + " is running. Close it, or run with force."); }
-      if ([...scripts.values()].some(s => s.state === "working" && s.action === action)) fail("That script is already running.");
-      const s = { id: "s" + Date.now().toString(36) + (++seq), action, name: a.title + (a.arg ? " " + argument : ""), state: "working", startedAt: Date.now(), out: "" };
+      const name = a.title + (a.arg ? " " + argument : "");
+      if ([...scripts.values()].some(s => s.state === "working" && s.action === action && (!a.queues || s.name === name))) fail("That script is already running.");
+      const s = { id: "s" + Date.now().toString(36) + (++seq), action, name, state: "working", startedAt: Date.now(), out: "" };
       const p = spawn(WIN ? "powershell.exe" : "powershell", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", file, ...args], { cwd, windowsHide: true, shell: false, stdio: ["ignore", "pipe", "pipe"] });
       s.proc = p; const add = d => { s.out = (s.out + clean(String(d))).slice(-60000); };
       p.stdout.on("data", add); p.stderr.on("data", add);

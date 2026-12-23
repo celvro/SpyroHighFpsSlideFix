@@ -249,6 +249,32 @@ $startAt = [array]::FindIndex([string[]]$vout, [Predicate[string]]{ param($l) $l
 Check ($closeAt -ge 0 -and $startAt -gt $closeAt) "video: the copies' games are closed before it starts (close line $closeAt, start line $startAt)"
 Check ($v.vxB.Start -ge $v.videoV.End) 'video: the exclusive request behind it waits for it'
 
+# The player's own session: ahead of loaded tests, alone, after a game they have open is closed; dropped when nobody waits.
+function Set-ByHand([string] $name, [int] $waiter) {
+    $file = Get-ChildItem "$gt\queue" -Filter "*_$name.json" | Select-Object -First 1
+    $j = Get-Content $file.FullName -Raw | ConvertFrom-Json
+    $j | Add-Member byHand $true -Force; $j | Add-Member waiter $waiter -Force; $j.priority = 2000; $j.exclusive = $true; $j.main = $true
+    $j | ConvertTo-Json | Set-Content $file.FullName -Encoding ascii
+}
+Copy-Item "$env:SystemRoot\System32\PING.EXE" "$tmp\HandStandIn.exe"
+$standIn = Start-Process "$tmp\HandStandIn.exe" -ArgumentList '-n 9 127.0.0.1' -WindowStyle Hidden -PassThru
+Add-Request 'bhA' 2 0
+Add-Request 'bhX' 1 0 -exclusive
+Add-Request 'bhMe' 2 0 -timeout 2000
+Add-Request 'bhGone' 1 0
+Set-ByHand 'bhMe' $PID
+Set-ByHand 'bhGone' 999999
+$env:SPYRO_GAMETEST_DIR = $gt
+try {
+    $null = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'tools\Coordinate-GameTests.ps1') `
+        -DryRun -Once -Poll 1 -Copies 'a,b' -CopiesRoot $copies -GameProcess 'HandStandIn'
+} finally { Remove-Item Env:\SPYRO_GAMETEST_DIR }
+$bh = @{}; foreach ($k in 'bhA', 'bhX', 'bhMe', 'bhGone') { $bh[$k] = Get-Run $k }
+Check ($bh.bhMe -and $bh.bhMe.Slot -eq 'main' -and (Get-Result 'bhMe').status -eq 'passed') 'by hand: runs in the main game'
+Check ($standIn.HasExited -and $bh.bhMe.Start -ge $standIn.ExitTime) 'by hand: waits for a game that is open'
+Check ($bh.bhA.Start -ge $bh.bhMe.End -and $bh.bhX.Start -ge $bh.bhMe.End) 'by hand: every other test waits for it'
+Check (-not $bh.bhGone -and -not (Get-ChildItem "$gt\queue" -Filter '*_bhGone.json')) 'by hand: a session nobody waits for is dropped'
+
 # Drained: the main game a test ran in is closed; after a fix-off test main's mods go back in, without a restart.
 function Invoke-OneSlot([string] $name, [string[]] $fixOff) {
     Add-Request $name 1 0

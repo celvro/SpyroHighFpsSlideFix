@@ -17,10 +17,13 @@
     Ctrl+C stops between takes; -Only reruns some.
 
 .PARAMETER Only
-    Names from the list (wall-slide, lava-lizard, buzz, fire-dragon).
+    Names from the list (wall-slide, lava-lizard, buzz, fire-dragon), or a level (LS320) for a take of anything there.
+
+.PARAMETER List
+    Return the list instead.
 #>
 [CmdletBinding()]
-param([Parameter(Position = 0)] [string[]] $Only)
+param([Parameter(Position = 0)] [string[]] $Only, [switch] $List)
 
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\Config.ps1"
@@ -36,9 +39,11 @@ $takes = @(
     @{ name = 'fire-dragon'; level = 'LS322'; fix = 'FIX_DRAGON_SEGMENTS'
        do = 'Fireworks Factory: press Home just before you walk into the fire-dragon fight, start it, then stand where you can see a dragon fly past for ~15 s.' }
 )
+if ($List) { return $takes | ForEach-Object { [pscustomobject]$_ } }
 if ($Only) {
     $Only = @($Only | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
-    $takes = @($takes | Where-Object { $Only -contains $_.name })
+    $takes = @($takes | Where-Object { $Only -contains $_.name }) +
+        @($Only | Where-Object { $_ -match '^LS[123]\d\d$' } | ForEach-Object { @{ name = $_; level = $_; fix = 'any take'; do = 'Play what you want recorded.' } })
 }
 
 $probe = Join-Path $PSScriptRoot 'Invoke-Probe.ps1'
@@ -47,9 +52,16 @@ function Probe([double] $timeout, [string[]] $words) {
     [pscustomobject]@{ code = $LASTEXITCODE; text = ($out -join "`n").Trim() }
 }
 
-# The coordinator owns the game while it runs: hold its queue for the session.
+function Wait-Recording([string] $want) {
+    while ((Probe 30 @('eval', 'require("tools.replay").recording()')).text -ne $want) {
+        if (-not @(Get-GameProcesses -Names 'Spyro-Win64-Shipping').Count) { throw 'The game closed before the take was saved.' }
+        Start-Sleep -Milliseconds 500
+    }
+}
+
+# The coordinator owns the game while it runs: hold its queue for the session, unless it started this one.
 $pausedHere = $false
-$hb = Get-GameTestCoordinator
+$hb = if (-not $env:SPYRO_GAMETEST_ID) { Get-GameTestCoordinator }
 if ($hb) {
     $pause = Get-GameTestPath 'pause'
     if (-not (Test-Path -LiteralPath $pause)) {
@@ -79,9 +91,9 @@ try {
         $before = (Probe 30 @('eval', 'require("tools.replay").lastSaved()')).text
         Write-Host "  30 FPS set. $($t.do)" -ForegroundColor Yellow
         Write-Host '  Press Home in the game to start recording, Home again to stop.'
-        while ((Probe 30 @('eval', 'require("tools.replay").recording()')).text -ne 'true') { Start-Sleep -Milliseconds 500 }
+        Wait-Recording 'true'
         Write-Host '  recording ...' -ForegroundColor Green
-        while ((Probe 30 @('eval', 'require("tools.replay").recording()')).text -eq 'true') { Start-Sleep -Milliseconds 500 }
+        Wait-Recording 'false'
         $after = (Probe 30 @('eval', 'require("tools.replay").lastSaved()')).text
         if ($after -eq $before -or $after -notmatch 'id=(LS\d{3}_\d{8}_\d{6})') { Write-Warning "  no new take saved ($after)"; continue }
         $id = $Matches[1]
@@ -104,3 +116,4 @@ try {
         Write-Host "Recorded: $($saved -join '; ') (list in $file). Tell Claude these ids." -ForegroundColor Cyan
     }
 }
+if (-not $saved.Count) { exit 1 }

@@ -32,6 +32,10 @@ tried. How it reaches the session:
   clips; uploads nothing). Its file names a model; `model` and `effort` are still passed as before. The board
   sends it for Spyro jobs (`ROLES` in the page, or `a` on a task or a `next` step), and names the role in the job's prompt too, so links and an
   older mod-bench work.
+- **Scripts from a card** (mod-bench 1.3.0): `spyro-record` (a take by hand) and `spyro-play` (the game in a level) run
+  `tools\Start-HandSession.ps1`, which queues the player's session with the coordinator (docs/gametest.md, "The player's
+  own sessions"). The card shows the last lines of output, then "Send Claude the result". The run is `runs/<id>` with
+  `card`, `state` and `tail`. On the phone the card says to press it at the PC.
 - **Through a link**: Claude Code's links carry only the prompt, so the prompt asks the session to switch its own model
   and effort first (untested). The permission mode can only be picked by hand before sending.
 
@@ -44,7 +48,7 @@ Its database:
 | Path | Holds | Written by |
 |---|---|---|
 | `tasks/<id>` | tasks not built into the page: `g` (s Spyro, n Subnautica), `k` (bug, tool, page), `t` title, `w` why, `p` prompt, `src`, `pc` (true: waits on a hand-played recording, so only the PC tab lists it) | the page, sessions |
-| `cards/<id>` | `note`, `act` (the job), `prompt`, `state`, `reply`, `step`, `steps`, `upd`, `sent` (the press), `first` (when the card first went to `working` after that press: a press clears it, and whoever sets `working` writes it if it is missing), `msgAt` (the player's last message), `options`, `approve`, `done`, `last`, `pc` (the player's own choice under More, over the task's), `next` (recommended follow-ups, up to three `{t, w, p, m, pc}`, each a button; `[]` when nothing is worth doing) | the page; sessions write `state`, `reply`, `step`, `steps`, `upd`, `first`, `options`, `next` |
+| `cards/<id>` | `note`, `act` (the job), `prompt`, `state`, `reply`, `step`, `steps`, `upd`, `sent` (the press), `first` (when the card first went to `working` after that press: a press clears it, and whoever sets `working` writes it if it is missing), `msgAt` (the player's last message), `options`, `approve`, `done`, `last`, `pc` (the player's own choice under More, over the task's), `next` (recommended follow-ups, up to three `{t, w, p, m, pc}`, each a button; `script` in place of `p` when a script is all it takes), `script` (`{action, argument, t}`: a mod-bench script the player starts from the card with one press, no Claude involved; `[]` when nothing is worth doing) | the page; sessions write `state`, `reply`, `step`, `steps`, `upd`, `first`, `options`, `next`, `script` |
 | `parts/<section>` | feedback: `vote`, `note`, `last` (the text last sent; queueing clears `vote` and `note`), `told`, `sent`, `reply` | the page; Claude writes `reply` |
 | `board/queue` | `items`: messages waiting for "Send all queued", each `k` (section, or `task:<id>`), `t` as sent, `n` the note | the page |
 | `board/chat` | `url` of the dispatch chat, for the page's links; a new dispatch chat writes its own | the dispatch chat |
@@ -80,7 +84,7 @@ session kept its own card up to date to the end. Not tested yet: feedback sent f
 | 1 | A run started on the phone was a link: pick the PC and repo, check the text, send | the board's own instructions for phones | the send button, one per card | built; the phone link opens Claude Code with the job written in, untested on the phone |
 | 2 | A `mod-bench` task that asks a question can only be answered on the PC (`claude agents`) | text on the board | app sessions, their questions shown on the card with an answer box | built, untested with a real task |
 | 3 | Hand takes need the player at the PC | 4 regression takes, and the chases, fights and flights in `build\coverage\hand-takes.md` | stream the game to the phone (below) | needs a trial |
-| 4 | `Record-RegressionTakes.ps1` prints its instructions in a terminal and waits for the Home key | the script | `replay-record start` / `stop` through `Invoke-Probe.ps1`, instructions in the chat | commands exist, not joined up |
+| 4 | `Record-RegressionTakes.ps1` prints its instructions in a terminal and waits for the Home key | the script | `replay-record start` / `stop` through `Invoke-Probe.ps1`, instructions in the chat | solved 2026-12-23: the board's Record button, instructions on the card (untested in the game) |
 | 5 | The standard-input filter reads a DualSense on USB only | `tools/PadPipe/StandardPad.cs` | an XInput source for it, only if raw takes prove too loose | later |
 | 6 | Clips and contact sheets stay in `build\` | `docs/video.md` | sessions send the contact sheet to the chat | a habit, no code |
 | 7 | A task thought of on the phone had nowhere to go | tasks were fixed in the page's code | "Add a task" | built |
