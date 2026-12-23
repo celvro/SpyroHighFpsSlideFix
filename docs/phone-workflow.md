@@ -6,31 +6,44 @@ improves this. The dispatch chat (a Claude Code session with Remote Control on) 
 ## The board and the dispatch chat (2026-12-21)
 
 The Mod bug board (a private claude.ai page) lists the tasks. Every button names its job ("Verify bug", "Fix bug",
-"Capture 320 FPS coverage", "Run self-improvement for skills") and starts it in a session of its own, with no comment to
-the dispatch chat. On the phone it is a link that opens a new Claude Code session with the whole prompt written in; the
-player picks the PC and presses send, so the go-ahead is their own message. The card keeps the same prompt with
-`state: "go"` and a link to open it again. With the board open on the PC and mod-bench connected, the button starts a
-mod-bench session directly. The dispatch chat gets no note of either: read the card.
+"Capture 320 FPS coverage", "Run self-improvement for skills") and adds it to a queue in the bar at the bottom, next to
+queued feedback. A queued job is a card with `state: "go"` and its `prompt`. "Start all jobs" then does one of two things:
+
+- **On the phone** it opens a new Claude Code chat with a short message written in: the jobs, their cards, repos and models.
+  The player picks the PC and presses send, so the go-ahead is their own message. That chat only hands the jobs out, a
+  session each, and marks each card `working`. It needs the strongest model any job in it names, because a session can't
+  start one on a stronger model. One job alone skips the dispatcher: its link opens the job itself.
+- **On the PC** it starts each job through mod-bench, connecting first if needed. Without a connection nothing opens: the
+  jobs stay queued, with a button to copy them.
+
+"Start now" on a queued card starts that one alone. The dispatch chat gets no note of any of this: read the cards.
 
 Each job names the cheapest model and effort that suits it (`PICKS` and `LIGHT` in the page; a choice by kind of work,
 not measured): Sonnet low runs a script and reports, Sonnet medium follows a written method or drafts, Opus medium finds
-causes and fixes; anything not listed gets Opus medium. How it reaches the session:
+causes and fixes; anything not listed gets Opus medium. Fable high is only for what Opus has failed on: a job that has
+failed twice on the same problem stops and offers the same job one model up as its first recommended step, with what was
+tried. How it reaches the session:
 
-- **On the PC**: `start_task` takes `model` and `effort` and always starts in Auto mode, from mod-bench 1.1.0 (1.1.1 lets the queueing buttons work while a test has the game open)
+- **On the PC**: `start_task` takes `model` and `effort` and always starts in Auto mode, from mod-bench 1.1.0 (1.1.1 lets the queueing buttons work while a test has the game open, 1.1.2 adds Fable)
   (`tools/mod-bench`, packed by `tools\Package-ModBench.ps1`; open the `.mcpb` to install). An older one uses the PC's
   defaults. These sessions use the `claude` command's own login (`claude auth status`), not the desktop app's.
 - **Through a link**: Claude Code's links carry only the prompt, so the prompt asks the session to switch its own model
   and effort first (untested). The permission mode can only be picked by hand before sending.
 
+Its tabs: **PC** (tasks that need the player at the PC first, then the rest), **Phone** (everything but those), **Progress** and
+**Mod pages**. A device opens on its own tab. Comments: resolve a thread in the turn that handles it; writing
+`parts/<section>.reply` marks that feedback handled, and the page then removes it, so give the answer in the chat or on the card.
+
 Its database:
 
 | Path | Holds | Written by |
 |---|---|---|
-| `tasks/<id>` | tasks not built into the page: `g` (s Spyro, n Subnautica), `k` (bug, tool, page), `t` title, `w` why, `p` prompt, `src` | the page, sessions |
-| `cards/<id>` | `note`, `act` (the job), `prompt`, `state`, `reply`, `step`, `steps`, `upd`, `sent`, `options`, `approve`, `done`, `last`, `next` (recommended follow-ups, up to three `{t, w, p, m}`, each a button; `[]` when nothing is worth doing) | the page; sessions write `state`, `reply`, `step`, `steps`, `upd`, `options`, `next` |
+| `tasks/<id>` | tasks not built into the page: `g` (s Spyro, n Subnautica), `k` (bug, tool, page), `t` title, `w` why, `p` prompt, `src`, `pc` (true: waits on a hand-played recording, so only the PC tab lists it) | the page, sessions |
+| `cards/<id>` | `note`, `act` (the job), `prompt`, `state`, `reply`, `step`, `steps`, `upd`, `sent`, `options`, `approve`, `done`, `last`, `pc` (the player's own choice under More, over the task's), `next` (recommended follow-ups, up to three `{t, w, p, m, pc}`, each a button; `[]` when nothing is worth doing) | the page; sessions write `state`, `reply`, `step`, `steps`, `upd`, `options`, `next` |
 | `parts/<section>` | feedback: `vote`, `note`, `last` (the text last sent; queueing clears `vote` and `note`), `told`, `sent`, `reply` | the page; Claude writes `reply` |
 | `board/queue` | `items`: messages waiting for "Send all queued", each `k` (section, or `task:<id>`), `t` as sent, `n` the note | the page |
 | `board/chat` | `url` of the dispatch chat, for the page's links; a new dispatch chat writes its own | the dispatch chat |
+| `joblog/<session>` | one finished job: `job`, `model`, `effort`, `steps`, `cost`, `price` (from `tools\Get-JobCost.ps1`), `result` (solved, partly, not solved), `tries` (attempts that failed), `back` (times the player sent it back), `at` | the job's session when it finishes; "Do the model picks fit?" reads it, for changes after about 20 jobs |
 | `measures/<key>` | a measurement of the skills, tests or sessions: `value`, `detail`, `at`, `past` (earlier values) | sessions started by its Measure button |
 | `measures/level-fps` | the framerate graph in the level map: the content of `build\coverage\level-fps.json` (`at`, `target`, `levels`), written by `tools\Get-LevelFps.ps1` | a session, after high-cap tests: `set` the whole document |
 

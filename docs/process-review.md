@@ -200,6 +200,32 @@ and first use of its switch; some September ones by hand). Cost is in millions o
   September's did not, so the 4x is not all caused by length. The rise per step is.
 - All Spyro sessions together cost 646; the fix sessions are 235 of it. The rest is tools, tours, docs and dispatch.
 
+## Cost by kind of fix (2026-12-23)
+
+30 fixes, by how the code corrects the bug, cheapest first. Same cost unit as above, counting the whole job: finding,
+measuring, fixing, testing and later rework. "Wide" gives a step to the last fix it named, "narrow" only counts steps that
+name the fix. The true cost lies between or near them; the order is what matters, and it is nearly the same in both.
+
+| # | Kind of fix | Fixes, with wide cost | Median, wide | Median, narrow |
+|---|---|---|---|---|
+| 1 | Play the player's movement in 30 FPS portions | stick release 2.8, walk lattice and start 3.8, braking 5.8, walk-off turn 13.3 | 4.8 | 1.9 |
+| 2 | Turn a per-tick Blueprint step into a per-second one | rocks 1.8, rocket 2.6, lasers 5.5, sand blocks 5.9, barrels 9.1, dragon 9.3, balloon 13.7 | 5.9 | 1.8 |
+| 3 | Catch or move an event that lasts one tick | druid 6.9, dust 10.0 | 8.5 | 2.6 |
+| 4 | Get a blocked move past an edge or wall | wall slide 4.3, push blocks 7.0, step up 11.9, lava lizard 16.5 | 9.5 | 3.3 |
+| 5 | Correct a native Spyro 3 timer or ramp | melee 3.5, held jump 5.4, Agent 9 gun 13.0, Sparx shot 13.5, Byrd 32.0 | 13.0 | 4.2 |
+| 6 | Detect a bad state and repair it | NaN animation 12.1, quest walk 14.6, stuck camera 21.1 | 14.6 | 5.0 |
+| 7 | Keep velocity that rounds away | Sheila 0.6, Buzz 8.8, glide 21.8, NPC walk 115.3 (several characters, then the general rule) | 15.3 | 4.3 |
+| 8 | Rescale a particle asset | flame 69.3 | 69.3 | 15.2 |
+
+- Kinds 1 and 2 swap places between the counts, as do 6 and 7: treat each pair as equal.
+- Later fixes are cheap when they reuse an earlier one: balloon 13.7 then rocket 2.6,
+  Buzz 8.8 then Sheila 0.6. The exception is NPC walk, which went class by class for three months before the general rule.
+- Not ranked, because their logs are gone or the search has no name for them: jump height, charge slip, mouse steering, camera centering, first walking fix.
+- Limits: steps are matched by words, so flame (also Spyro's attack), Byrd and balloon (also level names) read high, and
+  a walk start sharing work with the lattice reads low (0.1 alone). September work before the oldest log (17th) is missing
+  for dust, dragon, druid and flame. 28% of all cost names no fix in the wide count, 79% in the narrow one. Kinds 3 and 8 have one or two fixes.
+  A kind's cost is also its bugs' difficulty: it says what to expect, not that another kind would have been cheaper.
+
 ## How well the project skills work (2026-12-22)
 
 **8 of 9 skill runs worked or mostly worked: 1 worked, 7 mostly worked, 1 failed.** Open: 2 fundamental fixes and

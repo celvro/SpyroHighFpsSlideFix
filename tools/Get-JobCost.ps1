@@ -1,0 +1,51 @@
+<#
+.SYNOPSIS
+    What a Claude Code session has cost so far, from its own log: model, effort, steps and tokens.
+
+.DESCRIPTION
+    Prints one JSON line. cost is in millions of input-token equivalents, weighted as docs\process-review.md does (cache
+    write 1.25, cache read 0.1, output 5), helpers included. price follows the API prices of each
+    model, in millions of Opus input tokens, so jobs on different models compare. Board jobs save it to joblog\<session> (docs\phone-workflow.md).
+    Offline, seconds.
+
+.EXAMPLE
+    tools\Get-JobCost.ps1
+    The session this runs in; -Session <id> for another one.
+#>
+param([string] $Session = $env:CLAUDE_CODE_SESSION_ID, [string] $Projects = (Join-Path $env:USERPROFILE '.claude\projects'))
+$ErrorActionPreference = 'Stop'
+
+# Log lines to one total. A reply is logged once per part, each with the usage so far: its last line counts.
+function Measure-JobCost($lines) {
+    # Input price against Opus, and the share of it a cache read costs.
+    $weight = @{ fable = 2.0; opus = 1.0; sonnet = 0.5; haiku = 0.025 }
+    $read = @{ fable = 0.025; opus = 0.05; sonnet = 0.05; haiku = 0.1 }
+    $replies = @{}
+    $effort = ''
+    foreach ($line in $lines) {
+        if (-not $line.Contains('"assistant"') -or -not $line.Contains('"usage"')) { continue }
+        try { $j = $line | ConvertFrom-Json } catch { continue }
+        if ($j.type -ne 'assistant' -or -not $j.message.usage -or $j.message.model -notmatch 'fable|opus|sonnet|haiku') { continue }
+        $replies[$j.message.id] = [pscustomobject]@{ family = $Matches[0]; use = $j.message.usage }
+        if ($j.effort -and -not $j.isSidechain) { $effort = $j.effort }
+    }
+    $cost = 0.0; $price = 0.0; $by = @{}
+    foreach ($r in $replies.Values) {
+        $u = $r.use
+        $c = ($u.input_tokens + 1.25 * $u.cache_creation_input_tokens + 0.1 * $u.cache_read_input_tokens + 5 * $u.output_tokens) / 1e6
+        # A one-hour cache write costs 2, a five-minute one 1.25.
+        $p = $u.input_tokens + 1.25 * $u.cache_creation_input_tokens + 0.75 * $u.cache_creation.ephemeral_1h_input_tokens +
+            $read[$r.family] * $u.cache_read_input_tokens + 5 * $u.output_tokens
+        $cost += $c; $price += $p * $weight[$r.family] / 1e6; $by[$r.family] += $c
+    }
+    $main = $by.GetEnumerator() | Sort-Object Value -Descending | Select-Object -First 1
+    [pscustomobject]@{ model = [string]$main.Key; effort = $effort; steps = $replies.Count; cost = [math]::Round($cost, 2); price = [math]::Round($price, 2) }
+}
+
+if (-not $Session) { throw 'No session id: pass -Session <id>.' }
+if ($Session -notmatch '^[\w-]+$') { throw "Not a session id: $Session" }
+$logs = @(Get-ChildItem "$Projects\*\$Session.jsonl") + @(Get-ChildItem "$Projects\*\$Session\subagents\*.jsonl" -Recurse -ErrorAction SilentlyContinue)
+if (-not $logs) { throw "No log for session $Session in $Projects" }
+$total = Measure-JobCost ($logs | ForEach-Object { [IO.File]::ReadAllLines($_.FullName) })
+$total | Add-Member session $Session
+$total | ConvertTo-Json -Compress

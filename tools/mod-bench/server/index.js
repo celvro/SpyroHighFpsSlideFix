@@ -4,7 +4,7 @@
 "use strict";
 const { spawn } = require("node:child_process");
 const fs = require("node:fs"), os = require("node:os"), path = require("node:path");
-const VERSION = "1.1.1", WIN = process.platform === "win32";
+const VERSION = "1.1.2", WIN = process.platform === "win32";
 const env = k => { const v = (process.env[k] || "").trim(); return v.startsWith("${") ? "" : v; };
 const REPOS = {
   spyro: env("SPYRO_DIR") || path.join(os.homedir(), "code", "SpyroFpsFixes"),
@@ -14,7 +14,7 @@ const GAMES = { spyro: ["Spyro-Win64-Shipping.exe"], quickslots: ["Subnautica.ex
 const RULES = "Started from the Mod bug board. Rules for this task: follow the repo's CLAUDE.md. Don't push, open a pull request, publish, " +
   "upload or post anything. Don't close, restart or take over a game without asking me first. If you need a decision, stop and ask.\n\n";
 // What a caller may pick for a task; left out, the user's own default applies.
-const MODELS = ["haiku", "sonnet", "opus"], EFFORTS = ["low", "medium", "high"];
+const MODELS = ["haiku", "sonnet", "opus", "fable"], EFFORTS = ["low", "medium", "high"];
 const LEVEL = /^LS[123]\d\d$/, NAME = /^[A-Za-z0-9-]{1,60}$/;
 
 // The only scripts that can run. arg: the one value a caller may add, checked against its pattern. game: refused while the

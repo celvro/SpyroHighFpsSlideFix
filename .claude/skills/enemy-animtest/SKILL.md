@@ -1,10 +1,18 @@
 ---
 name: enemy-animtest
 description: Put Spyro in the probe's blank test room, spawn one enemy (or NPC) there and compare every one of its animations at 30 and 320 FPS. Use when asked to test, check or compare a character's animations across framerates, to re-measure a montage the tour or the montage sweep flagged, or to "spawn X and run its animations".
-argument-hint: <enemy name or class path> [montage filter]
+argument-hint: <enemy name or class path> [montage filter] [restart ok]
+model: sonnet
+effort: medium
+context: fork
+background: false
 ---
 
 # Enemy animation test in the blank room
+
+Test: $ARGUMENTS. You run as a separate helper and see none of the conversation. If `tools/Coordinate-GameTests.ps1` is
+running it owns the game: don't start the test, say so. End with a short report: montages tested, the framerate reached,
+each flag that survived a re-run with its numbers, the ones that didn't, and the path of `compare.txt`.
 
 One command does the whole thing. It needs the game installed and the probe (`ue4ss/DevMods/SpyroFpsProbe`); it starts the game itself.
 
@@ -13,7 +21,7 @@ One command does the whole thing. It needs the game installed and the probe (`ue
 .\tools\Test-EnemyAnims.ps1 -Enemy <name> -Montage Attack -Caps 30,320,160 -Level LS101
 ```
 
-Run it in the background with a long timeout (a character with 40 montages takes about 3 minutes; starting the game adds 2). It takes the game window and the framerate cap while it runs, so say so before starting if the user may be playing.
+Run it in the foreground with the longest timeout, and wait for it (a character with 40 montages takes about 3 minutes; starting the game adds 2). It takes the game window and the framerate cap while it runs, so say so before starting if the user may be playing.
 
 What it does, in order:
 
