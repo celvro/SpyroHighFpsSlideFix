@@ -68,25 +68,26 @@ H.rule {
 }
 
 H.rule {
-    name = "every doc is in CLAUDE.md's table",
-    files = function(path) return path:find("^docs/.*%.md$") ~= nil end,
+    name = "every doc has a row in docs/index.md and a line in CLAUDE.md",
+    files = function(path) return path:find("^docs/.*%.md$") ~= nil and path ~= "docs/index.md" end,
     find = function(_, report, path)
-        if not H.read("CLAUDE.md"):find("| `" .. path .. "` |", 1, true) then report(1, "no row for it") end
+        if not H.read("docs/index.md"):find("| `" .. path .. "` |", 1, true) then report(1, "no row in docs/index.md") end
+        if not H.read("CLAUDE.md"):find("- `" .. path .. "`: ", 1, true) then report(1, "no line in CLAUDE.md") end
     end,
     bad = { { "docs/no-such.md", "" } },
     good = { { "docs/probe.md", "" } },
 }
 
 H.rule {
-    name = "CLAUDE.md and the skills hold rules, not history: no dates outside the findings table",
+    name = "CLAUDE.md and the skills hold rules, not history: no dates outside a table",
     files = steering,
     find = function(text, report)
         for n, line in H.eachLine(text) do
-            if not line:find("^|") and line:find("20%d%d%-%d%d") then report(n, line:sub(1, 100)) end
+            if not line:find("^|") and line:gsub("docs/[%w_%-/]+%.md", ""):find("20%d%d%-%d%d") then report(n, line:sub(1, 100)) end
         end
     end,
     bad = { "- Never poll (2026-11-04)." },
-    good = { "- Never poll.", "| `docs/x.md` | fixed 2026-11-04 |" },
+    good = { "- Never poll.", "| `docs/x.md` | fixed 2026-11-04 |", "- `docs/findings/tour-2026-11.md`: first tour" },
 }
 
 local MAX_RULE, MAX_RULES = 520, 20

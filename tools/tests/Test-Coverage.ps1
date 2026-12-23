@@ -73,7 +73,7 @@ Put 'probe\animtest_20260104_000000.csv' ("cap,level,class,actor,montage`n" +
 Put 'docs\findings\thief.md' "# Goon`nLS101: ``BP_CES1009_Goon_C`` runs off at 160; measured, not worth fixing.`n"
 Put 'docs\findings\jump-glide.md' "# Jumps`nMeasured in Artisans Home.`n"
 Put 'docs\findings\cupid.md' "# Cupid`nCES1060 in LS126.`n"
-Put 'CLAUDE.md' @"
+Put 'docs\index.md' @"
 | Doc | Topic | Status |
 |---|---|---|
 | ``docs/findings/thief.md`` | thief | measured, not worth fixing |
@@ -90,7 +90,7 @@ function Check([string] $what, $actual, $expected) {
 try {
     $common = @{ BuildDir = (Join-Path $root 'build'); ProbeDir = (Join-Path $root 'probe'); ContentDir = (Join-Path $root 'content')
                  RoutesFile = (Join-Path $root 'routes.txt'); DocsDir = (Join-Path $root 'docs\findings')
-                 StatusTable = (Join-Path $root 'CLAUDE.md'); FixesDir = (Join-Path $root 'fixes') }
+                 StatusTable = (Join-Path $root 'docs\index.md'); FixesDir = (Join-Path $root 'fixes') }
     $m = & $script @common -Out (Join-Path $root 'out\coverage.md') -PassThru -Quiet
     $E = $m.Entities
     function St([string] $k) { if ($E.ContainsKey($k)) { return $E[$k].Status } else { return '(missing)' } }

@@ -19,7 +19,7 @@ fix it"), so start at the stage that matches.
 
 ## 0. Is it already known?
 
-Check the findings table in `CLAUDE.md`, and grep `docs/findings/` and `tools/tests/props/` for the character, level
+Check the findings table in `docs/index.md`, and grep `docs/findings/` and `tools/tests/props/` for the character, level
 or mechanic. Read a matching doc first: it records what is fixed, what matches 30 FPS and the false positives.
 
 ## 1. Offline triage, then read the Blueprint

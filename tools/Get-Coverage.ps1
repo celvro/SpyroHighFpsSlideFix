@@ -12,7 +12,7 @@
       minigames    the probe folder's minigame_*.csv
       replay takes replay_takes.txt and replay_<take>_*.csv in the probe folder (run0 = uncapped = high)
       animtest     animtest CSVs. Class-wide: the test room is not a level.
-      findings     docs\findings\*.md naming a class id or a level, with the status from CLAUDE.md's table
+      findings     docs\findings\*.md naming a class id or a level, with the status from docs\index.md
       fix modules  a class id named in the fix mod's Scripts\fixes\*.lua
 
     What a level should contain comes from routes.txt, the classes seen in tours and takes, and the tables
@@ -39,7 +39,7 @@ param(
     [string] $ContentDir,          # unpacked paks folder holding chunk0/1/2 (default: the game's)
     [string] $RoutesFile,          # route seed (default: ue4ss\DevMods\SpyroFpsProbe\routes.txt)
     [string] $DocsDir,             # findings docs (default: docs\findings)
-    [string] $StatusTable,         # file with the findings table (default: CLAUDE.md)
+    [string] $StatusTable,         # file with the findings table (default: docs\index.md)
     [string] $FixesDir,            # fix modules (default: the shipped mod's Scripts\fixes)
     [string] $Out,                 # report path (default: build\coverage\coverage.md)
     [int] $Next = 12,              # rows in "record next"
@@ -109,7 +109,7 @@ if (-not $PSBoundParameters.ContainsKey('ProbeDir')) { $ProbeDir = $defaultProbe
 if (-not $ContentDir) { $ContentDir = Join-Path $GameDir 'Falcon\Content\Paks' }
 if (-not $RoutesFile) { $RoutesFile = Join-Path $RepoRoot 'ue4ss\DevMods\SpyroFpsProbe\routes.txt' }
 if (-not $DocsDir) { $DocsDir = Join-Path $RepoRoot 'docs\findings' }
-if (-not $StatusTable) { $StatusTable = Join-Path $RepoRoot 'CLAUDE.md' }
+if (-not $StatusTable) { $StatusTable = Join-Path $RepoRoot 'docs\index.md' }
 if (-not $FixesDir) { $FixesDir = Join-Path $RepoRoot 'ue4ss\Mods\HighFpsSlidingAndJumpFix\Scripts\fixes' }
 if (-not $Out) { $Out = Join-Path $RepoRoot 'build\coverage\coverage.md' }
 

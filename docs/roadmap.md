@@ -11,7 +11,7 @@
 
 ## Where things stand (2026-12-20)
 
-Fixed and verified: see the table in `CLAUDE.md`. Fixed since 2026-12-12 and shipped in 1.7.0 (2026-12-20): Cloud Temples step edge (`FIX_STEP_UP`), Spyro 3 egg walk, Seashell Shore sand blocks, Dino Mines rocks, Spyro 3 rocket camera, Lost Fleet Hunter braking, braking from full speed (`FIX_BRAKING`), NPC stalls for every walker (`fixes/npcwalk.lua`, no class list), walk-off turn snap, Sgt. Byrd's jump, SP3 held jump, SP3 melee and kick, Sparx shot, Agent 9 gun, gem thief across level reloads, walk distance on the position grid (`FIX_WALK_LATTICE`), short jumps rounded to the nearest step, Bentley's push blocks (`FIX_PUSH_BLOCKS`), the walk start for every playable walker (`FIX_WALK_START`), Spyro's stick release (`FIX_STICK_RELEASE`). Still open:
+Fixed and verified: see the table in `docs/index.md`. Fixed since 2026-12-12 and shipped in 1.7.0 (2026-12-20): Cloud Temples step edge (`FIX_STEP_UP`), Spyro 3 egg walk, Seashell Shore sand blocks, Dino Mines rocks, Spyro 3 rocket camera, Lost Fleet Hunter braking, braking from full speed (`FIX_BRAKING`), NPC stalls for every walker (`fixes/npcwalk.lua`, no class list), walk-off turn snap, Sgt. Byrd's jump, SP3 held jump, SP3 melee and kick, Sparx shot, Agent 9 gun, gem thief across level reloads, walk distance on the position grid (`FIX_WALK_LATTICE`), short jumps rounded to the nearest step, Bentley's push blocks (`FIX_PUSH_BLOCKS`), the walk start for every playable walker (`FIX_WALK_START`), Spyro's stick release (`FIX_STICK_RELEASE`). Still open:
 
 | Area | Doc | What is left |
 |---|---|---|

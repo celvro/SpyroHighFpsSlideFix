@@ -1,4 +1,14 @@
 {
+  "permissions": {
+    "deny": [
+      "mcp__claude-code-remote",
+      "mcp__plugin_playwright_playwright",
+      "mcp__plugin_claude-platform_docs",
+      "mcp__1a59c906-04da-521d-bda7-7f71b9f9e01c",
+      "mcp__visualize",
+      "mcp__mcp-registry"
+    ]
+  },
   "hooks": {
     "PostToolUse": [
       {
