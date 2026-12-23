@@ -44,137 +44,89 @@ Every fix is on by default. To turn one off, copy [b]settings.example.txt[/b] in
 [*][b]Spyro 3's other characters:[/b] before, Sheila, Bentley, Agent 9, Sgt. Byrd and Sparx jumped higher, kicked short and shot faster (Sparx's Sweeper four times as fast); now they match 30 FPS.[/*]
 [/list]
 [size=5][b]All fixes[/b][/size]
-Each fix shows how the bug looks at high FPS, then numbers measured in game: [b]30 FPS[/b] · [color=#ff6666][b]high FPS without the mod[/b][/color] · [color=#6aa84f][b]high FPS with the mod[/b][/color]. High FPS is around 300 FPS unless stated; units are the game's own.
+Numbers were measured in game: [b]30 FPS[/b]/[color=#ff6666][b]high FPS without the mod[/b][/color]/[color=#6aa84f][b]with it[/b][/color], at around 300 FPS unless stated; units are the game's own.
 [spoiler]
 [size=4][b]Spyro's movement (all three games)[/b][/size]
 [list]
-[*][b]Sliding:[/b] above about 80 FPS Spyro keeps sliding slowly after you let go of the stick.
-Time to stop: [b]under 0.2 s[/b] · [color=#ff6666][b]seconds, or until something stops him[/b][/color] · [color=#6aa84f][b]0.1–0.2 s[/b][/color][/*]
-[*][b]Stopping from full speed:[/b] Spyro (and Sheila) slide about 60% further.
-Stop distance at 320 FPS: [b]8.9[/b] · [color=#ff6666][b]14.3[/b][/color] · [color=#6aa84f][b]9.0[/b][/color][/*]
-[*][b]Speeding up:[/b] Spyro gains speed unevenly, faster in some directions than others.
-Speed gained per second: [b]1000[/b] · [color=#ff6666][b]about 650 or 1300[/b][/color] · [color=#6aa84f][b]1000[/b][/color][/*]
-[*][b]Walking distance:[/b] walking covers up to 2% more or less ground depending on which way the character faces.
-Bentley's ground speed at 320 FPS: [b]199.7[/b] · [color=#ff6666][b]196.2–196.7[/b][/color] · [color=#6aa84f][b]199.7–199.8[/b][/color][/*]
-[*][b]Walking start:[/b] every character covers a little less ground getting up to speed, 3–4 units each time.
-Sheila's 1 s walk and stop at 320 FPS: [b]254.1[/b] · [color=#ff6666][b]249.7[/b][/color] · [color=#6aa84f][b]254.2[/b][/color][/*]
-[*][b]Letting go of the stick:[/b] Spyro's walks end about 8 units early, as the frame after you let go is much shorter.
-Spyro's 1 s walk and stop at 320 FPS: [b]254.5[/b] · [color=#ff6666][b]246.3–247.9[/b][/color] · [color=#6aa84f][b]254.8–255.6[/b][/color][/*]
-[*][b]Walking off:[/b] setting off from a standstill, Spyro turns differently, most of all when turning right around.
-Furthest from the 30 FPS heading at ~300 FPS: [color=#ff6666][b]20°[/b][/color] · [color=#6aa84f][b]2°[/b][/color][/*]
-[*][b]Jump height:[/b] jumps and the hover at the end of a glide don't go as high, so some ledges and glides are out of reach.
-Full jump: [b]84.6[/b] · [color=#ff6666][b]79.7[/b][/color] · [color=#6aa84f][b]84.7[/b][/color]. Charge jump: [b]74.5[/b] · [color=#ff6666][b]68.7–70.4[/b][/color] · [color=#6aa84f][b]74.6[/b][/color]. Glide hover: [b]48.9[/b] · [color=#ff6666][b]42.5[/b][/color] · [color=#6aa84f][b]49.0[/b][/color][/*]
-[*][b]Glide distance:[/b] a glide goes up to 1% further or shorter depending on which way Spyro faces (up to 45 units on a long glide).
-Glide speed at 320 FPS: [b]367.4[/b] · [color=#ff6666][b]364.0–370.7[/b][/color] · [color=#6aa84f][b]366.8–366.9[/b][/color][/*]
-[*][b]Glide start:[/b] a glide pressed early in a jump starts while Spyro is still rising, so it starts lower and ends shorter.
-Start height at 320 FPS: [b]68.0[/b] · [color=#ff6666][b]62.9[/b][/color] · [color=#6aa84f][b]starts at the same moment as at 30 FPS[/b][/color][/*]
-[*][b]Walls:[/b] Spyro can get stuck against a wall or pole he's running or charging along, crawling or stopping dead until he turns away.
-Frames against a wall where he stops dead, at 320 FPS: [b]none[/b] · [color=#ff6666][b]275 of 781[/b][/color] · [color=#6aa84f][b]17 of 1213, each followed by a normal frame[/b][/color][/*]
-[*][b]Small sloped ledges:[/b] above about 180 FPS Spyro can't step up onto them and charges in place against the edge (for example the beam at the top of Cloud Temples' first ramp).
-At 320 FPS: [b]steps up[/b] · [color=#ff6666][b]stuck 1.2–1.7 s every run[/b][/color] · [color=#6aa84f][b]steps up, 6 of 6 runs[/b][/color][/*]
+[*][b]Sliding[/b] (above ~80 FPS, slow, can last until something stops him): stops in under 0.2 s at 30.[/*]
+[*][b]Stopping from full speed:[/b] the figures above are at 320 and cover Sheila too.[/*]
+[*][b]Speed gained per second[/b] (varies by direction): 1000/[color=#ff6666]~650 or 1300[/color]/[color=#6aa84f]1000[/color][/*]
+[*][b]Walking[/b] up to 2% off by facing; Bentley's speed at 320: 199.7/[color=#ff6666]196.2–196.7[/color]/[color=#6aa84f]199.7–199.8[/color][/*]
+[*][b]Walking start[/b], every character 3–4 units short; Sheila's 1 s walk at 320: 254.1/[color=#ff6666]249.7[/color]/[color=#6aa84f]254.2[/color][/*]
+[*][b]Letting go[/b] ends walks ~8 units early (the next frame is much shorter); Spyro's 1 s walk at 320: 254.5/[color=#ff6666]246.3–247.9[/color]/[color=#6aa84f]254.8–255.6[/color][/*]
+[*][b]Setting off[/b], furthest from the 30 FPS heading (worst turning right around): [color=#ff6666]20°[/color]/[color=#6aa84f]2°[/color][/*]
+[*][b]Charge jump:[/b] 74.5/[color=#ff6666]68.7–70.4[/color]/[color=#6aa84f]74.6[/color]. [b]Glide hover:[/b] 48.9/[color=#ff6666]42.5[/color]/[color=#6aa84f]49.0[/color][/*]
+[*][b]Glide speed[/b] at 320 (up to 45 units on a long glide): 367.4/[color=#ff6666]364.0–370.7[/color]/[color=#6aa84f]366.8–366.9[/color][/*]
+[*][b]Early glide start height[/b] at 320 (pressed while still rising): 68.0/[color=#ff6666]62.9[/color]/[color=#6aa84f]same moment as 30[/color][/*]
+[*][b]Frames stopped dead on a wall or pole[/b] at 320 (he crawls or stops until he turns away): none/[color=#ff6666]275 of 781[/color]/[color=#6aa84f]17 of 1213, each followed by a normal one[/color][/*]
+[*][b]Small sloped ledges[/b] above ~180 FPS (Cloud Temples' first ramp beam), at 320: steps up/[color=#ff6666]stuck 1.2–1.7 s every run[/color]/[color=#6aa84f]steps up[/color][/*]
 [/list]
-[size=4][b]Charging and the camera (all three games)[/b][/size]
+[size=4][b]Charging and camera[/b][/size]
 [list]
-[*][b]Charge turning:[/b] Spyro's path swings wider in a charge turn.
-How far his path lags behind where he faces: [b]9.4°[/b] · [color=#ff6666][b]12.1–12.5°[/b][/color] · [color=#6aa84f][b]9.4–9.5°[/b][/color][/*]
-[*][b]Mouse charge steering:[/b] the same mouse movement turns a charging Spyro much less.
-Turn speed, same slow mouse movement: [b]181°/s[/b] · [color=#ff6666][b]about 42°/s[/b][/color] · [color=#6aa84f][b]180°/s[/b][/color] (fast flicks hit the game's 210°/s limit either way)[/*]
-[*][b]Camera in charges:[/b] the camera falls further behind Spyro in charge turns.
-Camera angle behind Spyro: [b]33.0°[/b] · [color=#ff6666][b]36.5°[/b][/color] · [color=#6aa84f][b]33.0°[/b][/color][/*]
-[*][b]Camera lock in charges (fixed at every framerate):[/b] starting a charge with the camera a little to one side and turning away from it, the camera can get stuck swinging slowly beside Spyro instead of locking on behind him. The game does this at 30 FPS too, but at high FPS a much smaller angle is enough.
-Starting 12° off: [b]locks on[/b] · [color=#ff6666][b]stuck[/b][/color] · [color=#6aa84f][b]locks on[/b][/color]. Starting 33° off: [color=#ff6666][b]stuck at 30 and 144 FPS[/b][/color] · [color=#6aa84f][b]locks on at both[/b][/color][/*]
-[*][b]Charge dust:[/b] the dust cloud behind a charge is gone at 60 FPS and above.
-Dust bursts per second: [b]30[/b] · [color=#ff6666][b]0[/b][/color] · [color=#6aa84f][b]29–31[/b][/color][/*]
-[*][b]Flame breath:[/b] long, thin flame streaks stick out of Spyro's flame, pointing up or sideways (only visual).
-Stray streaks per breath at 320 FPS: [b]none[/b] · [color=#ff6666][b]up to 2[/b][/color] · [color=#6aa84f][b]none[/b][/color][/*]
+[*][b]Path lag in charge turns:[/b] 9.4°/[color=#ff6666]12.1–12.5°[/color]/[color=#6aa84f]9.4–9.5°[/color][/*]
+[*][b]Mouse steering[/b], same slow movement, with the mod: [color=#6aa84f]180°/s[/color] (fast flicks hit the 210°/s limit either way)[/*]
+[*][b]Camera angle behind:[/b] 33.0°/[color=#ff6666]36.5°[/color]/[color=#6aa84f]33.0°[/color][/*]
+[*][b]Camera lock[/b] (turning away from a camera a little to one side), from 12° off: locks/[color=#ff6666]stuck[/color]/[color=#6aa84f]locks[/color]; from 33°: [color=#ff6666]stuck at 30 and 144[/color]/[color=#6aa84f]locks at both[/color]; high FPS needs a much smaller angle to stick[/*]
+[*][b]Charge dust bursts per second[/b] (gone from 60 FPS): 30/[color=#ff6666]0[/color]/[color=#6aa84f]29–31[/color][/*]
+[*][b]Stray flame streaks[/b] per breath at 320, up or sideways, visual only: none/[color=#ff6666]up to 2[/color]/[color=#6aa84f]none[/color][/*]
 [/list]
-[size=4][b]Characters and enemies (all three games)[/b][/size]
+[size=4][b]All characters[/b][/size]
 [list]
-[*][b]Slow to accelerate:[/b] characters that walk on their own can accelerate far more slowly, crawl, or stand still where they should move. The mod fixes this for every walking character; the ones below are those where it broke something.[/*]
-[*][b]Idle animation while running:[/b] a character that runs off from a standstill can keep its standing animation for the rest of the level and slide along in its idle pose (the Artisans gem thief, and any other character).[/*]
+[*][b]Slow to accelerate, crawl or stand still:[/b] fixed for every walking character.[/*]
+[*][b]Sliding in the idle pose[/b] for the rest of the level after a standing start: any character, such as the Artisans gem thief.[/*]
 [/list]
 [size=4][b]Spyro 1[/b][/size]
 [list]
-[*][b]Freed dragons:[/b] at very high framerates (~500 FPS) Spyro's walk up to a freed dragon starts late and crawls, so he only gets there near the end of the dragon's animation.
-Arrives / turns to the dragon: [b]1.27 / 1.47 s[/b] · [color=#ff6666][b]late and slow[/b][/color] · [color=#6aa84f][b]1.21 / 1.46 s[/b][/color][/*]
-[*][b]Balloonist:[/b] at the end of the loading screen after a balloon ride, the camera whirls around the balloon.
-Camera turn speed at 320 FPS: [b]15°/s[/b] · [color=#ff6666][b]160°/s[/b][/color] · [color=#6aa84f][b]15°/s[/b][/color][/*]
-[*][b]Stone Hill rams[/b] accelerate more slowly.
-Time to walking speed at ~250 FPS: [b]0.33 s[/b] · [color=#ff6666][b]0.44–0.46 s[/b][/color] · [color=#6aa84f][b]0.32 s[/b][/color][/*]
-[*][b]Alpine Ridge wizards[/b] stop moving their stairs, doors and walkways after one spell at most.
-Spells that moved something: [b]all[/b] · [color=#ff6666][b]at most the first[/b][/color] · [color=#6aa84f][b]all, 78 of 78[/b][/color][/*]
-[*][b]Fireworks Factory fire dragons:[/b] their body sections bunch up behind the head, which makes them much harder to hit.
-Gap between sections: [b]58–64[/b] · [color=#ff6666][b]13[/b][/color] · [color=#6aa84f][b]58–60[/b][/color][/*]
+[*][b]Freed dragons[/b] (~500 FPS; late, slow walk-up, there only near the end of the dragon's animation), arrives/turns: 1.27/1.47 s, [color=#6aa84f]1.21/1.46 s[/color][/*]
+[*][b]Balloonist camera[/b] turn after the ride, at 320: 15/[color=#ff6666]160[/color]/[color=#6aa84f]15°/s[/color][/*]
+[*][b]Stone Hill rams[/b] reaching walking speed at ~250: 0.33/[color=#ff6666]0.44–0.46[/color]/[color=#6aa84f]0.32 s[/color][/*]
+[*][b]Alpine Ridge wizard spells[/b] moving stairs, doors, walkways: all/[color=#ff6666]at most the first[/color]/[color=#6aa84f]all, 78 of 78[/color][/*]
+[*][b]Fireworks Factory dragons[/b] bunch up, hard to hit; section gap: 58–64/[color=#ff6666]13[/color]/[color=#6aa84f]58–60[/color][/*]
 [/list]
 [size=4][b]Spyro 2[/b][/size]
 [list]
-[*][b]Sergeant Tub (Zephyr)[/b] never walks off his cannon after you first talk to him, so his other conversations can't happen.
-Walk off the cannon at 220–300 FPS: [b]~300 units in 3 s[/b] · [color=#ff6666][b]~10 units, then gives up[/b][/color] · [color=#6aa84f][b]the same spot, at most ~0.3 s behind[/b][/color][/*]
-[*][b]Skelos Badlands lizards:[/b] in the orb mission, the lizard with the longest walk stops at two steps near the end, sometimes until the mission gives up on it.
-Time to walk its route at 160–220 FPS: [b]6.9 s[/b] · [color=#ff6666][b]9.8 s, or stuck for good[/b][/color] · [color=#6aa84f][b]6.8 s[/b][/color][/*]
-[*][b]Gulp (boss)[/b] stands still instead of charging for most of the fight.
-Ground covered in the first 45 s at ~400 FPS: [b]1493 units[/b] · [color=#ff6666][b]212 units, 35 s standing still[/b][/color] · [color=#6aa84f][b]charges at 30 FPS speeds[/b][/color][/*]
+[*][b]Sergeant Tub[/b] (Zephyr; blocks later conversations), in 3 s at 220–300: ~300 units/[color=#ff6666]~10, gives up[/color]/[color=#6aa84f]same spot, ≤~0.3 s behind[/color][/*]
+[*][b]Skelos Badlands orb-mission lizard[/b] (longest walk, sticks near the end), route at 160–220: 6.9/[color=#ff6666]9.8 s or stuck for good[/color]/[color=#6aa84f]6.8 s[/color][/*]
+[*][b]Gulp[/b] figures are at ~400 FPS; [color=#ff6666]35 s of those 45 standing still[/color].[/*]
 [/list]
-[size=4][b]Spyro 3: levels and bosses[/b][/size]
+[size=4][b]Spyro 3 levels and bosses[/b][/size]
 [list]
-[*][b]Buzz (boss)[/b] runs in place in his running attack, and can keep sliding after his rolling attack.
-Running attack distance at 320–550 FPS: [b]980–1100[/b] · [color=#ff6666][b]0–930[/b][/color] · [color=#6aa84f][b]970–1080[/b][/color]. Stop after a roll: [b]0.13 s[/b] · [color=#ff6666][b]up to 1.3 s[/b][/color] · [color=#6aa84f][b]0.09 s[/b][/color][/*]
-[*][b]Sheila in the Buzz fight[/b] stands still or crawls between her spots, so she can be far away when it's time to stomp Buzz.
-Time to full walking speed at 380–550 FPS: [b]0.20 s[/b] · [color=#ff6666][b]0.4–1.1 s, or never[/b][/color] · [color=#6aa84f][b]0.17–0.18 s[/b][/color][/*]
-[*][b]Sunrise Spring head-bash egg:[/b] after the egg under the rock hatches, Spyro stands inside it and then slides away instead of walking to his spot.
-Time to his spot at 240–320 FPS: [b]1.0 s[/b] · [color=#ff6666][b]~5.5 s[/b][/color] · [color=#6aa84f][b]1.25–1.5 s[/b][/color][/*]
-[*][b]Moneybags' rocket (Evening Lake):[/b] the camera whirls around the rocket.
-Camera turn speed at 285 FPS: [b]15°/s[/b] · [color=#ff6666][b]143°/s[/b][/color] · [color=#6aa84f][b]15°/s[/b][/color][/*]
-[*][b]Seashell Shore sand blocks:[/b] in Sheila's turret section, a block drops into the gap below it three times too fast.
-Drop time at 320 FPS: [b]0.87 s[/b] · [color=#ff6666][b]0.27 s[/b][/color] · [color=#6aa84f][b]0.87 s[/b][/color][/*]
-[*][b]Bentley's Outpost push blocks[/b] move several times slower when Bentley pushes them.
-Time to push a block 200 units at 320 FPS: [b]1.5–1.7 s[/b] · [color=#ff6666][b]never (about 50 units in 4 s)[/b][/color] · [color=#6aa84f][b]1.5–1.6 s[/b][/color][/*]
-[*][b]Bamboo Terrace boulders and barrels[/b] spin ten times too fast in Bentley's section.
-Spin at ~318 FPS: [b]300°/s[/b] · [color=#ff6666][b]3184°/s[/b][/color] · [color=#6aa84f][b]300°/s[/b][/color][/*]
-[*][b]Frozen Altars roof lasers[/b] kill enemies far too fast.
-Time to burn a Clubber Rhynoc at ~300 FPS: [b]0.8–1.0 s[/b] · [color=#ff6666][b]0.12 s[/b][/color] · [color=#6aa84f][b]0.97 s[/b][/color][/*]
-[*][b]Dino Mines falling rocks[/b] drop about ten times too fast in the tunnel.
-Fall speed at 300 FPS: [b]390[/b] · [color=#ff6666][b]3930[/b][/color] · [color=#6aa84f][b]396[/b][/color][/*]
-[*][b]Lost Fleet: Hunter on his skateboard[/b] keeps sliding slowly once something nudges him, for example while you talk to him after the race.
-After a small push at 320 FPS: [b]stops within 0.5 s[/b] · [color=#ff6666][b]never stops[/b][/color] · [color=#6aa84f][b]stops within 0.5 s[/b][/color][/*]
+[*][b]Buzz[/b] running-attack distance at 320–550: 980–1100/[color=#ff6666]0–930[/color]/[color=#6aa84f]970–1080[/color]; stop after a roll: 0.13/[color=#ff6666]up to 1.3[/color]/[color=#6aa84f]0.09 s[/color][/*]
+[*][b]Sheila in Buzz's fight[/b] (late for the stomp), to full speed at 380–550: 0.20/[color=#ff6666]0.4–1.1 s or never[/color]/[color=#6aa84f]0.17–0.18 s[/color][/*]
+[*][b]Sunrise Spring head-bash egg[/b] (Spyro slides off), to his spot at 240–320: 1.0/[color=#ff6666]~5.5[/color]/[color=#6aa84f]1.25–1.5 s[/color][/*]
+[*][b]Moneybags' rocket camera[/b] (Evening Lake) at 285: 15/[color=#ff6666]143[/color]/[color=#6aa84f]15°/s[/color][/*]
+[*][b]Seashell Shore sand block[/b] drop (Sheila's turrets) at 320: 0.87/[color=#ff6666]0.27[/color]/[color=#6aa84f]0.87 s[/color][/*]
+[*][b]Bentley's Outpost block[/b], 200 units at 320: 1.5–1.7 s/[color=#ff6666]never (~50 in 4 s)[/color]/[color=#6aa84f]1.5–1.6 s[/color][/*]
+[*][b]Bamboo Terrace boulder and barrel spin[/b] (Bentley) at ~318: 300/[color=#ff6666]3184[/color]/[color=#6aa84f]300°/s[/color][/*]
+[*][b]Frozen Altars roof lasers[/b] burning a Clubber Rhynoc: 0.8–1.0/[color=#ff6666]0.12[/color]/[color=#6aa84f]0.97 s[/color][/*]
+[*][b]Dino Mines tunnel rocks[/b] at 300: 390/[color=#ff6666]3930[/color]/[color=#6aa84f]396[/color][/*]
+[*][b]Lost Fleet Hunter's skateboard[/b] nudged at 320 (e.g. talking after the race): stops within 0.5 s/[color=#ff6666]never[/color]/[color=#6aa84f]within 0.5 s[/color][/*]
 [/list]
-[size=4][b]Spyro 3: the other playable characters[/b][/size]
+[size=4][b]Spyro 3 other characters[/b][/size]
 [list]
-[*][b]Held jump (Sheila, Bentley, Agent 9):[/b] with jump held, they jump higher.
-At 320 FPS, Bentley: [b]34.5[/b] · [color=#ff6666][b]37.4[/b][/color] · [color=#6aa84f][b]34.5[/b][/color]. Sheila: [b]117.4[/b] · [color=#ff6666][b]122.5[/b][/color] · [color=#6aa84f][b]117.4[/b][/color][/*]
-[*][b]Sheila's kick[/b] ends a little early, and she slows down less after it.
-Kick length at 120–320 FPS: [b]0.70 s[/b] · [color=#ff6666][b]0.65 s[/b][/color] · [color=#6aa84f][b]0.70 s[/b][/color]. Speed after a walking kick at 320 FPS: [b]106[/b] · [color=#ff6666][b]196[/b][/color] · [color=#6aa84f][b]107[/b][/color][/*]
-[*][b]Sgt. Byrd:[/b] a quick tap of jump flaps him about 25% higher.
-Height of a tap at 290–306 FPS: [b]33.6[/b] · [color=#ff6666][b]42.1–42.3[/b][/color] · [color=#6aa84f][b]33.3–33.6[/b][/color][/*]
-[*][b]Agent 9's blaster[/b] fires about 10% faster with fire held.
-Time between shots at 320 FPS: [b]0.367 s[/b] · [color=#ff6666][b]0.335 s[/b][/color] · [color=#6aa84f][b]0.367 s[/b][/color][/*]
-[*][b]Sparx (Crawdad Farm and the other shooter levels):[/b] his shot fires a third faster, and the Sweeper power-up four times as fast.
-Time between shots at ~300 FPS: [b]0.167 s[/b] · [color=#ff6666][b]0.125 s[/b][/color] · [color=#6aa84f][b]0.166 s[/b][/color]. Sweeper shots in 1.5 s at ~150 FPS: [b]44[/b] · [color=#ff6666][b]176[/b][/color] · [color=#6aa84f][b]45[/b][/color][/*]
+[*][b]Held jump[/b] at 320, Bentley: 34.5/[color=#ff6666]37.4[/color]/[color=#6aa84f]34.5[/color]; Sheila: 117.4/[color=#ff6666]122.5[/color]/[color=#6aa84f]117.4[/color] (Agent 9 too)[/*]
+[*][b]Sheila's kick[/b] at 120–320: 0.70/[color=#ff6666]0.65[/color]/[color=#6aa84f]0.70 s[/color]; speed after a walking kick at 320: 106/[color=#ff6666]196[/color]/[color=#6aa84f]107[/color][/*]
+[*][b]Sgt. Byrd tap[/b] (~25% higher) at 290–306: 33.6/[color=#ff6666]42.1–42.3[/color]/[color=#6aa84f]33.3–33.6[/color][/*]
+[*][b]Agent 9 blaster[/b] (~10% faster), between shots at 320: 0.367/[color=#ff6666]0.335[/color]/[color=#6aa84f]0.367 s[/color][/*]
+[*][b]Sparx[/b] (Crawdad Farm, other shooter levels; a third faster), between shots: 0.167/[color=#ff6666]0.125[/color]/[color=#6aa84f]0.166 s[/color]; Sweeper shots in 1.5 s at ~150: 44/[color=#ff6666]176[/color]/[color=#6aa84f]45[/color][/*]
 [/list]
 [/spoiler]
 [spoiler]
-[b]Why these happen, in plain words[/b]
-
-The game does its work in steps, one per frame. At 30 FPS each step is 1/30 of a second; at 320 FPS it is ten times shorter. A lot of the game was only ever tuned for the long steps, and most of these bugs come from one of four causes.
-
-[b]1. Positions are rounded far from the world's center.[/b] Levels sit very far from the center of the game world, where the engine can only store positions in steps of about 1/32 of a unit. A short frame's tiny move gets rounded: braking is rounded away (sliding, Hunter), speed gained is rounded up or down depending on direction (speeding up, walking and glide distance), and a first step from a standstill can round to nothing, so a character never accelerates (Buzz, Sheila, Gulp, Tub, the rams, freed dragons). Against a wall or a step, a move that small can be blocked outright (walls, ledges, the Skelos lizards). The mod keeps track of the movement the game intended and applies it.
-
-[b]2. A fixed amount per frame.[/b] Some things move, turn or count by the same amount every frame, however short it is, so they run several times too fast at high FPS: the balloon and rocket cameras, the Bamboo Terrace boulders, the Dino Mines rocks and Seashell Shore sand blocks, the Frozen Altars lasers (one burn per frame), and the fire dragons' body sections. The mod scales them to the frame's length, or runs them at 30 updates a second.
-
-[b]3. Timers that end on a frame.[/b] A timer can only run out at the end of a frame. At 30 FPS that often adds a frame, 33 ms; at 320 FPS only 3 ms. Jumps keep gravity off for 0.233 s and so rose less; shots, kicks and Byrd's flap come out shorter or more often. The mod gives each one the time it gets at 30 FPS. A short jump tap is rounded to the nearest 1/30 s, as 30 FPS does on average.
-
-[b]4. Many small steps don't add up to a few big ones.[/b] Charge turning and the camera catch up a fraction of the gap each frame, and mouse steering reads each frame's mouse movement like how far a stick is pushed, so at high FPS they trail further or turn less. The mod sizes each step so it adds up to the 30 FPS result.
-
-[b]The rest[/b]
+[b]Why these happen[/b]
+The game works in steps, one per frame: 1/30 s at 30 FPS, ten times shorter at 320. Much of it was only tuned for long steps.
 [list]
-[*][b]Camera lock:[/b] the camera only switches to locking on once it is close enough, and "close enough" depends on how far Spyro turned that frame, which is tiny at high FPS. The mod uses the 30 FPS turn amount, and lets a camera that's clearly falling behind lock on.[/*]
-[*][b]Charge dust:[/b] each dust cloud only gets one frame to make dust, too short above 60 FPS. The mod gives one cloud every 1/30 s a full 30 FPS frame.[/*]
-[*][b]Wizards:[/b] one of their two spells works 0.9 ms before its animation ends. At 60–144 FPS a frame lands on the end first, so the spell is cut off and the wizard keeps repeating it. The mod moves that moment 1 ms earlier.[/*]
-[*][b]Flame breath:[/b] streaks point the way they moved since the last frame; at very high FPS that distance is too tiny to give a reliable direction. The mod moves them as far per frame as at 30 FPS.[/*]
-[*][b]Glide start:[/b] a 0.3 s wait before a glide begins one frame into the jump, so it ends sooner at high FPS. The mod starts the glide at the 30 FPS moment.[/*]
-[*][b]Walking off:[/b] below 75% walk speed the game snaps Spyro's direction to 8 ways, decided anew each frame. The mod decides it as often as 30 FPS does.[/*]
-[*][b]Sunrise Spring egg:[/b] Spyro lands on the rock a moment before it breaks, so his walk to the egg is asked for late and stops short. The mod asks again.[/*]
-[*][b]Idle animation:[/b] a character's speed can come out as "not a number" when it starts running, which sticks in its animation. The mod puts the real speed back.[/*]
+[*][b]Rounding:[/b] levels sit so far from the world's center that positions move in steps of ~1/32 unit. Tiny moves round away (sliding, Hunter), up or down by direction (speeding up, walking and glide distance), to nothing from a standstill (Buzz, Sheila, Gulp, Tub, rams, dragons), or get blocked (walls, ledges, lizards). The mod applies the intended movement.[/*]
+[*][b]Fixed amount per frame[/b] (cameras, boulders, rocks, sand blocks, one laser burn, dragon sections), several times too fast: scaled to frame length, or run 30 times a second.[/*]
+[*][b]Timers end on a frame,[/b] adding up to 33 ms at 30 FPS but 3 ms at 320; jumps keep gravity off for 0.233 s, so rose less; shots, kicks and Byrd's flap come out shorter or more often. The mod gives the 30 FPS time, rounding short jump taps to the nearest 1/30 s, as 30 FPS does on average.[/*]
+[*][b]Small steps don't add up[/b] (charge turning, camera catch-up, mouse read like stick tilt), so they trail or turn less: each step is resized.[/*]
+[*][b]Camera lock[/b] needs to be "close enough", judged by that frame's turn: the mod uses the 30 FPS turn and lets a lagging camera lock.[/*]
+[*][b]Dust[/b] clouds get one frame: one every 1/30 s gets a full 30 FPS frame.[/*]
+[*][b]Wizards:[/b] a spell fires 0.9 ms before its animation ends; at 60–144 FPS the end comes first and it repeats. Moved 1 ms earlier.[/*]
+[*][b]Flame:[/b] too little movement per frame to aim streaks; moved as far as at 30.[/*]
+[*][b]Glide:[/b] a 0.3 s wait starts one frame into the jump; the glide starts at the 30 FPS moment.[/*]
+[*][b]Walking off:[/b] below 75% speed, direction snaps 8 ways each frame; now decided as often as at 30.[/*]
+[*][b]Egg:[/b] Spyro lands just before the rock breaks, so the walk stops short; the mod asks again.[/*]
+[*][b]Idle pose:[/b] speed becomes "not a number"; the real one is restored.[/*]
 [/list]
 [/spoiler]
 [line]
