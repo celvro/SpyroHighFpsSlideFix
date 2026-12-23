@@ -1,5 +1,6 @@
 -- Log lines: Lost Fleet (LS320) skateboard races; docs/findings/s3-reports-2026-11.md. The hooked overlap handler is a native UFunction.
 --   "skaterace"         a race checkpoint Spyro overlapped: controller, checkpoint, speed, two tags; ignored=1 when either keeps it from counting
+--   "skaterace crash"   the skateboard wiped out: speed, dt, position (race or not)
 --   "skaterace hooked"  the hook is registered
 local log = require("lib.log")
 
@@ -9,6 +10,8 @@ local FUNCTION = "/Script/Falcon.SkateboardRaceChallenge:CheckpointOverlapBegin"
 local TAG_INPUT = "Character.Disable.Input"
 local TAG_INVULN = "DamageSystem.CannotTakeDamage"
 local MAX_LINES = 400
+local SKATE_MODE = 4 -- MOVE_Custom
+local POLL_AFTER = 3 -- s: the crash state is still read this long after skating mode ends
 
 local hooked = false
 local failures = 0
@@ -17,6 +20,8 @@ local time = 0
 local lines = 0
 local errorLogged = false
 local tags = nil
+local skatedAt = nil
+local crashing = false
 
 local function library()
     local lib = StaticFindObject("/Script/GameplayAbilities.Default__AbilitySystemBlueprintLibrary")
@@ -63,8 +68,27 @@ local function onOverlap(context, component, other)
     end
 end
 
+local function pollCrash(p, r)
+    if r.mode == SKATE_MODE then skatedAt = time end
+    if not (skatedAt and time - skatedAt < POLL_AFTER) then crashing = false; return end
+    local ok, now = pcall(function() return p.CharacterMovement:IsSkateboardCrashing() == true end)
+    if not ok then
+        if not errorLogged then errorLogged = true; log("skaterace error: %s", tostring(now)) end
+        skatedAt = nil
+        return
+    end
+    if now and not crashing and lines < MAX_LINES then
+        local v, l = p.CharacterMovement.Velocity, p:K2_GetActorLocation()
+        lines = lines + 1
+        log("skaterace crash: t=%.3f speed=%.0f dt=%.4f pos=%.0f,%.0f,%.0f", time, math.sqrt(v.X * v.X + v.Y * v.Y),
+            r.dt or -1, l.X, l.Y, l.Z)
+    end
+    crashing = now
+end
+
 function skaterace.update(p, r)
     pawn, time = p, r.time or time
+    pollCrash(p, r)
     if hooked or failures >= 5 then return end
     local fn = StaticFindObject(FUNCTION)
     if not (fn and fn:IsValid()) then failures = failures + 1; return end

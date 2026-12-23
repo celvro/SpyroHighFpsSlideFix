@@ -222,6 +222,31 @@ on the `Skillpoint` controller returned without starting anything (the racer arr
 real start (the conversation) and a person on the board. What to log in that run: per frame, the player racer's
 checkpoint and lap from +0x518 and the two tags.
 
+### Hand takes for the skateboard and Hunter (prepared 2026-12-23, not recorded yet)
+
+Evidence: the log (`skaterace` lines), which counts wipeouts and ignored checkpoints without video.
+
+- `skaterace` is on in the probe's `config.lua`. It logs each race checkpoint (`ignored=1` when it cannot count) and,
+  new, `skaterace crash` for every wipeout, race or not (`IsSkateboardCrashing`; needs the probe from branch
+  `claude/lost-fleet-takes` until merged). **Neither line has been seen in a game run yet**: the race cannot be
+  started by script, and putting Spyro in the skate volume did not start skating on 2026-12-23 (he reappeared walking).
+- Takes are **pad sessions** (`pad-record`, `docs/pad-replay.md`) on the PS5 pad: the level replay (Home) never
+  captures Triangle, so it cannot start a conversation or a race.
+- Before recording: `tools\Save-GameSnapshot.ps1 lostfleet-before-takes` (a pad replay starts from that save), Spyro 3
+  in Lost Fleet, probe `mode full`. Start and stop each take with `tools\Invoke-Probe.ps1 'pad-record start'` /
+  `'pad-record stop'`; stand still where it starts. Copy `UE4SS.log` afterwards: the next launch truncates it.
+
+| take | cap | play |
+|---|---|---|
+| 1 wipeouts | `cap 30`, then a second take at F8 (uncapped) | Skate the same route for ~2 minutes each time, without trying to crash. Say when a wipeout looked like it hit nothing. |
+| 2 solo lap | F8 | Start the solo skill-point run from Hunter. About halfway round lap 1, crash on purpose before the next gate and keep pushing forward as Spyro reappears. Do it again just after a different gate, then finish. Note the lap counter on screen. |
+| 3 Hunter race | `cap 30` | Stand beside Hunter, talk, race him to the end, talk to him again, then let go of the pad for ~10 s. |
+
+Name the takes in `tools/takes/names.txt` (`lostfleet-wipeout30`, `lostfleet-wipeoutfast`, `lostfleet-sololap`,
+`lostfleet-hunterrace`). After take 2, check that the log has `skaterace:` lines. Take 3 gives `hunter-braking` its
+input, but does not finish it: the regression's `actorPosition` measure reads a level replay's character trace, which
+a pad replay does not write, so it needs a measure that reads Hunter during the pad replay.
+
 ## Spooky Swamp rocks in Sheila's area (report 2026-11-20: "the rocks you destroy don't respawn as they did in the original")
 
 The rocks are the level's 14 `BP_S3_TreasureChest_HeadbashRock_C` gem rocks (`DamageTag_Headbash` = head bash, Sheila's
