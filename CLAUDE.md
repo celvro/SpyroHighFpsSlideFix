@@ -29,7 +29,7 @@ Investigation logs live in `docs/`; each fix module in `ue4ss/Mods/HighFpsSlidin
 - `docs/defeat-matrix.md`: enemies, bosses and minigames defeated at both caps, kill runs
 - `docs/findings/stall-prediction.md`: static predictor of stalls from rest
 - `docs/findings/origin-recenter.md`: world-origin rebasing, no-go
-- `docs/reports/inbox.md`: Nexus posts and bug reports
+- `docs/reports/inbox.md`: Nexus posts and bug reports (Quick Slots Plus: `subnautica/` and `belowzero/` beside it)
 - `docs/findings/jump-glide.md`: jump and hover height, glide distance and start
 - `docs/findings/sliding-walking.md`: braking slide, acceleration, stuck from standstill, turn from rest, stick release
 - `docs/findings/braking.md`: stops from full speed
@@ -171,7 +171,7 @@ Examples: `fixes/balloon.lua` and `fixes/dragon.lua` (level Blueprints), `fixes/
 - `tools/Predict-Stalls.ps1` — offline: per character class, the framerate above which a move from rest rounds to zero, with npcwalk coverage and measurements (`docs/findings/stall-prediction.md`).
 - `tools/Compare-Tours.ps1 [-Old <dir>] [-New <dir>]` — new, gone, worse and better findings between two world tours (default: the two newest); `Tour-Unattended.ps1` runs it at the end into `compare-tours.txt`.
 - `tools/Clean-Takes.ps1 [-Apply] [-Days 2] [-KeepRuns 3]` — deletes recorded takes without a name that nothing has replayed for days, and old runs of the rest, in every game; compresses what stays. Without `-Apply` it only lists them.
-- `tools/Get-NexusReports.ps1` — dedupes a snapshot of the Nexus Posts and Bugs tabs (read in the built-in browser by `tools/nexus/Read-NexusPage.js`; the Nexus APIs and plain HTTP can't) into `docs/reports/inbox.md`/`inbox.json`. Run daily by the scheduled task `nexus-reports`, which triages new bugs and sends a desktop push.
+- `tools/Get-NexusReports.ps1` — dedupes a snapshot of the Nexus Posts and Bugs tabs (read in the built-in browser by `tools/nexus/Read-NexusPage.js`; the Nexus APIs and plain HTTP can't) of this mod and both Quick Slots Plus pages into `docs/reports/`, an inbox per page (the mod list is in the `.js`). Run daily by the scheduled task `nexus-reports`, which starts a session per new bug to check it and sends a desktop push.
 - `tools/Sync-Routes.ps1 [-Pull] [-Push] [-Force]` — moves the world tour's stops between the deployed probe folder and the tracked seed `ue4ss/DevMods/SpyroFpsProbe/routes.txt`. `-Pull` (the default) brings recorded stops into the repo to be committed; run it after a scan sweep. **The stops exist nowhere else** — an earlier route was lost because the file was only ever in the game folder.
 - `tools/Package-Release.ps1` — release zip `build/release/HighFpsGameplayFixes-<VERSION>.zip`, game-root layout, with `vortex_override_instructions.json` (`setmodtype dinput`) so Vortex deploys to the game dir. Any file a tagged release shipped that the current version dropped is written into the zip as a one-line comment, since extracting over an old install can't delete files. Needs a UE4SS experimental build (`LoopInGameThreadAfterFrames`).
 - `tools/Package-UE4SS-Release.ps1` — `build/release/UE4SS-for-Spyro-<version>.zip` (only change: engine version 4.19 in the packaged settings). UE4SS is MIT: never strip its `LICENSE`/`LICENSE.txt`/`README.txt` credits.
