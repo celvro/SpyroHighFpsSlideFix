@@ -64,7 +64,7 @@ if ($List) { $requests | ForEach-Object { Write-Output ("{0}  {1}" -f $_.level, 
 $ids = foreach ($r in $requests) {
     $arguments = @($r.names -join ',')
     if ($Caps) { $arguments += '-Caps', $Caps }
-    $where = if ($r.PSObject.Properties['copy']) { @{} } else { @{ Main = $true; Exclusive = $true } }
+    $where = if ($r.PSObject.Properties['copy']) { @{ Copy = $true } } else { @{ Main = $true; Exclusive = $true } }
     $out = & "$PSScriptRoot\Request-GameTest.ps1" -Script tools\Test-Regressions.ps1 -Arguments $arguments -Level $r.level @where -Timeout $Timeout -Async
     $id = ($out | Select-String '^queued (\S+)').Matches[0].Groups[1].Value
     Write-Host ("queued {0}  {1}  {2}" -f $id, $r.level, ($r.names -join ','))

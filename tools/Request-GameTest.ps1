@@ -32,6 +32,9 @@
     Run with nothing beside it (docs/multicopy.md): for cap sweeps, frame-time measurements and video. It may
     run in a game copy with the other games frozen; pass -Main as well to run it in the main game.
 
+.PARAMETER Copy
+    Only in a game copy, never the player's game: for a test that changes progress.
+
 .PARAMETER Main
     With -Exclusive: run in the main game (the Steam install), never in a copy.
 
@@ -80,6 +83,7 @@ param(
     [switch] $Exclusive,
     [switch] $HighCap,
     [switch] $Main,
+    [switch] $Copy,
     [switch] $ByHand,
     [ValidateSet('on', 'off')] [string] $VSync = 'off',
     [string[]] $FixOff = @(),
@@ -177,6 +181,7 @@ $request = [ordered]@{
     exclusive = [bool] $Exclusive -or [bool] $ByHand
     highCap   = [bool] $HighCap -and -not $Exclusive
     main      = [bool] $Main -or [bool] $ByHand
+    copy      = [bool] $Copy
     byHand    = [bool] $ByHand
     waiter    = $(if ($ByHand) { $PID } else { $null })
     vsync     = $VSync

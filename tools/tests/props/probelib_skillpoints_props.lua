@@ -54,7 +54,7 @@ local function start(w, c)
     local g = game(w, earned)
     return g, w.require("lib.skillpoints")
 end
-local function gen(r) return { had = { r:bool(), r:bool() }, again = { r:bool(), r:bool() }, keep = r:bool(), crash = r:bool() } end
+local function gen(r) return { had = { r:bool(), r:bool() }, again = { r:bool(), r:bool() }, keep = r:bool(), crash = r:bool(), back = r:bool() } end
 
 H.property {
     name = "a take starts without its level's skill points, in the live list and the saved one, and other levels' stay",
@@ -78,10 +78,12 @@ H.property {
         local g, sp = start(w, c)
         sp.hold(g.pc, LEVEL)
         for i, id in ipairs(POINTS) do if c.again[i] then g.earn(id) end end
+        if c.back and not c.crash then sp.hold(g.pc, LEVEL) end -- left the level and came back
         local keep = c.keep or c.crash
         if c.crash then
             w.loaded = {}
             sp = w.require("lib.skillpoints")
+            if c.back then sp.hold(g.pc, LEVEL) sp.release(true) end -- a take armed at startup, before the first update
         else
             g.here = false -- the level is loading as the take ends
             sp.release(c.keep)
@@ -95,7 +97,9 @@ H.property {
         assert(not w.files["D:\\skillpoints_held.txt"], "still marked as taken away")
     end,
     breaks = {
-        { file = FILE, old = "want[id] = had or (due.keepNew and obtained(c, id))", new = "want[id] = had" },
+        { file = FILE, old = "want[id] = had or (due.keepNew and (held.earned[id] or obtained(c, id))) or false", new = "want[id] = had" },
         { file = FILE, old = "writeHeld() -- before", new = "-- before" },
+        { file = FILE, old = "elseif obtained(c, id) then held.earned[id] = true end", new = "end" },
+        { file = FILE, old = "        readHeld()\n        if due", new = "        if due" },
     },
 }

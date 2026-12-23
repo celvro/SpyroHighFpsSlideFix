@@ -715,6 +715,7 @@ function Undo-SlotPreload($slot, [string] $why) {
     Remove-Item -LiteralPath (Join-Path (Get-GameTestPath 'done') $slot.request.id) -Recurse -Force -ErrorAction SilentlyContinue
     $slot.proc = $null; $slot.request = $null; $slot.runningFile = $null; $slot.started = $null
     $slot.phase = 'idle'; $slot.preload = $false; $slot.goAt = $null; $slot.priority = 0; $slot.basePriority = 0
+    if ($slot -eq $slots[0]) { $slot.ownGame = Get-GameKey (Get-SlotGame) }
 }
 
 function Complete-Slot($slot) {
@@ -872,7 +873,9 @@ try {
                     continue
                 }
                 $free = $slots | Select-Object -Skip 1 | Where-Object { -not $_.proc } | Select-Object -First 1
-                if (-not $free -and -not $slots[0].proc -and -not $reserved) { $free = $slots[0] }
+                # One for copies only waits for a copy; with none at all its script says so itself.
+                $copyOnly = $request.PSObject.Properties['copy'] -and $request.copy -and $slots.Count -gt 1
+                if (-not $free -and -not $slots[0].proc -and -not $reserved -and -not $copyOnly) { $free = $slots[0] }
                 if ($free) { $restored = $false; $null = Start-SlotRequest $free $next $request }
                 break
             }

@@ -275,6 +275,22 @@ Check ($standIn.HasExited -and $bh.bhMe.Start -ge $standIn.ExitTime) 'by hand: w
 Check ($bh.bhA.Start -ge $bh.bhMe.End -and $bh.bhX.Start -ge $bh.bhMe.End) 'by hand: every other test waits for it'
 Check (-not $bh.bhGone -and -not (Get-ChildItem "$gt\queue" -Filter '*_bhGone.json')) 'by hand: a session nobody waits for is dropped'
 
+# For copies only: two of them with one copy take turns in it although the main game is free.
+Add-Request 'coA' 2 0
+Add-Request 'coB' 2 0
+foreach ($k in 'coA', 'coB') {
+    $file = Get-ChildItem "$gt\queue" -Filter "*_$k.json" | Select-Object -First 1
+    $j = Get-Content $file.FullName -Raw | ConvertFrom-Json
+    $j | Add-Member copy $true -Force
+    $j | ConvertTo-Json | Set-Content $file.FullName -Encoding ascii
+}
+$env:SPYRO_GAMETEST_DIR = $gt
+try {
+    $null = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'tools\Coordinate-GameTests.ps1') `
+        -DryRun -Once -Poll 1 -Copies 'a' -CopiesRoot $copies
+} finally { Remove-Item Env:\SPYRO_GAMETEST_DIR }
+Check ((Get-Run 'coA').Slot -eq 'a' -and (Get-Run 'coB').Slot -eq 'a') 'copy only: waits for a copy instead of taking the main game'
+
 # Drained: the main game a test ran in is closed; after a fix-off test main's mods go back in, without a restart.
 function Invoke-OneSlot([string] $name, [string[]] $fixOff) {
     Add-Request $name 1 0

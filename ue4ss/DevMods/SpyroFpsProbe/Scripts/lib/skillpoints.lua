@@ -21,7 +21,7 @@ local LEVELS = {
     LS332 = { 48, 49 }, LS333 = { 50 },
 }
 
-local held = nil  -- { game, slot, had = { [id] = bool } }
+local held = nil  -- { game, slot, had = { [id] = bool }, earned = { [id] = true } } (earned: in a level left meanwhile)
 local due = nil   -- { keepNew, at }: to be given back
 
 local function valid(o)
@@ -86,7 +86,9 @@ end
 local function writeHeld()
     local file = io.open(HELD_FILE, "w")
     if not file then error("could not write " .. HELD_FILE) end
-    file:write(string.format("%d %d %s\n", held.game, held.slot, names(held.had, true)))
+    local keep = {}
+    for id, had in pairs(held.had) do keep[id] = had or held.earned[id] end
+    file:write(string.format("%d %d %s\n", held.game, held.slot, names(keep, true)))
     file:close()
 end
 
@@ -94,7 +96,7 @@ local function giveBack()
     local c = context(controller.get())
     if not c or c.game ~= held.game or c.slot ~= held.slot then return false end
     local want = {}
-    for id, had in pairs(held.had) do want[id] = had or (due.keepNew and obtained(c, id)) end
+    for id, had in pairs(held.had) do want[id] = had or (due.keepNew and (held.earned[id] or obtained(c, id))) or false end
     setObtained(c, want)
     os.remove(HELD_FILE)
     log("skill points: put back as they were (earned: %s)", names(want, true) ~= "" and names(want, true) or "none")
@@ -102,11 +104,28 @@ local function giveBack()
     return true
 end
 
+local failed = false
 local function tryGiveBack()
+    due.at = os.clock() + RETRY
     local ok, err = pcall(giveBack)
-    if ok then return end
-    log("skill points: NOT put back, the next start of the game tries again: %s", tostring(err))
-    held, due = nil, nil
+    if not ok and not failed then
+        failed = true
+        log("skill points: NOT put back yet, still trying (also after a restart): %s", tostring(err))
+    end
+end
+
+-- What a crash or a closed game left taken away.
+local checkedFile = false
+local function readHeld()
+    if checkedFile then return end
+    checkedFile = true
+    local file = io.open(HELD_FILE, "r")
+    if not file then return end
+    local game, slot, ids = (file:read("l") or ""):match("^(%d+) (%d+) ?(.*)$")
+    file:close()
+    if not game then return end
+    held, due = { game = tonumber(game), slot = tonumber(slot), had = {}, earned = {} }, { keepNew = true, at = 0 }
+    for id in ids:gmatch("%d+") do held.had[tonumber(id)] = true end
 end
 
 function skillpoints.ofLevel(level) return LEVELS[level] end
@@ -119,14 +138,17 @@ function skillpoints.hold(world, level)
     local ids = LEVELS[level or ""]
     if not ids then return end
     local ok, err = pcall(function()
-        if due then due.at = 0 tryGiveBack() end
+        readHeld()
+        if due then tryGiveBack() end
+        if due then error("an earlier take's are not back yet") end
         local c = context(world)
         if not c then error("no game state") end
         if held and (held.game ~= c.game or held.slot ~= c.slot) then error("another game's skill points are still held") end
-        held, due = held or { game = c.game, slot = c.slot, had = {} }, nil
+        held = held or { game = c.game, slot = c.slot, had = {}, earned = {} }
         local want = {}
         for _, id in ipairs(ids) do
-            if held.had[id] == nil then held.had[id] = obtained(c, id) end
+            if held.had[id] == nil then held.had[id] = obtained(c, id)
+            elseif obtained(c, id) then held.earned[id] = true end
             want[id] = false
         end
         writeHeld() -- before they are gone
@@ -139,28 +161,14 @@ end
 
 -- keepNew: one earned meanwhile stays earned (a recording); a replay leaves everything as it was.
 function skillpoints.release(keepNew)
-    if not held then return end
+    if not held or due then return end
     due = { keepNew = keepNew, at = 0 }
     tryGiveBack()
 end
 
-local checkedFile = false
 function skillpoints.update()
-    if not checkedFile then
-        checkedFile = true
-        local file = not held and io.open(HELD_FILE, "r")
-        if file then
-            local game, slot, ids = (file:read("l") or ""):match("^(%d+) (%d+) ?(.*)$")
-            file:close()
-            if game then
-                held, due = { game = tonumber(game), slot = tonumber(slot), had = {} }, { keepNew = true, at = 0 }
-                for id in ids:gmatch("%d+") do held.had[tonumber(id)] = true end
-            end
-        end
-    end
-    if not due or os.clock() < due.at then return end
-    due.at = os.clock() + RETRY
-    tryGiveBack()
+    readHeld()
+    if due and os.clock() >= due.at then tryGiveBack() end
 end
 
 return skillpoints
