@@ -38,7 +38,7 @@ Every fix is on by default. To turn one off, copy [b]settings.example.txt[/b] in
 [*][b]Stopping from full speed:[/b] before, Spyro (and Sheila) slid about 60% further (14.3 instead of 8.9 at 320 FPS); now it is 9.0.[/*]
 [*][b]Charge steering:[/b] before, a charge swung wider and the same mouse movement turned Spyro about four times less (42°/s instead of 181°/s); now both match 30 FPS.[/*]
 [*][b]Charge camera:[/b] before, the camera fell behind in charge turns and could get stuck swinging beside Spyro; now it locks on behind him, even at 30 FPS, where the game has this bug too.[/*]
-[*][b]Stuck on walls and ledges:[/b] before, Spyro could crawl or stop dead against a wall or pole, or charge in place against a small sloped ledge (Cloud Temples' first ramp); now he steps up and carries on, 6 of 6 runs.[/*]
+[*][b]Stuck on walls and ledges:[/b] before, Spyro could crawl or stop dead against a wall or pole, or charge in place against a small sloped ledge (Cloud Temples' first ramp); now he only rarely stops for a frame on a wall, and steps up the ledge (6 of 6 runs).[/*]
 [*][b]Bosses that broke:[/b] before, Buzz ran in place and Gulp stood still for most of his fight (212 units covered in 45 s instead of 1493); now both move at 30 FPS speeds.[/*]
 [*][b]Quests and puzzles that broke:[/b] before, Sergeant Tub never walked off his cannon, the Alpine Ridge wizards moved their stairs once at most, the Skelos Badlands lizards stuck at two steps, and Bentley's push blocks barely moved; now all of them work.[/*]
 [*][b]Spyro 3's other characters:[/b] before, Sheila, Bentley, Agent 9, Sgt. Byrd and Sparx jumped higher, kicked short and shot faster (Sparx's Sweeper four times as fast); now they match 30 FPS.[/*]
@@ -97,4 +97,4 @@ Source code, research notes and the investigation tools: [url=https://github.com
 [/list]
 [line]
 [size=5][b]How the fixes are tested[/b][/size]
-Every fix was measured in game at 30 FPS and at a high framerate (usually 320 FPS), with the fix off and on; those are the numbers above and in the measured list. About 40 in-game checks replay recorded play at both framerates and must match 30 FPS with the fix on and fail with it off. Over 200 automated tests need no game, and tools scan the whole game for this kind of bug. All of it, with video clips and the notes behind each fix, is on [url=https://github.com/celvro/SpyroHighFpsSlideFix]GitHub[/url].
+Every fix was measured in game at 30 FPS and at a high framerate (usually 320 FPS), with the fix off and on; those are the numbers above and in the measured list. Over 30 in-game checks, replayed or scripted, run at both framerates and must match 30 FPS with the fix on and fail with it off. Over 200 automated tests need no game, and tools scan the whole game for this kind of bug. All of it, with video clips and the notes behind each fix, is on [url=https://github.com/celvro/SpyroHighFpsSlideFix]GitHub[/url].

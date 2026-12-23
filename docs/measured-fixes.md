@@ -6,14 +6,14 @@ Numbers read **30 FPS / high FPS without the mod / with it**, at around 300 FPS 
 
 ## Spyro's movement (all three games)
 
-- **Sliding** (above ~80 FPS, slow, can last until something stops him): stops in under 0.2 s at 30.
+- **Sliding** (above ~80 FPS, slow), time to stop: under 0.2 s / seconds, or until something stops him / 0.1–0.2 s
 - **Stopping from full speed**, units slid at 320: 8.9 / 14.3 / 9.0 (about 60% further without the mod); covers Sheila too.
 - **Speed gained per second** (varies by direction): 1000 / ~650 or 1300 / 1000
 - **Walking** up to 2% off by facing; Bentley's speed at 320: 199.7 / 196.2–196.7 / 199.7–199.8
 - **Walking start**, every character 3–4 units short; Sheila's 1 s walk at 320: 254.1 / 249.7 / 254.2
 - **Letting go** ends walks ~8 units early (the next frame is much shorter); Spyro's 1 s walk at 320: 254.5 / 246.3–247.9 / 254.8–255.6
 - **Setting off**, furthest from the 30 FPS heading (worst turning right around): without the mod 20°, with it 2°
-- **Charge jump:** 74.5 / 68.7–70.4 / 74.6. **Glide hover:** 48.9 / 42.5 / 49.0
+- **Full jump:** 84.6 / 79.7 / 84.7. **Charge jump:** 74.5 / 68.7–70.4 / 74.6. **Glide hover:** 48.9 / 42.5 / 49.0
 - **Glide speed** at 320 (up to 45 units on a long glide): 367.4 / 364.0–370.7 / 366.8–366.9
 - **Early glide start height** at 320 (pressed while still rising): 68.0 / 62.9 / same moment as 30
 - **Frames stopped dead on a wall or pole** at 320 (he crawls or stops until he turns away): none / 275 of 781 / 17 of 1213, each followed by a normal one
@@ -22,7 +22,7 @@ Numbers read **30 FPS / high FPS without the mod / with it**, at around 300 FPS 
 ## Charging and camera
 
 - **Path lag in charge turns:** 9.4° / 12.1–12.5° / 9.4–9.5°
-- **Mouse steering**, same slow movement, with the mod: 180°/s (fast flicks hit the 210°/s limit either way)
+- **Mouse steering**, same slow movement, 181 / about 42 / 180°/s (fast flicks hit the 210°/s limit either way)
 - **Camera angle behind:** 33.0° / 36.5° / 33.0°
 - **Camera lock** (turning away from a camera a little to one side), from 12° off: locks / stuck / locks; from 33°: without the mod stuck at 30 and 144, with it locks at both; high FPS needs a much smaller angle to stick
 - **Charge dust bursts per second** (gone from 60 FPS): 30 / 0 / 29–31
