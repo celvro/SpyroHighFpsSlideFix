@@ -8,8 +8,8 @@ The board's database can only be read through the claude-artifacts tools, so a s
 and passes <dir> (default build\phonelog) here.
 
 Per card: date = day of `sent` (else `last`), task = `act`, wait = `sent` (the press) to `first` (when it first went to "working"),
-result = `state`. A card without `first` gives `sent` to its newest `upd`, which is the whole job, and its row says so.
-A card is skipped when it was never pressed, when its job has not finished, or when the table already has a row with its date and task.
+result = `state`, or "done". A card without `first` gives `sent` to its newest `upd`, which is the whole job, and its row says so.
+Only cards in "review" or marked done get a row, and only when the table has none with their date and task.
 #>
 [CmdletBinding(SupportsShouldProcess)]
 param(
@@ -31,7 +31,7 @@ function Format-Span([timespan]$t) {
 # One card's row for the log, or nothing when it has none yet.
 function Get-CardRow($c, [string]$id) {
     $sent = Get-Stamp $(if ($c.sent) { $c.sent } else { $c.last })
-    if (-not $sent -or -not $c.act -or $c.state -in 'go', 'sent', 'answered', 'working', 'needs') { return }
+    if (-not $sent -or -not $c.act -or -not ($c.done -or $c.state -eq 'review')) { return }
     $to = 'first working'
     $end = Get-Stamp $c.first
     if (-not $end) { $to = 'latest upd'; $end = Get-Stamp $c.upd }
@@ -39,13 +39,15 @@ function Get-CardRow($c, [string]$id) {
     $wait = if ($null -ne $span) { "$(Format-Span $span), press to $to" } else { 'not recorded' }
     $date = $sent.ToString('yyyy-MM-dd')
     $task = (([string]$c.act) -replace '\|', '/') + " ($id)"
-    $state = if ($c.state -and $c.done) { "$($c.state), done" } elseif ($c.state) { $c.state } elseif ($c.done) { 'done' } else { 'no state' }
+    $key = "| $date | $task |"
+    $state = if ($c.done) { 'done' } else { 'review' }
     [pscustomobject]@{
-        At = $sent; Wait = $span; To = $to; Task = $task; Key = "| $date | $task |"
-        Line = "| $date | $task | board | - | - | $wait | $state; from the card timestamps, not checked |"
+        At = $sent; Wait = $span; WaitText = $wait; Task = $task; Key = $key
+        Line = "$key board | - | - | $wait | $state; from the card timestamps, not checked |"
     }
 }
 
+$Doc = (Resolve-Path -LiteralPath $Doc).ProviderPath
 $text = Get-Content -LiteralPath $Doc -Raw -Encoding UTF8
 $nl = if ($text -match "`r`n") { "`r`n" } else { "`n" }
 $lines = $text -split "\r?\n"
@@ -62,13 +64,14 @@ foreach ($f in Get-ChildItem -LiteralPath (Join-Path $CardsDir 'cards') -Filter 
     $row = Get-CardRow (Get-Content -LiteralPath $f.FullName -Raw -Encoding UTF8 | ConvertFrom-Json) $f.BaseName
     if ($row -and -not ($existing | Where-Object { $_.StartsWith($row.Key) })) { $rows += $row }
 }
-$rows = $rows | Sort-Object At
+$rows = @($rows | Sort-Object At)
 if (-not $rows) { 'Nothing to add.'; return }
 
-$new = @($lines[0..$last]) + @($rows.Line) + @($lines[($last + 1)..($lines.Count - 1)])
+$new = [Collections.Generic.List[string]]$lines
+$new.InsertRange($last + 1, [string[]]$rows.Line)
 if ($PSCmdlet.ShouldProcess($Doc, "append $($rows.Count) rows")) {
     [IO.File]::WriteAllText($Doc, ($new -join $nl), [Text.UTF8Encoding]::new($false))
 }
-"Added $($rows.Count) rows. Longest waits:"
+"$($rows.Count) missing rows. Longest waits:"
 $rows | Where-Object { $null -ne $_.Wait } | Sort-Object Wait -Descending | Select-Object -First 5 |
-    ForEach-Object { '  {0} to {1}  {2}' -f (Format-Span $_.Wait), $_.To, $_.Task }
+    ForEach-Object { '  {0}  {1}' -f $_.WaitText, $_.Task }

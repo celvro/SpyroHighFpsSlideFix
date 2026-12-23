@@ -428,13 +428,16 @@ Property 'a phone log row gives the wait to the first working time, and names th
         if ($row.Line -notlike '*, press to latest upd |*' -or $row.Wait.TotalSeconds -ne $c.job) { throw "without first: $($row.Line)" }
         $row = Get-CardRow (& $card @{ first = (& $at (-$c.wait)) }) 'x'
         if ($row.Line -notlike '*| not recorded |*') { throw "first before sent: $($row.Line)" }
-        foreach ($state in 'go', 'sent', 'answered', 'working', 'needs') {
+        foreach ($state in 'working', 'needs', 'a new state', $null) {
             $open = & $card @{}; $open.state = $state
-            if (Get-CardRow $open 'x') { throw "a $state card got a row before its job finished" }
+            if (Get-CardRow $open 'x') { throw "a '$state' card got a row before its job finished" }
         }
+        $done = & $card @{ done = $true }; $done.state = $null
+        if ((Get-CardRow $done 'x').Line -notlike '*| done; *') { throw 'a done card got no row' }
     } -Breaks @(
         @{ Old = 'Get-Stamp $c.first'; New = '$null' }
         @{ Old = ' -and $end -ge $sent'; New = '' }
-        @{ Old = "'go', "; New = '' })
+        @{ Old = ' -or -not ($c.done -or $c.state -eq ''review'')'; New = '' }
+        @{ Old = '$c.done -or '; New = '' })
 
 Complete-Properties

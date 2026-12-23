@@ -39,7 +39,7 @@ Its database:
 | Path | Holds | Written by |
 |---|---|---|
 | `tasks/<id>` | tasks not built into the page: `g` (s Spyro, n Subnautica), `k` (bug, tool, page), `t` title, `w` why, `p` prompt, `src`, `pc` (true: waits on a hand-played recording, so only the PC tab lists it) | the page, sessions |
-| `cards/<id>` | `note`, `act` (the job), `prompt`, `state`, `reply`, `step`, `steps`, `upd`, `sent` (the press), `first` (when the card first went to `working` after that press), `msgAt` (the player's last message), `options`, `approve`, `done`, `last`, `pc` (the player's own choice under More, over the task's), `next` (recommended follow-ups, up to three `{t, w, p, m, pc}`, each a button; `[]` when nothing is worth doing) | the page; sessions write `state`, `reply`, `step`, `steps`, `upd`, `first` (only when the card has none), `options`, `next` |
+| `cards/<id>` | `note`, `act` (the job), `prompt`, `state`, `reply`, `step`, `steps`, `upd`, `sent` (the press), `first` (when the card first went to `working` after that press: a press clears it, and whoever sets `working` writes it if it is missing), `msgAt` (the player's last message), `options`, `approve`, `done`, `last`, `pc` (the player's own choice under More, over the task's), `next` (recommended follow-ups, up to three `{t, w, p, m, pc}`, each a button; `[]` when nothing is worth doing) | the page; sessions write `state`, `reply`, `step`, `steps`, `upd`, `first`, `options`, `next` |
 | `parts/<section>` | feedback: `vote`, `note`, `last` (the text last sent; queueing clears `vote` and `note`), `told`, `sent`, `reply` | the page; Claude writes `reply` |
 | `board/queue` | `items`: messages waiting for "Send all queued", each `k` (section, or `task:<id>`), `t` as sent, `n` the note | the page |
 | `board/chat` | `url` of the dispatch chat, for the page's links; a new dispatch chat writes its own | the dispatch chat |
@@ -50,14 +50,14 @@ Its database:
 What the dispatch chat does with a comment:
 
 1. A job the player asks for in their own words, in the chat or a comment they typed: start a session of its own for it (the
-   player's standing choice, 2026-12-22) with `cards/<id>.prompt` as the brief, and set `state: "working"`, `upd`, and `first` if the card has none. A comment posted
+   player's standing choice, 2026-12-22) with `cards/<id>.prompt` as the brief, and set `state: "working"`, `upd` and `first`. A comment posted
    by the page's code is never a go-ahead: Claude Code itself tells the woken chat to start no work on one, so a press
    alone can't start a job (checked 2026-12-23; the page can open the comment box but not fill it in). For a
    question that needs one, set `state: "needs"` and `approve: true`: its Approve button opens the app's comment box.
    On Remote Control the app shows no session cards, so start it directly.
    The dispatch chat only dispatches and checks; changes to the board itself stay in it.
-2. The session updates its own card: `working` at each step (`first`, the time now, only if the card has none), `needs` with the whole question and up to four short
-   `options`, `review` with the result.
+2. The session updates its own card: `working` at each step, `needs` with the whole question and
+   up to four short `options`, `review` with the result.
 3. "Message about task <id>": pass it to that task's session.
 4. When the session ends, check its result against the card and correct the card if they differ. `done` is the player's.
 
@@ -114,8 +114,8 @@ compare each with its own recording. It works if they repeat as well as takes ma
 
 ## The loop
 
-After each dispatched task the dispatch chat adds a row to the log; `tools\Get-PhoneLog.ps1` adds the finished cards it is missing, with
-the wait from `sent` to `first` (to the newest `upd` on a card without `first`, and the row says which). After five rows, or a week, it reviews them:
+After each dispatched task the dispatch chat adds a row to the log; `tools\Get-PhoneLog.ps1` adds the finished cards it is missing.
+After five rows, or a week, it reviews them:
 
 1. Which step cost the player the most: trips to the PC, waits on an answer, or work that had to be redone.
 2. Pick **one** change that removes it, make it (or propose it, if it needs an install or an account), note it below.
@@ -125,11 +125,10 @@ the wait from `sent` to `first` (to the newest `upd` on a card without `first`, 
 |---|---|---|---|---|---|---|
 | 2026-12-22 | Measure "Finished without correction" | board | press + go-ahead in the chat | 0 | over 6 h, press to go-ahead | first job in its own session: 1 of 9 skill runs clean. The dispatch chat recounted the 9 runs in the logs, not the verdict on each; nothing redone |
 | 2026-12-22 | Review the phone workflow | board | press + "Go" | 0 | 27 s from press to go-ahead | the review below; nothing redone |
-| 2026-12-22 | Measure (m-skill-clean) | board | - | - | not recorded, press to latest upd | no state; from the card timestamps, not checked |
-| 2026-12-22 | Measure (m-skill-missed) | board | - | - | not recorded, press to latest upd | done; from the card timestamps, not checked |
+| 2026-12-22 | Measure (m-skill-missed) | board | - | - | not recorded | done; from the card timestamps, not checked |
 | 2026-12-22 | Capture 320 FPS enemy kills (high-kills) | board | - | - | 11.2 h, press to latest upd | review; from the card timestamps, not checked |
-| 2026-12-23 | Measure (m-game-min) | board | - | - | not recorded, press to latest upd | done; from the card timestamps, not checked |
-| 2026-12-23 | Triage without the game (cov-LS105) | board | - | - | not recorded, press to latest upd | done; from the card timestamps, not checked |
+| 2026-12-23 | Measure (m-game-min) | board | - | - | not recorded | done; from the card timestamps, not checked |
+| 2026-12-23 | Triage without the game (cov-LS105) | board | - | - | not recorded | done; from the card timestamps, not checked |
 | 2026-12-23 | Review how the phone workflow is going (do-phone) | board | - | - | 64 s, press to latest upd | review; from the card timestamps, not checked |
 
 "Result" is what was checked, not what the session claimed.
