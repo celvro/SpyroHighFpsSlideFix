@@ -24,12 +24,16 @@ tried. How it reaches the session:
 - **Through a link**: Claude Code's links carry only the prompt, so the prompt asks the session to switch its own model
   and effort first (untested). The permission mode can only be picked by hand before sending.
 
+Its tabs: **PC** (tasks that need the player at the PC first, then the rest), **Phone** (everything but those), **Progress** and
+**Mod pages**. A device opens on its own tab. Comments: resolve a thread in the turn that handles it; writing
+`parts/<section>.reply` marks that feedback handled, and the page then removes it, so give the answer in the chat or on the card.
+
 Its database:
 
 | Path | Holds | Written by |
 |---|---|---|
-| `tasks/<id>` | tasks not built into the page: `g` (s Spyro, n Subnautica), `k` (bug, tool, page), `t` title, `w` why, `p` prompt, `src` | the page, sessions |
-| `cards/<id>` | `note`, `act` (the job), `prompt`, `state`, `reply`, `step`, `steps`, `upd`, `sent`, `options`, `approve`, `done`, `last`, `next` (recommended follow-ups, up to three `{t, w, p, m}`, each a button; `[]` when nothing is worth doing) | the page; sessions write `state`, `reply`, `step`, `steps`, `upd`, `options`, `next` |
+| `tasks/<id>` | tasks not built into the page: `g` (s Spyro, n Subnautica), `k` (bug, tool, page), `t` title, `w` why, `p` prompt, `src`, `pc` (true: waits on a hand-played recording, so only the PC tab lists it) | the page, sessions |
+| `cards/<id>` | `note`, `act` (the job), `prompt`, `state`, `reply`, `step`, `steps`, `upd`, `sent`, `options`, `approve`, `done`, `last`, `pc` (the player's own choice under More, over the task's), `next` (recommended follow-ups, up to three `{t, w, p, m, pc}`, each a button; `[]` when nothing is worth doing) | the page; sessions write `state`, `reply`, `step`, `steps`, `upd`, `options`, `next` |
 | `parts/<section>` | feedback: `vote`, `note`, `last` (the text last sent; queueing clears `vote` and `note`), `told`, `sent`, `reply` | the page; Claude writes `reply` |
 | `board/queue` | `items`: messages waiting for "Send all queued", each `k` (section, or `task:<id>`), `t` as sent, `n` the note | the page |
 | `board/chat` | `url` of the dispatch chat, for the page's links; a new dispatch chat writes its own | the dispatch chat |
