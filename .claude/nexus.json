@@ -28,6 +28,7 @@
     "nexus-description.bbcode is the source of the Nexus description: make the page match the file, not the other way round.",
     "Update the 'loaded' example line (the mod version in the log) in README.md and nexus-description.bbcode.",
     "Package-Release.ps1 needs the UE4SS experimental build and adds retired files from earlier tags; see CLAUDE.md.",
-    "The UE4SS for Spyro page (mod 287) is packaged separately by tools/Package-UE4SS-Release.ps1 with its own version, and is not a target here."
+    "The UE4SS for Spyro page (mod 287) is packaged separately by tools/Package-UE4SS-Release.ps1 with its own version, and is not a target here.",
+    "docs/nexus-page/README.md records the page as last seen. After a release or any change to the page (version, description, pictures), update it and its date in the same session."
   ]
 }
