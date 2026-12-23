@@ -415,4 +415,26 @@ Property 'a job''s cost counts each reply once, by its last usage, and its price
         @{ Old = ' + 0.75 * $u.cache_creation.ephemeral_1h_input_tokens'; New = '' }
         @{ Old = ' -and -not $j.isSidechain'; New = '' })
 
+Property 'a phone log row gives the wait to the first working time, and names the end it used' -Script 'tools\Get-PhoneLog.ps1' `
+    -Functions 'Get-Stamp', 'Format-Span', 'Get-CardRow' -Cases 10 -Gen { param($r) @{ wait = $r.Next(3, 100); job = $r.Next(200, 6000) } } -Check {
+        param($c)
+        $at = { param($s) ([datetime]'2026-12-23T10:00:00').AddSeconds($s).ToString('yyyy-MM-ddTHH:mm:ssZ') }
+        $card = { param($more) $h = @{ act = 'Fix a|b'; sent = (& $at 0); upd = (& $at $c.job); state = 'review' } + $more; [pscustomobject]$h }
+        $row = Get-CardRow (& $card @{ first = (& $at $c.wait) }) 'x'
+        $want = "| 2026-12-23 | Fix a/b (x) | board | - | - | $($c.wait) s, press to first working | review; from the card timestamps, not checked |"
+        if ($row.Line -ne $want) { throw "got $($row.Line), want $want" }
+        if ($row.Wait.TotalSeconds -ne $c.wait) { throw "sorts by $($row.Wait)" }
+        $row = Get-CardRow (& $card @{}) 'x'
+        if ($row.Line -notlike '*, press to latest upd |*' -or $row.Wait.TotalSeconds -ne $c.job) { throw "without first: $($row.Line)" }
+        $row = Get-CardRow (& $card @{ first = (& $at (-$c.wait)) }) 'x'
+        if ($row.Line -notlike '*| not recorded |*') { throw "first before sent: $($row.Line)" }
+        foreach ($state in 'go', 'sent', 'answered', 'working', 'needs') {
+            $open = & $card @{}; $open.state = $state
+            if (Get-CardRow $open 'x') { throw "a $state card got a row before its job finished" }
+        }
+    } -Breaks @(
+        @{ Old = 'Get-Stamp $c.first'; New = '$null' }
+        @{ Old = ' -and $end -ge $sent'; New = '' }
+        @{ Old = "'go', "; New = '' })
+
 Complete-Properties

@@ -7,9 +7,9 @@ The board's database can only be read through the claude-artifacts tools, so a s
   ArtifactData list, url <board>, collection cards, out_dir <dir>   (writes <dir>\cards\<id>.json)
 and passes <dir> (default build\phonelog) here.
 
-Per card: date = day of `sent` (else `last`), task = `act`, wait = `sent` to the card's `upd` (the board keeps only the
-newest `upd`, so this is the whole job, not the wait for the first "working"), result = `state`.
-A card is skipped when it was never sent/pressed, is still working or needs the player, or when the table already has a row with its date and task.
+Per card: date = day of `sent` (else `last`), task = `act`, wait = `sent` (the press) to `first` (when it first went to "working"),
+result = `state`. A card without `first` gives `sent` to its newest `upd`, which is the whole job, and its row says so.
+A card is skipped when it was never pressed, when its job has not finished, or when the table already has a row with its date and task.
 #>
 [CmdletBinding(SupportsShouldProcess)]
 param(
@@ -28,7 +28,25 @@ function Format-Span([timespan]$t) {
     '{0:N1} h' -f $t.TotalHours
 }
 
-$text = Get-Content -LiteralPath $Doc -Raw
+# One card's row for the log, or nothing when it has none yet.
+function Get-CardRow($c, [string]$id) {
+    $sent = Get-Stamp $(if ($c.sent) { $c.sent } else { $c.last })
+    if (-not $sent -or -not $c.act -or $c.state -in 'go', 'sent', 'answered', 'working', 'needs') { return }
+    $to = 'first working'
+    $end = Get-Stamp $c.first
+    if (-not $end) { $to = 'latest upd'; $end = Get-Stamp $c.upd }
+    $span = if ($c.sent -and $end -and $end -ge $sent) { $end - $sent }
+    $wait = if ($null -ne $span) { "$(Format-Span $span), press to $to" } else { 'not recorded' }
+    $date = $sent.ToString('yyyy-MM-dd')
+    $task = (([string]$c.act) -replace '\|', '/') + " ($id)"
+    $state = if ($c.state -and $c.done) { "$($c.state), done" } elseif ($c.state) { $c.state } elseif ($c.done) { 'done' } else { 'no state' }
+    [pscustomobject]@{
+        At = $sent; Wait = $span; To = $to; Task = $task; Key = "| $date | $task |"
+        Line = "| $date | $task | board | - | - | $wait | $state; from the card timestamps, not checked |"
+    }
+}
+
+$text = Get-Content -LiteralPath $Doc -Raw -Encoding UTF8
 $nl = if ($text -match "`r`n") { "`r`n" } else { "`n" }
 $lines = $text -split "\r?\n"
 
@@ -41,21 +59,8 @@ $existing = $lines[($head + 2)..$last]
 
 $rows = @()
 foreach ($f in Get-ChildItem -LiteralPath (Join-Path $CardsDir 'cards') -Filter *.json) {
-    $c = Get-Content -LiteralPath $f.FullName -Raw | ConvertFrom-Json
-    $sent = Get-Stamp $(if ($c.sent) { $c.sent } else { $c.last })
-    if (-not $sent -or -not $c.act -or $c.state -in 'working', 'needs') { continue }
-    $date = $sent.ToString('yyyy-MM-dd')
-    $task = (([string]$c.act) -replace '\|', '/') + " ($($f.BaseName))"
-    if ($existing | Where-Object { $_ -like "| $date | $task |*" }) { continue }
-    $upd = Get-Stamp $c.upd
-    $wait = if ($c.sent -and $upd -and $upd -ge $sent) { Format-Span ($upd - $sent) } else { 'not recorded' }
-    $state = if ($c.state -and $c.done) { "$($c.state), done" } elseif ($c.state) { $c.state } elseif ($c.done) { 'done' } else { 'no state' }
-    $rows += [pscustomobject]@{
-        At   = $sent
-        Wait = if ($upd -and $c.sent) { ($upd - $sent) } else { $null }
-        Task = $task; Id = $f.BaseName
-        Line = "| $date | $task | board | - | - | $wait, press to latest upd | $state; from the card timestamps, not checked |"
-    }
+    $row = Get-CardRow (Get-Content -LiteralPath $f.FullName -Raw -Encoding UTF8 | ConvertFrom-Json) $f.BaseName
+    if ($row -and -not ($existing | Where-Object { $_.StartsWith($row.Key) })) { $rows += $row }
 }
 $rows = $rows | Sort-Object At
 if (-not $rows) { 'Nothing to add.'; return }
@@ -65,5 +70,5 @@ if ($PSCmdlet.ShouldProcess($Doc, "append $($rows.Count) rows")) {
     [IO.File]::WriteAllText($Doc, ($new -join $nl), [Text.UTF8Encoding]::new($false))
 }
 "Added $($rows.Count) rows. Longest waits:"
-$rows | Where-Object Wait | Sort-Object Wait -Descending | Select-Object -First 5 |
-    ForEach-Object { '  {0}  {1}' -f (Format-Span $_.Wait), $_.Task }
+$rows | Where-Object { $null -ne $_.Wait } | Sort-Object Wait -Descending | Select-Object -First 5 |
+    ForEach-Object { '  {0} to {1}  {2}' -f (Format-Span $_.Wait), $_.To, $_.Task }

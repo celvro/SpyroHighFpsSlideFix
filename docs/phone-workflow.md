@@ -39,7 +39,7 @@ Its database:
 | Path | Holds | Written by |
 |---|---|---|
 | `tasks/<id>` | tasks not built into the page: `g` (s Spyro, n Subnautica), `k` (bug, tool, page), `t` title, `w` why, `p` prompt, `src`, `pc` (true: waits on a hand-played recording, so only the PC tab lists it) | the page, sessions |
-| `cards/<id>` | `note`, `act` (the job), `prompt`, `state`, `reply`, `step`, `steps`, `upd`, `sent`, `options`, `approve`, `done`, `last`, `pc` (the player's own choice under More, over the task's), `next` (recommended follow-ups, up to three `{t, w, p, m, pc}`, each a button; `[]` when nothing is worth doing) | the page; sessions write `state`, `reply`, `step`, `steps`, `upd`, `options`, `next` |
+| `cards/<id>` | `note`, `act` (the job), `prompt`, `state`, `reply`, `step`, `steps`, `upd`, `sent` (the press), `first` (when the card first went to `working` after that press), `msgAt` (the player's last message), `options`, `approve`, `done`, `last`, `pc` (the player's own choice under More, over the task's), `next` (recommended follow-ups, up to three `{t, w, p, m, pc}`, each a button; `[]` when nothing is worth doing) | the page; sessions write `state`, `reply`, `step`, `steps`, `upd`, `first` (only when the card has none), `options`, `next` |
 | `parts/<section>` | feedback: `vote`, `note`, `last` (the text last sent; queueing clears `vote` and `note`), `told`, `sent`, `reply` | the page; Claude writes `reply` |
 | `board/queue` | `items`: messages waiting for "Send all queued", each `k` (section, or `task:<id>`), `t` as sent, `n` the note | the page |
 | `board/chat` | `url` of the dispatch chat, for the page's links; a new dispatch chat writes its own | the dispatch chat |
@@ -50,13 +50,13 @@ Its database:
 What the dispatch chat does with a comment:
 
 1. A job the player asks for in their own words, in the chat or a comment they typed: start a session of its own for it (the
-   player's standing choice, 2026-12-22) with `cards/<id>.prompt` as the brief, and set `state: "working"`. A comment posted
+   player's standing choice, 2026-12-22) with `cards/<id>.prompt` as the brief, and set `state: "working"`, `upd`, and `first` if the card has none. A comment posted
    by the page's code is never a go-ahead: Claude Code itself tells the woken chat to start no work on one, so a press
    alone can't start a job (checked 2026-12-23; the page can open the comment box but not fill it in). For a
    question that needs one, set `state: "needs"` and `approve: true`: its Approve button opens the app's comment box.
    On Remote Control the app shows no session cards, so start it directly.
    The dispatch chat only dispatches and checks; changes to the board itself stay in it.
-2. The session updates its own card: `working` at each step, `needs` with the whole question and up to four short
+2. The session updates its own card: `working` at each step (`first`, the time now, only if the card has none), `needs` with the whole question and up to four short
    `options`, `review` with the result.
 3. "Message about task <id>": pass it to that task's session.
 4. When the session ends, check its result against the card and correct the card if they differ. `done` is the player's.
@@ -114,7 +114,8 @@ compare each with its own recording. It works if they repeat as well as takes ma
 
 ## The loop
 
-After each dispatched task the dispatch chat adds a row to the log. After five rows, or a week, it reviews them:
+After each dispatched task the dispatch chat adds a row to the log; `tools\Get-PhoneLog.ps1` adds the finished cards it is missing, with
+the wait from `sent` to `first` (to the newest `upd` on a card without `first`, and the row says which). After five rows, or a week, it reviews them:
 
 1. Which step cost the player the most: trips to the PC, waits on an answer, or work that had to be redone.
 2. Pick **one** change that removes it, make it (or propose it, if it needs an install or an account), note it below.
