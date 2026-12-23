@@ -27,6 +27,9 @@ tried. How it reaches the session:
 - **On the PC**: `start_task` takes `model` and `effort` and always starts in Auto mode, from mod-bench 1.1.0 (1.1.1 lets the queueing buttons work while a test has the game open, 1.1.2 adds Fable)
   (`tools/mod-bench`, packed by `tools\Package-ModBench.ps1`; open the `.mcpb` to install). An older one uses the PC's
   defaults. These sessions use the `claude` command's own login (`claude auth status`), not the desktop app's.
+- **As an agent**: `start_task` takes `agent` from mod-bench 1.2.0, a role file in the repo's `.claude/agents/`: `nexus` (page text, pictures,
+  comments and bug reports; starts with Chrome and changes the page only after a yes to that exact change) and `screenshots` (captures and
+  clips; uploads nothing). Its file names a model; `model` and `effort` are still passed as before. The board doesn't send `agent` yet.
 - **Through a link**: Claude Code's links carry only the prompt, so the prompt asks the session to switch its own model
   and effort first (untested). The permission mode can only be picked by hand before sending.
 

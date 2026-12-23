@@ -1,7 +1,9 @@
 -- Keeps the tests, the steering files and the docs index up to date with the code.
 local H = require("harness")
 
-local function steering(path) return path == "CLAUDE.md" or path:find("^%.claude/skills/.*%.md$") ~= nil end
+local function steering(path)
+    return path == "CLAUDE.md" or path:find("^%.claude/skills/.*%.md$") ~= nil or path:find("^%.claude/agents/.*%.md$") ~= nil
+end
 
 local tests
 local function allTests()
@@ -42,7 +44,7 @@ H.rule {
 }
 
 H.rule {
-    name = "the files, docs and switches that code, CLAUDE.md, docs/index.md and the skills name exist",
+    name = "the files, docs and switches that code, CLAUDE.md, docs/index.md, the skills and the agents name exist",
     files = function(path) return steering(path) or path == "docs/index.md" or path:find("^ue4ss/.*%.lua$") ~= nil end,
     find = function(text, report)
         local known, switches = {}, H.read("ue4ss/Mods/HighFpsSlidingAndJumpFix/Scripts/config.lua")
@@ -79,7 +81,7 @@ H.rule {
 }
 
 H.rule {
-    name = "CLAUDE.md and the skills hold rules, not history: no dates outside a table",
+    name = "CLAUDE.md, the skills and the agents hold rules, not history: no dates outside a table",
     files = steering,
     find = function(text, report)
         for n, line in H.eachLine(text) do
