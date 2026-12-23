@@ -38,7 +38,7 @@ Numbers read **30 FPS / high FPS without the mod / with it**, at around 300 FPS 
 - **Freed dragons** (~500 FPS; late, slow walk-up, there only near the end of the dragon's animation), arrives/turns: 30 FPS 1.27/1.47 s, with the mod 1.21/1.46 s
 - **Balloonist camera** turn after the ride, at 320: 15 / 160 / 15°/s
 - **Stone Hill rams** reaching walking speed at ~250: 0.33 / 0.44–0.46 / 0.32 s
-- **Alpine Ridge wizard spells** moving stairs, doors, walkways: all / at most the first / all, 78 of 78
+- **Alpine Ridge druid spells** moving stairs, doors, walkways: all / at most the first / all, 78 of 78
 - **Fireworks Factory dragons** bunch up, hard to hit; section gap: 58–64 / 13 / 58–60
 
 ## Spyro 2

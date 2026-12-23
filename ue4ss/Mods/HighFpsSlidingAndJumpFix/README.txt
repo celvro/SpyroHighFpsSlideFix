@@ -71,7 +71,7 @@ Spyro 1
     Camera turn speed at 320 FPS:  30 FPS 15 deg/s  |  before 160 deg/s  |  after 15 deg/s
 - Stone Hill rams accelerate more slowly.
     Time to walking speed at ~250 FPS:  30 FPS 0.33 s  |  before 0.44-0.46 s  |  after 0.32 s
-- Alpine Ridge wizards stop moving their stairs, doors and walkways after one spell at most.
+- Alpine Ridge druids stop moving their stairs, doors and walkways after one spell at most.
     Spells that moved something:  30 FPS all  |  before at most the first  |  after all (78 of 78)
 - Fireworks Factory fire dragons: the body sections bunch up behind the head, so they're much harder to hit.
     Gap between sections:  30 FPS 58-64  |  before 13  |  after 58-60
@@ -153,7 +153,7 @@ Notes
 - After a charge turn the camera swings back behind Spyro 5-8% faster than at 30 FPS
   (it matches 30 FPS exactly while turning).
 - Swimming and flying speed-up are not adjusted.
-- The wizard fix also applies to the same wizard spell in the other Magic Crafters levels, but was only
+- The druid fix also applies to the same druid spell in the other Magic Crafters levels, but was only
   tested in Alpine Ridge.
 
 Reporting a bug

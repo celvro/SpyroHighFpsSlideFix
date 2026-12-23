@@ -24,7 +24,7 @@ The before/after numbers measured for each fix are in [`README.txt`](ue4ss/Mods/
 - **Slow to accelerate**: characters that walk on their own accelerating slowly, crawling or standing still. Fixed for every walking character.
 - **Idle animation while running**, e.g. the Artisans gem thief sliding along in his idle pose.
 
-**Spyro 1**: freed dragons' walk-in, the balloonist camera, Stone Hill rams, Alpine Ridge wizards, Fireworks Factory fire dragons.
+**Spyro 1**: freed dragons' walk-in, the balloonist camera, Stone Hill rams, Alpine Ridge druids, Fireworks Factory fire dragons.
 
 **Spyro 2**: Sergeant Tub stuck on his cannon (Zephyr), the Skelos Badlands lizards stuck at their steps, Gulp standing still.
 
