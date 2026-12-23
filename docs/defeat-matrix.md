@@ -236,6 +236,32 @@ the coordinator's 120 s settle, so the test never ran. LS329 crashed in the game
   enemies back" sublevel reload. Each run leaves the class untried, so the only cure so far is running the
   level again.
 
+## Kill runs at 320, Spyro 1 (2026-12-22)
+
+LS115 as a trial, then the 25 other Spyro 1 levels with a class killed at 30 only, exclusive in the main game, vsync and
+shadows off; then a second pass (`-Suffix r2`) over the 7 levels with a miss. 33 runs, no crash. Spyro 2 and 3 have not
+been run.
+
+- **46 of the 51 rows killed at 30 now have a kill at 320.** Enemies at both caps 44 → 78 of 299, fodder 0 → 12 of 84.
+- **Framerate reached**: 300-317 FPS at most stops. Short in LS107 (260-277, both passes); single stops lower in LS114
+  (282, 292), LS126 (265), LS128 (271) and LS118 (240 in the second pass, 313 in the first), not looked into.
+  - LS107: `tools\tests\game\spot_fps.ps1`, uncapped and standing. At the level start 380-416 FPS with the probe off,
+    but 294-308 beside the cannon gnorc and 308-333 beside the army gnorc. So the level itself does not hold 320 there,
+    and other processes used 0.5-6% of the CPU. The probe's full mode costs up to ~35 FPS more (one 181 reading did not
+    repeat).
+- **Five rows left, none shown to be the framerate**:
+
+  | Row | At 320 (two passes) | At 30 |
+  |---|---|---|
+  | LS112 red dress lady | never hit, twice | never hit once, killed once |
+  | LS118 green druid | never hit, Spyro died in the third try, twice | the same in its kill run; its kill at 30 is from a tour |
+  | LS127 puffer bird | Spyro died before the first flame, twice | the same once, killed once |
+  | LS127 gnorc balloonist | teleport never landed, twice: never attacked | killed twice |
+  | LS124 strongarms | walked off an edge, twice | killed once; no result in the other run |
+
+  The balloonist and the strongarms failed the same way in both 320 passes and never at 30, so check those two first.
+- These runs show that a class can be killed at 320, not that the fight plays as at 30.
+
 ## First run (2026-12-13)
 
 Enemies defeated at both caps 28/299 (19 at 30 only, 16 high only), bosses 0/28, minigames finished 0/122,
