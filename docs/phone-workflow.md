@@ -20,6 +20,7 @@ mod-bench session directly. The dispatch chat gets no note of either: read the c
 | `board/queue` | `items`: messages waiting for "Send all queued", each `k` (section, or `task:<id>`), `t` as sent, `n` the note | the page |
 | `board/chat` | `url` of the dispatch chat, for the page's links; a new dispatch chat writes its own | the dispatch chat |
 | `measures/<key>` | a measurement of the skills, tests or sessions: `value`, `detail`, `at`, `past` (earlier values) | sessions started by its Measure button |
+| `measures/level-fps` | the framerate graph in the level map: the content of `build\coverage\level-fps.json` (`at`, `target`, `levels`), written by `tools\Get-LevelFps.ps1` | a session, after high-cap tests: `set` the whole document |
 
 What the dispatch chat does with a comment:
 

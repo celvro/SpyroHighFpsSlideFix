@@ -338,4 +338,25 @@ Property 'a kill run says when a stop ran below its cap' -Script 'tools\tests\ga
         if ($got[0].Short -ne ($low -lt 304)) { throw "lowest $low, short: $($got[0].Short)" }
     } -Breaks @{ Old = '$s[0] -lt 0.95 * [int] $cap'; New = '$false' }
 
+Property 'a level''s framerate by day averages each test''s fastest run at a cap that aims for 320' -Script 'tools\Get-LevelFps.ps1' `
+    -Functions 'Read-ReachedFps', 'Get-LevelDays' -Gen { param($r) @{ slow = $r.Next(200, 250); fast = $r.Next(251, 320); other = $r.Next(200, 320) } } -Check {
+        param($c)
+        $first = @("done: take=LS102_1_2 cap=320 completed after 5.0 of 5.0 s fps=$($c.slow).0 trace=x", "cap 320: reached $($c.fast) FPS",
+            'cap 30: reached 30.0 FPS', 'mode=full          run=1 fps=446.3 others=1.5%', "cap 320: $($c.other) FPS reached -> replay_LS224_1.csv")
+        $tests = @(
+            [pscustomobject]@{ day = '2026-12-13'; runs = @($first[0, 1, 2, 4] | ForEach-Object { Read-ReachedFps $_ 'LS102' }) }
+            [pscustomobject]@{ day = '2026-12-13'; runs = @(Read-ReachedFps $first[3] 'LS102') }
+            [pscustomobject]@{ day = '2026-12-14'; runs = @(Read-ReachedFps "reached at cap 320: median $($c.slow) FPS, lowest stop 200, 3 stop(s)" 'LS102') })
+        $got = Get-LevelDays $tests
+        $day = $got['LS102'][0].Values -join ','
+        $want = "2026-12-13,$([math]::Round(($c.fast + 320) / 2)),2,$($c.fast),320"
+        if ($day -ne $want) { throw "LS102 $day, want $want" }
+        if ($got['LS102'].Count -ne 2 -or $got['LS102'][1].avg -ne $c.slow) { throw 'the second day is wrong' }
+        if ($got['LS224'].Count -ne 1 -or $got['LS224'][0].avg -ne $c.other) { throw 'a replay counts for its own level' }
+        if (Read-ReachedFps 'cap 30: reached 30.0 FPS' 'LS102') { throw 'a 30 FPS run counts' }
+    } -Breaks @(
+        @{ Old = 'Measure-Object -Maximum).Maximum'; New = 'Measure-Object -Minimum).Minimum' }
+        @{ Old = '-and [int] $cap -lt 300'; New = '-and $false' }
+        @{ Old = '[math]::Min(320, [double] $fps)'; New = '[double] $fps' })
+
 Complete-Properties
