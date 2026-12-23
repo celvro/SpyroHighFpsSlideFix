@@ -431,13 +431,16 @@ function Read-TourDefeats([string] $path) {
     return ,$found
 }
 $tourFiles = @()
+$seenRuns = @{}   # a run copied from its worktree into the main checkout counts once
 foreach ($bd in $BuildDirs) {
     foreach ($sub in 'tour', 's3tour', 'kills') {
         $tourRoot = Join-Path $bd $sub
         if (-not (Test-Dir $tourRoot)) { continue }
         foreach ($d in (Get-ChildItem $tourRoot -Directory | Sort-Object Name)) {
             $f = Join-Path $d.FullName 'autotest_anims.csv'
-            if (Test-File $f) { $tourFiles += @{ Path = $f; Source = "$sub $($d.Name)" } }
+            if (-not (Test-File $f)) { continue }
+            $key = "$sub $($d.Name) $((Get-Item -LiteralPath $f).Length)"
+            if (-not $seenRuns[$key]) { $seenRuns[$key] = $true; $tourFiles += @{ Path = $f; Source = "$sub $($d.Name)" } }
         }
     }
 }

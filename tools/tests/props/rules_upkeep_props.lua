@@ -42,8 +42,8 @@ H.rule {
 }
 
 H.rule {
-    name = "the files, docs and switches that code, CLAUDE.md and the skills name exist",
-    files = function(path) return steering(path) or path:find("^ue4ss/.*%.lua$") ~= nil end,
+    name = "the files, docs and switches that code, CLAUDE.md, docs/index.md and the skills name exist",
+    files = function(path) return steering(path) or path == "docs/index.md" or path:find("^ue4ss/.*%.lua$") ~= nil end,
     find = function(text, report)
         local known, switches = {}, H.read("ue4ss/Mods/HighFpsSlidingAndJumpFix/Scripts/config.lua")
         for _, p in ipairs(H.files()) do known[p:lower()] = true end

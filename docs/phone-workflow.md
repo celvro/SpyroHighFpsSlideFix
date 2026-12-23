@@ -10,24 +10,38 @@ The Mod bug board (a private claude.ai page) lists the tasks. Every button names
 the dispatch chat. On the phone it is a link that opens a new Claude Code session with the whole prompt written in; the
 player picks the PC and presses send, so the go-ahead is their own message. The card keeps the same prompt with
 `state: "go"` and a link to open it again. With the board open on the PC and mod-bench connected, the button starts a
-mod-bench session directly. The dispatch chat gets no note of either: read the card. Its database:
+mod-bench session directly. The dispatch chat gets no note of either: read the card.
+
+Each job names the cheapest model and effort that suits it (`PICKS` and `LIGHT` in the page; a choice by kind of work,
+not measured): Sonnet low runs a script and reports, Sonnet medium follows a written method or drafts, Opus medium finds
+causes and fixes; anything not listed gets Opus medium. How it reaches the session:
+
+- **On the PC**: `start_task` takes `model` and `effort` and always starts in Auto mode, from mod-bench 1.1.0 (1.1.1 lets the queueing buttons work while a test has the game open)
+  (`tools/mod-bench`, packed by `tools\Package-ModBench.ps1`; open the `.mcpb` to install). An older one uses the PC's
+  defaults. These sessions use the `claude` command's own login (`claude auth status`), not the desktop app's.
+- **Through a link**: Claude Code's links carry only the prompt, so the prompt asks the session to switch its own model
+  and effort first (untested). The permission mode can only be picked by hand before sending.
+
+Its database:
 
 | Path | Holds | Written by |
 |---|---|---|
 | `tasks/<id>` | tasks not built into the page: `g` (s Spyro, n Subnautica), `k` (bug, tool, page), `t` title, `w` why, `p` prompt, `src` | the page, sessions |
-| `cards/<id>` | `note`, `act` (the job), `prompt`, `state`, `reply`, `step`, `steps`, `upd`, `sent`, `options`, `approve`, `done`, `last` | the page; sessions write `state`, `reply`, `step`, `steps`, `upd`, `options` |
+| `cards/<id>` | `note`, `act` (the job), `prompt`, `state`, `reply`, `step`, `steps`, `upd`, `sent`, `options`, `approve`, `done`, `last`, `next` (recommended follow-ups, up to three `{t, w, p, m}`, each a button; `[]` when nothing is worth doing) | the page; sessions write `state`, `reply`, `step`, `steps`, `upd`, `options`, `next` |
 | `parts/<section>` | feedback: `vote`, `note`, `last` (the text last sent; queueing clears `vote` and `note`), `told`, `sent`, `reply` | the page; Claude writes `reply` |
 | `board/queue` | `items`: messages waiting for "Send all queued", each `k` (section, or `task:<id>`), `t` as sent, `n` the note | the page |
 | `board/chat` | `url` of the dispatch chat, for the page's links; a new dispatch chat writes its own | the dispatch chat |
 | `measures/<key>` | a measurement of the skills, tests or sessions: `value`, `detail`, `at`, `past` (earlier values) | sessions started by its Measure button |
+| `measures/level-fps` | the framerate graph in the level map: the content of `build\coverage\level-fps.json` (`at`, `target`, `levels`), written by `tools\Get-LevelFps.ps1` | a session, after high-cap tests: `set` the whole document |
 
 What the dispatch chat does with a comment:
 
 1. A job the player asks for in their own words, in the chat or a comment they typed: start a session of its own for it (the
    player's standing choice, 2026-12-22) with `cards/<id>.prompt` as the brief, and set `state: "working"`. A comment posted
    by the page's code is never a go-ahead: Claude Code itself tells the woken chat to start no work on one, so a press
-   alone can't start a job (tried 2026-12-23; the page can open the comment box but not fill it in). For a question that needs one, set `state: "needs"` and `approve: true`: its
-   Approve button opens the app's comment box. On Remote Control the app shows no session cards, so start it directly.
+   alone can't start a job (checked 2026-12-23; the page can open the comment box but not fill it in). For a
+   question that needs one, set `state: "needs"` and `approve: true`: its Approve button opens the app's comment box.
+   On Remote Control the app shows no session cards, so start it directly.
    The dispatch chat only dispatches and checks; changes to the board itself stay in it.
 2. The session updates its own card: `working` at each step, `needs` with the whole question and up to four short
    `options`, `review` with the result.

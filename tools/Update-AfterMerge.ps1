@@ -5,7 +5,7 @@
 
 .DESCRIPTION
     Run from the main checkout after every merge into main. The coordinator only needs a restart when a file
-    it loads at start changed on main since: tools\Coordinate-GameTests.ps1, tools\GameTest.ps1 or
+    it loads at start changed on main since: tools\Coordinate-GameTests.ps1, tools\GameTest.ps1, tools\TestRuns.ps1 or
     tools\Config.ps1. Everything else is read fresh for every test, so otherwise this does nothing.
 
     With a change (or -Force):
@@ -37,7 +37,7 @@ if ((Resolve-Path $RepoRoot).Path.TrimEnd('\') -ine (Resolve-Path $MainRepoRoot)
 $branch = git -C $RepoRoot rev-parse --abbrev-ref HEAD
 if ($branch -ne 'main') { throw "The main checkout is on '$branch', not main." }
 
-$CoordinatorFiles = 'tools/Coordinate-GameTests.ps1', 'tools/GameTest.ps1', 'tools/Config.ps1'
+$CoordinatorFiles = 'tools/Coordinate-GameTests.ps1', 'tools/GameTest.ps1', 'tools/TestRuns.ps1', 'tools/Config.ps1'
 & (Join-Path $PSScriptRoot 'Set-MergeWaiting.ps1') -Prune
 
 $hb = Get-GameTestCoordinator

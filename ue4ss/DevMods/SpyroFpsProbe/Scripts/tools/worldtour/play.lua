@@ -189,9 +189,11 @@ local function finish(run, pawn, pc, reason)
     end -- a script that never pushes the stick proves nothing either way
     local locked = (run.lockedStops or 0) > 0
     run.lockedFor = 0
-    log("autotest %d FPS %s stop %d (%s, %s): %s after %.1f s, %d samples",
+    log("autotest %d FPS %s stop %d (%s, %s): %s after %.1f s, %d samples, ran at %.0f FPS",
         run.step.cap, entry.stop.level, entry.id, entry.stop.script, entry.stop.note,
-        reason, run.elapsed or 0, run.samples or 0)
+        reason, run.elapsed or 0, run.samples or 0,
+        (run.playTime or 0) > 0 and run.playFrames / run.playTime or 0)
+    run.playFrames, run.playTime = nil, nil
     -- A text box left open takes the next stop with it.
     igc.close(pc, pawn, entry.stop.level)
     run.checkNext = locked or nil
@@ -203,6 +205,13 @@ local function finish(run, pawn, pc, reason)
     plan.saveProgress(run.index)
 end
 
+-- Leaves a stop that never got to play; a kill retry's frames must not count for the next one.
+local function skip(run, why)
+    run.hit = run.hit or "skipped, " .. why
+    killReport(run)
+    run.playFrames, run.playTime, run.phase = nil, nil, "next"
+end
+
 function play.settle(run, r, pawn, pc, cmc)
     local entry = run.step.entry
     run.settled = run.settled + r.dt
@@ -210,9 +219,7 @@ function play.settle(run, r, pawn, pc, cmc)
         if run.settled >= SETTLE_MAX then
             log("autotest: %s stop %d skipped, still falling after %.1f s (the spot is over a drop)",
                 entry.stop.level, entry.id, run.settled)
-            run.hit = run.hit or "skipped, the spot is over a drop"
-            killReport(run)
-            run.phase = "next"
+            skip(run, "the spot is over a drop")
         end
         return
     end
@@ -224,9 +231,7 @@ function play.settle(run, r, pawn, pc, cmc)
                 log("autotest: %s stop %d skipped, still %.0f units from the spot after %.1f s " ..
                     "(the teleport never landed)", entry.stop.level, entry.id,
                     math.sqrt(dx * dx + dy * dy + dz * dz), run.settled)
-                run.hit = run.hit or "skipped, the teleport never landed"
-                killReport(run)
-                run.phase = "next"
+                skip(run, "the teleport never landed")
             end
             return
         end
@@ -466,6 +471,7 @@ end
 
 -- False lets the caller go straight on to the next stop.
 function play.step(run, pawn, pc, cmc, r)
+    run.playFrames, run.playTime = (run.playFrames or 0) + 1, (run.playTime or 0) + r.dt
     local now = subworld.character(pawn)
     if now and run.character and now ~= run.character and not run.inSubworld then
         run.inSubworld, run.subworldFor = now, 0

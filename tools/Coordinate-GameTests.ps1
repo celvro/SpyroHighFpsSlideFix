@@ -93,6 +93,7 @@ param(
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\Config.ps1"
 . "$PSScriptRoot\GameTest.ps1"
+. "$PSScriptRoot\TestRuns.ps1"
 
 $env:SPYRO_GAMETEST_COORDINATOR = '1'
 $dumpInfo = Join-Path $MainRepoRoot 'build\DumpInfo\DumpInfo.exe'
@@ -443,7 +444,7 @@ function Invoke-Request($request) {
     }
     $coordSlots = try { @((Get-GameTestCoordinator).slots | ForEach-Object { $_.name }) } catch { @() }
     Write-JsonAtomic (Join-Path $doneDir 'result.json') ([ordered]@{
-        id = $id; worker = $request.worker; checkout = $request.checkout; script = $request.script
+        id = $id; worker = $request.worker; checkout = $request.checkout; branch = $request.branch; script = $request.script
         arguments = @($request.arguments); level = $request.level; priority = $request.priority; main = [bool] $request.main
         coordinatorSlots = $coordSlots
         status = $status; exitCode = $exitCode; note = $note
@@ -709,15 +710,11 @@ function Complete-Slot($slot) {
     $resultFile = Join-Path $doneDir 'result.json'
     if (-not (Test-Path -LiteralPath $resultFile)) {
         New-Item -ItemType Directory -Force $doneDir | Out-Null
-        Write-JsonAtomic $resultFile ([ordered]@{
-            id = $id; worker = $slot.request.worker; checkout = $slot.request.checkout; script = $slot.request.script
-            status = 'error'; exitCode = $null; note = 'the coordinator child for this test died without a result'
-            slot = $slot.name; gameDir = $slot.gameDir; exclusive = [bool] $slot.request.exclusive; deployed = $null; preloaded = [bool] $slot.preload
-            started = $slot.started.ToString('o'); seconds = [math]::Round(((Get-Date) - $slot.started).TotalSeconds, 1)
-        })
+        Write-JsonAtomic $resultFile (Get-LostResult $slot)
     }
     $res = Get-Content -LiteralPath $resultFile -Raw | ConvertFrom-Json
     if ($res.deployed) { $slot.deployed = $res.deployed }
+    if (-not $DryRun) { try { Add-GameTestLogLine $RunsFile (Read-RunLine $doneDir) } catch { Log "history: $_" } }
     $wasExclusive = [bool] $slot.request.exclusive
     Resume-SlotGame $slot   # a child that died while its game was frozen
     foreach ($x in $slot.runningFile, "$($slot.runningFile).ready", "$($slot.runningFile).go") { Remove-Item -LiteralPath $x -ErrorAction SilentlyContinue }

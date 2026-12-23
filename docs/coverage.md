@@ -9,7 +9,7 @@ other tools already wrote, so it needs no game and runs in about 30 s.
 .\tools\Get-Coverage.ps1 -HighCap 160    # what counts as "high" (default 120; uncapped always counts)
 ```
 
-In a worktree with no `build\tour` or `build\animtest` of its own it reads the main checkout's `build\`
+From any worktree it reads the main checkout's `build\`
 (`-BuildDir` overrides). The probe folder is read in place and opened shared, so it can run while the
 game is writing a trace.
 

@@ -11,24 +11,35 @@ param(
     [switch] $NoLead,         # leave out Spyro's own lead stops
     [string] $Suffix = '',    # folder name suffix
     [switch] $Kill            # kill mode: one stop per enemy class, attacked by its weakness until it
-                              # dies (tools/worldtour/kill.lua); output under build\kills
+                              # dies (tools/worldtour/kill.lua); output in the main checkout's build\kills
 )
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path "$PSScriptRoot\..\..\..").Path
 . "$root\tools\Config.ps1"
+. "$root\tools\GameTest.ps1"
+. "$root\tools\TestRuns.ps1"
 
 if ($Budget -le 0) { $Budget = 320 } # the coordinator stops a script at 420 s (600 not -Exclusive: pass -Budget 480)
-if (-not $OutRoot) { $OutRoot = Join-Path $root $(if ($Kill) { 'build\kills' } else { 'build\s3tour' }) }
 $tag = "{0}_{1}" -f ($Level -replace ",", "+"), ($Caps -replace ',', '-')
 if ($Part) { $tag += '_p' + ($Part -replace '/', 'of') }
 if ($Suffix) { $tag += '_' + $Suffix }
-$out = Join-Path $OutRoot $tag
-$null = New-Item -ItemType Directory -Force $out
+# A tour's pieces stay in the checkout until Merge-TourParts.ps1 joins them into the main one.
+if ($Kill -and -not $OutRoot) { $out = New-ResultFolder 'kills' $tag }
+else {
+    $out = Join-Path $(if ($OutRoot) { $OutRoot } else { Join-Path $root 'build\s3tour' }) $tag
+    $null = New-Item -ItemType Directory -Force $out
+}
 
 $log = Join-Path $GameDir 'Falcon\Binaries\Win64\ue4ss\UE4SS.log'
 $started = Get-Date
 $offset = if (Test-Path $log) { (Get-Item $log).Length } else { 0 }
 Remove-Item (Join-Path $ProbeDir 'autotest.stop') -Force -ErrorAction SilentlyContinue
+
+# The tour needs the probe's full mode; its trace CSV is the one costly part it does not read.
+if (@($Caps -split ',' | Where-Object { [int] $_ -eq 0 -or [int] $_ -gt 60 }).Count) {
+    & "$root\tools\Invoke-Probe.ps1" "eval require('lib.trace').writeRow = function() end" -Timeout 30
+    if ($LASTEXITCODE -ne 0) { Write-Host "could not turn the trace CSV off ($LASTEXITCODE)"; exit 3 }
+}
 
 $options = "restart caps=$Caps level=$Level"
 # Lead stops are added per level after slicing: keep them in the first slice only, or two slices write the same stop twice.
@@ -88,6 +99,27 @@ foreach ($kind in @(@{ Pattern = 'autotest_anims_*.csv'; Name = 'autotest_anims.
         try { $fs.CopyTo($w) } finally { $w.Dispose() }
     } finally { $fs.Dispose() }
     Write-Host ("copied {0} -> {1}" -f $files[-1].Name, $dest)
+}
+
+# The framerate each cap really reached, from the stops' own lines.
+function Get-ReachedFps([string[]] $Lines) {
+    $byCap = [ordered]@{}
+    foreach ($line in $Lines) {
+        if ($line -notmatch 'autotest (\d+) FPS LS\d+ stop .*, ran at (\d+) FPS') { continue }
+        $cap = $Matches[1]; $fps = [int] $Matches[2]
+        if ($fps -le 0) { continue }
+        if (-not $byCap.Contains($cap)) { $byCap[$cap] = @() }
+        $byCap[$cap] += $fps
+    }
+    foreach ($cap in $byCap.Keys) {
+        $s = @($byCap[$cap] | Sort-Object)
+        [pscustomobject]@{ Cap = [int] $cap; Stops = $s.Count; Median = $s[[int][Math]::Floor($s.Count / 2)]; Lowest = $s[0]
+                           Short = [int] $cap -gt 0 -and $s[0] -lt 0.95 * [int] $cap }
+    }
+}
+foreach ($f in Get-ReachedFps $lines) {
+    Write-Host ("reached at cap {0}: median {1} FPS, lowest stop {2}, {3} stop(s){4}" -f $f.Cap, $f.Median, $f.Lowest, $f.Stops,
+        $(if ($f.Short) { '  BELOW THE CAP' } else { '' }))
 }
 
 $csv = Join-Path $out 'autotest.csv'

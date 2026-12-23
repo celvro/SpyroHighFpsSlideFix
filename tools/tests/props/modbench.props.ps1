@@ -1,0 +1,70 @@
+# The board's extension (tools\mod-bench) with a stand-in for Claude: a task starts in Auto mode on the model and effort asked for,
+# and a queueing script starts while the game is open and leaves the coordinator it started alone when stopped.
+$ErrorActionPreference = 'Stop'
+if (-not (Get-Command node -ErrorAction SilentlyContinue)) { Write-Host 'skipped: no node'; exit 0 }
+$repo = Split-Path (Split-Path (Split-Path $PSScriptRoot))
+$dir = Join-Path ([IO.Path]::GetTempPath()) ('modbench_' + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory $dir | Out-Null
+$source = [IO.File]::ReadAllText("$repo\tools\mod-bench\server\index.js")
+[IO.File]::WriteAllText("$dir\claude.js", 'require("fs").writeFileSync(__dirname + "/args.json", JSON.stringify(process.argv.slice(2)))')
+[IO.File]::WriteAllText("$dir\ask.js", @'
+const p = require("child_process").spawn(process.execPath, [__dirname + "/server.js"], { stdio: ["pipe", "pipe", "inherit"],
+  env: { ...process.env, CLAUDE_PATH: __dirname + "/claude.js", SPYRO_DIR: __dirname } });
+p.stdout.once("data", () => p.kill());
+p.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "start_task",
+  arguments: { repo: "spyro", name: "t", prompt: "hello", ...JSON.parse(process.argv[2].replace(/'/g, '"')) } } }) + "\n");
+'@)
+function Get-Arguments([string] $js, [string] $extra) {
+    [IO.File]::WriteAllText("$dir\server.js", $js)
+    Remove-Item "$dir\args.json" -ErrorAction SilentlyContinue
+    & node "$dir\ask.js" $extra
+    if (Test-Path "$dir\args.json") { @([IO.File]::ReadAllText("$dir\args.json") | ConvertFrom-Json | ForEach-Object { $_ })[0..8] -join ' ' }
+}
+New-Item -ItemType Directory "$dir\tools" | Out-Null
+[IO.File]::WriteAllText("$dir\keep.js", 'require("fs").writeFileSync(__dirname + "/keep.pid", String(process.pid)); setTimeout(() => {}, 30000)')
+[IO.File]::WriteAllText("$dir\tools\Queue-KillRuns.ps1", 'param($Levels) Start-Process node -WindowStyle Hidden -ArgumentList "`"$PSScriptRoot\..\keep.js`""; Start-Sleep 30')
+[IO.File]::WriteAllText("$dir\queue.js", @'
+const fs = require("fs"), p = require("child_process").spawn(process.execPath, [__dirname + "/server.js"], { stdio: ["pipe", "pipe", "inherit"],
+  env: { ...process.env, CLAUDE_PATH: __dirname + "/claude.js", SPYRO_DIR: __dirname } });
+const wait = ms => new Promise(r => setTimeout(r, ms)), pid = __dirname + "/keep.pid";
+let n = 0; const ask = (name, args) => new Promise(r => { p.stdout.once("data", d => r(JSON.parse(d).result));
+  p.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: ++n, method: "tools/call", params: { name, arguments: args } }) + "\n"); });
+(async () => {
+  const s = await ask("run_script", { action: "spyro-killrun", argument: "LS102" });
+  if (s.isError) { console.log(s.content[0].text); return p.kill(); }
+  for (let i = 0; i < 100 && !(fs.existsSync(pid) && fs.readFileSync(pid, "utf8")); i++) await wait(100);
+  await ask("stop_run", { id: s.structuredContent.id }); await wait(300);
+  const k = Number(fs.readFileSync(pid, "utf8")); try { process.kill(k, 0); process.kill(k); } catch { console.log("stopping the script ended what it started"); }
+  p.kill();
+})();
+'@)
+# The game counts as open.
+function Test-Queueing([string] $js) {
+    Remove-Item "$dir\keep.pid" -ErrorAction SilentlyContinue
+    [IO.File]::WriteAllText("$dir\server.js", $js.Replace('if (!WIN) return [];', 'return ["Spyro.exe"];'))
+    (& node "$dir\queue.js") -join ' '
+}
+function Test-Server([string] $js) {
+    $a = Get-Arguments $js "{'model':'sonnet','effort':'low'}"
+    if ($a -notlike '--bg --name t --permission-mode auto --model sonnet --effort low*') { return "asked for sonnet, low: $a" }
+    $a = Get-Arguments $js '{}'
+    if ($a -notlike '--bg --name t --permission-mode auto Started*') { return "asked for nothing: $a" }
+    if (Get-Arguments $js "{'model':'--add-dir'}") { return 'a model off the list was passed on' }
+}
+$failed = 0
+try {
+    $why = Test-Server $source
+    if ($why) { $failed++; Write-Host "FAIL mod-bench: $why" }
+    foreach ($b in @('"--permission-mode", "auto", ', ''), @('...pick, ', ''), @('!MODELS.includes(model)', 'false')) {
+        if (-not $source.Contains($b[0])) { $failed++; Write-Host "FAIL mod-bench: PATCH text not found: $($b[0])"; continue }
+        if (-not (Test-Server $source.Replace($b[0], $b[1]))) { $failed++; Write-Host "FAIL mod-bench: passes without $($b[0])" }
+    }
+    $why = Test-Queueing $source
+    if ($why) { $failed++; Write-Host "FAIL mod-bench: $why" }
+    foreach ($b in @(' && !ACTIONS[s.action].queues', ''), @('hint: "a level such as LS311" }, queues: true', 'hint: "a level such as LS311" }, game: true')) {
+        if (-not $source.Contains($b[0])) { $failed++; Write-Host "FAIL mod-bench: PATCH text not found: $($b[0])"; continue }
+        if (-not (Test-Queueing $source.Replace($b[0], $b[1]))) { $failed++; Write-Host "FAIL mod-bench: passes without $($b[0])" }
+    }
+} finally { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue }
+Write-Host "mod-bench: $failed failed"
+exit [Math]::Min($failed, 1)
