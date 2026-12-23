@@ -1,5 +1,5 @@
 <#
-Appends the Mod bug board's cards that are missing from the log table in docs/phone-workflow.md.
+Adds the Mod bug board's finished cards to the log table in docs/phone-workflow.md, and brings the rows it wrote earlier up to date.
 
 Usage:  tools\Get-PhoneLog.ps1 [-CardsDir <dir>] [-Doc <file>] [-WhatIf]
 
@@ -7,9 +7,10 @@ The board's database can only be read through the claude-artifacts tools, so a s
   ArtifactData list, url <board>, collection cards, out_dir <dir>   (writes <dir>\cards\<id>.json)
 and passes <dir> (default build\phonelog) here.
 
-Per card: date = day of `sent` (else `last`), task = `act`, wait = `sent` (the press) to `first` (when it first went to "working"),
+Per card: date = local day of `sent` (else `last`), task = `act`, wait = `sent` (the press) to `first` (when it first went to "working"),
 result = `state`, or "done". A card without `first` gives `sent` to its newest `upd`, which is the whole job, and its row says so.
-Only cards in "review" or marked done get a row, and only when the table has none with their date and task.
+Only cards in "review" or marked done get a row, one per date and task: a job sent again that day takes over its row.
+A row someone wrote or checked by hand stays as it is.
 #>
 [CmdletBinding(SupportsShouldProcess)]
 param(
@@ -37,41 +38,51 @@ function Get-CardRow($c, [string]$id) {
     if (-not $end) { $to = 'latest upd'; $end = Get-Stamp $c.upd }
     $span = if ($c.sent -and $end -and $end -ge $sent) { $end - $sent }
     $wait = if ($null -ne $span) { "$(Format-Span $span), press to $to" } else { 'not recorded' }
-    $date = $sent.ToString('yyyy-MM-dd')
+    $date = $sent.ToLocalTime().ToString('yyyy-MM-dd')
     $task = (([string]$c.act) -replace '\|', '/') + " ($id)"
     $key = "| $date | $task |"
     $state = if ($c.done) { 'done' } else { 'review' }
     [pscustomobject]@{
-        At = $sent; Wait = $span; WaitText = $wait; Task = $task; Key = $key
+        At = $sent; Wait = $(if ($c.first) { $span }); WaitText = $wait; Task = $task; Key = $key; State = $state
         Line = "$key board | - | - | $wait | $state; from the card timestamps, not checked |"
     }
+}
+
+# The line for a card that is in the log already. The page drops `upd` when a card is marked done, so a wait logged before that stays.
+function Update-LogLine([string]$old, $row) {
+    if (-not $old.EndsWith('; from the card timestamps, not checked |')) { return $old }
+    if ($row.WaitText -ne 'not recorded') { return $row.Line }
+    $old -replace '\| [^|;]*; from the card timestamps', "| $($row.State); from the card timestamps"
 }
 
 $Doc = (Resolve-Path -LiteralPath $Doc).ProviderPath
 $text = Get-Content -LiteralPath $Doc -Raw -Encoding UTF8
 $nl = if ($text -match "`r`n") { "`r`n" } else { "`n" }
-$lines = $text -split "\r?\n"
+$lines = [Collections.Generic.List[string]]($text -split "\r?\n")
 
 # The log table: the header row starting "| Date | Task |".
-$head = [array]::FindIndex($lines, [Predicate[string]] { param($l) $l -like '| Date | Task |*' })
+$head = $lines.FindIndex([Predicate[string]] { param($l) $l -like '| Date | Task |*' })
 if ($head -lt 0) { throw "No log table ('| Date | Task |') in $Doc" }
 $last = $head + 1
 while ($last + 1 -lt $lines.Count -and $lines[$last + 1] -like '|*') { $last++ }
-$existing = $lines[($head + 2)..$last]
 
 $rows = @()
+$updated = 0
 foreach ($f in Get-ChildItem -LiteralPath (Join-Path $CardsDir 'cards') -Filter *.json) {
     $row = Get-CardRow (Get-Content -LiteralPath $f.FullName -Raw -Encoding UTF8 | ConvertFrom-Json) $f.BaseName
-    if ($row -and -not ($existing | Where-Object { $_.StartsWith($row.Key) })) { $rows += $row }
+    if (-not $row) { continue }
+    $at = $lines.FindIndex([Predicate[string]] { param($l) $l.StartsWith($row.Key) })
+    if ($at -lt 0) { $rows += $row; continue }
+    $line = Update-LogLine $lines[$at] $row
+    if ($line -cne $lines[$at]) { $lines[$at] = $line; $updated++ }
 }
-$rows = @($rows | Sort-Object At)
-if (-not $rows) { 'Nothing to add.'; return }
+if (-not $rows -and -not $updated) { 'Nothing to change.'; return }
 
-$new = [Collections.Generic.List[string]]$lines
-$new.InsertRange($last + 1, [string[]]$rows.Line)
-if ($PSCmdlet.ShouldProcess($Doc, "append $($rows.Count) rows")) {
-    [IO.File]::WriteAllText($Doc, ($new -join $nl), [Text.UTF8Encoding]::new($false))
+$rows = @($rows | Sort-Object At)
+if ($rows) { $lines.InsertRange($last + 1, [string[]]$rows.Line) }
+if ($PSCmdlet.ShouldProcess($Doc, "add $($rows.Count) rows, update $updated")) {
+    [IO.File]::WriteAllText($Doc, ($lines -join $nl), [Text.UTF8Encoding]::new($false))
 }
-"$($rows.Count) missing rows. Longest waits:"
-$rows | Where-Object { $null -ne $_.Wait } | Sort-Object Wait -Descending | Select-Object -First 5 |
-    ForEach-Object { '  {0}  {1}' -f $_.WaitText, $_.Task }
+"New rows: $($rows.Count), updated: $updated"
+$waits = @($rows | Where-Object { $null -ne $_.Wait } | Sort-Object Wait -Descending | Select-Object -First 5)
+if ($waits) { 'Longest waits:'; $waits | ForEach-Object { '  {0}  {1}' -f $_.WaitText, $_.Task } }
