@@ -6,11 +6,17 @@ improves this. The dispatch chat (a Claude Code session with Remote Control on) 
 ## The board and the dispatch chat (2026-12-21)
 
 The Mod bug board (a private claude.ai page) lists the tasks. Every button names its job ("Verify bug", "Fix bug",
-"Capture 320 FPS coverage", "Run self-improvement for skills") and starts it in a session of its own, with no comment to
-the dispatch chat. On the phone it is a link that opens a new Claude Code session with the whole prompt written in; the
-player picks the PC and presses send, so the go-ahead is their own message. The card keeps the same prompt with
-`state: "go"` and a link to open it again. With the board open on the PC and mod-bench connected, the button starts a
-mod-bench session directly. The dispatch chat gets no note of either: read the card.
+"Capture 320 FPS coverage", "Run self-improvement for skills") and adds it to a queue in the bar at the bottom, next to
+queued feedback. A queued job is a card with `state: "go"` and its `prompt`. "Start all jobs" then does one of two things:
+
+- **On the phone** it opens a new Claude Code chat with a short message written in: the jobs, their cards, repos and models.
+  The player picks the PC and presses send, so the go-ahead is their own message. That chat only hands the jobs out, a
+  session each, and marks each card `working`. It needs the strongest model any job in it names, because a session can't
+  start one on a stronger model. One job alone skips the dispatcher: its link opens the job itself.
+- **On the PC** it starts each job through mod-bench, connecting first if needed. Without a connection nothing opens: the
+  jobs stay queued, with a button to copy them.
+
+"Start now" on a queued card starts that one alone. The dispatch chat gets no note of any of this: read the cards.
 
 Each job names the cheapest model and effort that suits it (`PICKS` and `LIGHT` in the page; a choice by kind of work,
 not measured): Sonnet low runs a script and reports, Sonnet medium follows a written method or drafts, Opus medium finds
