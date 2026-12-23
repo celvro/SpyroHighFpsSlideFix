@@ -9,6 +9,7 @@ As of **2026-12-23**, seen signed out. Page: https://www.nexusmods.com/spyroreig
 | Title, version | High FPS Gameplay Fixes, 1.7.0 |
 | Category, tags | Miscellaneous; AI-Generated Content, Gameplay, Bug Fixes |
 | Description | `nexus-description.bbcode` |
+| Short description | Spyro slides around, jumps lower, and the Alpine Ridge druids stop working above 30 FPS. Fixes those and more, so every framerate plays like 30 FPS. No FPS cap needed. |
 | Header | `header.jpg`, since 2026-12-23: Stone Hill glide, Skelos Badlands lava lizard, Buzz charging; no text |
 | Images, videos | 9 images, no video |
 
@@ -20,7 +21,7 @@ As of **2026-12-23**, seen signed out. Page: https://www.nexusmods.com/spyroreig
 
 1. Slide fixed: slide trail with and without the mod, `main.jpg`; **main picture**
 2. Jump Height (compare): Spyro over the Stone Hill well, "AFTER", `286-1789363160-486662839`
-3. Alpine Ridge wizards fixed: `286-1789446817-1638932741`
+3. Alpine Ridge druids fixed: `286-1789446817-1638932741`
 4. Buzz Fight fixes: `286-1789767625-763997187`
 5. LONG DRAGON (compare), Fireworks Factory: `286-1789495519-273009621`
 6. Charge Dust: `286-1789446854-622507068`
