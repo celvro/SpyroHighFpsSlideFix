@@ -415,4 +415,45 @@ Property 'a job''s cost counts each reply once, by its last usage, and its price
         @{ Old = ' + 0.75 * $u.cache_creation.ephemeral_1h_input_tokens'; New = '' }
         @{ Old = ' -and -not $j.isSidechain'; New = '' })
 
+Property 'a phone log row gives the wait to the first working time, and names the end it used' -Script 'tools\Get-PhoneLog.ps1' `
+    -Functions 'Get-Stamp', 'Format-Span', 'Get-CardRow', 'Update-LogLine' -Cases 10 -Gen { param($r) @{ wait = $r.Next(3, 100); job = $r.Next(200, 6000) } } -Check {
+        param($c)
+        $at = { param($s) ([datetime]'2026-12-23T10:00:00').AddSeconds($s).ToString('yyyy-MM-ddTHH:mm:ssZ') }
+        $card = { param($more) $h = @{ act = 'Fix a|b'; sent = (& $at 0); upd = (& $at $c.job); state = 'review' } + $more; [pscustomobject]$h }
+        $row = Get-CardRow (& $card @{ first = (& $at $c.wait) }) 'x'
+        $day = ([datetime]'2026-12-23T10:00:00Z').ToString('yyyy-MM-dd')
+        $want = "| $day | Fix a/b (x) | board | - | - | $($c.wait) s, press to first working | review; from the card timestamps, not checked |"
+        if ($row.Line -ne $want) { throw "got $($row.Line), want $want" }
+        if ($row.Wait.TotalSeconds -ne $c.wait) { throw "sorts by $($row.Wait)" }
+        $row = Get-CardRow (& $card @{}) 'x'
+        if ($row.Line -notlike '*, press to latest upd |*') { throw "without first: $($row.Line)" }
+        if ($null -ne $row.Wait) { throw 'a whole job is ranked as a wait' }
+        $row = Get-CardRow (& $card @{ first = (& $at (-$c.wait)) }) 'x'
+        if ($row.Line -notlike '*| not recorded |*') { throw "first before sent: $($row.Line)" }
+        foreach ($state in 'working', 'needs', 'a new state', $null) {
+            $open = & $card @{}; $open.state = $state
+            if (Get-CardRow $open 'x') { throw "a '$state' card got a row before its job finished" }
+        }
+        $done = & $card @{ done = $true }; $done.state = $null
+        $done = Get-CardRow $done 'x'
+        if ($done.Line -notlike '*| done; *') { throw 'a done card got no row' }
+        foreach ($hour in 1, 23) {
+            $row = Get-CardRow ([pscustomobject]@{ act = 'Fix'; sent = "2026-12-23T$('{0:00}' -f $hour):00:00Z"; state = 'review' }) 'x'
+            if (-not $row.Line.StartsWith("| $(([datetime]"2026-12-23T$('{0:00}' -f $hour):00:00Z").ToString('yyyy-MM-dd')) |")) { throw "not the local day: $($row.Line)" }
+        }
+        if ((Update-LogLine $want.Replace('| review;', '| done;') (Get-CardRow (& $card @{ first = (& $at $c.wait) }) 'x')) -ne $want) { throw 'a card sent again kept its old row' }
+        $gone = Get-CardRow ([pscustomobject]@{ act = 'Fix a|b'; sent = (& $at 0); done = $true }) 'x'
+        if ((Update-LogLine $want $gone) -ne $want.Replace('| review;', '| done;')) { throw 'marking a card done lost its wait or its result' }
+        $hand = "| $day | Fix a/b (x) | board | press | 0 | 5 min | recounted, holds |"
+        if ((Update-LogLine $hand $done) -ne $hand) { throw 'a row written by hand was replaced' }
+    } -Breaks @(
+        @{ Old = 'Get-Stamp $c.first'; New = '$null' }
+        @{ Old = ' -and $end -ge $sent'; New = '' }
+        @{ Old = ' -or -not ($c.done -or $c.state -eq ''review'')'; New = '' }
+        @{ Old = '$c.done -or '; New = '' }
+        @{ Old = '.ToLocalTime()'; New = '' }
+        @{ Old = '$(if ($c.first) { $span })'; New = '$span' }
+        @{ Old = 'if (-not $old.EndsWith(''; from the card timestamps, not checked |'')) { return $old }'; New = '' }
+        @{ Old = 'if ($row.WaitText -ne ''not recorded'') { return $row.Line }'; New = 'return $row.Line' })
+
 Complete-Properties
