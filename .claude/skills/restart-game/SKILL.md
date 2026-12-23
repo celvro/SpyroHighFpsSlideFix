@@ -3,12 +3,25 @@ name: restart-game
 description: >
   Restart Spyro Reignited Trilogy and load into Spyro 1, 2 or 3, optionally travelling to a
   particular level (LS###), without a human touching the menus. Use when a Lua change needs a game
-  restart to load, when the game crashed or is sitting at the title screen, or when a test needs
+  restart to load (then pass "deploy from <checkout folder>"), when the game crashed or is sitting at the title screen, or when a test needs
   Spyro standing in a specific level. Works from a Claude session with computer use (start, focus,
   quit the game) plus the synced game folder (arm the probe's resume files).
+argument-hint: <level LS###, or game 1-3> [deploy from <checkout folder>]
+model: sonnet
+effort: low
+context: fork
+background: false
 ---
 
 # Restart the game and load into a level
+
+Requested: $ARGUMENTS (nothing given: the level in `resume.txt`). You run as a separate helper and see none of the
+conversation. **On the game PC, use `tools\Restart-Game.ps1`**, which does steps 1–5 and goes back to
+the level in `resume.txt`; for another one add `-WhileClosed { [IO.File]::WriteAllText('<probe folder>\resume.txt', "LS224 1 0`n") }`
+(level, game index, save slot: step 2). The rest is for the VM. If
+`tools/Coordinate-GameTests.ps1` is running it owns the game: don't restart, say so. If asked to deploy, run
+that checkout's `tools\Install-UE4SS.ps1 -ModsOnly` (with `-Probe` for probe changes) inside the same `-WhileClosed` block; if
+not, deploy nothing. End with one short report: what was deployed, or that the game still has the old scripts, the level reached, how long it took, and any `error:` line or failed step, quoted.
 
 The probe already knows how to get back into a level by itself: `lib/resume.lua` notes the current
 level, game index and save slot to `resume.txt` every 5 s while anyone plays, and if `resume.go`

@@ -14,9 +14,11 @@ mod-bench session directly. The dispatch chat gets no note of either: read the c
 
 Each job names the cheapest model and effort that suits it (`PICKS` and `LIGHT` in the page; a choice by kind of work,
 not measured): Sonnet low runs a script and reports, Sonnet medium follows a written method or drafts, Opus medium finds
-causes and fixes; anything not listed gets Opus medium. How it reaches the session:
+causes and fixes; anything not listed gets Opus medium. Fable high is only for what Opus has failed on: a job that has
+failed twice on the same problem stops and offers the same job one model up as its first recommended step, with what was
+tried. How it reaches the session:
 
-- **On the PC**: `start_task` takes `model` and `effort` and always starts in Auto mode, from mod-bench 1.1.0 (1.1.1 lets the queueing buttons work while a test has the game open)
+- **On the PC**: `start_task` takes `model` and `effort` and always starts in Auto mode, from mod-bench 1.1.0 (1.1.1 lets the queueing buttons work while a test has the game open, 1.1.2 adds Fable)
   (`tools/mod-bench`, packed by `tools\Package-ModBench.ps1`; open the `.mcpb` to install). An older one uses the PC's
   defaults. These sessions use the `claude` command's own login (`claude auth status`), not the desktop app's.
 - **Through a link**: Claude Code's links carry only the prompt, so the prompt asks the session to switch its own model
@@ -31,6 +33,7 @@ Its database:
 | `parts/<section>` | feedback: `vote`, `note`, `last` (the text last sent; queueing clears `vote` and `note`), `told`, `sent`, `reply` | the page; Claude writes `reply` |
 | `board/queue` | `items`: messages waiting for "Send all queued", each `k` (section, or `task:<id>`), `t` as sent, `n` the note | the page |
 | `board/chat` | `url` of the dispatch chat, for the page's links; a new dispatch chat writes its own | the dispatch chat |
+| `joblog/<session>` | one finished job: `job`, `model`, `effort`, `steps`, `cost`, `price` (from `tools\Get-JobCost.ps1`), `result` (solved, partly, not solved), `tries` (attempts that failed), `back` (times the player sent it back), `at` | the job's session when it finishes; "Do the model picks fit?" reads it, for changes after about 20 jobs |
 | `measures/<key>` | a measurement of the skills, tests or sessions: `value`, `detail`, `at`, `past` (earlier values) | sessions started by its Measure button |
 | `measures/level-fps` | the framerate graph in the level map: the content of `build\coverage\level-fps.json` (`at`, `target`, `levels`), written by `tools\Get-LevelFps.ps1` | a session, after high-cap tests: `set` the whole document |
 

@@ -398,4 +398,21 @@ Property 'a second result with the same name never lands in the first one''s fol
         } finally { Remove-Item -LiteralPath $MainRepoRoot -Recurse -Force -ErrorAction SilentlyContinue }
     } -Breaks @{ Old = 'if (Test-Path -LiteralPath $dir)'; New = 'if ($false)' }
 
+Property 'a job''s cost counts each reply once, by its last usage, and its price follows the model and the cache' -Script 'tools\Get-JobCost.ps1' `
+    -Functions 'Measure-JobCost' -Cases 10 -Gen { param($r) @{ out = 1e5 * $r.Next(2, 9); read = 1e6 * $r.Next(1, 9) } } -Check {
+        param($c)
+        $line = { param($id, $model, $out, $read, $side) '{"type":"assistant","isSidechain":' + $side + ',"effort":"' + $(if ($side -eq 'true') { 'low' } else { 'medium' }) +
+            '","message":{"id":"' + $id + '","model":"claude-' + $model + '-5","usage":{"input_tokens":0,"cache_creation_input_tokens":100000,"cache_creation":{"ephemeral_1h_input_tokens":100000},"cache_read_input_tokens":' + $read + ',"output_tokens":' + $out + '}}}' }
+        $got = Measure-JobCost @((& $line a opus 1 $c.read false), (& $line a opus $c.out $c.read false), (& $line b fable $c.out 0 true), '{"type":"user","text":"\"assistant\" \"usage\""}', 'cut off "assistant" "usage"')
+        $a = (5 * $c.out + 0.1 * $c.read + 125000) / 1e6
+        $p = (5 * $c.out + 0.05 * $c.read + 200000 + 2 * (5 * $c.out + 200000)) / 1e6
+        $want = "opus medium 2 $([math]::Round(2 * $a - 1e-7 * $c.read, 2)) $([math]::Round($p, 2))"
+        if ("$($got.model) $($got.effort) $($got.steps) $($got.cost) $($got.price)" -ne $want) { throw "got $got, want $want" }
+    } -Breaks @(
+        @{ Old = '$replies[$j.message.id] ='; New = '$replies[[guid]::NewGuid()] =' }
+        @{ Old = '$price += $p * $weight[$r.family] / 1e6'; New = '$price += $p / 1e6' }
+        @{ Old = '$read[$r.family] *'; New = '0.1 *' }
+        @{ Old = ' + 0.75 * $u.cache_creation.ephemeral_1h_input_tokens'; New = '' }
+        @{ Old = ' -and -not $j.isSidechain'; New = '' })
+
 Complete-Properties
