@@ -143,7 +143,7 @@ starts. To check a fix the same way, ask for another uncapped take once it is de
    within a frame of 30 FPS in both runs. The fix logs `NPC walk fix: <class> walked ...s (N frames, ...),
    W written` for each move it corrected.
 4. Record it: a section in `docs/findings/npc-stalls.md` (class, acc/walk, the t90 table before and
-   after), a player-facing line in the mod's `README.txt`, and the `npc-stalls.md` row in `CLAUDE.md`.
+   after), a player-facing line in the mod's `README.txt`, and the `npc-stalls.md` row in `docs/index.md`.
 
 If the class is slow but not a requested-move walker (Custom mode, launched, root motion), do not add it
 to `WALKERS`: write up the measurement and hand over to the `spyro-fps-bug-hunt` skill.
