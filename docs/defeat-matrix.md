@@ -257,9 +257,9 @@ been run.
   | LS118 green druid | never hit, Spyro died in the third try, twice | the same in its kill run; its kill at 30 is from a tour |
   | LS127 puffer bird | Spyro died before the first flame, twice | the same once, killed once |
   | LS127 gnorc balloonist | teleport never landed, twice: never attacked | killed twice |
-  | LS124 strongarms | walked off an edge, twice | killed once; no result in the other run |
+  | LS124 strongarms | walked off an edge during the first attack, twice | killed on try 2 once; survived two flames in the other run |
 
-  The balloonist and the strongarms failed the same way in both 320 passes and never at 30, so check those two first.
+  The balloonist is the one row missed only at 320 (its stop never started), so check that one first.
 - These runs show that a class can be killed at 320, not that the fight plays as at 30.
 
 ## First run (2026-12-13)
