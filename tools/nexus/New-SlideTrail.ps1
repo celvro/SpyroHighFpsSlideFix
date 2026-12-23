@@ -6,11 +6,11 @@
     spot with his shadow. base.png stays as shot; each earlier copy is cut out by its difference from its -bg picture
     and tinted with its own colour. -Oldest is the first copy's opacity, rising to -Opacity.
 .EXAMPLE
-    .\tools\nexus\New-SlideTrail.ps1 -Dir build\gallery\captures\a -Out trail.png -Tint 0.8 -Glow 0.8
+    .\tools\nexus\New-SlideTrail.ps1 -Dir build\gallery\captures\a -Out trail.png
 #>
 param([Parameter(Mandatory)] [string] $Dir, [Parameter(Mandatory)] [string] $Out,
-      [string[]] $Colors = @('#00E5FF', '#1CF28A', '#39FF14', '#A8F90A', '#FFF200', '#FF8F3A', '#FF2BD6', '#C21BFF'),
-      [double] $Tint = 0.8, [double] $Glow = 0.8, [int] $GlowRadius = 26, [double] $Opacity = 1, [double] $Oldest = -1, [double] $Bright = 1)
+      [string[]] $Colors = @('#00E5FF', '#FFF200', '#FF2BD6'),
+      [double] $Tint = 0.75, [double] $Glow = 0, [int] $GlowRadius = 26, [double] $Opacity = 0.75, [double] $Oldest = 0.4, [double] $Bright = 0.8)
 $ErrorActionPreference = 'Stop'
 Add-Type -ReferencedAssemblies System.Drawing -TypeDefinition @'
 using System; using System.Drawing; using System.Drawing.Imaging; using System.Runtime.InteropServices;
@@ -77,4 +77,4 @@ $count = @(Get-ChildItem $folder -Filter *-bg.png).Count
 $shots = @(1..$count | ForEach-Object { Join-Path $folder "$_.png" }); $plates = @(1..$count | ForEach-Object { Join-Path $folder "$_-bg.png" })
 $rgb = [int[]] @($Colors | ForEach-Object { [Convert]::ToInt32($_.TrimStart('#'), 16) })
 if ($rgb.Count -lt $count - 1) { throw "$($count - 1) colours needed, got $($rgb.Count)" }
-[SlideTrail]::Run($shots, $plates, (Join-Path $folder 'base.png'), $rgb, $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Out), $Tint, $Glow, $GlowRadius, $Opacity, $(if ($Oldest -lt 0) { $Opacity } else { $Oldest }), $Bright)
+[SlideTrail]::Run($shots, $plates, (Join-Path $folder 'base.png'), $rgb, $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Out), $Tint, $Glow, $GlowRadius, $Opacity, $Oldest, $Bright)

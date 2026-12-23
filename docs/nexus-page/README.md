@@ -43,10 +43,10 @@ Captions are yellow Arial capitals with a thin black outline; unreadable at thum
 
 ## Making the pictures
 
-Game captures only, text drawn by `New-NexusImages.ps1` (never an image generator), so every version matches. Captures, the probe rig (`rig.lua`) and the steps that shot them are in the main checkout's `build/gallery/`.
+Game captures only, text drawn by `New-NexusImages.ps1` (never an image generator), so every version matches. The probe rig is `tools/nexus/gallery-rig.lua`. Captures and the steps that shot them are in the main checkout's `build/gallery/`.
 
 1. `tools/tests/game/gallery_session.ps1` holds the game and runs capture steps (`steps*/*.done` are examples). An exclusive request ends after 420 s.
 2. `console HighResShot 2560x1440` shoots without the HUD. Read Spyro's location first: a level's world offset differs per launch.
-3. Main picture: `New-SlideTrail.ps1 -Dir captures\s5 -Colors '#00E5FF','#FFF200','#FF2BD6' -Tint 0.75 -Glow 0 -Opacity 0.75 -Oldest 0.4 -Bright 0.8`, then `New-NexusImages.ps1 -Main -Split 0.73 -LeftX 0.11 -RightX 0.08`. The spots are staged along a slide, 38 units apart; the real one without the mod drifts 45 units/s.
+3. Main picture: `New-SlideTrail.ps1 -Dir captures\s5 -Out trail.png`, then `New-NexusImages.ps1 -Main -Left trail.png -Right captures\s5\with.png -Out main.jpg` (the defaults are the published picture's). The spots are staged along a slide, 38 units apart; the real one without the mod drifts 45 units/s.
 4. Header: `New-NexusImages.ps1 -Header -Scenes captures\g\f.png,captures\sk\w2.png,captures\bz\b3.png -FocusX 0.75,0.46,0.5 -FocusY 0.33,0.6,0.6 -Zoom 1.25,1.2,1.35`: a real glide, a lava lizard posed at the step it gets stuck on, Buzz posed in his charge animation.
 5. Before/after pictures for the description (on the page since 2026-12-23): `pair-jump.jpg` and `pair-dragon.jpg`, from both halves of the gallery's Jump Height and LONG DRAGON comparisons (before halves: `286-1789363157-1149642679`, `286-1789495504-598593089`). The files are WebP, so turn them into PNG with ffmpeg first, then `New-NexusImages.ps1 -Pair` (jump: the script's example) and `-Pair -Stack -CropLeft 608,190,1312,437 -CropRight 608,0,1312,437` (dragon). The jump's after shot was taken 8 pixels higher; its crop makes up for that, so the height lines compare the same spot.
