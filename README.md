@@ -4,7 +4,7 @@ Spyro Reignited Trilogy was tuned for 30 FPS. At higher framerates Spyro jumps l
 
 ## What it fixes
 
-The before/after numbers measured for each fix are in [`README.txt`](ue4ss/Mods/HighFpsSlidingAndJumpFix/README.txt) and [`nexus-description.bbcode`](nexus-description.bbcode); the investigation behind each one is in [`docs/`](docs/).
+The before/after numbers measured for each fix are in [`README.txt`](ue4ss/Mods/HighFpsSlidingAndJumpFix/README.txt), [`docs/measured-fixes.md`](docs/measured-fixes.md) and [`nexus-description.bbcode`](nexus-description.bbcode); the investigation behind each one is in [`docs/`](docs/).
 
 **Spyro's movement (all three games)**
 - **Sliding** after you let go of the stick, and **stopping** about 60% further from full speed.

@@ -24,7 +24,7 @@
   },
   "notes": [
     "There is no changelog file. Write the changelog from the commits since the last tag that touch ue4ss/Mods/HighFpsSlidingAndJumpFix, and pass it with -Changelog.",
-    "The fix list lives in three places that must agree: README.md, the mod's own README.txt (ue4ss/Mods/HighFpsSlidingAndJumpFix/README.txt), and nexus-description.bbcode. Update all three for new fixes, including the before/after numbers.",
+    "The fix list lives in four places that must agree: docs/measured-fixes.md (the numbers), README.md, the mod's own README.txt (ue4ss/Mods/HighFpsSlidingAndJumpFix/README.txt), and nexus-description.bbcode. Update all four for new fixes, including the before/after numbers.",
     "nexus-description.bbcode is the source of the Nexus description: make the page match the file, not the other way round.",
     "Update the 'loaded' example line (the mod version in the log) in README.md and nexus-description.bbcode.",
     "Package-Release.ps1 needs the UE4SS experimental build and adds retired files from earlier tags; see CLAUDE.md.",
