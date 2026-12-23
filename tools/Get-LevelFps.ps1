@@ -3,7 +3,7 @@
     The framerate tests reach in each level, day by day, for the Mod bug board's level view.
 
 .DESCRIPTION
-    Reads the coordinator's finished tests (build\gametest\done in the main checkout). A test counts for a level
+    Reads the history of finished tests (build\gametest\runs.jsonl in the main checkout). A test counts for a level
     when it aimed at 300 FPS or more, or ran uncapped, and printed the framerate it reached there. Its value is its
     fastest run, and a day's value is the average over that day's tests. Uncapped runs count as 320 at most, so they
     compare with capped ones. Tests in the sky test room say nothing about the level and are left out.
@@ -37,17 +37,15 @@ function Get-LevelDays($tests) {
 
 $skyRoom = @(Get-ChildItem "$PSScriptRoot\tests\game\*.ps1" |
     Where-Object { Select-String -LiteralPath $_.FullName -Pattern 'Sp3Char\.ps1|sky test room' -Quiet } | ForEach-Object Name)
-$tests = foreach ($dir in Get-ChildItem (Get-GameTestPath 'done') -Directory) {
-    $output = Join-Path $dir.FullName 'output.txt'
-    $result = Read-JsonObject (Join-Path $dir.FullName 'result.json')
-    if (-not $result.script -or -not (Test-Path -LiteralPath $output)) { continue }
-    if ($skyRoom -contains (Split-Path -Leaf $result.script)) { continue }
-    $runs = @(foreach ($line in [IO.File]::ReadAllLines($output)) { Read-ReachedFps $line $result.level }) | Where-Object { Test-HighCap $_ }
-    if ($runs) { [pscustomobject]@{ day = $dir.Name.Substring(0, 8) -replace '(....)(..)(..)', '$1-$2-$3'; runs = $runs } }
+if (-not (Test-Path -LiteralPath $RunsFile)) { throw 'No history yet: run tools\Find-TestRuns.ps1 -Rebuild' }
+$tests = foreach ($line in [IO.File]::ReadAllLines($RunsFile) | Where-Object { $_ }) {
+    $run = $line | ConvertFrom-Json
+    if ($skyRoom -contains $run.script) { continue }
+    [pscustomobject]@{ day = $run.id.Substring(0, 8) -replace '(....)(..)(..)', '$1-$2-$3'; runs = $run.reached }
 }
 $levels = Get-LevelDays $tests
 $out = Join-Path $BuildDir 'coverage\level-fps.json'
 New-Item -ItemType Directory -Force (Split-Path $out) | Out-Null
 $json = [ordered]@{ at = (Get-Date).ToString('o'); target = 320; levels = $levels } | ConvertTo-Json -Depth 5 -Compress
 [IO.File]::WriteAllText($out, $json)
-"$($levels.Count) levels from $(@($tests).Count) tests -> $out"
+"$($levels.Count) levels from $(($levels.Values | ForEach-Object { $_.tests } | Measure-Object -Sum).Sum) level results -> $out"

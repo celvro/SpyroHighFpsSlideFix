@@ -79,7 +79,7 @@ foreach ($level in $Levels) {
         $what = "$level kill run at $Cap" + $(if ($parts -gt 1) { " part $k/$parts" } else { '' }) + " (~$stops stops)"
         if ($PSCmdlet.ShouldProcess($what, 'queue')) {
             $out = & "$root\tools\Request-GameTest.ps1" -Script tools\tests\game\tour_part.ps1 -Level $level `
-                -Exclusive:([bool] $run.Exclusive) -Timeout ($run.Timeout) -Priority $Priority -Worker defeat-matrix -Arguments $args -Async
+                -Exclusive:$run.Exclusive -Timeout ($run.Timeout) -Priority $Priority -Worker defeat-matrix -Arguments $args -Async
             $id = ($out | Select-String -Pattern '(\d{8}_\d{6}_\d+_\S+)' | Select-Object -First 1).Matches.Groups[1].Value
             Write-Host "$what -> $id"
             if ($id) { $ids += $id }

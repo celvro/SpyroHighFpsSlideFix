@@ -50,6 +50,7 @@ $ErrorActionPreference = 'Stop'
 # Config.ps1 sets $BuildDir and $ProbeDir too: keep the ones given.
 $givenBuild = $BuildDir; $givenProbe = $ProbeDir
 . "$PSScriptRoot\Config.ps1"
+. "$PSScriptRoot\GameTest.ps1"
 $defaultProbe = $ProbeDir
 $BuildDir = $givenBuild; $ProbeDir = $givenProbe
 $inv = [Globalization.CultureInfo]::InvariantCulture
@@ -91,18 +92,7 @@ $Abilities = @('walk','hop','glide','charge','flame')
 $DocAbilities = [ordered]@{ 'jump|glide' = @('hop','glide'); 'charge' = @('charge'); 'flame' = @('flame');
                             'slid|walk' = @('walk'); 'flight' = @('fly') }
 
-function Get-MainCheckout {
-    try {
-        $common = (& git -C $RepoRoot rev-parse --path-format=absolute --git-common-dir 2>$null)
-        if ($LASTEXITCODE -eq 0 -and $common) { return Split-Path -Parent $common.Trim() }
-    } catch { }
-    return $null
-}
-if (-not $BuildDir) {
-    $BuildDir = Join-Path $RepoRoot 'build'
-    $main = Get-MainCheckout
-    if ($main -and (Test-Path (Join-Path $main 'build'))) { $BuildDir = Join-Path $main 'build' }
-}
+if (-not $BuildDir) { $BuildDir = Join-Path $MainRepoRoot 'build' }
 if (-not $PSBoundParameters.ContainsKey('ProbeDir')) { $ProbeDir = $defaultProbe }
 if (-not $ContentDir) { $ContentDir = Join-Path $GameDir 'Falcon\Content\Paks' }
 if (-not $RoutesFile) { $RoutesFile = Join-Path $RepoRoot 'ue4ss\DevMods\SpyroFpsProbe\routes.txt' }

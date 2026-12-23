@@ -87,6 +87,7 @@ param(
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\Config.ps1"
 . "$PSScriptRoot\GameTest.ps1"
+. "$PSScriptRoot\TestRuns.ps1"
 
 if ($Enemy -match '\s' -or $Montage -match '\s' -or $Level -match '\s') { throw 'Options cannot contain spaces.' }
 $processName = 'Spyro-Win64-Shipping'
@@ -191,8 +192,7 @@ if (-not $outcome) {
 if ($outcome -notmatch 'animtest: done') { throw "The run did not complete: $outcome" }
 
 $label = ($Enemy -replace '^.*[/.]', '') -replace '[^\w-]', ''
-$outDir = Join-Path $MainRepoRoot ("build\animtest\{0}_{1}" -f (Get-Date -Format 'yyyyMMdd_HHmmss'), $label)
-New-Item -ItemType Directory -Force $outDir | Out-Null
+$outDir = New-ResultFolder 'animtest' ("{0}_{1}" -f (Get-Date -Format 'yyyyMMdd_HHmmss'), $label)
 
 function Save-RunRows([string] $kind, [string] $name) {
     $file = Get-RunCsv $kind
