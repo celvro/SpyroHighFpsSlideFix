@@ -29,7 +29,9 @@ tried. How it reaches the session:
   defaults. These sessions use the `claude` command's own login (`claude auth status`), not the desktop app's.
 - **As an agent**: `start_task` takes `agent` from mod-bench 1.2.0, a role file in the repo's `.claude/agents/`: `nexus` (page text, pictures,
   comments and bug reports; starts with Chrome and changes the page only after a yes to that exact change) and `screenshots` (captures and
-  clips; uploads nothing). Its file names a model; `model` and `effort` are still passed as before. The board doesn't send `agent` yet.
+  clips; uploads nothing). Its file names a model; `model` and `effort` are still passed as before. The board
+  sends it for Spyro jobs (`ROLES` in the page, or `a` on a task or a `next` step), and names the role in the job's prompt too, so links and an
+  older mod-bench work.
 - **Through a link**: Claude Code's links carry only the prompt, so the prompt asks the session to switch its own model
   and effort first (untested). The permission mode can only be picked by hand before sending.
 
