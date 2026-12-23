@@ -111,6 +111,12 @@ After each dispatched task the dispatch chat adds a row to the log. After five r
 |---|---|---|---|---|---|---|
 | 2026-12-22 | Measure "Finished without correction" | board | press + go-ahead in the chat | 0 | over 6 h, press to go-ahead | first job in its own session: 1 of 9 skill runs clean. The dispatch chat recounted the 9 runs in the logs, not the verdict on each; nothing redone |
 | 2026-12-22 | Review the phone workflow | board | press + "Go" | 0 | 27 s from press to go-ahead | the review below; nothing redone |
+| 2026-12-22 | Measure (m-skill-clean) | board | - | - | not recorded, press to latest upd | no state; from the card timestamps, not checked |
+| 2026-12-22 | Measure (m-skill-missed) | board | - | - | not recorded, press to latest upd | done; from the card timestamps, not checked |
+| 2026-12-22 | Capture 320 FPS enemy kills (high-kills) | board | - | - | 11.2 h, press to latest upd | review; from the card timestamps, not checked |
+| 2026-12-23 | Measure (m-game-min) | board | - | - | not recorded, press to latest upd | done; from the card timestamps, not checked |
+| 2026-12-23 | Triage without the game (cov-LS105) | board | - | - | not recorded, press to latest upd | done; from the card timestamps, not checked |
+| 2026-12-23 | Review how the phone workflow is going (do-phone) | board | - | - | 64 s, press to latest upd | review; from the card timestamps, not checked |
 
 "Result" is what was checked, not what the session claimed.
 
