@@ -8,6 +8,8 @@
 param([switch] $Keep)
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+# The checks play this checkout as the main one, from a worktree too.
+$env:SPYRO_MAIN_REPO = $repo
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ("coordtest_{0}" -f (Get-Random))
 $gt = Join-Path $tmp 'gametest'
 $copies = Join-Path $tmp 'copies'

@@ -25,7 +25,7 @@
 param(
     [string[]] $Levels,
     [int] $Cap = 30,               # 0 is uncapped
-    [int] $StopsPerPart = 16,      # ~20 s a stop
+    [int] $StopsPerPart = 0,       # 0: what fits the budget at 25 s a stop, 16 at most
     [int] $HuntStops = 6,          # what a level's hunt usually adds (kill.lua HUNT_MAX is 12)
     [int] $Budget = 0,             # seconds of tour; 0: 480, or 300 above 60 FPS
     [int] $Priority = 0,
@@ -40,7 +40,7 @@ function Get-KillRunRequest([int] $Cap, [int] $Budget) {
     $high = $Cap -le 0 -or $Cap -gt 60
     if ($Budget -le 0) { $Budget = if ($high) { 300 } else { 480 } }
     if ($high -and $Budget -gt 300) { throw "-Budget $Budget is too long for an exclusive run (at most 300)" }
-    @{ Exclusive = $high; Budget = $Budget; Timeout = $Budget + 120 }
+    @{ Exclusive = $high; Budget = $Budget; Timeout = $Budget + 120; Stops = [int] [Math]::Max(1, [Math]::Min(16, [Math]::Floor($Budget / 25))) }
 }
 
 # The levels worth a kill run at this cap: any gap at 30, only what is already killed at 30 above that.
@@ -50,6 +50,7 @@ function Get-KillRunLevels($Matrix, [int] $Cap) {
 }
 
 $run = Get-KillRunRequest $Cap $Budget
+if ($StopsPerPart -le 0) { $StopsPerPart = $run.Stops }
 
 if (-not $Levels) {
     $json = Join-Path $root 'build\coverage\defeats.json'

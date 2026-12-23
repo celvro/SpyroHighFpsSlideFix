@@ -16,7 +16,7 @@ Each job names the cheapest model and effort that suits it (`PICKS` and `LIGHT` 
 not measured): Sonnet low runs a script and reports, Sonnet medium follows a written method or drafts, Opus medium finds
 causes and fixes; anything not listed gets Opus medium. How it reaches the session:
 
-- **On the PC**: `start_task` takes `model` and `effort` and always starts in Auto mode, from mod-bench 1.1.0
+- **On the PC**: `start_task` takes `model` and `effort` and always starts in Auto mode, from mod-bench 1.1.0 (1.1.1 lets the queueing buttons work while a test has the game open)
   (`tools/mod-bench`, packed by `tools\Package-ModBench.ps1`; open the `.mcpb` to install). An older one uses the PC's
   defaults. These sessions use the `claude` command's own login (`claude auth status`), not the desktop app's.
 - **Through a link**: Claude Code's links carry only the prompt, so the prompt asks the session to switch its own model

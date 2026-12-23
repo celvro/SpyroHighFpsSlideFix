@@ -710,12 +710,7 @@ function Complete-Slot($slot) {
     $resultFile = Join-Path $doneDir 'result.json'
     if (-not (Test-Path -LiteralPath $resultFile)) {
         New-Item -ItemType Directory -Force $doneDir | Out-Null
-        Write-JsonAtomic $resultFile ([ordered]@{
-            id = $id; worker = $slot.request.worker; checkout = $slot.request.checkout; script = $slot.request.script
-            status = 'error'; exitCode = $null; note = 'the coordinator child for this test died without a result'
-            slot = $slot.name; gameDir = $slot.gameDir; exclusive = [bool] $slot.request.exclusive; deployed = $null; preloaded = [bool] $slot.preload
-            started = $slot.started.ToString('o'); seconds = [math]::Round(((Get-Date) - $slot.started).TotalSeconds, 1)
-        })
+        Write-JsonAtomic $resultFile (Get-LostResult $slot)
     }
     $res = Get-Content -LiteralPath $resultFile -Raw | ConvertFrom-Json
     if ($res.deployed) { $slot.deployed = $res.deployed }

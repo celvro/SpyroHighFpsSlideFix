@@ -31,7 +31,7 @@
     The later tour folder. Default: the newest tour in -TourRoot that has results.
 
 .PARAMETER TourRoot
-    Where the tours are. Default build\tour beside this script.
+    Where the tours are. Default: the main checkout's build\tour.
 
 .PARAMETER Tolerance
     Units the least convinced fast pass has to move by before a finding counts as worse or better.
@@ -58,7 +58,7 @@
 param(
     [string] $Old,
     [string] $New,
-    [string] $TourRoot = (Join-Path $PSScriptRoot '..\build\tour'),
+    [string] $TourRoot,
     [double] $Tolerance = 50,
     [double] $Relative = 0.25,
     [double] $AnimTolerance = 10,
@@ -69,6 +69,9 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+. "$PSScriptRoot\Config.ps1"
+. "$PSScriptRoot\GameTest.ps1"
+if (-not $TourRoot) { $TourRoot = Join-Path $MainRepoRoot 'build\tour' }
 
 function Test-Tour([string] $dir) {
     foreach ($f in 'findings-autotest.csv', 'findings-anims.csv', 'autotest.csv', 'autotest_anims.csv') {

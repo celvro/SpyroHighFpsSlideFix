@@ -205,6 +205,13 @@ local function finish(run, pawn, pc, reason)
     plan.saveProgress(run.index)
 end
 
+-- Leaves a stop that never got to play; a kill retry's frames must not count for the next one.
+local function skip(run, why)
+    run.hit = run.hit or "skipped, " .. why
+    killReport(run)
+    run.playFrames, run.playTime, run.phase = nil, nil, "next"
+end
+
 function play.settle(run, r, pawn, pc, cmc)
     local entry = run.step.entry
     run.settled = run.settled + r.dt
@@ -212,9 +219,7 @@ function play.settle(run, r, pawn, pc, cmc)
         if run.settled >= SETTLE_MAX then
             log("autotest: %s stop %d skipped, still falling after %.1f s (the spot is over a drop)",
                 entry.stop.level, entry.id, run.settled)
-            run.hit = run.hit or "skipped, the spot is over a drop"
-            killReport(run)
-            run.phase = "next"
+            skip(run, "the spot is over a drop")
         end
         return
     end
@@ -226,9 +231,7 @@ function play.settle(run, r, pawn, pc, cmc)
                 log("autotest: %s stop %d skipped, still %.0f units from the spot after %.1f s " ..
                     "(the teleport never landed)", entry.stop.level, entry.id,
                     math.sqrt(dx * dx + dy * dy + dz * dz), run.settled)
-                run.hit = run.hit or "skipped, the teleport never landed"
-                killReport(run)
-                run.phase = "next"
+                skip(run, "the teleport never landed")
             end
             return
         end

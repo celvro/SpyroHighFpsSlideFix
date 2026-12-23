@@ -4,7 +4,7 @@
 "use strict";
 const { spawn } = require("node:child_process");
 const fs = require("node:fs"), os = require("node:os"), path = require("node:path");
-const VERSION = "1.1.0", WIN = process.platform === "win32";
+const VERSION = "1.1.1", WIN = process.platform === "win32";
 const env = k => { const v = (process.env[k] || "").trim(); return v.startsWith("${") ? "" : v; };
 const REPOS = {
   spyro: env("SPYRO_DIR") || path.join(os.homedir(), "code", "SpyroFpsFixes"),
@@ -17,7 +17,8 @@ const RULES = "Started from the Mod bug board. Rules for this task: follow the r
 const MODELS = ["haiku", "sonnet", "opus"], EFFORTS = ["low", "medium", "high"];
 const LEVEL = /^LS[123]\d\d$/, NAME = /^[A-Za-z0-9-]{1,60}$/;
 
-// The only scripts that can run. arg: the one value a caller may add, checked against its pattern.
+// The only scripts that can run. arg: the one value a caller may add, checked against its pattern. game: refused while the
+// game is open. queues: only adds to the game test queue, whose coordinator owns the game and may be started by the script.
 const ACTIONS = {
   "spyro-rules": { repo: "spyro", title: "Check Spyro rules and offline tests", file: "tools/Test-Rules.ps1", args: [] },
   "spyro-coverage": { repo: "spyro", title: "Refresh the coverage report", file: "tools/Get-Coverage.ps1", args: [] },
@@ -25,8 +26,8 @@ const ACTIONS = {
   "spyro-queue": { repo: "spyro", title: "Show the game test queue", file: "tools/Request-GameTest.ps1", args: ["-Status"] },
   "spyro-triage": { repo: "spyro", title: "Triage a level offline", file: "tools/Triage-Offline.ps1", args: [], arg: { flag: "-Level", re: LEVEL, hint: "a level such as LS311" } },
   "spyro-timers": { repo: "spyro", title: "Scan for native frame-counted timers", file: "tools/Scan-NativeTimers.ps1", args: [] },
-  "spyro-regression": { repo: "spyro", title: "Queue one regression check", file: "tools/Queue-Regressions.ps1", args: [], arg: { flag: "-Only", re: NAME, hint: "an entry name such as rams" }, game: true },
-  "spyro-killrun": { repo: "spyro", title: "Queue a 30 FPS kill run", file: "tools/Queue-KillRuns.ps1", args: [], arg: { flag: "-Levels", re: LEVEL, hint: "a level such as LS311" }, game: true },
+  "spyro-regression": { repo: "spyro", title: "Queue one regression check", file: "tools/Queue-Regressions.ps1", args: [], arg: { flag: "-Only", re: NAME, hint: "an entry name such as rams" }, queues: true },
+  "spyro-killrun": { repo: "spyro", title: "Queue a 30 FPS kill run", file: "tools/Queue-KillRuns.ps1", args: [], arg: { flag: "-Levels", re: LEVEL, hint: "a level such as LS311" }, queues: true },
   "qsp-status": { repo: "quickslots", title: "Is Subnautica running?", file: "tools/Game.ps1", args: ["Status"] },
   "qsp-checks": { repo: "quickslots", title: "Run the QuickSlots+ release checks", file: "tools/Test-Release.ps1", args: [] },
   "qsp-deps": { repo: "quickslots", title: "Check for a newer Nautilus", file: "tools/Update-Deps.ps1", args: [] },
@@ -89,7 +90,7 @@ async function openGames(repo) {
 const TOOLS = {
   list_actions: {
     description: "Lists the scripts run_script can run, which ones use the game, and the folders in use.", ro: true, props: {},
-    async run() { return { version: VERSION, models: MODELS, efforts: EFFORTS, repos: REPOS, actions: Object.entries(ACTIONS).map(([id, a]) => ({ id, title: a.title, repo: a.repo, usesGame: !!a.game, argument: a.arg ? a.arg.hint : "" })) }; } },
+    async run() { return { version: VERSION, models: MODELS, efforts: EFFORTS, repos: REPOS, actions: Object.entries(ACTIONS).map(([id, a]) => ({ id, title: a.title, repo: a.repo, usesGame: !!(a.game || a.queues), argument: a.arg ? a.arg.hint : "" })) }; } },
   start_task: {
     description: "Starts a Claude Code background task on this computer, in the Spyro or QuickSlots+ repo, in Auto permission mode, on the given model and effort. It keeps running after this call. Follow it with list_runs.",
     props: { repo: { type: "string", enum: Object.keys(REPOS) }, name: { type: "string", description: "Short label, shown in the task list" }, prompt: { type: "string" },
@@ -141,7 +142,7 @@ const TOOLS = {
   stop_run: {
     description: "Stops one task or script listed by list_runs.", props: { id: { type: "string" } }, req: ["id"],
     async run({ id }) {
-      if (scripts.has(id)) { const s = scripts.get(id); if (s.state === "working") { s.state = "stopped"; if (WIN) await run("taskkill", ["/PID", String(s.proc.pid), "/T", "/F"]); else s.proc.kill(); } return { id, state: s.state }; }
+      if (scripts.has(id)) { const s = scripts.get(id); if (s.state === "working") { s.state = "stopped"; if (WIN && !ACTIONS[s.action].queues) await run("taskkill", ["/PID", String(s.proc.pid), "/T", "/F"]); else s.proc.kill(); } return { id, state: s.state }; }
       if (!(await sessions()).some(s => s.id === id)) fail("No such run.");
       const r = await claude(["stop", id]); if (r.code) fail("Couldn't stop it: " + (r.err || r.out).trim().slice(0, 300)); return { id, state: "stopped" };
     } },

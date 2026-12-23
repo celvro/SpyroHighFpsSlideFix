@@ -22,7 +22,8 @@ function Read-ReachedFps([string] $line, [string] $level) {
     }
     elseif ($line -match "\bcap (\d+): reached $n FPS") { $cap = $Matches[1]; $fps = $Matches[2] }
     elseif ($line -match "^\s*run\d+_cap(\d+): .*?mean $n FPS") { $cap = $Matches[1]; $fps = $Matches[2] }
-    elseif ($line -match "^\s*mode=\S+\s+run=\d+ fps=$n") { $cap = 0; $fps = $Matches[1] }
+    # fps_ceiling.ps1: its replays are all capped at 320.
+    elseif ($line -match "^\s*mode=\S.*?\s+run=\d+ fps=$n") { $cap = 320; $fps = $Matches[1] }
     elseif ($line -match "^\[[\d:]+\] (?:r\d+ )?base\s+$n FPS") { $cap = 0; $fps = $Matches[1] }
     else { return }
     if ($level -notmatch '^LS\d{3}$') { return }
@@ -41,6 +42,18 @@ function Get-RunLine($result, [string[]] $output) {
         fixOff = @($result.fixOff | Where-Object { $_ }); reached = $reached
         checkout = "$($result.checkout)" -replace '^.*[\\/]'; branch = $result.branch; slot = $result.slot; note = $result.note
     } | ConvertTo-Json -Depth 4 -Compress
+}
+
+# The result of a test whose coordinator child died before writing one, with what the request asked for.
+function Get-LostResult($slot, [datetime] $now = (Get-Date)) {
+    $r = $slot.request
+    [ordered]@{
+        id = $r.id; worker = $r.worker; checkout = $r.checkout; branch = $r.branch; script = $r.script
+        arguments = @($r.arguments); level = $r.level; fixOff = @($r.fixOff | Where-Object { $_ })
+        status = 'error'; exitCode = $null; note = 'the coordinator child for this test died without a result'
+        slot = $slot.name; gameDir = $slot.gameDir; exclusive = [bool] $r.exclusive; deployed = $null; preloaded = [bool] $slot.preload
+        started = $slot.started.ToString('o'); seconds = [math]::Round(($now - $slot.started).TotalSeconds, 1)
+    }
 }
 
 function Read-RunLine([string] $doneDir) {

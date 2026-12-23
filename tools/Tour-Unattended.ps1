@@ -7,7 +7,7 @@
     drops an autotest.txt trigger and follows UE4SS.log; when the game dies or stops making progress it
     restarts and resumes from autotest_progress.txt.
 
-    Everything lands in build\tour\<stamp>\: each launch's UE4SS.log, the launches' CSVs joined into
+    Everything lands in the main checkout's build\tour\<stamp>\: each launch's UE4SS.log, the launches' CSVs joined into
     autotest.csv and autotest_anims.csv, both comparisons (compare-autotest.txt, compare-anims.txt,
     findings-*.csv) and, when there is an earlier tour, compare-tours.txt. Read those, not the log.
     tourall.stop in the probe folder ends it.
@@ -66,13 +66,14 @@ param(
 
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\Config.ps1"
+. "$PSScriptRoot\GameTest.ps1"
+. "$PSScriptRoot\TestRuns.ps1"
 
 $log = Join-Path $GameDir 'Falcon\Binaries\Win64\ue4ss\UE4SS.log'
 $stopFile = Join-Path $ProbeDir 'tourall.stop'
 $processNames = @('Spyro-Win64-Shipping', 'Spyro')
 $started = Get-Date
 $runStamp = $started.ToString('yyyyMMdd_HHmmss')
-$runDir = Join-Path $PSScriptRoot "..\build\tour\$runStamp"
 $capList = ($Caps -join ',')
 $baseline = [int] ($Caps | ForEach-Object { [int] $_ } | Sort-Object | Select-Object -First 1)
 
@@ -100,8 +101,7 @@ if (Test-Path $deployedConfig) {
     }
 }
 
-$null = New-Item -ItemType Directory -Force $runDir
-$runDir = (Resolve-Path $runDir).Path
+$runDir = New-ResultFolder 'tour' $runStamp
 # Left by a previous run, either would stop this one.
 Remove-Item $stopFile -Force -ErrorAction SilentlyContinue
 Remove-Item (Join-Path $ProbeDir 'autotest.stop') -Force -ErrorAction SilentlyContinue

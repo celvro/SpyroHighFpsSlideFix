@@ -305,13 +305,25 @@ H.property {
     gen = function(r) return { first = r:int(30, 320), second = r:int(30, 320) } end,
     check = function(w, c)
         local play, run, pawn, pc = player(w), runOf({ script = "flame" }), actor("Spyro"), controller()
-        for _, fps in ipairs { c.first, c.second } do
+        local function stop(fps)
             run.phase, run.elapsed, run.x0, run.y0, run.z0 = "play", 0, 0, 0, 0
             while run.phase == "play" do play.step(run, pawn, pc, {}, row(pawn, 1 / fps)) end
             assert(w.logs[#w.logs]:find("ran at " .. fps .. " FPS", 1, true), w.logs[#w.logs])
         end
+        stop(c.first)
+        stop(c.second)
+        -- A kill retry that ends in a skipped stop, before the next one.
+        run.phase, run.elapsed = "play", 0
+        play.step(run, pawn, pc, {}, row(pawn, 1))
+        run.phase, run.settled = "settle", 1000
+        play.settle(run, row(pawn, 1 / 30, { mode = 3 }), pawn, pc, {})
+        assert(run.phase == "next", "the stop over a drop was not skipped")
+        stop(c.first)
     end,
-    breaks = { { file = PLAY, old = "run.playFrames, run.playTime = nil, nil", new = "" } },
+    breaks = {
+        { file = PLAY, old = "run.playFrames, run.playTime = nil, nil\n", new = "" },
+        { file = PLAY, old = "run.playFrames, run.playTime, run.phase = nil, nil, \"next\"", new = "run.phase = \"next\"" },
+    },
 }
 
 H.property {
