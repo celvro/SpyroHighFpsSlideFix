@@ -21,6 +21,7 @@ Investigation logs live in `docs/`; each fix module in `ue4ss/Mods/HighFpsSlidin
 - `docs/video.md`: clips, side by side, contact sheets
 - `docs/process-review.md`: how each bug was found and what it cost; detectors, skill and token measurements
 - `docs/phone-workflow.md`: the Mod bug board, working from the phone
+- `docs/measured-fixes.md`: every fix's measured numbers, linked from the Nexus description
 - `docs/roadmap.md`: goal, definition of done, open items
 - `docs/regressions.md`: the regression suite and its takes
 - `docs/scanners.md`: offline scanners and triage
