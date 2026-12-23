@@ -10,22 +10,23 @@ As of **2026-12-23**, seen signed out. Page: https://www.nexusmods.com/spyroreig
 | Category, tags | Miscellaneous; AI-Generated Content, Gameplay, Bug Fixes |
 | Description | `nexus-description.bbcode` |
 | Header | `header.jpg`: laughing Spyro in front of a desert fort, yellow "HIGH FPS SLIDE AND GLIDE FIX" (the mod's old name) |
-| Images, videos | 8 images, no video |
+| Images, videos | 9 images, no video |
 
-`page-top.jpg` is the top of the page as a visitor sees it. `gallery.jpg` shows the eight images; full-size copies are in the main checkout's `build/gallery/current/`.
+`main.jpg` is the main picture, added 2026-12-23. `page-top.jpg` (the top of the page) and `gallery.jpg` (the other eight images) are from before it; full-size copies are in the main checkout's `build/gallery/current/`.
 
 ## Gallery
 
 `gallery.jpg` is in upload order, not page order. Page order (the first is the main picture):
 
-1. Jump Height (compare): Spyro over the Stone Hill well, "AFTER"; **main picture**, `286-1789363160-486662839`
-2. Alpine Ridge wizards fixed: `286-1789446817-1638932741`
-3. Buzz Fight fixes: `286-1789767625-763997187`
-4. LONG DRAGON (compare), Fireworks Factory: `286-1789495519-273009621`
-5. Charge Dust: `286-1789446854-622507068`
-6. Flames fixed (compare): `286-1789598286-647054918`
-7. Camera Lock fixed (compare): `286-1789598361-1576923767`
-8. No Camera Spin on Balloon: `286-1789767444-840793441`
+1. No title: slide trail with and without the mod, `main.jpg`; **main picture**
+2. Jump Height (compare): Spyro over the Stone Hill well, "AFTER", `286-1789363160-486662839`
+3. Alpine Ridge wizards fixed: `286-1789446817-1638932741`
+4. Buzz Fight fixes: `286-1789767625-763997187`
+5. LONG DRAGON (compare), Fireworks Factory: `286-1789495519-273009621`
+6. Charge Dust: `286-1789446854-622507068`
+7. Flames fixed (compare): `286-1789598286-647054918`
+8. Camera Lock fixed (compare): `286-1789598361-1576923767`
+9. No Camera Spin on Balloon: `286-1789767444-840793441`
 
 Captions are yellow Arial capitals with a thin black outline; unreadable at thumbnail size.
 
@@ -33,7 +34,7 @@ Captions are yellow Arial capitals with a thin black outline; unreadable at thum
 
 - **Header**: served as 1300x372 (3.49:1), `object-fit: cover`, centred. The breadcrumb, mod title, stats and download button cover the left half, and a black gradient covers the bottom, so keep the subject and any text on the right, in the upper two thirds.
 - **Main picture**: gallery images are 16:9 (1920x1080 or 2560x1440). Nexus makes a 385x216 thumbnail, shown about 325x182 in search results, 224x126 on the images tab and 176x99 under the header, all uncropped for a 16:9 picture. On the images tab the name covers the bottom left.
-- **Upload limits**: not confirmed. The edit page (`https://www.nexusmods.com/games/spyroreignitedtrilogy/mods/286/edit/media`, the user's Chrome) needs a sign-in; the old Nexus wiki says 1400x400 for headers.
+- **Upload limits** (edit page, needs a sign-in in the user's Chrome: `https://www.nexusmods.com/games/spyroreignitedtrilogy/mods/286/edit/media`): .jpg, .png or .gif up to 8 MB; recommended 1300x372 for the header, 1920x1080 for images. "Set as thumbnail" in an image's menu makes it the main picture and moves it first; reload to check, it can fail with a 403.
 
 ## Making the pictures
 
@@ -42,4 +43,4 @@ Game captures only, text drawn by `New-NexusImages.ps1` (never an image generato
 1. `tools/tests/game/gallery_session.ps1` holds the game and runs capture steps (`steps*/*.done` are examples). An exclusive request ends after 420 s.
 2. `console HighResShot 2560x1440` shoots without the HUD. Read Spyro's location first: a level's world offset differs per launch.
 3. Main picture: `New-SlideTrail.ps1 -Dir captures\s5 -Colors '#00E5FF','#FFF200','#FF2BD6' -Tint 0.75 -Glow 0 -Opacity 0.75 -Oldest 0.4 -Bright 0.8`, then `New-NexusImages.ps1 -Main -Split 0.73 -LeftX 0.11 -RightX 0.08`. The spots are staged along a slide, 38 units apart; the real one without the mod drifts 45 units/s.
-4. Header: `New-NexusImages.ps1 -Header`, from real glides started in the air with real keys (`captures\g\f`, `gs4\120`, `gs3\p2`).
+4. Header: `New-NexusImages.ps1 -Header -Scenes captures\g\f.png,captures\sk\w2.png,captures\bz\b3.png -FocusX 0.75,0.46,0.5 -FocusY 0.33,0.6,0.6 -Zoom 1.25,1.2,1.35`: a real glide, a lava lizard posed at the step it gets stuck on, Buzz posed in his charge animation.
