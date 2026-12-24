@@ -5,6 +5,7 @@ local actorstart = require("lib.actorstart")
 local chestreset = require("lib.chestreset")
 local divergence = require("lib.divergence")
 local replayevents = require("lib.replayevents")
+local replaytalk = require("lib.replaytalk")
 local actortrace = require("lib.actortrace")
 local anim = require("lib.anim")
 local config = require("config")
@@ -672,6 +673,7 @@ local function openDivergence(s)
     if s.recorded then divergence.setTalks(d, s.recorded.talks) end
     if s.startAt then divergence.skipBefore(d, s.startAt.t) end
     s.ev = replayevents.open(s.take.id, false)
+    s.talks = config.REPLAY_CLOSE_TALKS ~= false and replaytalk.plans(s.recorded, s.take.rows) or nil
     s.div = d
     local chars = 0
     for _ in pairs(d.actors or {}) do chars = chars + 1 end
@@ -718,6 +720,7 @@ local function checkDivergence(s, pawn, pc, r)
     end
     local boxFor = replayevents.boxFor(s.ev, s.elapsed)
     if boxFor then divergence.talkLasting(d, "box", s.ev.boxAt, boxFor, s.boxMatch) end
+    if s.talks then replaytalk.step(s.talks, s.elapsed, r.dt, s.ev.box) end
     for _, e in ipairs(divergence.step(d, s.elapsed, r.x - s.origin.x, r.y - s.origin.y, r.z, r.speed or 0, r.mode or 0, r.dt) or {}) do
         if e.kind == "gap" then log("replay: %s", divergence.describe(e)) end
     end

@@ -63,6 +63,8 @@ return {
     -- Stop a replay at the first point it parts from its recording (lib/divergence.lua): the run is only worth reading
     -- up to there. false plays the take out and only logs it.
     REPLAY_STOP_ON_DIVERGENCE = true,
+    -- Close a take's text boxes when the recording closed them, with a real Enter (lib/replaytalk.lua).
+    REPLAY_CLOSE_TALKS = true,
 
     -- Optional reads in lib/row.lua; one that is off leaves its fields NaN or nil.
     ROW_CAMERA = true,     -- camera rotation/location, FOV, FollowCamera yaw, m_radDefault,
