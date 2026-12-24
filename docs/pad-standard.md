@@ -13,6 +13,11 @@ virtual Xbox pad. The player sees and plays the rounded input, and the recording
    standard (should be 0) and how many camera stops it rounded. Without `-Record`: the filter only.
 3. `pad-replay <id>` as usual (`docs/pad-replay.md`). It shuts a running filter down first.
 
+**The board's buttons and `tools\Record-RegressionTakes.ps1` do this by themselves** (`tools\PadFilter.ps1`): standard
+input for the whole of a recording session; in a play session the pad is untouched until something records
+(`--standard-while`, a file the probe keeps while it records). Until 2026-12-23 only step 2 turned the filter on, so
+no Home take before that went through it: in the LS204 takes of that day 23-47% of the stick frames were an exact direction.
+
 The pad's **mute button** switches standard (high beep) / raw (low beep). Raw is for what needs an analog stick:
 aiming, flying, slow walking. Raw frames count as off the standard.
 

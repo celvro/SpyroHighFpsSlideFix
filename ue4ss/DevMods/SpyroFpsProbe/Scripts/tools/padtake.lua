@@ -9,6 +9,8 @@ local levels = require("lib.levels")
 local controller = require("lib.controller")
 local cmd = require("lib.cmd")
 local gamestate = require("lib.gamestate")
+local skillpoints = require("lib.skillpoints")
+local recordflag = require("lib.recordflag")
 local UEHelpers = require("UEHelpers")
 
 local padtake = {}
@@ -159,6 +161,7 @@ end
 
 local function beginSegment(pc, pawn, level, origin, anchor, state)
     rec.seg = rec.seg + 1
+    if level ~= rec.segLevel then skillpoints.hold(pawn, level) end
     if anchor ~= "state" and anchor ~= "cut" then rec.cutBase = cuts end
     rec.segT0, rec.segLevel, rec.segAddress, rec.segState, rec.segCut = os.clock(), level, pawn:GetAddress(), state, cuts - (rec.cutBase or cuts)
     local loc, rot, ctrl = pawn:K2_GetActorLocation(), pawn:K2_GetActorRotation(), pc:GetControlRotation()
@@ -178,6 +181,8 @@ end
 local function stopRecord(why)
     if not rec then return end
     endSegment(why)
+    recordflag.set(nil)
+    skillpoints.release(true)
     rec.file:close(); rec.trace:close()
     lastSaved = { id = rec.id, frames = rec.frames, seconds = rec.seconds, segments = rec.seg, std = rec.std, loose = rec.loose or 0, snaps = rec.camSnaps or 0 }
     log("padtake: session %s saved, %d segment(s), %d frames, %.1f s (%s)", rec.id, rec.seg, rec.frames, rec.seconds, why)
@@ -407,6 +412,7 @@ local function finishPlay(why, failed)
     send(NEUTRAL)
     if play.trace then play.trace:close() end
     play.done, play.failed, play.why = true, failed, why
+    skillpoints.release(false)
     -- Left in, the virtual pad stays pad 1 and the one of "PadPipe std" comes up as pad 2, unheard.
     if send("q") then pcall(function() pipe:close() end) end
     pipe, helperReady = nil, false
@@ -553,6 +559,10 @@ local function updatePlay(pc, dt)
         setCap(pc, play.cap)
     end
     local seg = play.segs[play.k]
+    if pawn and level and level == seg.level and play.heldLevel ~= level then
+        play.heldLevel = level
+        skillpoints.hold(pawn, level)
+    end
     if play.phase == "wait" then
         local now = os.clock()
         local state = pawn and gamestate.current(pawn) or nil
@@ -833,6 +843,32 @@ end
 local checkedGo = false
 local lastClock = nil
 
+local function startRecord(pawn, std, arm)
+    local s, err = openSession(pawn and levels.current(pawn) or nil)
+    if not s then return nil, err end
+    rec = s
+    rec.std = std
+    -- arm: wait for the next level arrival; else start a segment here, which a replay teleports to
+    if not arm then rec.nextAnchor = "here" end
+    recordflag.set("pad session " .. rec.id)
+    return rec
+end
+
+-- Home records pad sessions instead of level takes while a hand session asks for it (pad-record home=1).
+local homeOwned, homePressed = false, false
+function padtake.ownsHome() return homeOwned end
+function padtake.pressHome() homePressed = true end
+local function toggleByHome()
+    homePressed = false
+    if rec then return stopRecord("Home") end
+    if play and not play.done then return end
+    local pc = controller.get()
+    local pawn = pc:IsValid() and pc.Pawn or nil
+    if not (pawn and pawn:IsValid()) then return log("padtake: Home: no character to record") end
+    local s, err = startRecord(pawn, true)
+    log("padtake: Home: %s", s and "recording " .. s.id or err)
+end
+
 -- Every frame the probe runs, before its pause and pawn checks (main.lua sample()).
 function padtake.tick()
     hookCuts()
@@ -869,6 +905,7 @@ function padtake.tick()
             if not segs then log("padtake: padreplay.go: %s", err) end
         end
     end
+    if homePressed then toggleByHome() end
     if not (rec or (play and not play.done)) then return end
     local pc = controller.get()
     if not pc:IsValid() then return end
@@ -877,21 +914,20 @@ function padtake.tick()
 end
 
 function padtake.recording() return rec ~= nil end
+function padtake.lastSaved() return lastSaved and lastSaved.id or "none" end
 function padtake.playing() return play ~= nil and not play.done end
 
 -- ---------------------------------------------------------------- commands
 
 cmd.register("pad-record", function(ctx, args)
     local want = args[1]
-    if want == "start" then
+    if args.home then
+        homeOwned = args.home == "1"
+        return "ok", homeOwned and "Home records pad sessions" or "Home records level takes"
+    elseif want == "start" then
         if rec then return "ok", "already recording " .. rec.id end
-        local level = ctx.pawn and levels.current(ctx.pawn) or nil
-        local s, err = openSession(level)
+        local s, err = startRecord(ctx.pawn, args.std == "1", args.arm)
         if not s then return "error", err end
-        rec = s
-        rec.std = args.std == "1"
-        -- arm=1: wait for the next level arrival; else start a segment here, which a replay teleports to
-        if not args.arm then rec.nextAnchor = "here" end
         return "ok", "recording " .. rec.id .. (args.arm and " (from the next level arrival)" or "")
     elseif want == "stop" then
         if not rec then return "ok", "not recording" end
@@ -899,7 +935,7 @@ cmd.register("pad-record", function(ctx, args)
         return "ok", string.format("take=%s frames=%d seconds=%.1f segments=%d", lastSaved.id, lastSaved.frames, lastSaved.seconds, lastSaved.segments)
             .. (lastSaved.std and string.format(" standard: %d frame(s) off it, %d camera stop(s)", lastSaved.loose, lastSaved.snaps) or "")
     end
-    return "error", "pad-record start [arm=1]|stop"
+    return "error", "pad-record start [arm=1]|stop|home=1|home=0"
 end, { help = "pad-record start [arm=1] [std=1]|stop - record the gamepad every frame (any character, paused or not), one segment per level arrival" })
 
 cmd.register("pad-replay", function(_, args)

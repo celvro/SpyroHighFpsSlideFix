@@ -2,7 +2,7 @@
   "manifest_version": "0.3",
   "name": "mod-bench",
   "display_name": "mod-bench",
-  "version": "1.1.2",
+  "version": "1.3.0",
   "description": "Runs Mod bug board actions on this PC: starts Claude Code tasks in the Spyro and QuickSlots+ repos, and runs a fixed list of their scripts.",
   "author": { "name": "celvro" },
   "server": {

@@ -1,10 +1,12 @@
-# The board's extension (tools\mod-bench) with a stand-in for Claude: a task starts in Auto mode on the model and effort asked for,
-# and a queueing script starts while the game is open and leaves the coordinator it started alone when stopped.
+# The board's extension (tools\mod-bench) with a stand-in for Claude: a task gets the mode, model, effort and agent asked for, only nexus
+# may change a page, and a queueing script starts while the game is open and leaves its coordinator alone when stopped.
 $ErrorActionPreference = 'Stop'
 if (-not (Get-Command node -ErrorAction SilentlyContinue)) { Write-Host 'skipped: no node'; exit 0 }
 $repo = Split-Path (Split-Path (Split-Path $PSScriptRoot))
 $dir = Join-Path ([IO.Path]::GetTempPath()) ('modbench_' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory $dir | Out-Null
+New-Item -ItemType Directory "$dir\.claude\agents" | Out-Null
+'nexus', 'screenshots' | ForEach-Object { [IO.File]::WriteAllText("$dir\.claude\agents\$_.md", 'x') }
 $source = [IO.File]::ReadAllText("$repo\tools\mod-bench\server\index.js")
 [IO.File]::WriteAllText("$dir\claude.js", 'require("fs").writeFileSync(__dirname + "/args.json", JSON.stringify(process.argv.slice(2)))')
 [IO.File]::WriteAllText("$dir\ask.js", @'
@@ -14,11 +16,11 @@ p.stdout.once("data", () => p.kill());
 p.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "start_task",
   arguments: { repo: "spyro", name: "t", prompt: "hello", ...JSON.parse(process.argv[2].replace(/'/g, '"')) } } }) + "\n");
 '@)
-function Get-Arguments([string] $js, [string] $extra) {
+function Get-Arguments([string] $js, [string] $extra, [int] $last = 8) {
     [IO.File]::WriteAllText("$dir\server.js", $js)
     Remove-Item "$dir\args.json" -ErrorAction SilentlyContinue
     & node "$dir\ask.js" $extra
-    if (Test-Path "$dir\args.json") { @([IO.File]::ReadAllText("$dir\args.json") | ConvertFrom-Json | ForEach-Object { $_ })[0..8] -join ' ' }
+    if (Test-Path "$dir\args.json") { @([IO.File]::ReadAllText("$dir\args.json") | ConvertFrom-Json | ForEach-Object { $_ })[0..$last] -join ' ' }
 }
 New-Item -ItemType Directory "$dir\tools" | Out-Null
 [IO.File]::WriteAllText("$dir\keep.js", 'require("fs").writeFileSync(__dirname + "/keep.pid", String(process.pid)); setTimeout(() => {}, 30000)')
@@ -50,12 +52,41 @@ function Test-Server([string] $js) {
     $a = Get-Arguments $js '{}'
     if ($a -notlike '--bg --name t --permission-mode auto Started*') { return "asked for nothing: $a" }
     if (Get-Arguments $js "{'model':'--add-dir'}") { return 'a model off the list was passed on' }
+    $a = Get-Arguments $js "{'agent':'screenshots'}" 99
+    if ($a -notlike '--bg --name t --permission-mode auto --agent screenshots Started*upload or post anything*') { return "asked for screenshots: $a" }
+    $a = Get-Arguments $js "{'agent':'nexus','model':'opus'}" 99
+    if ($a -notlike '*--agent nexus --chrome --model opus Started*only after I approve that exact change*' -or $a -like '*upload or post anything*') { return "asked for nexus: $a" }
+    if (Get-Arguments $js "{'agent':'nosuch'}") { return 'an agent the repo does not have was passed on' }
+}
+# With the game open, two recordings queue side by side, the same one twice does not, and the value reaches the script.
+[IO.File]::WriteAllText("$dir\tools\Start-HandSession.ps1", 'param($Level, $Take) Write-Host "take=$Take level=$Level"; Start-Sleep 20')
+[IO.File]::WriteAllText("$dir\hand.js", @'
+const p = require("child_process").spawn(process.execPath, [__dirname + "/server.js"], { stdio: ["pipe", "pipe", "inherit"], env: { ...process.env, SPYRO_DIR: __dirname } });
+let n = 0; const ask = (name, args) => new Promise(r => { p.stdout.once("data", d => r(JSON.parse(d).result));
+  p.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: ++n, method: "tools/call", params: { name, arguments: args } }) + "\n"); });
+(async () => {
+  const go = (action, argument) => ask("run_script", { action, argument }), text = r => r.content[0].text;
+  const a = await go("spyro-record", "wall-slide"), b = await go("spyro-record", "LS320"), again = await go("spyro-record", "LS320"), c = await go("spyro-play", "LS204");
+  for (const r of [a, b, c]) if (r.isError) console.log(text(r));
+  if (!again.isError) console.log("the same recording was queued twice");
+  if (!(await go("spyro-play", "wall-slide")).isError) console.log("a take was accepted as a level");
+  const ids = [a, b, c].map(r => (r.structuredContent || {}).id).filter(Boolean), logs = [];
+  for (let i = 0; i < 100; i++) { logs.length = 0; for (const id of ids) logs.push((await ask("run_log", { id })).structuredContent.log); if (logs.every(l => /level=/.test(l))) break; await new Promise(r => setTimeout(r, 100)); }
+  if (!logs.join("").includes("take=wall-slide level=") || !logs.join("").includes("take= level=LS204")) console.log("the script got: " + logs.join(" "));
+  for (const id of ids) await ask("stop_run", { id });
+  p.kill();
+})();
+'@)
+function Test-ByHand([string] $js) {
+    [IO.File]::WriteAllText("$dir\server.js", $js.Replace('if (!WIN) return [];', 'return ["Spyro.exe"];'))
+    (& node "$dir\hand.js") -join ' '
 }
 $failed = 0
 try {
     $why = Test-Server $source
     if ($why) { $failed++; Write-Host "FAIL mod-bench: $why" }
-    foreach ($b in @('"--permission-mode", "auto", ', ''), @('...pick, ', ''), @('!MODELS.includes(model)', 'false')) {
+    foreach ($b in @('"--permission-mode", "auto", ', ''), @('...pick, ', ''), @('!MODELS.includes(model)', 'false'),
+        @('...role, ', ''), @('!agents(cwd).includes(agent)', 'false'), @('rules(agent) + prompt', 'rules() + prompt'), @('["--chrome"]', '[]')) {
         if (-not $source.Contains($b[0])) { $failed++; Write-Host "FAIL mod-bench: PATCH text not found: $($b[0])"; continue }
         if (-not (Test-Server $source.Replace($b[0], $b[1]))) { $failed++; Write-Host "FAIL mod-bench: passes without $($b[0])" }
     }
@@ -64,6 +95,12 @@ try {
     foreach ($b in @(' && !ACTIONS[s.action].queues', ''), @('hint: "a level such as LS311" }, queues: true', 'hint: "a level such as LS311" }, game: true')) {
         if (-not $source.Contains($b[0])) { $failed++; Write-Host "FAIL mod-bench: PATCH text not found: $($b[0])"; continue }
         if (-not (Test-Queueing $source.Replace($b[0], $b[1]))) { $failed++; Write-Host "FAIL mod-bench: passes without $($b[0])" }
+    }
+    $why = Test-ByHand $source
+    if ($why) { $failed++; Write-Host "FAIL mod-bench: $why" }
+    foreach ($b in @('(!a.queues || s.name === name)', 'true'), @('s.action === action && (!a.queues || s.name === name)', 'false'), @('flag: "-Take"', 'flag: "-Level"')) {
+        if (-not $source.Contains($b[0])) { $failed++; Write-Host "FAIL mod-bench: PATCH text not found: $($b[0])"; continue }
+        if (-not (Test-ByHand $source.Replace($b[0], $b[1]))) { $failed++; Write-Host "FAIL mod-bench: passes with $($b[1])" }
     }
 } finally { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue }
 Write-Host "mod-bench: $failed failed"

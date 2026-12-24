@@ -133,7 +133,8 @@ stopped the `glide` take on a game copy, 2026-12-16).
 
 ## Takes to record by hand
 
-`tools\Record-RegressionTakes.ps1 [names]` walks through them in one sitting: it pauses the coordinator (and
+The Mod bug board's Record a take button, or `tools\Start-HandSession.ps1 -Take <name>`, queues one take and starts the game for it.
+With the game already open, `tools\Record-RegressionTakes.ps1 [names]` walks through them in one sitting: it pauses the coordinator (and
 waits for the running test), travels to each level in game order, sets 30 FPS and prints what to play; Home
 starts and stops each take, and the script copies it into `tools\takes\` and lists the ids at the end.
 

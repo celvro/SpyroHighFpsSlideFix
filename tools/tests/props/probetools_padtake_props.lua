@@ -473,3 +473,22 @@ H.property {
         { file = PAD, old = "if times then log(", new = "if false then log(" },
     },
 }
+
+H.property {
+    name = "in a hand session Home starts and stops a standard pad session, and the pad filter is told while it runs",
+    world = "probe", cases = 5,
+    gen = function(r) return { frames = r:int(3, 40) } end,
+    check = function(w, c)
+        local p, flag = probe(w), "D:\\recording.flag"
+        p.commands["pad-record"]({}, { home = "1" })
+        assert(p.padtake.ownsHome(), "Home still records level takes")
+        p.padtake.pressHome()
+        for _ = 1, c.frames do p.frame(1 / 30, CENTRED) end
+        assert(p.padtake.recording() and w.files[flag], "not recording, or the filter is not told")
+        p.padtake.pressHome()
+        p.frame(1 / 30, CENTRED)
+        assert(not p.padtake.recording() and not w.files[flag], "still recording, or the filter still told")
+        H.near(p.padtake.lastSaved() == ID and 1 or 0, 1, 0, "the saved session")
+    end,
+    breaks = { { file = PAD, old = "    recordflag.set(nil)\n", new = "" } },
+}
