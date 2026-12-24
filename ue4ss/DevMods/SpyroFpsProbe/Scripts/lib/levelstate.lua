@@ -140,12 +140,13 @@ local function readActor(actor, origin, cache)
                 end
             elseif valid(v) then
                 if isA(v, "/Script/Engine.Actor") then
-                    out[key] = "o " .. nameOf(v)
+                    -- A spawned one is the actor's own doing: the reloaded actor has spawned its own, under another name.
+                    if v:HasAnyFlags(WAS_LOADED) then out[key] = "o " .. nameOf(v) end
                 elseif isA(v, "/Script/Engine.ActorComponent") then
                     local owner = v:GetOwner()
                     if valid(owner) and owner:GetAddress() == actor:GetAddress() then
                         readComponent(out, v, p.name, root)
-                    elseif valid(owner) then
+                    elseif valid(owner) and owner:HasAnyFlags(WAS_LOADED) then
                         out[key] = "o " .. nameOf(owner) .. "." .. nameOf(v)
                     end
                 end
