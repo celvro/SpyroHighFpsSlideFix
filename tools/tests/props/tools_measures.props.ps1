@@ -415,6 +415,21 @@ Property 'a job''s cost counts each reply once, by its last usage, and its price
         @{ Old = ' + 0.75 * $u.cache_creation.ephemeral_1h_input_tokens'; New = '' }
         @{ Old = ' -and -not $j.isSidechain'; New = '' })
 
+Property 'a job names how its bug was found in one of the known words, and a job without one is asked' -Script 'tools\Get-JobCost.ps1' `
+    -Functions 'Get-FoundBy' -Cases 10 -Gen { param($r) @{ word = @('User', 'Report', 'Probe', 'Replay', 'Test Room', 'Scanner', 'Predictor', 'Tour')[$r.Next(8)] } } -Check {
+        param($c)
+        $got = Get-FoundBy $c.word 3>&1
+        if ($got -cne $c.word.ToLowerInvariant()) { throw "$($c.word) gives $got" }
+        $refused = $false
+        try { Get-FoundBy "$($c.word)s" 3>$null } catch { $refused = $true }
+        if (-not $refused) { throw "took $($c.word)s" }
+        $asked = @(Get-FoundBy '' 3>&1)
+        if ($asked.Count -ne 1 -or $asked[0] -isnot [Management.Automation.WarningRecord]) { throw "without a word: $asked" }
+    } -Breaks @(
+        @{ Old = 'if ($methods -notcontains $found)'; New = 'if ($false)' }
+        @{ Old = '$found.ToLowerInvariant()'; New = '$found' }
+        @{ Old = 'Write-Warning "If this job'; New = '$null = "If this job' })
+
 Property 'a phone log row gives the wait to the first working time, and names the end it used' -Script 'tools\Get-PhoneLog.ps1' `
     -Functions 'Get-Stamp', 'Format-Span', 'Get-CardRow', 'Update-LogLine' -Cases 10 -Gen { param($r) @{ wait = $r.Next(3, 100); job = $r.Next(200, 6000) } } -Check {
         param($c)
