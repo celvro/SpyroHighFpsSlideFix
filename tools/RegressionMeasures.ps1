@@ -5,7 +5,7 @@ $script:inv = [Globalization.CultureInfo]::InvariantCulture
 
 # Copies a take kept in tools\takes into the probe folder, and lists it in replay_takes.txt, when that game lacks it.
 function Install-RepoTake([string] $take) {
-    $files = @(Get-ChildItem (Join-Path $RepoRoot 'tools\takes') -Filter "replay_${take}_*.csv" -ErrorAction SilentlyContinue)
+    $files = @(Get-ChildItem (Join-Path $RepoRoot 'tools\takes') -Filter "replay_${take}_*" -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '\.csv$|_level\.txt$' })
     if (-not $files.Count) { return }
     foreach ($f in $files) { $dst = Join-Path $ProbeDir $f.Name; if (-not (Test-Path $dst) -or (Get-FileHash $dst).Hash -ne (Get-FileHash $f.FullName).Hash) { Copy-Item $f.FullName $dst -Force } }
     $list = Join-Path $ProbeDir 'replay_takes.txt'

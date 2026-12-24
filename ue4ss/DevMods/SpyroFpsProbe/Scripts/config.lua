@@ -51,8 +51,8 @@ return {
     -- Save what the player has opened with a take and give it to its replays (lib/levelstate.lua).
     REPLAY_LEVEL_STATE = true,
 
-    -- true: Home puts the level back to its start before it records. Boss arenas always do.
-    REPLAY_RESET_BEFORE_RECORD = false,
+    -- Home puts the level back to its start before it records: "arenas" (only boss arenas), true (always) or false (never).
+    REPLAY_RESET_BEFORE_RECORD = "arenas",
 
     -- Restore the take's spirit-particle count, which lights Spyro 2's power-up gates (lib/replaystate.lua).
     REPLAY_WORLD_STATE = true,

@@ -122,7 +122,11 @@ foreach ($run in $runs) {
             if (-not $ok[$k]) { $bad++ }
             'REGRESSION {0} {1} {2} 1 {3}' -f $run.cap, $k, [int] $ok[$k], $(if ($ok[$k]) { 'PASS' } else { 'FAIL' })
         }
-    } elseif ($m.Travel -gt 200) { $bad++; 'the run without the saved level shows no bug' }
+    } else {
+        $shows = $m.Travel -lt 1
+        if (-not $shows) { $bad++ }
+        'REGRESSION {0} still-without-it {1} 1 1 {2}' -f $run.cap, [int] $shows, $(if ($shows) { 'PASS' } else { 'FAIL' })
+    }
 }
 $null = Eval "require('config').REPLAY_LEVEL_STATE = true return 1"
 Get-ChildItem $out -Filter o*.csv | ForEach-Object { Copy-Item $_.FullName (Join-Path $store "opened_${Take}_$($_.Name)") }

@@ -35,12 +35,12 @@ end
 -- One loaded copy of the level at `origin`. world.step(dt) runs its timelines and delays.
 local function world(origin)
     local lw = { actors = {}, origin = origin }
-    local function actor(name, cls, loc)
+    local function actor(name, cls, loc, sublevel)
         local a = object { bHidden = false, name = name, loc = loc }
         function a:GetFName() return fname(name) end
         function a:GetClass() return cls end
         function a:GetFullName() return cls:GetFName():ToString() .. " /L." .. name end
-        function a:GetOuter() return { GetOuter = function() return { GetFName = function() return fname("LS204_design") end } end } end
+        function a:GetOuter() return { GetOuter = function() return { GetFName = function() return fname(sublevel or "LS204_design") end } end } end
         function a:HasAnyFlags() return true end
         function a:IsA(p) return p == "/Script/Engine.Actor" end
         function a:K2_GetActorLocation() return { X = self.loc.X, Y = self.loc.Y, Z = self.loc.Z } end
@@ -51,10 +51,10 @@ local function world(origin)
         lw.actors[#lw.actors + 1] = a
         return a
     end
-    local function timeline(a, onFinish)
+    local function timeline(a, onFinish, prop)
         local t = object { pos = 0, playing = false, reversing = false, rate = 1 }
         function t:IsA(p) return p == "/Script/Engine.TimelineComponent" or p == "/Script/Engine.ActorComponent" end
-        function t:GetFName() return fname("Timeline_0") end
+        function t:GetFName() return fname(prop or "Timeline_0") end
         function t:GetOwner() return a end
         function t:GetPlaybackPosition() return self.pos end
         function t:GetTimelineLength() return LENGTH end
@@ -73,7 +73,7 @@ local function world(origin)
             a:moved()
             if self.pos == (self.reversing and 0 or LENGTH) then self.playing = false onFinish() end
         end
-        a.Timeline_0 = t
+        a[prop or "Timeline_0"] = t
         return t
     end
     local ox, oy = origin.x, origin.y
@@ -98,10 +98,25 @@ local function world(origin)
     local door = actor("Door", class("Door_C", { { "Timeline_0", "o" } }), { X = ox, Y = oy + 40, Z = 0 })
     function door:moved() self.loc.Z = self.Timeline_0.pos end
     timeline(door, function() end)
+    -- Starts its first timeline again as soon as it ends; the second runs beside it, a while behind.
+    local shuttle = actor("Shuttle", class("Shuttle_C", { { "Timeline_0", "o" }, { "Timeline_1", "o" }, { "Limit", "n" }, { "Target", "o" }, { "Far", "v" } }),
+        { X = ox + 100, Y = oy, Z = 0 })
+    shuttle.Limit, shuttle.Target, shuttle.Far = 0, door, { X = ox + 8000, Y = oy, Z = 50 }
+    function shuttle:moved() self.loc.Z = self.Timeline_0.pos * 100 end
+    local again, beside
+    again = timeline(shuttle, function() again.pos = 0 again:Play() end)
+    beside = timeline(shuttle, function() beside.pos = 0 beside:Play() end, "Timeline_1")
+    function shuttle:alert() again:Play() self.Limit, self.Target, self.Far = 2147483647, nil, { X = ox + 7000, Y = oy, Z = 50 } end
+    lw.shuttle = shuttle
+    lw.twin = actor("Door", class("Twin_C", {}), { X = ox + 5000, Y = oy, Z = 7 }, "LS204_cinematics")
+    actor("Curtain", class("Curtain_C", {}), { X = ox, Y = oy, Z = 0 }, "LS204_cinematics")
+    lw.late = actor("Gem", class("Gem_C", {}), { X = ox, Y = oy, Z = 0 }, "LS204_loot")
     lw.pillar, lw.door, lw.blocker = pillar, door, actor("Blocker", class("Blocker_C", {}), { X = ox, Y = oy, Z = 0 })
     function lw.step(dt)
         tl:step(dt)
         door.Timeline_0:step(dt)
+        again:step(dt)
+        beside:step(dt)
         if pillar.delay then
             pillar.delay = pillar.delay - dt
             if pillar.delay <= 0 then pillar.delay = nil pillar:move(pillar.Direction) end
@@ -127,7 +142,7 @@ local function classPaths(lw)
         local real = o.IsA
         function o:IsA(c) return real(self, c.path) end
     end
-    for _, a in ipairs(lw.actors) do fix(a) if a.Timeline_0 then fix(a.Timeline_0) end end
+    for _, a in ipairs(lw.actors) do fix(a) for _, t in ipairs { "Timeline_0", "Timeline_1" } do if rawget(a, t) then fix(a[t]) end end end
 end
 
 local function between(rows, t)
@@ -145,7 +160,7 @@ H.property {
     world = "probe", cases = 40,
     gen = function(r)
         return { before = r:float(0.1, 12), fps = r:int(30, 330), recorded = r:pick { 0, 300000 }, replayed = r:pick { 300000, 600000 },
-            doorAt = r:float(1, 5) }
+            doorAt = r:float(1, 5), twinGone = r:bool() }
     end,
     check = function(w, c)
         setup(w)
@@ -155,8 +170,12 @@ H.property {
         classPaths(opened)
         w.level = opened
         opened.pillar:alert()
-        opened.blocker.gone = true
-        for _ = 1, math.floor(c.before * FPS_REF) do opened.step(1 / FPS_REF) end
+        opened.blocker.gone, opened.late.gone, opened.twin.gone = true, true, c.twinGone
+        opened.shuttle:alert()
+        for i = 1, math.floor(c.before * FPS_REF) do
+            if i == 2 then opened.shuttle.Timeline_1:Play() end
+            opened.step(1 / FPS_REF)
+        end
         local rec = levelstate.begin("T", levelstate.capture("LS204", from))
         assert(rec, "nothing captured")
         local rows, t = {}, 0
@@ -164,13 +183,17 @@ H.property {
             t = i / FPS_REF
             if t >= c.doorAt and not opened.used then opened.used = true opened.door.Timeline_0:Play() end
             levelstate.sampleRecord(rec, t)
-            rows[#rows + 1] = { t = t, z = opened.pillar.loc.Z }
+            rows[#rows + 1] = { t = t, z = opened.pillar.loc.Z, a = opened.shuttle.Timeline_0.pos, b = opened.shuttle.Timeline_1.pos }
             opened.step(1 / FPS_REF)
         end
         levelstate.close(rec)
 
         local fresh = world(to)
         classPaths(fresh)
+        for i = 1, #fresh.actors // 2 do -- the engine's order after a reload is another
+            local j = #fresh.actors + 1 - i
+            fresh.actors[i], fresh.actors[j] = fresh.actors[j], fresh.actors[i]
+        end
         w.level = fresh
         local take = assert(levelstate.load("T"), "no level saved")
         for _ = 1, 2 do levelstate.restoreAndLog(take, "LS204", to, "test") end
@@ -178,17 +201,35 @@ H.property {
             assert(not line:find("NOT put back", 1, true) and not line:find("[1-9]%d* value%(s%) not set"), line)
         end
         assert(fresh.blocker.gone, "the blocker is back")
+        assert(not fresh.late.gone, "a sublevel that was not loaded when the take started was emptied")
+        assert((fresh.twin.gone or false) == c.twinGone and not fresh.door.gone, "a namesake in another sublevel was confused")
+        H.near(fresh.twin.loc.X - to.x, 5000, 0.1, "the namesake's place")
+        assert(fresh.shuttle.Limit == 2147483647, "a large whole number came back as " .. tostring(fresh.shuttle.Limit))
+        assert(fresh.shuttle.Target == nil, "a reference the opened actor had emptied is set")
+        H.near(fresh.shuttle.Far.X - to.x, 7000, 0.1, "a far place")
+        local function around(a, b) local off = math.abs(a - b) return math.min(off, LENGTH - off) end
         local dt = 1 / c.fps
         for i = 0, math.floor(13 * c.fps) do
             levelstate.hold(take, i * dt)
             H.near(fresh.pillar.loc.Z, between(rows, i * dt), 25, "pillar height at " .. i * dt)
+            local row = rows[math.min(#rows, math.floor(i * dt * FPS_REF + 0.5) + 1)]
+            assert(around(fresh.shuttle.Timeline_0.pos, row.a) < 0.3, "the one that starts itself again is off at " .. i * dt)
+            assert(around(fresh.shuttle.Timeline_1.pos, row.b) < 0.3, "the timeline beside it is off at " .. i * dt)
             H.near(fresh.pillar.loc.X - to.x, 900, 0.1, "pillar place")
             fresh.step(dt)
         end
+        assert((take.corrections or 0) < 20, (take.corrections or 0) .. " corrections: two timelines fight")
         assert(fresh.door.Timeline_0.pos == 0, "a door the player has not opened yet was opened for them")
     end,
     breaks = {
-        { file = FILE, old = "if playing and (not tl.playing or reversing ~= tl.reversing) then", new = "if false then" },
+        { file = FILE, old = "if playing ~= (tl.playing or false) or reversing ~= (tl.reversing or false) or jumped then", new = "if false then" },
+        { file = FILE, old = "or jumped then", new = "then" },
+        { file = FILE, old = "if key:sub(1, 2) ~= \"t:\" and", new = "if key ~= tl.key and" },
+        { file = FILE, old = "return tostring(playerready.sublevelOf(actor)) .. \"/\" .. nameOf(actor)", new = "return \"LS204/\" .. nameOf(actor)" },
+        { file = FILE, old = "not take.sublevels[name:match(\"^[^/]*\")]", new = "false" },
+        { file = FILE, old = "out[key] = \"o -\" return end", new = "return end" },
+        { file = FILE, old = "math.type(v) == \"integer\" and \"n %d\" or \"n %.9g\"", new = "\"n %.9g\"" },
+        { file = FILE, old = "if not now or not take.from or far(take.from) then return text end", new = "if true then return text end" },
         { file = FILE, old = "if levelstate.isPlace(v, loc, origin) then", new = "if false then" },
         { file = FILE, old = "if pcall(function() e.actor:K2_DestroyActor() end) then", new = "if true then" },
         { file = FILE, old = "if #list > 0 and take.touched[tl.name] then", new = "if #list > 0 then" },
@@ -219,12 +260,12 @@ H.property {
         local levelstate = w.require("lib.levelstate")
         if c.before then
             levelstate.keepClasses("LS204")
-            assert(#w.kept == (c.manager and 3 or 0), #w.kept .. " classes kept")
+            assert(#w.kept == (c.manager and 7 or 0), #w.kept .. " classes kept")
         end
-        assert(levelstate.read("LS204", { x = 0, y = 0 }).Pillar, "the pillar was not found")
+        assert(levelstate.read("LS204", { x = 0, y = 0 })["LS204_design/Pillar"], "the pillar was not found")
         assert(not w.unsafe, "a value of a class that can be freed was read")
         assert((touched > 0) == c.manager, "values read: " .. touched)
-        assert(#w.kept == (c.manager and 3 or 0), "a class was kept twice")
+        assert(#w.kept == (c.manager and 7 or 0), "a class was kept twice")
     end,
     breaks = {
         { file = FILE, old = "    list[list:GetArrayNum() + 1] = class\n", new = "" },

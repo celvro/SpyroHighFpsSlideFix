@@ -751,6 +751,13 @@ local function switchFirst(pawn, pc, take, level, kind)
     return true
 end
 
+local function openedOf(id)
+    if not config.REPLAY_LEVEL_STATE then return nil end
+    local opened = levelstate.load(id)
+    if not opened then log("replay: %s has no saved level (replay_%s_level.txt); it plays in the level as reset", id, id) end
+    return opened
+end
+
 local function originOf(pawn)
     local _, o = levels.current(pawn)
     return { x = o and o.X or 0, y = o and o.Y or 0 }
@@ -826,7 +833,7 @@ local function startReplay(pawn, pc, r, setFpsCap, trim)
         start = config.REPLAY_ACTOR_START and actorstart.read(take.id, startAt and startAt.t) or nil,
         startAt = startAt, untilT = untilT,
         world = config.REPLAY_WORLD_STATE and replaystate.read(take.id) or nil, -- lib/replaystate.lua
-        opened = config.REPLAY_LEVEL_STATE and levelstate.load(take.id) or nil,
+        opened = openedOf(take.id),
     }
     setFpsCap(cap)
     log("replay: camera: %s", take.rows[1] and take.rows[1].cyaw
@@ -887,7 +894,7 @@ local function startReset(pawn, pc, r)
         phase = "reload", next = 1, elapsed = 0, settled = 0, progressAt = PROGRESS_EVERY,
         start = config.REPLAY_ACTOR_START and actorstart.read(take.id) or nil,
         world = config.REPLAY_WORLD_STATE and replaystate.read(take.id) or nil,
-        opened = config.REPLAY_LEVEL_STATE and levelstate.load(take.id) or nil,
+        opened = openedOf(take.id),
     }
     log("replay: resetting %s to the start of %s", level, id)
     if config.REPLAY_CHEST_RESET then chestreset.clearSpawned() end
@@ -1346,7 +1353,8 @@ function replay.update(pawn, pc, cmc, r, setFpsCap)
             elseif recSoon then
                 recSoon = nil
                 log("replay: recording cancelled with Home before it started")
-            elseif config.REPLAY_RESET_BEFORE_RECORD or levelreset.byTravel(levels.current(pawn)) then
+            elseif config.REPLAY_RESET_BEFORE_RECORD == true
+                or config.REPLAY_RESET_BEFORE_RECORD == "arenas" and levelreset.byTravel(levels.current(pawn)) then
                 startRecordAfterReset(pawn, pc, r)
             else
                 startRecordAsIs(pawn, pc, r)

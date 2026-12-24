@@ -30,6 +30,9 @@ local function isA(object, path)
 end
 
 local function nameOf(o) return o:GetFName():ToString() end
+-- Two sublevels can each have an actor of the same name.
+local function idOf(actor) return tostring(playerready.sublevelOf(actor)) .. "/" .. nameOf(actor) end
+local function far(origin) return math.abs(origin.x) > 1e5 or math.abs(origin.y) > 1e5 end
 local function yes(v) return v and "1" or "0" end
 local function near(a, b, limit) return math.abs(a - b) <= limit end
 
@@ -79,7 +82,7 @@ end
 
 -- A Vector variable that holds a place in the world moves with the level's origin, which differs per load.
 function levelstate.isPlace(v, at, origin)
-    if math.abs(origin.x) > 1e5 or math.abs(origin.y) > 1e5 then
+    if far(origin) then
         return near(v.X, origin.x, 1e5) and near(v.Y, origin.y, 1e5)
     end
     local off = math.sqrt((v.X - at.X) ^ 2 + (v.Y - at.Y) ^ 2 + (v.Z - at.Z) ^ 2)
@@ -128,10 +131,11 @@ local function readActor(actor, origin)
     for _, p in ipairs(propertiesOf(actor:GetClass())) do
         pcall(function()
             local v = actor[p.name]
-            if v == nil then return end
             local key = "v:" .. p.name
+            if p.kind == "o" and not valid(v) then out[key] = "o -" return end
+            if v == nil then return end
             if p.kind == "b" then out[key] = "b " .. yes(v)
-            elseif p.kind == "n" then out[key] = string.format("n %.9g", v)
+            elseif p.kind == "n" then out[key] = string.format(math.type(v) == "integer" and "n %d" or "n %.9g", v)
             elseif p.kind == "s" then out[key] = "s " .. v:ToString()
             elseif p.kind == "r" then out[key] = "r " .. rotator(v)
             elseif p.kind == "v" then
@@ -143,13 +147,13 @@ local function readActor(actor, origin)
             elseif valid(v) then
                 if isA(v, "/Script/Engine.Actor") then
                     -- A spawned one is the actor's own doing: the reloaded actor has spawned its own, under another name.
-                    if v:HasAnyFlags(WAS_LOADED) then out[key] = "o " .. nameOf(v) end
+                    if v:HasAnyFlags(WAS_LOADED) then out[key] = "o " .. idOf(v) end
                 elseif isA(v, "/Script/Engine.ActorComponent") then
                     local owner = v:GetOwner()
                     if valid(owner) and owner:GetAddress() == actor:GetAddress() then
                         readComponent(out, v, p.name, root)
                     elseif valid(owner) and owner:HasAnyFlags(WAS_LOADED) then
-                        out[key] = "o " .. nameOf(owner) .. "." .. nameOf(v)
+                        out[key] = "o " .. idOf(owner) .. "." .. nameOf(v)
                     end
                 end
             end
@@ -181,12 +185,14 @@ local function eachPlaced(level, fn)
     end
 end
 
--- { [name] = { actor, class, character, keys (nil: names only) } }
+-- { ["sublevel/name"] = { actor, class, character, chest, keys (nil: names only) } }
 function levelstate.read(level, origin)
     local found = {}
     eachPlaced(level, function(actor, readable)
-        found[nameOf(actor)] = { actor = actor, class = nameOf(actor:GetClass()),
-            character = isA(actor, "/Script/Engine.Character"), keys = readable and readActor(actor, origin) or nil }
+        local e = { actor = actor, class = nameOf(actor:GetClass()), character = isA(actor, "/Script/Engine.Character"),
+            chest = playerready.derives(actor, "BP_TreasureChest_BASE_C") }
+        found[idOf(actor)] = e -- before the values: an actor missing from a take is removed by its replays
+        if readable then e.keys = readActor(actor, origin) end
     end)
     return found
 end
@@ -219,7 +225,7 @@ local function setTimeline(comp, want)
     if not want.playing then comp:Stop() elseif want.reversing then comp:Reverse() else comp:Play() end
 end
 
--- "Actor" or "Actor.Component", in the level as it is now. A miss costs ~10 ms, so each is searched for once per restore.
+-- "sublevel/Actor" or "sublevel/Actor.Component", in the level as it is now. A miss costs ~10 ms, so each is searched for once per restore.
 local missing = {}
 local function resolve(text, live)
     local owner, comp = text:match("^([^.]+)%.(.+)$")
@@ -251,6 +257,7 @@ local function setKey(actor, key, text, origin, live)
         if how == "b" then actor[name] = value == "1"
         elseif how == "n" then actor[name] = math.tointeger(tonumber(value)) or tonumber(value)
         elseif how == "s" then actor[name] = FName(value)
+        elseif value == "-" and how == "o" then actor[name] = nil
         elseif how == "o" then
             local target = resolve(value, live)
             if not target then error("no " .. value) end
@@ -281,8 +288,18 @@ end
 -- A state change runs the state's own code and a timeline its update, so the values come after both.
 local ORDER = { ["@"] = 1, t = 2, c = 3, v = 4 }
 
+-- With the level at 0,0 a take could only guess which vectors are places; the reloaded actor at a far origin knows.
+-- An unset one (all zero) tells nothing.
+local function placeOrNot(text, now, take)
+    if not now or not take.from or far(take.from) then return text end
+    local a, b = text:sub(1, 2), now:sub(1, 2)
+    if (a == "v " and b == "p ") or (a == "p " and b == "v " and now ~= "v 0.000 0.000 0.000") then return b .. text:sub(3) end
+    return text
+end
+
 -- Returns the keys set and those that failed.
-local function setActor(actor, want, now, origin, live)
+local function setActor(actor, want, now, take)
+    local origin, live = take.origin, take.live
     local keys, set, failed = {}, {}, {}
     if want["@state"] and differs("@state", want["@state"], now["@state"]) then
         local ok, err = pcall(setKey, actor, "@state", want["@state"], origin, live)
@@ -290,7 +307,12 @@ local function setActor(actor, want, now, origin, live)
         now = readActor(actor, origin) -- the state's own code has changed values
         now["@state"] = want["@state"]
     end
-    for key, text in pairs(want) do if differs(key, text, now[key]) then keys[#keys + 1] = key end end
+    for key, text in pairs(want) do
+        text = placeOrNot(text, now[key], take)
+        -- Empty in the take and not a plain reference here: the actor's own component, or one it spawned.
+        local own = text == "o -" and now[key] == nil
+        if differs(key, text, now[key]) and not own then keys[#keys + 1] = key end
+    end
     table.sort(keys, function(a, b)
         local x, y = ORDER[a:sub(1, 1)], ORDER[b:sub(1, 1)]
         if x ~= y then return x < y end
@@ -298,7 +320,7 @@ local function setActor(actor, want, now, origin, live)
     end)
     if #keys == 0 and #set == 0 then return set, failed end
     for _, key in ipairs(keys) do
-        local ok, err = pcall(setKey, actor, key, want[key], origin, live)
+        local ok, err = pcall(setKey, actor, key, placeOrNot(want[key], now[key], take), origin, live)
         if ok then set[#set + 1] = key else failed[#failed + 1] = key .. " (" .. tostring(err) .. ")" end
     end
     -- After the rest: a timeline's update function moves the actor too.
@@ -317,7 +339,7 @@ end
 -- ---------------------------------------------------------------- recording
 
 -- Tab-separated: "A name class" starts an actor, "K key value" is a value of it, "E seconds name" starts its values when
--- one of its timelines started during the take.
+-- one of its timelines started, stopped or jumped during the take, "O x y" is the level's origin.
 local function filePath(takeId) return string.format("%s\\replay_%s_level.txt", paths.modDir, takeId) end
 
 local function writeKeys(file, keys)
@@ -334,7 +356,11 @@ local function timelinesOf(found)
             local prop = key:match("^t:(.+)$")
             if prop then
                 local ok, comp = pcall(function() return e.actor[prop] end)
-                if ok and valid(comp) then list[#list + 1] = { name = name, key = key, actor = e.actor, comp = comp } end
+                if ok and valid(comp) then
+                    local tl = { name = name, key = key, actor = e.actor, comp = comp, length = 0 }
+                    pcall(function() tl.length, tl.looping = comp:GetTimelineLength(), comp:IsLooping() end)
+                    list[#list + 1] = tl
+                end
             end
         end
     end
@@ -359,6 +385,7 @@ function levelstate.begin(takeId, captured)
         log("replay: could not write %s", filePath(takeId))
         return nil
     end
+    file:write(string.format("O\t%.3f\t%.3f\n", captured.origin.x, captured.origin.y))
     local actors, names = 0, {}
     for name in pairs(captured.found) do names[#names + 1] = name end
     table.sort(names)
@@ -374,6 +401,18 @@ function levelstate.begin(takeId, captured)
     return rec
 end
 
+-- Where a timeline that played on from pos would be after dt.
+local function playedOn(tl, pos, dt, rate, reversing)
+    pos = pos + dt * rate * (reversing and -1 or 1)
+    if tl.looping and tl.length > 0 then return pos % tl.length end
+    return math.max(0, math.min(tl.length, pos))
+end
+
+local function apart(tl, a, b)
+    local off = math.abs(a - b)
+    return tl.looping and math.min(off, tl.length - off) or off
+end
+
 function levelstate.sampleRecord(rec, t)
     if not rec or not rec.file then return end
     if t > levelstate.WATCH then levelstate.close(rec) return end
@@ -381,12 +420,16 @@ function levelstate.sampleRecord(rec, t)
         pcall(function()
             if not (valid(tl.actor) and valid(tl.comp)) then return end
             local playing = tl.comp:IsPlaying()
-            local reversing = playing and tl.comp:IsReversing()
-            if playing and (not tl.playing or reversing ~= tl.reversing) then
+            local reversing, pos, rate = false, 0, 1
+            if playing then reversing, pos, rate = tl.comp:IsReversing(), tl.comp:GetPlaybackPosition(), tl.comp:GetPlayRate() end
+            -- One that starts itself again when it ends is never seen stopped: its position jumps.
+            local jumped = playing and tl.playing
+                and apart(tl, pos, playedOn(tl, tl.pos, t - tl.t, tl.rate, tl.reversing)) > DRIFT * math.max(1, rate)
+            if playing ~= (tl.playing or false) or reversing ~= (tl.reversing or false) or jumped then
                 rec.file:write(string.format("E\t%.5f\t%s\n", t, tl.name))
                 writeKeys(rec.file, readActor(tl.actor, rec.origin))
             end
-            tl.playing, tl.reversing = playing, reversing
+            tl.playing, tl.reversing, tl.pos, tl.rate, tl.t = playing, reversing, pos, rate, t
         end)
     end
 end
@@ -404,13 +447,16 @@ end
 function levelstate.load(takeId)
     local file = io.open(filePath(takeId), "r")
     if not file then return nil end
-    local take = { actors = {}, events = {} }
+    local take = { actors = {}, events = {}, sublevels = {} }
     local keys = nil
     for line in file:lines() do
         local kind, a, b = line:match("^(%u)\t([^\t]*)\t(.*)$")
         if kind == "A" then
             keys = {}
             take.actors[a] = { class = b, keys = keys }
+            take.sublevels[a:match("^[^/]*")] = true
+        elseif kind == "O" then
+            take.from = { x = tonumber(a), y = tonumber(b) }
         elseif kind == "E" then
             keys = {}
             take.events[#take.events + 1] = { t = tonumber(a), name = b, keys = keys }
@@ -426,9 +472,12 @@ end
 function levelstate.restore(take, level, origin)
     local live = levelstate.read(level, origin)
     missing = {}
+    take.live, take.origin = live, origin
     local set, removed, failed = {}, {}, {}
     for name, e in pairs(live) do
-        if not take.actors[name] and not e.character and valid(e.actor) then
+        -- A sublevel the take has nothing of was not loaded yet when it started.
+        local known = take.actors[name] or not take.sublevels[name:match("^[^/]*")]
+        if not known and not e.character and not e.chest and valid(e.actor) then
             if pcall(function() e.actor:K2_DestroyActor() end) then removed[#removed + 1] = name end
         end
     end
@@ -436,7 +485,7 @@ function levelstate.restore(take, level, origin)
     for name, want in pairs(take.actors) do
         local e = live[name]
         if e and e.keys and valid(e.actor) and next(want.keys) then
-            local keys, bad = setActor(e.actor, want.keys, e.keys, origin, live)
+            local keys, bad = setActor(e.actor, want.keys, e.keys, take)
             if #keys > 0 then set[#set + 1], take.touched[name] = name, true end
             for _, key in ipairs(bad) do failed[#failed + 1] = name .. " " .. key end
         end
@@ -446,12 +495,10 @@ function levelstate.restore(take, level, origin)
         local list = {}
         for _, ev in ipairs(take.events) do if ev.name == tl.name and ev.keys[tl.key] then list[#list + 1] = ev end end
         if #list > 0 and take.touched[tl.name] then
-            tl.events, tl.length = list, 0
-            pcall(function() tl.length, tl.looping = tl.comp:GetTimelineLength(), tl.comp:IsLooping() end)
+            tl.events = list
             take.held[#take.held + 1] = tl
         end
     end
-    take.live, take.origin = live, origin
     table.sort(set); table.sort(removed); table.sort(failed)
     return set, removed, failed
 end
@@ -475,19 +522,17 @@ function levelstate.restoreAndLog(take, level, origin, when)
         os.clock() - started, #set, some(set), #removed, some(removed), #failed, some(failed))
 end
 
--- Where the recording had a timeline at t: its last recorded start before t, played on.
+-- Where the recording had a timeline at t: its last recorded change before t, played on. ended: seconds since it ran out.
 function levelstate.expected(tl, t)
     local last = nil
     for _, ev in ipairs(tl.events) do if ev.t <= t + 1e-6 then last = ev end end
     if not last then return nil end
     local want = timelineOf(last.keys[tl.key])
     if want.playing then
-        want.pos = want.pos + (t - last.t) * want.rate * (want.reversing and -1 or 1)
-        if tl.looping and tl.length > 0 then want.pos = want.pos % tl.length
-        elseif want.pos >= tl.length or want.pos <= 0 then
-            want.pos = math.max(0, math.min(tl.length, want.pos))
-            want.playing = false
-        end
+        local left = want.reversing and want.pos or tl.length - want.pos
+        want.pos = playedOn(tl, want.pos, t - last.t, want.rate, want.reversing)
+        local ended = t - last.t - left / math.max(1e-6, want.rate)
+        if not tl.looping and ended >= 0 then want.playing, want.ended = false, ended end
     end
     return want, last
 end
@@ -501,9 +546,9 @@ function levelstate.hold(take, t)
             if not (valid(tl.actor) and valid(tl.comp)) then return end
             local want, last = levelstate.expected(tl, t)
             if not want then return end
-            local pos, playing = tl.comp:GetPlaybackPosition(), tl.comp:IsPlaying()
-            local off = math.abs(pos - want.pos)
-            if tl.looping then off = math.min(off, tl.length - off) end
+            if tl.placed and want.ended and want.ended < DRIFT then return end -- it may have started again already
+            local playing = tl.comp:IsPlaying()
+            local off = apart(tl, tl.comp:GetPlaybackPosition(), want.pos)
             local limit = tl.placed and DRIFT * math.max(1, want.rate) or 0
             local turned = playing and want.playing and tl.comp:IsReversing() ~= want.reversing
             -- At a start or an end the two may be a frame apart.
@@ -512,8 +557,8 @@ function levelstate.hold(take, t)
             if not (off > limit or turned or stopped or missed) then return end
             -- The values every time: a start-up delay that fired meanwhile has changed them (which way to go next).
             local keys = {}
-            for key, text in pairs(last.keys) do if key ~= tl.key and key ~= "@state" then keys[key] = text end end
-            setActor(tl.actor, keys, readActor(tl.actor, take.origin), take.origin, take.live)
+            for key, text in pairs(last.keys) do if key:sub(1, 2) ~= "t:" and key ~= "@state" then keys[key] = text end end
+            setActor(tl.actor, keys, readActor(tl.actor, take.origin), take)
             setTimeline(tl.comp, want)
             if tl.placed then take.corrections = (take.corrections or 0) + 1 end
             tl.placed = true

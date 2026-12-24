@@ -349,7 +349,7 @@ moving pillar, the whirlwind at the end and the ghost around the Professor, so a
 - *B, no reset at all*: right for the recording. A replay still has to reset, because the take itself, or a game restart, has
   changed the level since.
 - **Built: B for the recording and a saved state for the replay** (`lib/levelstate.lua`, config `REPLAY_LEVEL_STATE`).
-  `REPLAY_RESET_BEFORE_RECORD` is now off; boss arenas still reset first, because their replays re-enter by travel.
+  `REPLAY_RESET_BEFORE_RECORD` is now `"arenas"`: only boss arenas still reset first, because their replays re-enter by travel.
 
 **How it works.**
 - Home reads every placed actor of the reloaded sublevels (373 in Colossus, 0.07 s) three frames before the take starts: place,
@@ -372,7 +372,7 @@ actors spawned at runtime, and a delay longer than 10 s. A trimmed replay (`from
 forgets it (`FPropertyCacheKey` in `UStruct::FindProperty`, fixed upstream in `c3dcec8`). A reload frees the classes and reuses
 their addresses, so the next `actor[name]` could read a freed property: the first replay with a saved level crashed the game that
 way, past any `pcall`. `levelstate` therefore adds each class to the asset manager's `ObjectReferenceList` before it reads a value,
-and before every sublevel reload (`quicksave.lua`): such a class is not freed and kept its address over two reloads, while the ones left out moved every time. Level script
+and before a replay's reload (`levelreset.lua`): such a class is not freed and kept its address over two reloads, while the ones left out moved every time. Level script
 actors are left out (names only), since their class is part of the level.
 
 **The log line "failed on ..."** after a reset: `lib/playerready.lua` remembered by class address whether an actor is a dialogue
