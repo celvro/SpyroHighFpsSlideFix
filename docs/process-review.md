@@ -219,6 +219,18 @@ Except for 2b412cc0 as it ran, break-even is at about 30k to 50k read again. Spl
 Automatic compaction, which most sessions now get at 366k, already gives most of the saving. This is a model: no session
 was really split, and quality was not measured.
 
+### Repeated 2026-12-23: no new data
+
+**Unchanged: 2.5, 6.6 and 10.3 per fix, from the same 40 fixes in 26 sessions.** No commit has changed the fix mod since
+2026-12-20, so the 20 session logs that are new since the first count wrote no fix, and none of the 26 fix sessions ran
+on. The comparison cannot move until more fixes are written.
+
+- Method: the first count's scripts, rerun over every Spyro log on this PC (107 sessions then, 127 now). `scan.js` sums
+  each session's replies (helpers included, each reply once); `compare.js` holds the hand-made table of fixes per
+  session and groups by number of replies ("steps"). Both are in `build/sessions/` of the `zealous-carson-1bff1e`
+  worktree, which is not in git.
+- Checks: the old data gives the old table exactly, and so does the rescan. All sessions now cost 679 (was 646).
+
 ## Cost by kind of fix (2026-12-23)
 
 30 fixes, by how the code corrects the bug, cheapest first. Same cost unit as above, counting the whole job: finding,
