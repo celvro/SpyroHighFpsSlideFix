@@ -35,6 +35,20 @@ local function near(a, b, limit) return math.abs(a - b) <= limit end
 
 -- ---------------------------------------------------------------- reading
 
+-- UE4SS remembers a Blueprint's properties by class address for good, so reading one of a class whose address was reused
+-- after a reload crashes the game. A class in the asset manager's list is never freed, and keeps its address.
+local manager, kept = nil, {}
+local function keepClass(class)
+    local key = class:GetAddress()
+    if kept[key] then return true end
+    if not valid(manager) then manager = FindFirstOf("AssetManager") end
+    if not valid(manager) then return false end
+    local list = manager.ObjectReferenceList
+    list[list:GetArrayNum() + 1] = class
+    kept[key] = true
+    return true
+end
+
 -- The Blueprint-declared properties of a class: { { name, kind }, ... }. Cached for one walk only: a reload frees the classes.
 local function propertiesOf(class, cache)
     local key = class:GetAddress()
@@ -149,6 +163,7 @@ end
 local function namesOnly(actor)
     return isA(actor, "/Script/Engine.Character") or playerready.derives(actor, "BP_TreasureChest_BASE_C")
         or playerready.derives(actor, "BP_Loot_BASE_C")
+        or isA(actor, "/Script/Engine.LevelScriptActor") -- its class is part of the level, which must be freed
 end
 
 -- { [name] = { actor, class, character, keys (nil: names only) } } for the level's reloaded sublevels.
@@ -160,11 +175,21 @@ function levelstate.read(level, origin, withValues)
             if not valid(actor) or not playerready.wanted(playerready.sublevelOf(actor), level) then return end
             if not actor:HasAnyFlags(WAS_LOADED) then return end
             local e = { actor = actor, class = nameOf(actor:GetClass()), character = isA(actor, "/Script/Engine.Character") }
-            if withValues ~= false and not namesOnly(actor) then e.keys = readActor(actor, origin, cache) end
+            if withValues ~= false and not namesOnly(actor) and keepClass(actor:GetClass()) then e.keys = readActor(actor, origin, cache) end
             found[nameOf(actor)] = e
         end)
     end
     return found
+end
+
+-- Before a replay's reload, so that no class of the level is freed by it.
+function levelstate.keepClasses(level)
+    local ok, err = pcall(function()
+        for _, e in pairs(levelstate.read(level, { x = 0, y = 0 }, false)) do
+            if valid(e.actor) and not namesOnly(e.actor) then keepClass(e.actor:GetClass()) end
+        end
+    end)
+    if not ok then log("replay: opened level: classes not kept: %s", tostring(err)) end
 end
 
 -- ---------------------------------------------------------------- setting

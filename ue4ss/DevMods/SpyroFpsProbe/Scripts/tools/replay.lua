@@ -829,6 +829,7 @@ local function startReplay(pawn, pc, r, setFpsCap, trim)
         and "driving the recorded camera" or "old take, no camera data; the game's camera runs free")
     log("replay: replaying %s at %d FPS (%d input rows, %.1f s); End aborts", id, cap,
         #take.rows, take.rows[#take.rows].t)
+    if run.opened then levelstate.keepClasses(level) end
     if config.REPLAY_CHEST_RESET then chestreset.clearSpawned() end
     replaystate.applyAndLog(pawn, run.world, "before the reload") -- the reloaded gates read it
     if config.REPLAY_WORLD_STATE then skillpoints.hold(pawn, level) end
@@ -886,6 +887,7 @@ local function startReset(pawn, pc, r)
         opened = config.REPLAY_LEVEL_STATE and levelstate.load(take.id) or nil,
     }
     log("replay: resetting %s to the start of %s", level, id)
+    if run.opened then levelstate.keepClasses(level) end
     if config.REPLAY_CHEST_RESET then chestreset.clearSpawned() end
     replaystate.applyAndLog(pawn, run.world, "before the reload")
     if not levelreset.reload(pawn, level, function(fresh, failed)
@@ -953,6 +955,7 @@ local function startRecordAfterReset(pawn, pc, r)
         phase = "reload", next = 1, elapsed = 0, settled = 0, progressAt = PROGRESS_EVERY,
     }
     log("replay: resetting %s before recording, as a replay's start would", level)
+    if run.opened then levelstate.keepClasses(level) end
     if config.REPLAY_CHEST_RESET then chestreset.clearSpawned() end
     if not levelreset.reload(pawn, level, function(fresh, failed)
         if failed then if run then run.failed, run.phase = failed, "place" end return end

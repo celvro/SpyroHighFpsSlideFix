@@ -1,10 +1,11 @@
-# Usage: queue it twice, the coordinator restarts the game in between:
-#   .\tools\Request-GameTest.ps1 -Script tools\tests\game\opened_level.ps1 -Level LS204 -Copy
+# Usage: alone it records and replays in one game (the regression); for a restart in between, queue it twice:
+#   .\tools\Request-GameTest.ps1 -Script tools\tests\game\opened_level.ps1 -Level LS204 -Copy -Arguments '-RecordOnly'
 #   .\tools\Request-GameTest.ps1 -Script tools\tests\game\opened_level.ps1 -Level LS204 -Exclusive -Arguments '-Take','<id>'
 # A take started after Colossus' pillar, whirlwind and the Professor's ghost were set going must replay with them going in a
 # game started afresh (docs/findings/replay-world-state.md, "Opened levels"). The first records it into build\opened.
+# -View whirlwind stands by the Professor instead of the pillar; -Clips (with -Exclusive) also films each replay.
 # REGRESSION lines: 30 and -Cap with the saved level; 30 without it must show the bug.
-param([int] $Cap = 320, [double] $Seconds = 12, [string] $Take)
+param([int] $Cap = 320, [double] $Seconds = 12, [string] $Take, [switch] $RecordOnly, [ValidateSet('pillar', 'whirlwind')] [string] $View = 'pillar', [switch] $Clips, [double[]] $Caps, [switch] $Regression)
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $probe = Join-Path $root 'Invoke-Probe.ps1'
@@ -36,12 +37,10 @@ function Move-To([string] $what) {
 if (-not $Take) {
     $null = Probe 'cap 30'
     Import-Lua
-    $home_ = Eval 'local l = pawn:K2_GetActorLocation() return string.format("X = %.1f, Y = %.1f, Z = %.1f", l.X, l.Y, l.Z)'
-    $home_ = [regex]::Match($home_, 'X = .*?Z = -?[\d.]+').Value
     $null = Eval 'OPENED.startPillar() return 1'
     Move-To 'trigger'; Start-Sleep 2
     Move-To 'ghost'; Start-Sleep 2
-    $null = Eval "pawn:K2_TeleportTo({ $home_ }, pawn:K2_GetActorRotation()) return 1"
+    "standing: $(Eval "return OPENED.stand('$View', pawn)")"
     Start-Sleep 5
     "opened: $(Eval 'OPENED.find() return OPENED.sample(0)')"
     $null = Eval "return OPENED.open([[$out\record.csv]])"
@@ -54,16 +53,15 @@ if (-not $Take) {
     Copy-Item (Join-Path $out 'record.csv') (Join-Path $store "opened_$Take.csv")
     Copy-Item (Join-Path $probeDir "replay_${Take}_*") $store
     "saved in $store"
-    exit 0
-}
+    if ($RecordOnly) { exit 0 }
+} else { Import-Lua }
 Copy-Item (Join-Path $store "opened_$Take.csv") (Join-Path $out 'record.csv')
 Copy-Item (Join-Path $store "replay_${Take}_*") $probeDir -Force
 $index = Join-Path $probeDir 'replay_takes.txt'
 if (-not (Select-String -LiteralPath $index -Pattern $Take -Quiet -ErrorAction SilentlyContinue)) {
     [IO.File]::AppendAllText($index, "LS204 $Take`n")
 }
-Import-Lua
-"after the restart: $(Eval 'OPENED.find() return OPENED.sample(0)')"
+"before the replays: $(Eval 'OPENED.find() return OPENED.sample(0)')"
 
 $ref = Read-Samples 'record'
 function Measure-Run($rows) {
@@ -84,12 +82,17 @@ function Measure-Run($rows) {
 $rec = Measure-Run $ref
 "recording: pillar travels {0:N0}, whirlwind inactive/particles {1}, ghost orbit/hidden {2}" -f $rec.Travel, $rec.Whirl, $rec.Ghost
 $bad = 0
-foreach ($run in @(@{ on = $false; cap = 30 }, @{ on = $true; cap = 30 }, @{ on = $true; cap = $Cap })) {
+$runs = @(@{ on = $false; cap = 30 }, @{ on = $true; cap = 30 }, @{ on = $true; cap = $Cap })
+foreach ($run in $runs) {
     $name = "$(if ($run.on) { 'on' } else { 'off' })$($run.cap)"
     $null = Eval "require('config').REPLAY_LEVEL_STATE = $("$($run.on)".ToLower()) return OPENED.open([[$out\$name.csv]])"
     $answer = Probe "replay take=$Take cap=$($run.cap) diverge=go" 120
     $null = Eval 'return OPENED.close()'
     $m = Measure-Run (Read-Samples $name)
+    if ($Clips) {
+        & (Join-Path $root 'Record-Clip.ps1') -Replay -Take $Take -Cap $run.cap -Out "opened_${View}_$name.mp4" -Timeout 180 `
+            -Label "opened level $(if ($run.on) { 'carried' } else { 'not carried' })"
+    }
     $fps = if ($answer -match 'fps=([\d.]+)') { $Matches[1] }
     "$name at $fps FPS: pillar travels {0:N0}, at most {1:N1} from the recording; whirlwind {2}; ghost {3}" -f $m.Travel, $m.Gap, $m.Whirl, $m.Ghost
     Show-Log
@@ -102,4 +105,5 @@ foreach ($run in @(@{ on = $false; cap = 30 }, @{ on = $true; cap = 30 }, @{ on 
     } elseif ($m.Travel -gt 200) { $bad++; 'the run without the saved level shows no bug' }
 }
 $null = Eval "require('config').REPLAY_LEVEL_STATE = true return 1"
+Get-ChildItem $out -Filter o*.csv | ForEach-Object { Copy-Item $_.FullName (Join-Path $store "opened_${Take}_$($_.Name)") }
 if ($bad) { exit 1 }

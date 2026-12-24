@@ -114,6 +114,10 @@ local function setup(w)
     M.files(w)
     w.env.StaticFindObject = function(p) return { IsValid = function() return true end, path = p } end
     w.env.FindAllOf = function() return w.level.actors end
+    local kept = { GetArrayNum = function(self) return #self end }
+    local manager = object { ObjectReferenceList = kept }
+    w.env.FindFirstOf = function(name) return name == "AssetManager" and manager or nil end
+    w.kept = kept
     w.env.FName = fname
 end
 
@@ -189,6 +193,42 @@ H.property {
         { file = FILE, old = "if pcall(function() e.actor:K2_DestroyActor() end) then", new = "if true then" },
         { file = FILE, old = "if #list > 0 and take.touched[tl.name] then", new = "if #list > 0 then" },
         { file = FILE, old = "setTimeline(tl.comp, want)", new = "" },
+    },
+}
+
+H.property {
+    name = "a Blueprint value is only read or set once its class can no longer be freed",
+    world = "probe",
+    gen = function(r) return { manager = r:int(1, 4) > 1, before = r:bool() } end,
+    check = function(w, c)
+        setup(w)
+        if not c.manager then w.env.FindFirstOf = function() return nil end end
+        local lw = world({ x = 0, y = 0 })
+        classPaths(lw)
+        w.level = lw
+        local pillar, touched = lw.pillar, 0
+        local direction = pillar.Direction
+        pillar.Direction = nil
+        local function check()
+            touched = touched + 1
+            for _, k in ipairs(w.kept) do if k == pillar:GetClass() then return end end
+            w.unsafe = true -- the game would be gone; levelstate's pcall must not hide it
+        end
+        setmetatable(pillar, { __index = function(_, k) if k == "Direction" then check() return direction end end,
+            __newindex = function(t, k, v) if k == "Direction" then check() direction = v else rawset(t, k, v) end end })
+        local levelstate = w.require("lib.levelstate")
+        if c.before then
+            levelstate.keepClasses("LS204")
+            assert(#w.kept == (c.manager and 3 or 0), #w.kept .. " classes kept")
+        end
+        assert(levelstate.read("LS204", { x = 0, y = 0 }).Pillar, "the pillar was not found")
+        assert(not w.unsafe, "a value of a class that can be freed was read")
+        assert((touched > 0) == c.manager, "values read: " .. touched)
+        assert(#w.kept == (c.manager and 3 or 0), "a class was kept twice")
+    end,
+    breaks = {
+        { file = FILE, old = "    list[list:GetArrayNum() + 1] = class\n", new = "" },
+        { file = FILE, old = "and keepClass(actor:GetClass()) then e.keys", new = "then e.keys" },
     },
 }
 

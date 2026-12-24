@@ -696,7 +696,10 @@ on a 272 ms frame is what added the stall check.
     at the start of <take>`, `... N broken one(s) spawned fresh, M left broken as the take started`.
     Verified in LS301: 12 broken chests came back whole with their models, twice in a row, with 12 spawned
     chests standing each time, not more. **Not yet seen:** breaking a fresh chest and collecting its gems.
-  - **Recording starts from the same reset (2026-11-19, config `REPLAY_RESET_BEFORE_RECORD`, on).** Home (and
+  - **Recording starts from the level as the player has it (2026-12-24, config `REPLAY_LEVEL_STATE`).** The take carries it
+    for its replays: `docs/findings/replay-world-state.md`, "Opened levels". The next entry is the older way, still used in
+    boss arenas.
+  - **Recording from a reset (2026-11-19, config `REPLAY_RESET_BEFORE_RECORD`, now off).** Home (and
     `replay-record start`) first runs the replay's reset: the sublevel reload, the NPC player-ready call and every
     broken chest spawned whole, then puts Spyro back on the spot Home was pressed on (camera included) and starts
     recording once he has settled, about 2 s later. Home during that reset cancels it. So a take's chest list is
