@@ -200,6 +200,25 @@ and first use of its switch; some September ones by hand). Cost is in millions o
   September's did not, so the 4x is not all caused by length. The rise per step is.
 - All Spyro sessions together cost 646; the fix sessions are 235 of it. The rest is tools, tours, docs and dispatch.
 
+A hand-off rule was modelled on 2026-12-23 and **rejected**: at a finished fix with more than 200k of context, give the
+unrelated remaining work to a new session with a note (goal, branch and commit, evidence and run ids, what is ruled out,
+open items, next command, files to read). Each session's log was replayed step by step, in the cost unit above, with a
+smaller context after each split, at split points picked by hand; without splits the model was within 6% of the real
+cost. The new session reads 30k tokens again with a good note, or 75k, the median 40 sessions took in before their
+first edit (22 steps, cost 0.5).
+
+| Session | Steps | Real cost | Split at step | Saved at 30k / 75k |
+|---|---|---|---|---|
+| 2b412cc0, as it ran (context up to 776k) | 842 | 41.2 | 143, 348, 380, 628, 684 | 10.1 / 5.6 |
+| 2b412cc0, had it compacted at 366k (cost 28.1) | 842 | 28.1 | the same | 0.8 / -1.7 |
+| 36141daf | 429 | 12.6 | 254, 366 | 0.7 / -0.6 |
+| d8092a40 | 631 | 19.0 | 431, 549 | 0.0 / -1.2 |
+
+Break-even is at about 30k to 50k read again. Splitting on context size alone (200k or 250k, at the next commit or
+message) was worse: at 75k it lost 1.6 to 5.2 in all three sessions with compaction at 366k. Automatic compaction, which
+most sessions now get at 366k, already gives most of the saving. This is a model: no session was really split, and
+quality was not measured.
+
 ## Cost by kind of fix (2026-12-23)
 
 30 fixes, by how the code corrects the bug, cheapest first. Same cost unit as above, counting the whole job: finding,
