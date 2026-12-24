@@ -815,7 +815,8 @@ on a 272 ms frame is what added the stall check.
   posted to the game window (`lib/realkeys.lua`, helper `KeyPipe.ps1` in the probe folder, started
   once per session through `io.popen` and fed one line per key; the window is the process's
   `UnrealWindow`, not its `MainWindowHandle`, which is UE4SS's console). Space is Jump and UI_Confirm,
-  so a press the recording made into a text box closes it, with no text-box logic in the replay.
+  so a press the recording made into a text box closes it. That holds only for a press the take has: see
+  "Text boxes in a replay" below.
   - **Why not the widget:** calling the text box's own `OnMouseButtonDownFromGameInstance` from Lua
     (what `lib/dialogue.lua` did, once a missing out-param `Handled` was added) froze the game for good
     within a fraction of a second of the box opening, in four replays and once by hand. The game thread
@@ -838,6 +839,21 @@ on a 272 ms frame is what added the stall check.
     against readers). The button hooks used to be registered only while recording; the replay
     registers them too, and does not play until the key helper and the Jump hook are both ready
     (otherwise it falls back to the injected Jump and says so in `replay: playing (...)`).
+- **Text boxes in a replay (`lib/textbox.lua`, `lib/replaytalk.lua`, config `REPLAY_CLOSE_TALKS`, 2026-12-24).** While a
+  box is up the game is in UI-only input mode, so the button hooks never see the press that closes it and the take
+  has none: `LS204_20261223_050440` holds no press in any of its 9 boxes, and its replay stood in the first one.
+  - **What a press does** (`UI_Dialogue_C:HandleKeyDown`): the first skips the text to the end of its page, each further one
+    turns a page, and once all text is shown `question shown` is true and the next one sets `returned reply`,
+    on which the speaker closes the box.
+  - **The replay** presses a real Enter: from 1.5 s before the recorded closing press it skips and turns pages, and it presses
+    the closing one only with `question shown`, at the recorded time. It reads the box's properties every frame and
+    presses nothing with no box up, or in a box the recording did not have.
+  - **New takes** (`version,2` in the events file) note `press,<t>`, the closing press to the frame, and a box's exact start,
+    from a hook on the box's `Construct`.
+  - **Older takes** have box times up to a second late. The talk camera stands still until the closing press and then moves, so
+    the take's camera columns give the press to the frame (8 of the 9 boxes above; half a second before the box's end for
+    the other). Several boxes in a row were stored as one there: the later ones are closed as they come, so late.
+  - A box that pauses the game is still pressed through by `main.lua`, not at the recorded time.
 - **The world tour's Continue (`lib/dialogue.lua`) is a real Enter key too (2026-11-19)**, through the
   same helper: Enter is UI_Confirm only, so a late press cannot make Spyro jump. It never touches the
   widgets (the old Blueprint calls had been failing on a missing out-param until 2026-11-18, and froze

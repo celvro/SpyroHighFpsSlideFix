@@ -288,7 +288,7 @@ function divergence.skipBefore(d, t)
     for i, e in ipairs(d.talks or {}) do if e.t < t then d.talkUsed[i] = true end end
     for _, c in pairs(d.actors or {}) do
         if c.moveAt and c.moveAt < t then c.moveAt = nil end
-        if c.deadAt and c.deadAt < t then c.alive = false end
+        if c.deadAt and c.deadAt < t then c.alive, c.deadAt = false, nil end
     end
 end
 
