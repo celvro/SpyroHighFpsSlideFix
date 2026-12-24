@@ -378,7 +378,9 @@ whirlwind and ghost set going, a 12 s take recorded at 30 FPS, replayed in a gam
 
 Take `LS204_20261224_065559`, in the main game alone. The pillar covers at most 3.6 units a frame at 30 FPS, so 10.8 is 0.1 s: the tolerance the timelines are held to. 320 is out
 of reach here: Colossus tops out near 252 FPS on the render thread (`frame-rate-ceiling.md`). The same in one game without a
-restart. Sheets: `opened_LS204_20261224_065559_pillar_{off,on}{30,320}.sheet.jpg`. The regression entry is `opened-level`.
+restart. Sheets: `opened_LS204_20261224_065559_pillar_{off,on}{30,320}.sheet.jpg`. The whirlwind's
+own pair is `whirlwind_off_on.png` (take `LS204_20261224_070953`, 245 and 244 FPS). The ghost is out of view in every clip, so it is
+proven by its `Orbit` and hidden flags only. The regression entry is `opened-level`.
 
 **Not covered:** a reference to an actor of a sublevel that is not reloaded (one here, the exit portal's transporter), arrays and maps in Blueprints, Spyro 3's quest boards, movement by `InterpToMovement` or level sequences,
 actors spawned at runtime, and a delay longer than 10 s. A trimmed replay (`from=`) starts with the level as at the take's start.
