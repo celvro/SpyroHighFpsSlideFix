@@ -3,7 +3,7 @@
 #   .\tools\Request-GameTest.ps1 -Script tools\tests\game\opened_level.ps1 -Level LS204 -Exclusive -Arguments '-Take','<id>'
 # A take started after Colossus' pillar, whirlwind and the Professor's ghost were set going must replay with them going in a
 # game started afresh (docs/findings/replay-world-state.md, "Opened levels"). The first records it into build\opened.
-# -View whirlwind stands by the Professor instead of the pillar; -Clips (with -Exclusive) films each replay too.
+# -View whirlwind stands before the whirlwind instead of the pillar; -Clips (with -Exclusive) films each replay too.
 # REGRESSION lines: 30 and -Cap with the saved level; 30 without it must show the bug.
 param([int] $Cap = 320, [double] $Seconds = 12, [string] $Take, [switch] $RecordOnly, [ValidateSet('pillar', 'whirlwind')] [string] $View = 'pillar', [switch] $Clips, [double[]] $Caps, [switch] $Regression)
 $ErrorActionPreference = 'Stop'

@@ -357,7 +357,7 @@ moving pillar, the whirlwind at the end and the ghost around the Professor, so a
   They go in `replay_<take>_level.txt`.
 - A replay reloads as before, then sets only what differs from the fresh level, and removes placed actors the take did not have.
   It does so after the reload and again half a second before the start.
-- A pause between two moves is a latent delay, which cannot be read. So the recording also notes every timeline start of its first
+- A pause between two moves is a latent delay, which cannot be read. So the recording also notes every timeline start, stop and jump of its first
   10 s, and a replay holds the opened actors' timelines to those (0.1 s tolerance) until their own loop has taken over.
   An actor that is as the fresh level has it, such as a door the player opens during the take, is never held.
 - **Killed enemies and broken chests** stay as the take found them: `actorstart` removes the characters that were dead or gone,
@@ -365,7 +365,22 @@ moving pillar, the whirlwind at the end and the ghost around the Professor, so a
 - **After a game restart** nothing else is needed: the opened level comes from the take's file, not from the game's memory.
 - Takes without the file replay as they did.
 
-**Not covered:** arrays and maps in Blueprints, Spyro 3's quest boards, movement by `InterpToMovement` or level sequences,
+**Measured** (`tools/tests/game/opened_level.ps1`; takes, CSVs, clips and sheets in `build\opened`). Colossus with the pillar,
+whirlwind and ghost set going, a 12 s take recorded at 30 FPS, replayed in a game started afresh:
+
+| Replay | FPS | Pillar moves | Off the recording | Whirlwind | Ghost |
+|---|---|---|---|---|---|
+| recording | 30 | 270 | | on | orbits, visible |
+| 30, saved level off | 29.9 | 0 | 270 | off | not orbiting |
+| 30, on | 28.3 | 270 | 5.8 | on | orbits, visible |
+| 320, off | 255.9 | 0 | 270 | off | not orbiting |
+| 320, on | 262.2 | 270 | 10.8 | on | orbits, visible |
+
+Take `LS204_20261224_065559`, in the main game alone. The pillar covers at most 3.6 units a frame at 30 FPS, so 10.8 is 0.1 s: the tolerance the timelines are held to. 320 is out
+of reach here: Colossus tops out near 252 FPS on the render thread (`frame-rate-ceiling.md`). The same in one game without a
+restart. Sheets: `opened_LS204_20261224_065559_pillar_{off,on}{30,320}.sheet.jpg`. The regression entry is `opened-level`.
+
+**Not covered:** a reference to an actor of a sublevel that is not reloaded (one here, the exit portal's transporter), arrays and maps in Blueprints, Spyro 3's quest boards, movement by `InterpToMovement` or level sequences,
 actors spawned at runtime, and a delay longer than 10 s. A trimmed replay (`from=`) starts with the level as at the take's start.
 
 **Properties of a reloaded class.** The installed UE4SS remembers each Blueprint property by class address and name and never

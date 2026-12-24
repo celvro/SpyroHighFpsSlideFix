@@ -56,8 +56,8 @@ function o.place(name)
     local l = a:K2_GetActorLocation()
     return string.format("%.1f %.1f %.1f", l.X, l.Y, l.Z)
 end
--- Beside the pillar, or near the Professor, out of reach of his dialogue, with the ghost and the whirlwind in view; places from the level's origin.
-local STANDS = { pillar = { 960, 1450, 330, 157 }, whirlwind = { 1800, 1260, 915, 41 } }
+-- Beside the pillar, or outside the Professor's tower, facing the whirlwind; places from the level's origin.
+local STANDS = { pillar = { 960, 1450, 330, 157 }, whirlwind = { 2380, 1420, 420, 170 } }
 function o.stand(name, pawn)
     local s, _, origin = STANDS[name], require("lib.levels").current(pawn)
     local turn = { Pitch = 0, Yaw = s[4], Roll = 0 }
