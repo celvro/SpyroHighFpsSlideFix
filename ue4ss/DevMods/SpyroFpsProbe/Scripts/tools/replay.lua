@@ -666,15 +666,21 @@ local function readRefActors(id)
     return chars
 end
 
-local function openDivergence(s)
-    local d = divergence.new(readRefTrace(s.take.id) or {})
-    if s.actors then d.actors = readRefActors(s.take.id) end
+-- Read while Spyro settles: it takes most of a second, which as the first frame of play moved him 0.4 s on in one step.
+local function readFiles(s)
     s.recorded = replayevents.read(s.take.id)
+    s.div = divergence.new(readRefTrace(s.take.id) or {})
+    if config.REPLAY_ACTORS and s.path then s.div.actors = readRefActors(s.take.id) end
+    s.npcData, s.npcSource = npcmoves.read(s.take.id, config.REPLAY_NPC_MOVES)
+end
+
+local function openDivergence(s)
+    local d = s.div
+    if not s.actors then d.actors = nil end
     if s.recorded then divergence.setTalks(d, s.recorded.talks) end
     if s.startAt then divergence.skipBefore(d, s.startAt.t) end
     s.ev = replayevents.open(s.take.id, false)
     s.talks = config.REPLAY_CLOSE_TALKS ~= false and replaytalk.plans(s.recorded, s.take.rows) or nil
-    s.div = d
     local chars = 0
     for _ in pairs(d.actors or {}) do chars = chars + 1 end
     log("replay: divergence check: %d recorded frames, %d character(s)%s, %s", #d.ref, chars,
@@ -1034,6 +1040,7 @@ local function updateReplay(pawn, pc, cmc, r)
         if o then s.origin.x, s.origin.y = o.X, o.Y end
     end
     if s.phase == "place" then
+        if not s.resetOnly then readFiles(s) end
         place(pawn, pc, cmc)
         s.phase, s.settled = "settle", 0
         return
@@ -1078,8 +1085,7 @@ local function updateReplay(pawn, pc, cmc, r)
         actorstart.placeAndLog(s.start, s.origin, pawn)
         if s.world and s.world.spirit then replaystate.logGates() end
         -- Wanderers walk the take's moves, not new random ones (lib/npcmoves.lua).
-        local npcData, npcSource = npcmoves.read(s.take.id, config.REPLAY_NPC_MOVES)
-        s.npc = npcmoves.openPlay(npcData, npcSource, config.REPLAY_NPC_MOVES, config.REPLAY_RANDOM_AI)
+        s.npc = npcmoves.openPlay(s.npcData, s.npcSource, config.REPLAY_NPC_MOVES, config.REPLAY_RANDOM_AI)
         if config.REPLAY_ACTORS and s.path then
             local actorsPath = s.path:gsub("%.csv$", "_actors.csv") -- one value: gsub also returns a count
             s.actors = actortrace.open(actorsPath, s.origin, pawn)
