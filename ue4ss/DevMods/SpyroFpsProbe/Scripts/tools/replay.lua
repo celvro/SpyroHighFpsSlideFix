@@ -12,6 +12,7 @@ local realkeys = require("lib.realkeys")
 local input = require("lib.input")
 local levels = require("lib.levels")
 local levelreset = require("lib.levelreset")
+local levelstate = require("lib.levelstate")
 local log = require("lib.log")
 local paths = require("lib.paths")
 local playerready = require("lib.playerready")
@@ -29,6 +30,7 @@ local replay = {}
 
 local SETTLE = 1.0       -- seconds standing on the start spot before the take plays
 local SETTLE_MAX = 6.0   -- a start spot still falling/unplaced after this long aborts the run
+local CAPTURE_FRAMES = 3 -- frames between reading the level, a long frame, and the take's first
 local PLACE_TOLERANCE = 5 -- units from the take's start the settle accepts (horizontal)
 local TAIL = 0.5         -- seconds of stillness written after the last input row
 local PROGRESS_EVERY = 10 -- seconds of game time between "replay: ... s" progress lines
@@ -59,6 +61,7 @@ local axisProbe = nil    -- which optional axis properties this component has (p
 local pending = nil      -- "record" or "replay", set by a key, handled in the game thread
 local pendingMenu = nil  -- "toggle" or "cycle" for the take picker (Ins / Del)
 local rec = nil          -- recording in progress
+local recSoon = nil      -- { frames, state } of a recording that starts once the level has been read
 local run = nil          -- replay in progress
 local pendingId = nil    -- the take a "play" request names (lib/cmd.lua), instead of the picker's
 local pendingTrim = nil  -- { from, to } of a "play" request: only that part of the take (trimStart)
@@ -394,7 +397,7 @@ end
 
 -- ---------------------------------------------------------------- recording
 
-local function startRecord(pawn, pc, r)
+local function startRecord(pawn, pc, r, opened)
     if run then
         log("replay: can't record while a replay is running (End aborts it)")
         return
@@ -443,6 +446,7 @@ local function startRecord(pawn, pc, r)
     if config.REPLAY_WORLD_STATE then replaystate.save(id, pawn) end -- spirit particles (lib/replaystate.lua)
     rec.ev = replayevents.open(id, true) -- pauses, text boxes and deaths (lib/replayevents.lua)
     rec.npc = npcmoves.openRecord(string.format("%s\\replay_%s_npcmoves.csv", paths.modDir, id), config.REPLAY_NPC_MOVES, config.REPLAY_RANDOM_AI)
+    rec.opened = levelstate.begin(id, opened)
     recordflag.set(id)
     log("replay: RECORDING %s (stop with Home). Play the level; avoid dying.", id)
 end
@@ -458,6 +462,7 @@ local function stopRecord(reason)
     actortrace.close(r.actors)
     replayevents.close(r.ev)
     npcmoves.closeRecord(r.npc)
+    levelstate.close(r.opened)
     local index = io.open(INDEX, "a")
     if index then
         index:write(string.format("%s %s\n", r.level, r.id))
@@ -484,6 +489,7 @@ local function updateRecord(pawn, pc, r)
     writeTraceRow(rec.ref, t, r, pawn, rec.origin)
     actortrace.sample(rec.actors, t, r)
     replayevents.frame(rec.ev, t, pawn)
+    levelstate.sampleRecord(rec.opened, t)
     npcmoves.sampleRecord(rec.npc, t) -- wanderers' requested moves (lib/npcmoves.lua)
     rec.frames = rec.frames + 1
     rec.lastT = t
@@ -638,6 +644,7 @@ local function finishRun(pawn, pc, reason)
     if s.file then s.file:close() end
     actortrace.close(s.actors)
     npcmoves.closePlay(s.npc)
+    if s.phase == "play" then levelstate.finish(s.opened) end
     local summary = { id = s.take.id, cap = s.cap, reason = reason, path = s.path,
                       elapsed = s.elapsed or 0, frames = s.frames or 0, resetOnly = s.resetOnly,
                       length = math.min(s.take.rows[#s.take.rows].t, s.untilT or math.huge),
@@ -744,6 +751,11 @@ local function switchFirst(pawn, pc, take, level, kind)
     return true
 end
 
+local function restoreOpened(s, pawn, level, when)
+    local _, o = levels.current(pawn)
+    if s.opened then levelstate.restoreAndLog(s.opened, level, { x = o and o.X or 0, y = o and o.Y or 0 }, when) end
+end
+
 local function startReplay(pawn, pc, r, setFpsCap, trim)
     if rec then
         log("replay: can't replay while recording (Home stops the recording)")
@@ -810,6 +822,7 @@ local function startReplay(pawn, pc, r, setFpsCap, trim)
         start = config.REPLAY_ACTOR_START and actorstart.read(take.id, startAt and startAt.t) or nil,
         startAt = startAt, untilT = untilT,
         world = config.REPLAY_WORLD_STATE and replaystate.read(take.id) or nil, -- lib/replaystate.lua
+        opened = config.REPLAY_LEVEL_STATE and levelstate.load(take.id) or nil,
     }
     setFpsCap(cap)
     log("replay: camera: %s", take.rows[1] and take.rows[1].cyaw
@@ -829,6 +842,7 @@ local function startReplay(pawn, pc, r, setFpsCap, trim)
             local broken, hadFile = chestreset.read(id)
             chestreset.respawnAndLog(level, broken, hadFile, pawn)
         end
+        if run and not fresh then restoreOpened(run, pawn, level, "after the reload") end
         if run and run.phase == "reload" then run.phase = "place" end
     end) then
         log("replay: no sublevels to reload; replaying against the level as it stands")
@@ -869,6 +883,7 @@ local function startReset(pawn, pc, r)
         phase = "reload", next = 1, elapsed = 0, settled = 0, progressAt = PROGRESS_EVERY,
         start = config.REPLAY_ACTOR_START and actorstart.read(take.id) or nil,
         world = config.REPLAY_WORLD_STATE and replaystate.read(take.id) or nil,
+        opened = config.REPLAY_LEVEL_STATE and levelstate.load(take.id) or nil,
     }
     log("replay: resetting %s to the start of %s", level, id)
     if config.REPLAY_CHEST_RESET then chestreset.clearSpawned() end
@@ -882,6 +897,7 @@ local function startReset(pawn, pc, r)
             local broken, hadFile = chestreset.read(id)
             chestreset.respawnAndLog(level, broken, hadFile, pawn)
         end
+        if run and not fresh then restoreOpened(run, pawn, level, "after the reload") end
         if run and run.phase == "reload" then run.phase = "place" end
     end) then
         log("replay: no sublevels to reload; only moving Spyro to the start")
@@ -889,7 +905,26 @@ local function startReset(pawn, pc, r)
     end
 end
 
--- Home: resets the level as a replay's start does, puts Spyro back where he stood, then records.
+-- Inside a portal or airship trigger a reload can set off the trip to another level.
+local function insideTransport(pawn)
+    local trigger = levelreset.transportOverlap(pawn)
+    if trigger then
+        log("replay: Spyro is inside %s's trigger, which can take him to another level; step out of it first. Not recording", trigger)
+    end
+    return trigger ~= nil
+end
+
+-- Home: records the level as the player has it, saved with the take for its replays (lib/levelstate.lua).
+local function startRecordAsIs(pawn, pc, r)
+    if run or r.mode == 3 or not config.REPLAY_LEVEL_STATE then startRecord(pawn, pc, r) return end -- says why not
+    if insideTransport(pawn) then return end
+    local level, origin = levels.current(pawn)
+    local opened = level and levelstate.capture(level, { x = origin and origin.X or 0, y = origin and origin.Y or 0 })
+    recSoon = { frames = CAPTURE_FRAMES, opened = opened }
+end
+
+-- Home with REPLAY_RESET_BEFORE_RECORD, and in a boss arena: resets the level as a replay's start does, puts Spyro
+-- back where he stood, then records.
 local function startRecordAfterReset(pawn, pc, r)
     if run then
         log("replay: can't record while a replay is running (End aborts it)")
@@ -904,12 +939,7 @@ local function startRecordAfterReset(pawn, pc, r)
         log("replay: start on the ground, not falling; not recording")
         return
     end
-    -- Inside a portal or airship trigger the reset can set off the trip to another level.
-    local trigger = levelreset.transportOverlap(pawn)
-    if trigger then
-        log("replay: Spyro is inside %s's trigger, which can take him to another level; step out of it first. Not recording", trigger)
-        return
-    end
+    if insideTransport(pawn) then return end
     origin = origin or { X = 0, Y = 0 }
     local rot, ctrl = pawn:K2_GetActorRotation(), pc:GetControlRotation()
     local here = {
@@ -1051,6 +1081,12 @@ local function updateReplay(pawn, pc, cmc, r)
             finishRun(pawn, pc, "aborted: never settled on the start spot")
             return
         end
+        -- Again once the reloaded actors' own start-up has run; early enough that its long frame is over by the start.
+        if s.opened and not s.openedAgain and s.settled >= SETTLE / 2 then
+            s.openedAgain, s.settled = true, SETTLE / 2
+            restoreOpened(s, pawn, levels.current(pawn), "before the start")
+            return
+        end
         if s.settled < SETTLE then return end
         if s.resetOnly then
             actorstart.placeAndLog(s.start, s.origin, pawn) -- every character where the take started it
@@ -1160,6 +1196,7 @@ local function updateReplay(pawn, pc, cmc, r)
     if not gameTurns and not chargePress then driveCamera(pawn, pc, nextRow) end
     writeTraceRow(s.file, s.elapsed, r, pawn, s.origin)
     actortrace.sample(s.actors, s.elapsed, r) -- every other character, and who died (config REPLAY_ACTORS)
+    levelstate.hold(s.opened, s.elapsed)
     npcmoves.feed(s.npc, s.elapsed, r.dt) -- wanderers' next moves from the take (config REPLAY_NPC_MOVES)
     if checkDivergence(s, pawn, pc, r) then return end
     if s.elapsed >= s.progressAt then
@@ -1302,10 +1339,13 @@ function replay.update(pawn, pc, cmc, r, setFpsCap)
                 stopRecord("stopped with Home")
             elseif run and run.recordAfter then
                 finishRun(pawn, pc, "recording cancelled with Home during its reset")
-            elseif config.REPLAY_RESET_BEFORE_RECORD then
+            elseif recSoon then
+                recSoon = nil
+                log("replay: recording cancelled with Home before it started")
+            elseif config.REPLAY_RESET_BEFORE_RECORD or levelreset.byTravel(levels.current(pawn)) then
                 startRecordAfterReset(pawn, pc, r)
             else
-                startRecord(pawn, pc, r)
+                startRecordAsIs(pawn, pc, r)
             end
         elseif kind == "reset" then
             if run then finishRun(pawn, pc, "aborted by a reset") end
@@ -1351,6 +1391,14 @@ function replay.update(pawn, pc, cmc, r, setFpsCap)
             nextChestCheck = os.clock() + 1
             chestreset.update(levels.current(pawn))
         end
+        if recSoon then
+            recSoon.frames = recSoon.frames - 1
+            if recSoon.frames <= 0 then
+                local opened = recSoon.opened
+                recSoon = nil
+                startRecord(pawn, pc, r, opened)
+            end
+        end
         if rec then updateRecord(pawn, pc, r) end
         if run then
             registerHooks(pawn, pc) -- the Jump hook sends a stick held back for a real Space (updateReplay)
@@ -1360,6 +1408,7 @@ function replay.update(pawn, pc, cmc, r, setFpsCap)
     end)
     if not ok then
         log("replay error: %s", tostring(err))
+        recSoon = nil
         if rec then stopRecord("stopped by an error") end
         if run then
             local s = run
