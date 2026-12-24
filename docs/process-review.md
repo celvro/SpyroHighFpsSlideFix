@@ -480,3 +480,17 @@ check a second fast cap.
 Method: condensed logs (messages and game commands) of the 12 tasks, read by one reader, so small detours may be
 missing. Active time counts gaps under 5 minutes between log entries, which leaves out queue waits. The lost stretches
 are upper bounds, since other work ran in them.
+
+## Do the model picks fit? (2026-12-23)
+
+**Too early to judge: 15 finished board jobs, under the 20 needed. No change recommended.**
+
+| Kind of job | Model | Jobs | Solved, not sent back | Median price |
+|---|---|---|---|---|
+| a: run a script and report | Sonnet | 4 | 4 of 4 | 0.085 |
+| b: follow a written method or draft | Sonnet | 8 | 5 of 8 | 0.14 |
+| c: find causes or change code | Opus | 3 | 2 of 3 | 0.34 |
+
+- Method: every document in the board database's `joblog`. The kind is the board's own default pick for the job id (`pickOf` in the page), not stored in the log. Price is in millions of Opus input tokens (`tools/Get-JobCost.ps1`).
+- The rows that were not solved were all "partly"; none was sent back (`back` 0 on all 15). One (`lost-fleet`, b) logged 3 failed tries.
+- Limits: each kind ran on one model only, so the log cannot yet say whether another model would do as well or cheaper, even past 20 jobs. That needs the same kind of job on two models. The jobs span about a day, several are follow-ups of one another, and a price is read before the job's last steps.
