@@ -239,8 +239,8 @@ the coordinator's 120 s settle, so the test never ran. LS329 crashed in the game
 ## Kill runs at 320, Spyro 1 (2026-12-22)
 
 LS115 as a trial, then the 25 other Spyro 1 levels with a class killed at 30 only, exclusive in the main game, vsync and
-shadows off; then a second pass (`-Suffix r2`) over the 7 levels with a miss. 33 runs, no crash. Spyro 2 and 3 have not
-been run.
+shadows off; then a second pass (`-Suffix r2`) over the 7 levels with a miss. 33 runs, no crash. Spyro 2 is below; Spyro 3
+has not been run.
 
 - **46 of the 51 rows killed at 30 now have a kill at 320.** Enemies at both caps 44 → 78 of 299, fodder 0 → 12 of 84.
 - **Framerate reached**: 300-317 FPS at most stops. Short in LS107 (260-277, both passes); single stops lower in LS114
