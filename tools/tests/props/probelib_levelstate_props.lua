@@ -228,7 +228,7 @@ H.property {
     end,
     breaks = {
         { file = FILE, old = "    list[list:GetArrayNum() + 1] = class\n", new = "" },
-        { file = FILE, old = "and keepClass(actor:GetClass()) then e.keys", new = "then e.keys" },
+        { file = FILE, old = " and keepClass(actor:GetClass()))", new = ")" },
     },
 }
 

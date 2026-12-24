@@ -6,6 +6,7 @@ local dump = require("lib.dump")
 local frontend = require("lib.frontend")
 local gamestate = require("lib.gamestate")
 local levels = require("lib.levels")
+local levelstate = require("lib.levelstate")
 local log = require("lib.log")
 local paths = require("lib.paths")
 local realkeys = require("lib.realkeys")
@@ -159,6 +160,7 @@ local function requestReload(pawn)
         levels.dump(pawn)
         return
     end
+    levelstate.keepClasses(level)
     reload = { level = level, targets = targets, stage = "unloading", started = os.clock() }
     setStreamingWanted(targets, false)
     local names = {}

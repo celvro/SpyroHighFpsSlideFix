@@ -371,8 +371,8 @@ actors spawned at runtime, and a delay longer than 10 s. A trimmed replay (`from
 **Properties of a reloaded class.** The installed UE4SS remembers each Blueprint property by class address and name and never
 forgets it (`FPropertyCacheKey` in `UStruct::FindProperty`, fixed upstream in `c3dcec8`). A reload frees the classes and reuses
 their addresses, so the next `actor[name]` could read a freed property: the first replay with a saved level crashed the game that
-way, past any `pcall`. `levelstate` therefore adds each class to the asset manager's `ObjectReferenceList` before it reads a value
-or reloads: such a class is not freed and kept its address over two reloads, while the ones left out moved every time. Level script
+way, past any `pcall`. `levelstate` therefore adds each class to the asset manager's `ObjectReferenceList` before it reads a value,
+and before every sublevel reload (`quicksave.lua`): such a class is not freed and kept its address over two reloads, while the ones left out moved every time. Level script
 actors are left out (names only), since their class is part of the level.
 
 **The log line "failed on ..."** after a reset: `lib/playerready.lua` remembered by class address whether an actor is a dialogue

@@ -46,13 +46,15 @@ local function keepClass(class)
     local list = manager.ObjectReferenceList
     list[list:GetArrayNum() + 1] = class
     kept[key] = true
+    kept.count = (kept.count or 0) + 1
     return true
 end
 
--- The Blueprint-declared properties of a class: { { name, kind }, ... }. Cached for one walk only: a reload frees the classes.
-local function propertiesOf(class, cache)
+-- The Blueprint-declared properties of a kept class: { { name, kind }, ... }.
+local properties = {}
+local function propertiesOf(class)
     local key = class:GetAddress()
-    if cache[key] then return cache[key] end
+    if properties[key] then return properties[key] end
     local list = {}
     local at = class
     while valid(at) and at:GetClass():GetFName():ToString():find("BlueprintGeneratedClass", 1, true) do
@@ -71,7 +73,7 @@ local function propertiesOf(class, cache)
         end)
         at = at:GetSuperStruct()
     end
-    cache[key] = list
+    properties[key] = list
     return list
 end
 
@@ -115,7 +117,7 @@ local function readComponent(out, comp, name, root)
     if isA(comp, "/Script/Engine.ParticleSystemComponent") then out["ca:" .. name] = yes(comp:IsActive()) end
 end
 
-local function readActor(actor, origin, cache)
+local function readActor(actor, origin)
     local out = {}
     local loc, root = actor:K2_GetActorLocation(), nil
     pcall(function() root = actor.RootComponent:GetAddress() end)
@@ -123,7 +125,7 @@ local function readActor(actor, origin, cache)
     out["@rot"] = rotator(actor:K2_GetActorRotation())
     out["@hidden"] = yes(actor.bHidden)
     out["@collision"] = yes(actor:GetActorEnableCollision())
-    for _, p in ipairs(propertiesOf(actor:GetClass(), cache)) do
+    for _, p in ipairs(propertiesOf(actor:GetClass())) do
         pcall(function()
             local v = actor[p.name]
             if v == nil then return end
@@ -167,30 +169,33 @@ local function namesOnly(actor)
         or isA(actor, "/Script/Engine.LevelScriptActor") -- its class is part of the level, which must be freed
 end
 
--- { [name] = { actor, class, character, keys (nil: names only) } } for the level's reloaded sublevels.
-function levelstate.read(level, origin, withValues)
+-- fn(actor, readable) for each placed actor of the level's reloaded sublevels; readable: its class is kept.
+local function eachPlaced(level, fn)
     playerready.forgetClasses()
-    local found, cache = {}, {}
     for _, actor in ipairs(FindAllOf("Actor") or {}) do
         pcall(function()
             if not valid(actor) or not playerready.wanted(playerready.sublevelOf(actor), level) then return end
             if not actor:HasAnyFlags(WAS_LOADED) then return end
-            local e = { actor = actor, class = nameOf(actor:GetClass()), character = isA(actor, "/Script/Engine.Character") }
-            if withValues ~= false and not namesOnly(actor) and keepClass(actor:GetClass()) then e.keys = readActor(actor, origin, cache) end
-            found[nameOf(actor)] = e
+            fn(actor, not namesOnly(actor) and keepClass(actor:GetClass()))
         end)
     end
+end
+
+-- { [name] = { actor, class, character, keys (nil: names only) } }
+function levelstate.read(level, origin)
+    local found = {}
+    eachPlaced(level, function(actor, readable)
+        found[nameOf(actor)] = { actor = actor, class = nameOf(actor:GetClass()),
+            character = isA(actor, "/Script/Engine.Character"), keys = readable and readActor(actor, origin) or nil }
+    end)
     return found
 end
 
--- Before a replay's reload, so that no class of the level is freed by it.
+-- Before every sublevel reload, so that it frees no class of the level. They stay loaded until the game closes.
 function levelstate.keepClasses(level)
-    local ok, err = pcall(function()
-        for _, e in pairs(levelstate.read(level, { x = 0, y = 0 }, false)) do
-            if valid(e.actor) and not namesOnly(e.actor) then keepClass(e.actor:GetClass()) end
-        end
-    end)
-    if not ok then log("replay: opened level: classes not kept: %s", tostring(err)) end
+    local ok, err = pcall(eachPlaced, level, function() end)
+    if ok then log("reload: %d class(es) kept loaded", kept.count or 0)
+    else log("reload: classes not kept: %s", tostring(err)) end
 end
 
 -- ---------------------------------------------------------------- setting
@@ -207,7 +212,6 @@ local function differs(key, a, b)
     end
     return true
 end
-levelstate.differs = differs
 
 local function setTimeline(comp, want)
     comp:SetPlayRate(want.rate)
@@ -215,15 +219,19 @@ local function setTimeline(comp, want)
     if not want.playing then comp:Stop() elseif want.reversing then comp:Reverse() else comp:Play() end
 end
 
--- "Actor" or "Actor.Component", in the level as it is now.
+-- "Actor" or "Actor.Component", in the level as it is now. A miss costs ~10 ms, so each is searched for once per restore.
+local missing = {}
 local function resolve(text, live)
     local owner, comp = text:match("^([^.]+)%.(.+)$")
     local e = live[owner or text]
     if not e or not valid(e.actor) then return nil end
     if not comp then return e.actor end
+    if missing[text] then return nil end
     local path = e.actor:GetFullName():match("^%S+ (.+)$")
     local found = path and StaticFindObject(path .. "." .. comp)
-    return valid(found) and found or nil
+    if valid(found) then return found end
+    missing[text] = true
+    return nil
 end
 
 local function setKey(actor, key, text, origin, live)
@@ -279,7 +287,7 @@ local function setActor(actor, want, now, origin, live)
     if want["@state"] and differs("@state", want["@state"], now["@state"]) then
         local ok, err = pcall(setKey, actor, "@state", want["@state"], origin, live)
         if ok then set[1] = "@state" else failed[1] = "@state (" .. tostring(err) .. ")" end
-        now = readActor(actor, origin, {}) -- the state's own code has changed values
+        now = readActor(actor, origin) -- the state's own code has changed values
         now["@state"] = want["@state"]
     end
     for key, text in pairs(want) do if differs(key, text, now[key]) then keys[#keys + 1] = key end end
@@ -360,7 +368,7 @@ function levelstate.begin(takeId, captured)
         if e.keys then writeKeys(file, e.keys) end
         actors = actors + 1
     end
-    local rec = { file = file, origin = captured.origin, timelines = timelinesOf(captured.found), cache = {} }
+    local rec = { file = file, origin = captured.origin, timelines = timelinesOf(captured.found) }
     log("replay: opened level: %d actor(s) saved with the take, %d timeline(s) watched (read in %.2f s)", actors,
         #rec.timelines, captured.took)
     return rec
@@ -376,7 +384,7 @@ function levelstate.sampleRecord(rec, t)
             local reversing = playing and tl.comp:IsReversing()
             if playing and (not tl.playing or reversing ~= tl.reversing) then
                 rec.file:write(string.format("E\t%.5f\t%s\n", t, tl.name))
-                writeKeys(rec.file, readActor(tl.actor, rec.origin, rec.cache))
+                writeKeys(rec.file, readActor(tl.actor, rec.origin))
             end
             tl.playing, tl.reversing = playing, reversing
         end)
@@ -386,7 +394,7 @@ end
 function levelstate.close(rec)
     if rec and rec.file then
         rec.file:close()
-        rec.file = nil
+        rec.file, rec.timelines = nil, nil
     end
 end
 
@@ -417,6 +425,7 @@ end
 -- Puts the freshly reloaded level where the take found it. Returns set (actors), removed, failed (keys), all names.
 function levelstate.restore(take, level, origin)
     local live = levelstate.read(level, origin)
+    missing = {}
     local set, removed, failed = {}, {}, {}
     for name, e in pairs(live) do
         if not take.actors[name] and not e.character and valid(e.actor) then
@@ -485,7 +494,8 @@ end
 
 -- A reloaded actor still has its own start-up delays, and none that the opened one was waiting on.
 function levelstate.hold(take, t)
-    if not take or not take.held or t > levelstate.WATCH then return end
+    if not take or not take.held then return end
+    if t > levelstate.WATCH then take.live = nil return end
     for _, tl in ipairs(take.held) do
         pcall(function()
             if not (valid(tl.actor) and valid(tl.comp)) then return end
@@ -503,7 +513,7 @@ function levelstate.hold(take, t)
             -- The values every time: a start-up delay that fired meanwhile has changed them (which way to go next).
             local keys = {}
             for key, text in pairs(last.keys) do if key ~= tl.key and key ~= "@state" then keys[key] = text end end
-            setActor(tl.actor, keys, readActor(tl.actor, take.origin, {}), take.origin, take.live)
+            setActor(tl.actor, keys, readActor(tl.actor, take.origin), take.origin, take.live)
             setTimeline(tl.comp, want)
             if tl.placed then take.corrections = (take.corrections or 0) + 1 end
             tl.placed = true

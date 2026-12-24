@@ -14,7 +14,6 @@ $probe = Join-Path $root 'Invoke-Probe.ps1'
 . (Join-Path $root 'Obs.ps1')
 $store = Join-Path $MainRepoRoot 'build\opened'
 $null = New-Item -ItemType Directory -Force $store
-$probeDir = Join-Path $GameDir 'Falcon\Binaries\Win64\ue4ss\Mods\SpyroFpsProbe'
 $inv = [Globalization.CultureInfo]::InvariantCulture
 $out = Join-Path $env:TEMP "opened_level_$PID"
 $null = New-Item -ItemType Directory -Force $out

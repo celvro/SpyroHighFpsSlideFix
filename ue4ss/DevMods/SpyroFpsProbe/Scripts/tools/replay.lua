@@ -61,7 +61,7 @@ local axisProbe = nil    -- which optional axis properties this component has (p
 local pending = nil      -- "record" or "replay", set by a key, handled in the game thread
 local pendingMenu = nil  -- "toggle" or "cycle" for the take picker (Ins / Del)
 local rec = nil          -- recording in progress
-local recSoon = nil      -- { frames, state } of a recording that starts once the level has been read
+local recSoon = nil      -- { frames, opened } of a recording that starts once the level has been read
 local run = nil          -- replay in progress
 local pendingId = nil    -- the take a "play" request names (lib/cmd.lua), instead of the picker's
 local pendingTrim = nil  -- { from, to } of a "play" request: only that part of the take (trimStart)
@@ -751,9 +751,13 @@ local function switchFirst(pawn, pc, take, level, kind)
     return true
 end
 
-local function restoreOpened(s, pawn, level, when)
+local function originOf(pawn)
     local _, o = levels.current(pawn)
-    if s.opened then levelstate.restoreAndLog(s.opened, level, { x = o and o.X or 0, y = o and o.Y or 0 }, when) end
+    return { x = o and o.X or 0, y = o and o.Y or 0 }
+end
+
+local function restoreOpened(s, pawn, level, when)
+    if s.opened then levelstate.restoreAndLog(s.opened, level, originOf(pawn), when) end
 end
 
 local function startReplay(pawn, pc, r, setFpsCap, trim)
@@ -829,7 +833,6 @@ local function startReplay(pawn, pc, r, setFpsCap, trim)
         and "driving the recorded camera" or "old take, no camera data; the game's camera runs free")
     log("replay: replaying %s at %d FPS (%d input rows, %.1f s); End aborts", id, cap,
         #take.rows, take.rows[#take.rows].t)
-    if run.opened then levelstate.keepClasses(level) end
     if config.REPLAY_CHEST_RESET then chestreset.clearSpawned() end
     replaystate.applyAndLog(pawn, run.world, "before the reload") -- the reloaded gates read it
     if config.REPLAY_WORLD_STATE then skillpoints.hold(pawn, level) end
@@ -887,7 +890,6 @@ local function startReset(pawn, pc, r)
         opened = config.REPLAY_LEVEL_STATE and levelstate.load(take.id) or nil,
     }
     log("replay: resetting %s to the start of %s", level, id)
-    if run.opened then levelstate.keepClasses(level) end
     if config.REPLAY_CHEST_RESET then chestreset.clearSpawned() end
     replaystate.applyAndLog(pawn, run.world, "before the reload")
     if not levelreset.reload(pawn, level, function(fresh, failed)
@@ -920,8 +922,8 @@ end
 local function startRecordAsIs(pawn, pc, r)
     if run or r.mode == 3 or not config.REPLAY_LEVEL_STATE then startRecord(pawn, pc, r) return end -- says why not
     if insideTransport(pawn) then return end
-    local level, origin = levels.current(pawn)
-    local opened = level and levelstate.capture(level, { x = origin and origin.X or 0, y = origin and origin.Y or 0 })
+    local level = levels.current(pawn)
+    local opened = level and levelstate.capture(level, originOf(pawn))
     recSoon = { frames = CAPTURE_FRAMES, opened = opened }
 end
 
@@ -955,7 +957,6 @@ local function startRecordAfterReset(pawn, pc, r)
         phase = "reload", next = 1, elapsed = 0, settled = 0, progressAt = PROGRESS_EVERY,
     }
     log("replay: resetting %s before recording, as a replay's start would", level)
-    if run.opened then levelstate.keepClasses(level) end
     if config.REPLAY_CHEST_RESET then chestreset.clearSpawned() end
     if not levelreset.reload(pawn, level, function(fresh, failed)
         if failed then if run then run.failed, run.phase = failed, "place" end return end
