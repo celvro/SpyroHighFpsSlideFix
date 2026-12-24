@@ -239,8 +239,8 @@ the coordinator's 120 s settle, so the test never ran. LS329 crashed in the game
 ## Kill runs at 320, Spyro 1 (2026-12-22)
 
 LS115 as a trial, then the 25 other Spyro 1 levels with a class killed at 30 only, exclusive in the main game, vsync and
-shadows off; then a second pass (`-Suffix r2`) over the 7 levels with a miss. 33 runs, no crash. Spyro 2 and 3 have not
-been run.
+shadows off; then a second pass (`-Suffix r2`) over the 7 levels with a miss. 33 runs, no crash. Spyro 2 is below; Spyro 3
+has not been run.
 
 - **46 of the 51 rows killed at 30 now have a kill at 320.** Enemies at both caps 44 → 78 of 299, fodder 0 → 12 of 84.
 - **Framerate reached**: 300-317 FPS at most stops. Short in LS107 (260-277, both passes); single stops lower in LS114
@@ -261,6 +261,25 @@ been run.
 
   The balloonist is the one row missed only at 320 (its stop never started), so check that one first.
 - These runs show that a class can be killed at 320, not that the fight plays as at 30.
+
+## Kill runs at 320, Spyro 2 (2026-12-23)
+
+The 21 Spyro 2 levels with a class killed at 30 only, exclusive in the main game and copies, vsync and shadows off; a
+second pass (`-Suffix r2`) over LS216, LS223 and LS225.
+
+- **45 of the 46 rows killed at 30 now have a kill at 320.** Enemies at both caps 78 → 104 of 299, fodder 12 → 31 of 84.
+  Left: the small snail elephant (`CES2053B`) in LS223, never hit at 320 in either pass.
+- **Median framerate of the stops** (first good run): LS201 297, LS202 314, LS203 271, LS204 313, LS205 275,
+  LS206 301, LS207 306, LS210 304, LS211 302, LS212 204, LS213 277, LS214 286, LS215 303, LS216 290, LS217 279,
+  LS218 312, LS222 314, LS223 291 and 294, LS224 307, LS225 313, LS226 305. LS212, LS203, LS205, LS213 and LS217
+  also measure under 320 standing still (`frame-rate-ceiling.md`); no new measurement was made here. Single
+  stops at 178 (LS201) and 48 (LS206) are unexplained.
+- **12 runs of the first pass never started their stops**: a preloaded copy that waits frozen more than about 55 s
+  is stopped as idle seconds after it thaws. Queued one at a time, all 12 passed. Until the coordinator is fixed,
+  queue exclusive kill runs one at a time.
+- `Queue-KillRuns.ps1 -Wait` throws: `Request-GameTest.ps1 -Result` does not wait for an unfinished test.
+- LS223 part 2/2 crashed once in UE4SS (`FFieldClassVariant::GetFName`, a property read from Lua) right after
+  "putting enemies back"; the rerun passed.
 
 ## First run (2026-12-13)
 
