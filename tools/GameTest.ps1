@@ -235,14 +235,24 @@ function Write-JsonAtomic([string] $path, $object) {
     }
 }
 
-# The idle check (docs/gametest.md): reads the probe's activity.txt, "<now> <last activity> <wait until> <what>".
-# Returns $null while something happens, the probe is not writing, or a wait was asked for; else the idle seconds and the last activity.
-function Get-IdleVerdict([string] $text, [long] $now, [int] $limit) {
+# Waits until every test has its result. Returns the ids without one: the queue was paused.
+function Wait-GameTestResult([string[]] $ids, [int] $poll = 15) {
+    while ($true) {
+        $left = @($ids | Where-Object { -not (Test-Path -LiteralPath (Join-Path (Join-Path (Get-GameTestPath 'done') $_) 'result.json')) })
+        if (-not $left.Count) { return }
+        if (Test-Path (Get-GameTestPath 'pause')) { Write-Warning "the test queue is paused: $(Get-Content (Get-GameTestPath 'pause') -Raw)"; return $left }
+        Start-Sleep -Seconds $poll
+    }
+}
+
+# The idle seconds and last activity from the probe's activity.txt ("<now> <last activity> <wait until> <what>", docs/gametest.md),
+# or $null when not idle. Time before $since, the script's start, never counts: a game loaded ahead was frozen then.
+function Get-IdleVerdict([string] $text, [long] $now, [int] $limit, [long] $since = 0) {
     if ($limit -le 0 -or $text -notmatch '^(\d+) (\d+) (\d+) ?(.*)') { return $null }
     $written, $last, $waitUntil, $what = [long]$Matches[1], [long]$Matches[2], [long]$Matches[3], $Matches[4].Trim()
     # A probe that stopped writing is loading, frozen or hung: the hang check covers that.
     if ($now - $written -gt 5) { return $null }
-    $idle = $written - [Math]::Max($last, $waitUntil)
+    $idle = $written - [Math]::Max([Math]::Max($last, $waitUntil), $since)
     if ($idle -lt $limit) { return $null }
     [pscustomobject]@{ seconds = $idle; what = $what }
 }

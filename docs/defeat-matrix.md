@@ -169,7 +169,7 @@ From a session, one request per level, 30 FPS in the game copies:
 
 ```powershell
 .\tools\Queue-KillRuns.ps1 -WhatIf      # the levels with kill-run gaps, split into parts above 16 stops
-.\tools\Queue-KillRuns.ps1
+.\tools\Queue-KillRuns.ps1              # -Wait waits for them all and prints each result
 ```
 
 `-Cap 320` queues the same runs at a high cap: `-Exclusive`, 300 s budget, and by default only the levels with a

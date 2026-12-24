@@ -34,6 +34,8 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path "$PSScriptRoot\..").Path
+. "$PSScriptRoot\Config.ps1"
+. "$PSScriptRoot\GameTest.ps1"
 
 # How one kill run is queued. The coordinator stops an exclusive script at 420 s.
 function Get-KillRunRequest([int] $Cap, [int] $Budget) {
@@ -47,6 +49,12 @@ function Get-KillRunRequest([int] $Cap, [int] $Budget) {
 function Get-KillRunLevels($Matrix, [int] $Cap) {
     if ($Cap -gt 0 -and $Cap -le 60) { return @($Matrix.tourLevels) }
     @($Matrix.rows | Where-Object { $_.status -eq '30 only' -and $_.how -like 'kill run*' } | ForEach-Object { $_.level } | Sort-Object -Unique)
+}
+
+# Waits for the queued runs, then gives the result lines of each (-Result prints with Write-Host).
+function Show-KillRunResults([string[]] $ids) {
+    $null = Wait-GameTestResult $ids
+    foreach ($id in $ids) { & "$root\tools\Request-GameTest.ps1" -Result $id 6>&1 | Select-Object -Last 2 | ForEach-Object { "$_" } }
 }
 
 $run = Get-KillRunRequest $Cap $Budget
@@ -88,5 +96,5 @@ foreach ($level in $Levels) {
     }
 }
 if ($Wait -and $ids.Count) {
-    foreach ($id in $ids) { & "$root\tools\Request-GameTest.ps1" -Result $id | Select-Object -Last 3 }
+    Show-KillRunResults $ids
 }
