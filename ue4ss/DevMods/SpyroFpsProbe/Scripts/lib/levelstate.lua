@@ -38,8 +38,8 @@ local function near(a, b, limit) return math.abs(a - b) <= limit end
 
 -- ---------------------------------------------------------------- reading
 
--- UE4SS remembers a Blueprint's properties by class address for good, so reading one of a class whose address was reused
--- after a reload crashes the game. A class in the asset manager's list is never freed, and keeps its address.
+-- UE4SS remembers a Blueprint's properties and functions by class address for good, so using one of a class whose address
+-- was reused after a reload crashes the game. A class in the asset manager's list is never freed, and keeps its address.
 local manager, kept = nil, {}
 local function keepClass(class)
     local key = class:GetAddress()
@@ -166,21 +166,25 @@ local function readActor(actor, origin)
     return out
 end
 
+-- A level script's class is part of the level, which must be freed.
+local function keepable(actor) return not isA(actor, "/Script/Engine.LevelScriptActor") end
+
 -- Characters are actorstart's, chests chestreset's; of gems only whether they are there matters.
 local function namesOnly(actor)
     return isA(actor, "/Script/Engine.Character") or playerready.derives(actor, "BP_TreasureChest_BASE_C")
         or playerready.derives(actor, "BP_Loot_BASE_C")
-        or isA(actor, "/Script/Engine.LevelScriptActor") -- its class is part of the level, which must be freed
+
 end
 
--- fn(actor, readable) for each placed actor of the level's reloaded sublevels; readable: its class is kept.
+-- fn(actor, readable) for each placed actor of the level's reloaded sublevels; readable: its values may be read. Every
+-- actor's class there is kept, spawned ones too: playerready and the trackers use those.
 local function eachPlaced(level, fn)
     playerready.forgetClasses()
     for _, actor in ipairs(FindAllOf("Actor") or {}) do
         pcall(function()
             if not valid(actor) or not playerready.wanted(playerready.sublevelOf(actor), level) then return end
-            if not actor:HasAnyFlags(WAS_LOADED) then return end
-            fn(actor, not namesOnly(actor) and keepClass(actor:GetClass()))
+            local safe = keepable(actor) and keepClass(actor:GetClass())
+            if actor:HasAnyFlags(WAS_LOADED) then fn(actor, safe and not namesOnly(actor)) end
         end)
     end
 end

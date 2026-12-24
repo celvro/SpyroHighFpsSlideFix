@@ -248,6 +248,7 @@ H.property {
         classPaths(lw)
         w.level = lw
         local pillar, touched = lw.pillar, 0
+        function lw.late:HasAnyFlags() return false end -- a spawned one, which playerready calls functions on
         local direction = pillar.Direction
         pillar.Direction = nil
         local function check()
@@ -269,7 +270,8 @@ H.property {
     end,
     breaks = {
         { file = FILE, old = "    list[list:GetArrayNum() + 1] = class\n", new = "" },
-        { file = FILE, old = " and keepClass(actor:GetClass()))", new = ")" },
+        { file = FILE, old = "keepable(actor) and keepClass(actor:GetClass())", new = "true" },
+        { file = FILE, old = "            local safe = keep", new = "            if not actor:HasAnyFlags(WAS_LOADED) then return end\n            local safe = keep" },
     },
 }
 
