@@ -90,8 +90,10 @@ end of a long run, PC only. `tools/tasks.js` keeps it in `build\tasks.db` (SQLit
   A finished task has a checkmark: pressed is read (`read` in the table), and a task a session finished by itself stays new until then. One
   that waits for the player has **Answer** when its card has a question, and any unfinished task has
   Close, for one that isn't needed any more (a session can start it again, the page can't).
-- **Merge** shows on an unmerged branch once its tip has the review stamp, or its session asks for the merge on its card, and nobody works on
-  it. The press only sends a message to the session with the branch, through its card (`merging` holds the commit) or a `merge-t-12` card
+- **Result** opens the last report of a task's card in its row, with a link to the card while that is under Jobs.
+- **Review and merge** shows on an unmerged branch nobody works on that has no review stamp: its session runs both reviews first, and asks
+  before the merge if they change what the branch does. **Merge** takes its place once its tip has the review stamp, or its session asks for the merge on its card, and nobody works on
+  it. Either press only sends a message to the session with the branch, through its card (`merging` holds the commit) or a `merge-t-12` card
   made for it. The session does the merge, without a push. If the branch has moved since the page showed it, the press is refused.
 
 Why SQLite: a hook writes it without Claude, in about 0.13 s and with no tokens (its one-time instructions to the session are about 200), and

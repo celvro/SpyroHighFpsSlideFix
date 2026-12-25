@@ -147,7 +147,7 @@ const CHECKS = {
     assert.equal(await b.post("merge", { id: "T-1", tip: "0".repeat(40) }), 400);
     const both = await Promise.all([b.post("merge", { id: "T-1", tip }), b.post("merge", { id: "T-1", tip })]); assert.deepEqual(both.sort(), [200, 400]);
     await until(() => b.calls().length === 2); const [stop, go] = b.calls(); assert.deepEqual(stop, ["stop", "aaaaaaaa"]); assert.equal(go[2], "aaaaaaaa-1");
-    assert.match(go[3], new RegExp("Merge the branch work into main, at commit " + tip.slice(0, 10) + "[\\s\\S]*not for a push"));
+    assert.match(go[3], new RegExp("Merge the branch work into main, at commit " + tip.slice(0, 10) + "[\\s\\S]*not for a push")); assert.doesNotMatch(go[3], /both reviews/);
     assert.equal(b.git("rev-parse", "main"), main); assert.ok(b.get("tasks/merge-t-1").t); await until(() => b.get("cards/merge-t-1").state === "working");
     assert.equal(await b.post("merge", { id: "T-1", tip }), 400);
   },
@@ -155,8 +155,9 @@ const CHECKS = {
     const tip = b.branch(true); b.task("aaaaaaaa-1", "start", "Yeti again"); b.task("aaaaaaaa-1", "set", "--status", "review"); await b.run();
     assert.equal(await b.post("merge", { id: "T-1", tip }), 200); assert.equal(await b.post("merge", { id: "T-2", tip }), 400);
   },
-  async noMergeBeforeReviews(b) {
-    const tip = b.branch(false); await b.run(); assert.equal(await b.post("merge", { id: "T-1", tip }), 400); await wait(400); assert.equal(b.calls().length, 0);
+  async reviewsComeBeforeTheMerge(b) {
+    const tip = b.branch(false); await b.run(); assert.equal(await b.post("merge", { id: "T-1", tip }), 200); await until(() => b.calls().length === 2);
+    assert.match(b.calls()[1][3], /pressed Review and merge[\s\S]*run both reviews and the tests first/);
   },
   async noMergeDuringWork(b) {
     const tip = b.branch(true); b.task("aaaaaaaa-1", "set", "--status", "working"); await b.run(); assert.equal(await b.post("merge", { id: "T-1", tip }), 400);
@@ -165,7 +166,7 @@ const CHECKS = {
     // Its session asks for the merge on the card, so the reviews are its matter.
     const tip = b.branch(false, "--card", "x"); b.put("cards/x", { ...asked, done: true, approve: ["merge"] }); await b.run();
     assert.equal(await b.post("merge", { id: "T-1", tip }), 200); await until(() => b.calls().length === 2);
-    const c = b.get("cards/x"); assert.ok(!c.done && !c.approve); assert.equal(b.get("cards/merge-t-1"), null);
+    const c = b.get("cards/x"); assert.ok(!c.done && !c.approve); assert.match(b.calls()[1][3], /I pressed Merge on/); assert.equal(b.get("cards/merge-t-1"), null);
   },
   async mergeWithoutASession(b) {
     const tip = b.branch(false, "--card", "x"); b.put("cards/x", { ...asked, approve: ["merge"] }); b.task("", "add", "Imported", "--card", "x", "--branch", "work", "--status", "waiting");
@@ -181,7 +182,7 @@ const CHECKS = {
     assert.throws(() => b.cli("merge", "cards/x", "done=1")); assert.throws(() => b.cli("merge", "cards/x", "state=go")); assert.throws(() => b.cli("get", "tasks"));
   },
 };
-const AGENTS = { oneMergePerBranch: [agent()], mergeAsksTheSession: [agent()], mergeOnItsOwnCard: [agent()], mergeWithoutASession: [agent()], mergeSkipsAnothersCard: [agent()], answersItsSession: [agent()], knowsTheShortId: [agent()], noticesASilentEnd: [agent()], waitsForTheTurn: [agent({ status: "busy" })], leavesTheAppsSession: [agent({ kind: "interactive" })], appSessionGoesToTheWatcher: [agent({ kind: "interactive" })], noticesADeadSession: [agent({ pid: undefined, status: undefined, state: "failed" })] };
+const AGENTS = { reviewsComeBeforeTheMerge: [agent()], oneMergePerBranch: [agent()], mergeAsksTheSession: [agent()], mergeOnItsOwnCard: [agent()], mergeWithoutASession: [agent()], mergeSkipsAnothersCard: [agent()], answersItsSession: [agent()], knowsTheShortId: [agent()], noticesASilentEnd: [agent()], waitsForTheTurn: [agent({ status: "busy" })], leavesTheAppsSession: [agent({ kind: "interactive" })], appSessionGoesToTheWatcher: [agent({ kind: "interactive" })], noticesADeadSession: [agent({ pid: undefined, status: undefined, state: "failed" })] };
 const BREAKS = [
   ["givesAMessageOnce", "store", 'waits = d => d?.state === "new"', 'waits = d => d?.state !== "done"'], ["wakesForAMessage", "store", "?.data.by !== by", "?.data.by === 0"], ["stopsWaitingWithItsSession", "store", "if (!alive(", "if (0 && !alive("], ["givesALostMessageAgain", "store", "> 1800000", "> 1e15"],
   ["onlyThePageWritesMail", "store", '/^mail(\\/|$)/.test(path || "") && ', "0 && "], ["appSessionGoesToTheWatcher", "server", "if (watched()) {\n", "if (0) {\n"], ["appSessionGoesToTheWatcher", "store", 'd?.state === "answered"', "0"],
@@ -198,7 +199,7 @@ const BREAKS = [
   ["onlyItsOwnPage", "server", 'if (req.headers["x-board"] !== "1")', "if (0)"], ["onlyItsOwnPage", "server", "if (!allowed(req.headers))", "if (0)"],
   ["onlyThePlayersPhone", "server", ' && h["tailscale-user-login"] === own.login', ""], ["onlyThePlayersPhone", "server", 'if (!h["x-forwarded-for"] && ', "if ("],
   ["mergeAsksTheSession", "server", " || t.tip !== tip", ""], ["mergeAsksTheSession", "server", "if (asked.has(t.tip))", "if (0)"], ["oneMergePerBranch", "server", "if (asked.has(t.tip))", "if (mergeCard(t).card?.merging === t.tip)"],
-  ["noMergeBeforeReviews", "server", 't.reviewed || wanted ? "ready" : "unreviewed"', '"ready"'], ["noMergeDuringWork", "server", "if (!/^(waiting|review|done)$/.test(t.status))", "if (0)"],
+  ["reviewsComeBeforeTheMerge", "server", '(t.reviewed ? "" :', '(1 ? "" :'], ["mergeAsksTheSession", "server", '(t.reviewed ? "" :', '(0 ? "" :'], ["noMergeDuringWork", "server", "if (!/^(waiting|review|done)$/.test(t.status))", "if (0)"],
   ["mergeOnItsOwnCard", "server", "t.reviewed || wanted", "t.reviewed"], ["mergeOnItsOwnCard", "server", "merging: tip, done: null", "merging: tip"], ["mergeSkipsAnothersCard", "server", "own && (!t.session || sessionOf(t.card, own) === t.session)", "own"], ["mergeWithoutASession", "server", "(!t.session || ", "("],
   ["bothWritersKeepTheirFields", "server", "store.patch(db, path, fields); return {};", "store.update(db, path, () => fields); return {};"], ["bothWritersKeepTheirFields", "store", 'if ("done" in fields)', "if (0)"],
 ];

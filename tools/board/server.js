@@ -240,11 +240,12 @@ const API = {
   // Only asks: the branch's own session does the merge, with the press as the player's word for this one commit.
   merge: ({ id, tip }) => {
     const t = taskList().find(t => t.id === id);
-    if (t?.merge !== "ready" || t.tip !== tip) tasks.fail("Not asked: the branch has changed, or its merge is already on the way.");
+    if (!/^(ready|unreviewed)$/.test(t?.merge) || t.tip !== tip) tasks.fail("Not asked: the branch has changed, or its merge is already on the way.");
     const { at, card } = mergeCard(t), { session } = t, run = { repo: "spyro", name: "Merge " + t.id, model: "opus", effort: "medium" };
     if (!card) store.update(db, "tasks/" + at, () => ({ g: "s", k: "tool", src: "Task list", t: "Merge: " + t.title, w: "", p: `Merge the branch ${t.branch} into main.`, at: now() }));
     store.patch(db, "cards/" + at, { merging: tip, done: null, ...(card ? {} : { act: "Merge", session, run }) });
-    return API.send({ id: at, run, message: `Merge the branch ${t.branch} into main, at commit ${tip.slice(0, 10)}. I pressed Merge on the task list (${t.id}): that is my yes for this merge only, not for a push. Follow the merge steps in CLAUDE.md, with both reviews first if that commit has no review stamp. `
+    return API.send({ id: at, run, message: `Merge the branch ${t.branch} into main, at commit ${tip.slice(0, 10)}. I pressed ${t.merge === "ready" ? "Merge" : "Review and merge"} on the task list (${t.id}): that is my yes for this merge only, not for a push. Follow the merge steps in CLAUDE.md. `
+      + (t.reviewed ? "" : "This commit has no review stamp, so run both reviews and the tests first, apply what they find, stamp the new tip and merge that. Ask me before merging if a review changes what the branch does, or if its work isn't finished. ")
       + `If the branch has moved on for another reason, or you need a decision, don't merge and ask me on the card: ${CLI} merge cards/${at} state=needs ask="<question>" reply="<all of it>". When it is merged: state=review reply="<result>".` });
   },
 };
