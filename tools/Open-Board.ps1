@@ -39,6 +39,8 @@ if ($Phone) {
     & $exe serve --bg $Port
     if ($LASTEXITCODE) { throw 'Tailscale could not share the board. Its message is above.' }
     . "$PSScriptRoot\Config.ps1"
+    . "$PSScriptRoot\GameTest.ps1"
+    if (-not $MainRepoRoot) { throw "The main checkout was not found." }
     New-Item -ItemType Directory -Force "$MainRepoRoot\build" | Out-Null
     [IO.File]::WriteAllText("$MainRepoRoot\build\board-phone.json", (@{ host = $name; login = $login } | ConvertTo-Json -Compress))
     Write-Output "On your phone: https://$name"
