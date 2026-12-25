@@ -22,8 +22,14 @@ A job, from press to result:
 3. The session writes its steps, its question (`needs`) or its result (`review`) to the card, and the page shows it within a second.
 4. An answer or a note goes into that same session as the player's next message: the server waits for the end of its turn, and of any background
    run of its own, then stops it and resumes it with the message. A session that is gone is replaced by a new one with the job, the last report
-   and the message. One that is open in the Claude app can't take it: the card then says so and keeps the text.
+   and the message. One that is open in the Claude app gets it from the watcher (below); without a watcher the card says so and keeps the text.
 5. `done` is the player's. When a session ends without reporting, the server puts its card back to `needs`.
+
+**The watcher** is a Claude session with a scheduled job that looks for messages every few minutes (`store.js mail`). It gets what the server can't
+pass on by itself: "Just tell Claude" under Add a task, feedback on a section, and answers to a session that is open in the Claude app. It runs an
+approved script, starts a worker with a card of its own, or writes to the running session, and its outcome shows under the message.
+Its rules are in `tools/board/watcher.md`. The job ends with its session, and after 30 days: ask Claude to start the watcher again. While none has looked
+for 20 minutes, the board says so, and feedback starts a session as before.
 
 A press on the board counts as the player's word to that session, also for a merge (`approve`). Only a Nexus change still needs a yes in the
 session itself. Other web pages can't press anything: the server takes calls only from its own page.
@@ -41,6 +47,7 @@ Spyro jobs can run as a role from `.claude/agents/` (`ROLES` in the page, or `a`
 | `parts/<section>` | feedback on a section: `vote`, `note`, `last`, `told`, `sent`, `reply` | the page; a session writes `reply` |
 | `board/queue`, `board/order`, `board/news` | messages not sent yet, the order of the tasks, the notice at the top | the page |
 | `runs/<id>` | a script started from the page: `action`, `argument`, `card`, `state`, `tail` | the page |
+| `mail/<id>` | a message for the watcher: `kind` (message, feedback, session), `text`, `card`, `state` (new, taken, done, failed), `reply` | the page; the watcher closes it |
 | `joblog/<session>` | one finished job: `job`, `model`, `effort`, `steps`, `cost`, `price` (from `tools\Get-JobCost.ps1`), `result` (solved, partly, not solved, or matches 30 FPS when the suspected bug is not one), `found` (jobs about a bug only, below), `tries`, `back` (times the player sent it back), `at` | the job's session when it finishes |
 | `measures/<key>` | a measurement of the skills, tests or sessions: `value`, `detail`, `at`, `past`, `fix` or `ok` | sessions started by its Measure button |
 | `measures/coverage`, `measures/level-fps` | the coverage numbers and the framerate graph: `build\coverage\board.json` and `level-fps.json`, stored whole with `set` | a session, after high-cap tests |
