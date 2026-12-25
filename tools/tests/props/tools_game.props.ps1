@@ -180,24 +180,29 @@ Property 'only the tour''s own last line ends the run' -Script 'tools\Tour-Unatt
         @{ Old = "if (`$text -eq 'autotest: stopped')"; New = "if (`$text -like 'autotest: stopped*')" }
         @{ Old = "if (`$text -match '^autotest: (no stops to run|none of the)') { return 'nothing' }"; New = '' })
 
-Property 'a clip has the window''s shape, with an even width' -Script 'tools\Obs.ps1' -Functions 'Get-ObsCanvasSize' `
-    -Gen { param($r) @{ width = $r.Next(300, 2000); height = $r.Next(300, 1200) } } -Check {
-        param($c)
-        function Find-ObsGameWindow { [pscustomobject]$c }
-        $s = Get-ObsCanvasSize 720
-        if ($s.width % 2 -or [Math]::Abs($s.width - 720 * $c.width / $c.height) -gt 1.01) { throw "$($s.width)x$($s.height)" }
-    } -Breaks @(
-        @{ Old = '2 * [int][math]::Round($height * $aspect / 2)'; New = '[int][math]::Round($height * $aspect)' }
-        @{ Old = '$win.width / $win.height'; New = '16 / 9' })
+Property 'a clip starts at the marked moment of a recording whose clock does not start at 0' -Script 'tools\Recorder.ps1' -Functions 'Find-Ffmpeg', 'Export-ClipSpan' -Cases 1 -Setup $temp -Check {
+        $raw = Join-Path $tempDir 'raw.mkv'; $clip = Join-Path $tempDir 'clip.mp4'
+        # Black, then white from 4 s of a clock that starts at 2 s.
+        & (Find-Ffmpeg) -loglevel error -y -f lavfi -i 'color=black:s=64x48:r=60:d=2[a];color=white:s=64x48:r=60:d=2[b];[a][b]concat' -vf 'setpts=PTS+2/TB' -c:v libx264 -preset ultrafast $raw
+        foreach ($c in @{ from = 3.5; first = 'black' }, @{ from = 4.05; first = 'white' }) {
+            Export-ClipSpan $raw $clip $c.from 5.5 48 30 30
+            $pixel = (& (Find-Ffmpeg) -loglevel error -i $clip -vf 'scale=1:1,format=gray,signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=-' -frames:v 1 -f null - ) -join ' '
+            $seen = if ($pixel -match 'YAVG=([\d.]+)') { if ([double]$Matches[1] -gt 128) { 'white' } else { 'black' } }
+            if ($seen -ne $c.first) { throw "from $($c.from): first frame $seen, want $($c.first)" }
+        }
+    } -Breaks @{ Old = '-y -copyts -i $raw'; New = '-y -i $raw' }
 
-Property 'a colon in the window title does not split OBS''s window string' -Script 'tools\Obs.ps1' -Functions 'Get-ObsGameWindowSpec' `
-    -Gen { param($r) @{ title = 'Spyro', 'Spyro: copy b', 'a:b:c' | Select-Object -Index $r.Next(0, 3) } } -Check {
-        param($c)
-        $ObsGameExe = 'Spyro.exe'
-        function Find-ObsGameWindow { [pscustomobject]$c }
-        $parts = (Get-ObsGameWindowSpec).Split(':')
-        if ($parts.Count -ne 3 -or $parts[0].Replace('#3A', ':') -ne $c.title) { throw ($parts -join '|') }
-    } -Breaks @{ Old = '($title -replace '':'', ''#3A'')'; New = '$title' }
+Property 'the recorder stops only the ffmpeg it started, and says when that one was gone' -Script 'tools\Recorder.ps1' -Functions 'Get-RecorderProcess', 'Stop-Recorder' -Cases 1 -Setup $temp -Check {
+        function Start-Sleep { }
+        $log = Join-Path $tempDir 'raw.log'; [IO.File]::WriteAllText($log, 'the window closed')
+        $other = Start-Process ping -ArgumentList '-n 20 127.0.0.1' -PassThru -WindowStyle Hidden
+        try {
+            $said = ''
+            try { Stop-Recorder @{ pid = $other.Id; log = $log } } catch { $said = "$_" }
+            if ($said -notmatch 'the window closed') { throw "said '$said'" }
+            if ($other.HasExited) { throw 'another program was stopped' }
+        } finally { if (-not $other.HasExited) { $other.Kill() } }
+    } -Breaks @{ Old = " | Where-Object ProcessName -eq 'ffmpeg'"; New = '' }
 
 Property 'a fix-off request turns only the named switches false in the deployed config' -Script 'tools\GameTest.ps1' -Functions 'Disable-FixSwitches' -Cases 3 -Setup $temp -Check {
         $dir = Join-Path $tempDir 'Falcon\Binaries\Win64\ue4ss\Mods\HighFpsSlidingAndJumpFix\Scripts'

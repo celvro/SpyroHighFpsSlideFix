@@ -10,7 +10,7 @@
     a moment that is over in a few frames. The probe's replay overlay ("[PLAY] <take> @<cap> fps play
     t/T s") is in every clip, so the alignment can be checked by eye.
 
-    Needs ffmpeg (winget install Gyan.FFmpeg); tools\Obs.ps1's Find-Ffmpeg finds it.
+    Needs ffmpeg (winget install Gyan.FFmpeg); tools\Recorder.ps1's Find-Ffmpeg finds it.
 
 .PARAMETER Clips
     Two or more clips, left to right. Each may have <clip>.json beside it (Record-Clip.ps1 writes it).
@@ -46,7 +46,7 @@ param(
     [switch] $NoSheet
 )
 $ErrorActionPreference = 'Stop'
-. "$PSScriptRoot\Obs.ps1"
+. "$PSScriptRoot\Recorder.ps1"
 
 $ffmpeg = Find-Ffmpeg
 $ffprobe = Find-Ffmpeg 'ffprobe'

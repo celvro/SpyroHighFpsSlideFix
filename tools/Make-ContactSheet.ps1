@@ -39,7 +39,7 @@ param(
     [switch] $Quiet
 )
 $ErrorActionPreference = 'Stop'
-. "$PSScriptRoot\Obs.ps1"
+. "$PSScriptRoot\Recorder.ps1"
 $ffmpeg = Find-Ffmpeg
 $ffprobe = Find-Ffmpeg 'ffprobe'
 if (-not $ffmpeg) { throw 'ffmpeg not found (winget install Gyan.FFmpeg)' }

@@ -1,7 +1,7 @@
 # Game-test script: Agent 9's basic moves at each cap with identical real keys, recorded by char_agent9.lua into
 # build\char_agent9\<stamp>\ for char_agent9_compare.ps1. Queue: -Level LS333 -Exclusive. docs/findings/char-agent9.md
 param([string] $Caps = '30,320', [string] $Level = 'LS333', [switch] $Map, [string] $Only = '', [switch] $Regression, [Alias('Video')] [switch] $Clip, [string] $ClipLabel = '')
-# -Clip (or -Video): an OBS clip per cap; queue -Exclusive -Main. The coordinator looks for "video" in the arguments.
+# -Clip (or -Video): a clip per cap; queue -Exclusive -Main. The coordinator looks for "video" in the arguments.
 # -Only firehold,jumphold: just those phases.
 $onlyList = @($Only -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 . (Join-Path $PSScriptRoot 'Sp3Char.ps1')
@@ -89,7 +89,7 @@ foreach ($cap in ($Caps -split ',')) {
     Start-Sleep -Seconds 1.5
     Write-Host (& $probe "mode replay actors=off" -Timeout 20 2>&1 | Out-String).Trim()
     $label = "run${run}_cap$cap"
-    # OBS first: starting it takes seconds, and the phase windows count from the recorder's start
+    # The recorder first: starting it takes a moment, and the phase windows count from the recorder's start
     if ($Clip) { & (Join-Path $RepoRoot 'tools\Record-Clip.ps1') -Start -Out "a9_$label.mp4" -Label "Agent 9 cap $cap $ClipLabel" | Out-Host }
     Write-Host "== cap $cap -> $(Invoke-Eval "return A9.start('$label')")"
     $log = Send-Sp3Keys $window $sorted ($total + 0.5)
