@@ -66,13 +66,6 @@ and try a second fast cap, before calling it a bug.
 Spyro's line, and is 117 units apart in the two games at the contact, 56 from Spyro in the fast one. Verdict
 `world parted`; no debugger brief is needed. Clip: `cases\case_01\clips\side_by_side.mp4`.
 
-The ram itself moves differently, one run each:
-
-| replay | top speed, units/s | farthest y | framerate |
-|---|---|---|---|
-| 30, fixes on / off | 301 / 300 | 1990 / 1990 | 30 |
-| 320, fixes on | 181 | 1778 | 278, filming |
-| 320, fixes off | 167, sets off 0.7 s late | 1646 | 311 |
-
-So the NPC walk fix (`fixes/npcwalk.lua`) makes it set off on time but does not bring it up to the 30 FPS speed. This
-needs the `npc-accel-check` skill, a second run and a second fast cap before it is called a bug.
+The ram's own speed in these replays says nothing about the framerate: it was touching Spyro. At 30 FPS Spyro clears it
+and it lunges at about 300 units/s; in the fast replays they meet and it is held under him (181 and 167). Whether it
+also gets up to speed more slowly at a high cap needs a run with Spyro out of its way (`npc-accel-check`): open.
