@@ -554,7 +554,7 @@ function Test-CopyAware([string] $checkout) {
 # Suspends every process of the slot's game whole; it then costs no CPU.
 if (-not ('GameTestFreeze' -as [type])) {
     Add-Type -TypeDefinition @"
-using System; using System.Runtime.InteropServices;
+using System; using System.Diagnostics; using System.Runtime.InteropServices; using System.Text; using System.Threading;
 public static class GameTestFreeze {
     [DllImport("ntdll.dll")] static extern int NtSuspendProcess(IntPtr h);
     [DllImport("ntdll.dll")] static extern int NtResumeProcess(IntPtr h);
@@ -567,11 +567,46 @@ public static class GameTestFreeze {
     }
     public static int Suspend(int pid) { return Call(pid, true); }
     public static int Resume(int pid) { return Call(pid, false); }
+    delegate bool EnumProc(IntPtr h, IntPtr l);
+    [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc f, IntPtr l);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+    [DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr h, int cmd);
+    // Neither takes the focus. False when the window did not follow within 3 s.
+    public static bool Minimize(int pid) { return Show(pid, 7, true); }
+    public static bool Restore(int pid) { return Show(pid, 4, false); }
+    static bool Show(int pid, int cmd, bool iconic) {
+        bool done = true;
+        EnumWindows((h, l) => {
+            uint p; GetWindowThreadProcessId(h, out p);
+            if (p != pid || !IsWindowVisible(h) || IsIconic(h) == iconic) return true;
+            var c = new StringBuilder(64); GetClassName(h, c, 64);
+            if (c.ToString() != "UnrealWindow") return true;
+            ShowWindowAsync(h, cmd);
+            var t = Stopwatch.StartNew();
+            while (IsIconic(h) != iconic && t.ElapsedMilliseconds < 3000) Thread.Sleep(20);
+            done &= IsIconic(h) == iconic;
+            return true;
+        }, IntPtr.Zero);
+        return done;
+    }
 }
 "@
 }
+# A game no test runs in leaves the screen. A frozen window can't follow, so before the freeze and after the thaw.
+function Hide-SlotGame($slot) {
+    if ($DryRun) { return }
+    foreach ($p in @(Get-GameProcesses -Dir $slot.gameDir)) { if (-not [GameTestFreeze]::Minimize($p.Id)) { Log "slot $($slot.name): the game window did not minimize" } }
+}
+function Show-SlotGame($slot) {
+    if ($DryRun) { return }
+    foreach ($p in @(Get-GameProcesses -Dir $slot.gameDir)) { if (-not [GameTestFreeze]::Restore($p.Id)) { Log "slot $($slot.name): the game window stayed minimized" } }
+}
 function Suspend-SlotGame($slot) {
     if ($slot.frozen) { return }
+    Hide-SlotGame $slot
     if (-not $DryRun) {
         $slot.frozenPids = @(Get-GameProcesses -Dir $slot.gameDir | ForEach-Object Id)
         foreach ($p in $slot.frozenPids) { $null = [GameTestFreeze]::Suspend($p) }
@@ -587,6 +622,12 @@ function Resume-SlotGame($slot) {
     $slot.frozenPids = @(); $slot.frozen = $false
     Log "thawed the game in slot $($slot.name)"
     Update-Heartbeat
+}
+# A game no test ran in is the player's: it comes back to the screen as well.
+function Resume-UnusedSlot($slot) {
+    $was = $slot.frozen
+    Resume-SlotGame $slot
+    if ($was -and -not $slot.used) { Show-SlotGame $slot }
 }
 # ---- CPU placement beside a high-cap test: a mask from 0x..., a number, or P / E (core kinds) ----
 function Get-CoreMask([string] $spec) {
@@ -743,11 +784,12 @@ function Complete-Slot($slot) {
     # The game this test left open, so a later one of the player's own is told apart from it.
     if ($slot -eq $slots[0]) { $slot.ownGame = Get-GameKey (Get-SlotGame) }
     Resume-SlotGame $slot   # a child that died while its game was frozen
+    Hide-SlotGame $slot
     foreach ($x in $slot.runningFile, "$($slot.runningFile).ready", "$($slot.runningFile).go") { Remove-Item -LiteralPath $x -ErrorAction SilentlyContinue }
     $slot.proc = $null; $slot.request = $null; $slot.runningFile = $null; $slot.started = $null
     $slot.phase = 'idle'; $slot.preload = $false; $slot.goAt = $null; $slot.priority = 0; $slot.basePriority = 0
     # An idle game is thawed again: Invoke-Probe may talk to it.
-    if ($wasExclusive) { foreach ($s in $slots) { if (-not $s.proc -and $s.frozen) { Resume-SlotGame $s } } }
+    if ($wasExclusive) { foreach ($s in $slots) { if (-not $s.proc -and $s.frozen) { Resume-UnusedSlot $s } } }
     Update-Heartbeat
     if ($res.status -in 'crashed', 'hung', 'error') { $script:badInARow++ } else { $script:badInARow = 0 }
     if ($script:badInARow -ge $MaxBadInARow) {
@@ -898,6 +940,7 @@ try {
                 $go = $waiting[0]
                 foreach ($s in $slots) { if ($s -ne $go -and -not $s.proc -and $s.gameOpen) { Suspend-SlotGame $s } }
                 Resume-SlotGame $go
+                Show-SlotGame $go   # a minimized game draws nothing
                 $go.phase = 'running'; $go.goAt = Get-Date
                 [IO.File]::WriteAllText("$($go.runningFile).go", (Get-Date -Format o))
                 Log ("test {0} in slot {1}: thawed after waiting {2:N0} s, runs alone" -f $go.request.id, $go.name, ($go.goAt - $go.readyAt).TotalSeconds)
@@ -942,7 +985,7 @@ try {
     foreach ($slot in $slots) {
         if ($slot.proc -and -not $slot.proc.HasExited) { & taskkill.exe /T /F /PID $slot.proc.Id | Out-Null }
         # Nothing is left suspended: a frozen game would sit there forever.
-        try { Resume-SlotGame $slot } catch { }
+        try { Resume-UnusedSlot $slot } catch { }
         if ($placementOn) { try { Set-SlotPlacement $slot 'default' } catch { } }
     }
     Remove-Item -LiteralPath (Get-GameTestPath 'coordinator.json') -ErrorAction SilentlyContinue

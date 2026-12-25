@@ -10,6 +10,7 @@ using System.Globalization;
 
 if (args.Length > 0 && args[0] == "selftest") return FilterTest.Run();
 var std = args.Length > 0 && args[0] == "std";
+if (!std) Focus.MinimizeConsole();
 if (!std && EventWaitHandle.TryOpenExisting(StandardPad.QuitEvent, out var running)) { running.Set(); running.Dispose(); Thread.Sleep(300); }
 var ready = std ? null : args.Length > 0 ? args[0] : null;
 void Ready(string text) { if (ready != null) File.WriteAllText(ready, text); }
@@ -135,6 +136,10 @@ static class Focus
         return new string(text, 0, GetWindowTextW(h, text, 64)).StartsWith(Title, StringComparison.Ordinal);
     }
 
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern IntPtr GetConsoleWindow();
+    // The game starts this helper with io.popen, which opens a blank terminal window.
+    public static void MinimizeConsole() { var h = GetConsoleWindow(); if (h != IntPtr.Zero) ShowWindow(h, 7); }
+
     // Any copy of the game will do: each one listens to its own pad.
     public static bool InFront() => IsGame(GetForegroundWindow());
 
@@ -143,7 +148,7 @@ static class Focus
     {
         if (InFront()) return;
         var h = IntPtr.Zero;
-        EnumWindows((w, _) => { if (!IsWindowVisible(w) || !IsGame(w)) return true; h = w; return false; }, IntPtr.Zero);
+        EnumWindows((w, _) => { if (!IsWindowVisible(w) || !IsGame(w)) return true; h = w; return IsIconic(w); /* a minimized one may be frozen: last choice */ }, IntPtr.Zero);
         if (h == IntPtr.Zero) return;
         keybd_event(0x12, 0, 0, UIntPtr.Zero);
         keybd_event(0x12, 0, 2, UIntPtr.Zero);

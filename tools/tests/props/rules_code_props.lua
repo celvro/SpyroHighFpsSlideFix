@@ -174,6 +174,14 @@ forbid {
 }
 
 forbid {
+    name = "a helper the game starts with io.popen minimizes the blank terminal window that opens for it",
+    files = isLua,
+    patterns = { "powershell %-NoProfile %-NonInteractive %-ExecutionPolicy" },
+    bad = { "io.popen('powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File x.ps1', 'w')" },
+    good = { "io.popen('powershell -NoProfile -NonInteractive -WindowStyle Minimized -ExecutionPolicy Bypass -File x.ps1', 'w')" },
+}
+
+forbid {
     name = "nothing sends the RestartLevel command: it drops to the title screen",
     files = function(path) return isLua(path) or (isScript(path) and not path:find("%.props%.ps1$")) end,
     patterns = { "[\"' ]RestartLevel[\"' ]" },

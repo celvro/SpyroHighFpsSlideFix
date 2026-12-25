@@ -87,7 +87,7 @@ B.down = B.down or {}
 local function keysStart()
     if B.pipe then return true end
     os.remove(READY)
-    local command = string.format('powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "%s" -Exe "%s" -Ready "%s"',
+    local command = string.format('powershell -NoProfile -NonInteractive -WindowStyle Minimized -ExecutionPolicy Bypass -File "%s" -Exe "%s" -Ready "%s"',
         HELPER, EXE, READY)
     local ok, handle = pcall(io.popen, command, "w")
     if not ok or not handle then

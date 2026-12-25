@@ -9,7 +9,10 @@ realkeys.ENTER = 13 -- UI_Confirm only
 
 local SCRIPT = paths.modDir .. "\\KeyPipe.ps1"
 local READY = paths.modDir .. "\\keypipe.ready"
-local COMMAND = 'powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' .. SCRIPT .. '"'
+local COMMAND = 'powershell -NoProfile -NonInteractive -WindowStyle Minimized -ExecutionPolicy Bypass -File "' .. SCRIPT .. '"'
+
+-- The helper tools/Restart-Game.ps1 started hidden listens here. KeyPipe.ps1 makes the same name (Get-PipeName).
+local SERVER = "\\\\.\\pipe\\spyrokeys_" .. paths.modDir:gsub("[^%w]+", "_"):lower()
 
 local pipe = nil
 local isReady = false
@@ -19,6 +22,11 @@ function realkeys.start()
     if pipe then return true end
     os.remove(READY)
     isReady = false
+    pipe = io.open(SERVER, "r+")
+    if pipe then
+        log("realkeys: connected to the hidden key helper")
+        return true
+    end
     local ok, handle = pcall(io.popen, COMMAND, "w")
     if not ok or not handle then
         log("realkeys: could not start %s: %s", SCRIPT, tostring(handle))

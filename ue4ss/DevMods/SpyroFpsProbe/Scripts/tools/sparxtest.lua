@@ -72,7 +72,7 @@ local function startKeys(helper)
     if keyPipe then return true end
     keyReady = paths.modDir .. "\\sparxkeys.ready"
     os.remove(keyReady)
-    local command = string.format('powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "%s" "%s" "%s"',
+    local command = string.format('powershell -NoProfile -NonInteractive -WindowStyle Minimized -ExecutionPolicy Bypass -File "%s" "%s" "%s"',
         helper, paths.modDir, keyReady)
     local ok, handle = pcall(io.popen, command, "w")
     if not ok or not handle then return false end

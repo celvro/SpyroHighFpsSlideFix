@@ -392,4 +392,50 @@ Property 'a coordinator whose heartbeat is being replaced still counts as runnin
         if (Get-GameTestCoordinator) { throw 'a coordinator with no heartbeat at all' }
     } -Breaks @(@{ Old = '$try -le 10 -and'; New = '$try -le 1 -and' })
 
+# A game as the coordinator sees it: a frozen one's window ignores minimize and restore, like the real one.
+if (-not ('GameTestFreeze' -as [type])) {
+    Add-Type -TypeDefinition @'
+public static class GameTestFreeze {
+    public static bool Frozen, Minimized;
+    public static int Suspend(int pid) { Frozen = true; return 0; }
+    public static int Resume(int pid) { Frozen = false; return 0; }
+    public static bool Minimize(int pid) { if (!Frozen) Minimized = true; return Minimized; }
+    public static bool Restore(int pid) { if (!Frozen) Minimized = false; return !Minimized; }
+}
+'@
+}
+Property 'a game waiting frozen is off the screen, and back on it only when shown again' -Script 'tools\Coordinate-GameTests.ps1' `
+    -Functions 'Hide-SlotGame', 'Show-SlotGame', 'Suspend-SlotGame', 'Resume-SlotGame', 'Resume-UnusedSlot' -Cases 20 -Gen { param($r) @{ used = [bool] $r.Next(0, 2); steps = @(1..8 | ForEach-Object { $r.Next(0, 4) }) } } -Check {
+        param($c)
+        $DryRun = $false
+        function Get-GameProcesses { param($Dir) [pscustomobject]@{ Id = 1 } }
+        function Log { }; function Update-Heartbeat { }
+        [GameTestFreeze]::Frozen = $false; [GameTestFreeze]::Minimized = $false
+        $slot = [pscustomobject]@{ name = 'a'; gameDir = 'x'; frozen = $false; frozenPids = @(); used = $c.used }
+        foreach ($s in $c.steps) {
+            switch ($s) {
+                0 { Suspend-SlotGame $slot; if (-not [GameTestFreeze]::Minimized) { throw 'frozen on screen' } }
+                1 { $was = [GameTestFreeze]::Minimized; Resume-SlotGame $slot; if ([GameTestFreeze]::Minimized -ne $was) { throw 'an idle thaw brought the window back' } }
+                2 { Resume-SlotGame $slot; Show-SlotGame $slot; if ([GameTestFreeze]::Minimized) { throw 'the running game is minimized' } }
+                3 { $was = $slot.frozen; Resume-UnusedSlot $slot; if ($was -and [GameTestFreeze]::Minimized -ne $c.used) { throw 'only the game no test ran in comes back' } }
+            }
+        }
+    } -Breaks @(@{ Old = "if (`$slot.frozen) { return }`n    Hide-SlotGame `$slot"; New = 'if ($slot.frozen) { return }' }, @{ Old = '[GameTestFreeze]::Restore($p.Id)'; New = '$true' }, @{ Old = '$was -and -not $slot.used'; New = '$false' })
+
+Property 'the hidden key helper listens under the name lib/realkeys.lua connects to' -Script 'ue4ss\DevMods\SpyroFpsProbe\KeyPipe.ps1' -Functions 'Get-PipeName' -Cases 1 -Check {
+        foreach ($s in '\', '/') {
+            $n = Get-PipeName ('C:', 'Games (x86)', 'Spyro-1', 'SpyroFpsProbe' -join $s)
+            if ($n -cne 'spyrokeys_c_games_x86_spyro_1_spyrofpsprobe') { throw $n }
+        }
+    } -Breaks @(@{ Old = '.ToLowerInvariant()'; New = '' }, @{ Old = '[^A-Za-z0-9]+'; New = '[^A-Za-z0-9]' })
+
+Property 'a game copy gets every file a take is replayed with, and none of its runs' -Script 'tools\New-GameCopy.ps1' -Functions 'Test-ProbeSeed' -Cases 1 -Check {
+        foreach ($k in 'inputs.csv', 'ref.csv', 'ref_actors.csv', 'npcmoves.csv', 'hockey.csv', 'level.txt', 'events.txt', 'chests.txt', 'state.txt') {
+            if (-not (Test-ProbeSeed "replay_LS204_20261223_050440_$k")) { throw "$k stays behind" }
+        }
+        foreach ($k in 'run30_20261224_045446.csv', 'run320_20261224_045446_actors.csv', 'compare.txt') {
+            if (Test-ProbeSeed "replay_LS204_20261223_050440_$k") { throw "$k is copied" }
+        }
+    } -Breaks @(@{ Old = '(?!run|compare)\w+\.(csv|txt)'; New = '((inputs|ref|ref_actors)\.csv|level\.txt)' }, @{ Old = '(?!run|compare)'; New = '' })
+
 Complete-Properties

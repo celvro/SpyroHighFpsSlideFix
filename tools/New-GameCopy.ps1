@@ -176,11 +176,14 @@ if (Test-Path -LiteralPath $ue4ssIni) {
     $ini = $ini -replace '(?m)^ConsoleEnabled = .*$', 'ConsoleEnabled = 0' -replace '(?m)^GuiConsoleEnabled = .*$', 'GuiConsoleEnabled = 0' -replace '(?m)^GuiConsoleVisible = .*$', 'GuiConsoleVisible = 0'
     [IO.File]::WriteAllText($ue4ssIni, $ini)
 }
+# Every file of a take but its runs: without its text boxes, chests or NPC moves a replay drifts from the recording.
+function Test-ProbeSeed([string] $name) {
+    $name -in 'routes.txt', 'replay_takes.txt', 'resume.txt' -or
+        $name -match '^replay_LS\d+_\d{8}_\d{6}_(?!run|compare)\w+\.(csv|txt)$'
+}
 $seeded = 0
 if (Test-Path -LiteralPath $srcProbe) {
-    foreach ($f in Get-ChildItem -LiteralPath $srcProbe -File | Where-Object {
-            $_.Name -in 'routes.txt', 'replay_takes.txt', 'resume.txt' -or
-            $_.Name -match '^replay_LS\d+_\d{8}_\d{6}_((inputs|ref|ref_actors)\.csv|level\.txt)$' }) {
+    foreach ($f in Get-ChildItem -LiteralPath $srcProbe -File | Where-Object { Test-ProbeSeed $_.Name }) {
         Copy-Item -LiteralPath $f.FullName (Join-Path $dstProbe $f.Name) -Force
         $seeded++
     }

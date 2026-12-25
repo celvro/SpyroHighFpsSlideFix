@@ -6,7 +6,7 @@
 .DESCRIPTION
     Run from the main checkout after every merge into main. The coordinator only needs a restart when a file
     it loads at start changed on main since: tools\Coordinate-GameTests.ps1, tools\GameTest.ps1, tools\TestRuns.ps1,
-    tools\Config.ps1, tools\Recorder.ps1 or tools\TestHooks.ps1. Everything else is read fresh for every test, so otherwise this does nothing.
+    tools\Config.ps1, tools\Recorder.ps1, tools\TestHooks.ps1, tools\InputGuard.cs or tools\Start-InputGuard.ps1. Everything else is read fresh for every test, so otherwise this does nothing.
 
     With a change (or -Force):
       1. Creates build\gametest\stop and waits for the coordinator to exit (it finishes the tests it is
@@ -37,7 +37,7 @@ if ((Resolve-Path $RepoRoot).Path.TrimEnd('\') -ine (Resolve-Path $MainRepoRoot)
 $branch = git -C $RepoRoot rev-parse --abbrev-ref HEAD
 if ($branch -ne 'main') { throw "The main checkout is on '$branch', not main." }
 
-$CoordinatorFiles = 'tools/Coordinate-GameTests.ps1', 'tools/GameTest.ps1', 'tools/TestRuns.ps1', 'tools/Config.ps1', 'tools/Recorder.ps1', 'tools/TestHooks.ps1'
+$CoordinatorFiles = 'tools/Coordinate-GameTests.ps1', 'tools/GameTest.ps1', 'tools/TestRuns.ps1', 'tools/Config.ps1', 'tools/Recorder.ps1', 'tools/TestHooks.ps1', 'tools/InputGuard.cs', 'tools/Start-InputGuard.ps1'
 & (Join-Path $PSScriptRoot 'Set-MergeWaiting.ps1') -Prune
 
 $hb = Get-GameTestCoordinator
