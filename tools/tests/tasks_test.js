@@ -56,6 +56,23 @@ const CHECKS = {
     for (const b of Object.keys(want)) { git("checkout", "-q", b); t.hook(b, "UserPromptSubmit", { prompt: b }); }
     for (const x of t.all()) assert.strictEqual(x.merged, want[x.title], x.title);
   },
+  reviewed(t) {
+    git("checkout", "-q", "open"); t.hook("a", "UserPromptSubmit", { prompt: "x" }); const x = () => t.all()[0], names = [.../^\$Reviews = (.*)$/m.exec(fs.readFileSync(path.join(__dirname, "..", "Set-ReviewStamp.ps1"), "utf8"))[1].matchAll(/'([^']+)'/g)].map(m => m[1]), stamps = path.join(dir, ".git", "review-stamps"), file = path.join(stamps, x().tip + ".txt");
+    fs.rmSync(stamps, { recursive: true, force: true }); assert.equal(x().reviewed, false); fs.mkdirSync(stamps);
+    for (const no of names) { fs.writeFileSync(file, names.filter(n => n !== no).join("\r\n")); assert.equal(x().reviewed, false, "without " + no); }
+    fs.writeFileSync(file, [...names, "stamped x", ""].join("\r\n")); assert.equal(x().reviewed, true);
+  },
+  checkmark(t) {
+    const x = () => [t.all()[0].status, t.all()[0].read];
+    t.run("a", "start", "A"); t.run("a", "done"); assert.deepEqual(x(), ["done", false]);
+    t.m.markRead(t.db, 1, true); assert.deepEqual(x(), ["done", true]); t.m.markRead(t.db, 1, false); assert.deepEqual(x(), ["done", false]);
+    t.m.markRead(t.db, 1, true); t.run("a", "start", "T-1"); t.run("a", "done", "again"); assert.deepEqual(x(), ["done", false]);
+    t.run("a", "set", "T-1", "--status", "review"); t.m.markRead(t.db, 1, true); assert.deepEqual(x(), ["done", true]);
+  },
+  olderListCountsAsRead(t) {
+    t.run("a", "start", "A"); t.run("a", "done"); t.run("b", "start", "B"); t.db.exec("ALTER TABLE tasks DROP COLUMN read"); const db = t.m.open();
+    const r = JSON.parse(t.m.command(db, ["list", "--json"], {})); db.close(); assert.deepEqual(r.map(x => x.read), [false, true]);
+  },
   quickQuestionsLeave(t) {
     t.hook("a", "UserPromptSubmit", { prompt: "what is this" }); t.run("b", "add", "Keep me");
     t.db.exec("UPDATE tasks SET updated = '2020-01-01T00:00:00.000Z'"); assert.deepEqual(t.list().map(x => x.title), ["Keep me"]);
@@ -71,6 +88,7 @@ const BREAKS = [
   ["stop", " && !(r.eta && Date.parse(r.eta) > Date.now())", ""], ["stop", " && !e.background_tasks?.length", ""], ["stop", 'r.status === "working" && ', ""],
   ["onlyThePlayerAnswers", "(task-notification|", "("], ["onlyThePlayerAnswers", "(system-reminder|system)", "([\\w-]+)"], ["everyRowSettles", "if (idle(r)) write", "if (0) write"], ["everyRowSettles", "(waiting|review)$/", "(waiting)$/"], ["subagentsWriteNothing", "e.agent_id || ", ""],
   ["stop", "v = { ...v, action: null };", ";"],
+  ["reviewed", ".every(x => have", ".some(x => have"], ["checkmark", "v.status ? { read: 0 } : {}", "{}"], ["olderListCountsAsRead", "; UPDATE tasks SET read = 1 WHERE status = 'done'", ""],
   ["quickQuestionsLeave", "named = 1 OR", "1 OR"], ["time", "m >= 0", "true"],
 ];
 let failed = 0;

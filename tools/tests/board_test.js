@@ -31,7 +31,15 @@ async function board(src, agents) {
   const run = (port_ = port) => new Promise((ok, no) => { const p = spawn(process.execPath, [path.join(t, "board/server.js"), String(port_)], { env, stdio: ["ignore", "pipe", "ignore"] }); running.push(p); p.stdout.once("data", ok); p.on("exit", c => no(new Error("the server stopped: " + c))); });
   const post = (call, body, headers = { "x-board": "1" }) => new Promise((ok, no) => { const q = http.request({ port, host: "127.0.0.1", method: "POST", path: "/api/" + call, headers: { host: "localhost:" + port, ...headers } }, r => { r.resume(); r.on("end", () => ok(r.statusCode)); }); q.on("error", no); q.end(JSON.stringify(body)); });
   const waiting = (pid = process.pid) => new Promise(ok => { const p = spawn(process.execPath, [path.join(t, "board/store.js"), "mail", "wait"], { env: { ...env, CLAUDE_PID: String(pid) }, stdio: ["ignore", "pipe", "ignore"] }); let out = ""; running.push(p); p.stdout.on("data", x => out += x); p.on("close", () => ok(out)); });
-  return { age, wait: waiting, root: d, page: path.join(t, "board/index.html"), put, get, calls, cli, run, port, post, stop: () => running.forEach(p => p.kill()) };
+  const task = (session, ...a) => execFileSync(process.execPath, [path.join(t, "tasks.js"), ...a], { cwd: d, env: { ...env, CLAUDE_CODE_SESSION_ID: session }, encoding: "utf8" });
+  const git = (...a) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...a], { cwd: d, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+  // A branch with a commit of its own, a task on it that waits for the player, and the stamp of both reviews.
+  const branch = (stamped, ...more) => {
+    git("init", "-q", "-b", "main"); git("commit", "-q", "--allow-empty", "-m", "a"); git("checkout", "-q", "-b", "work"); git("commit", "-q", "--allow-empty", "-m", "b");
+    const tip = git("rev-parse", "HEAD"); at(".git/review-stamps/" + (stamped ? tip : "x") + ".txt", "simplify\ncode-review\n");
+    task("aaaaaaaa-1", "start", "Yeti", ...more); task("aaaaaaaa-1", "set", "--status", "review"); return tip;
+  };
+  return { git, task, branch, age, wait: waiting, root: d, page: path.join(t, "board/index.html"), put, get, calls, cli, run, port, post, stop: () => running.forEach(p => p.kill()) };
 }
 const wait = ms => new Promise(r => setTimeout(r, ms));
 async function until(f, ms = 6000) { for (const t = Date.now(); Date.now() - t < ms; await wait(100)) if (f()) return; assert.fail("never happened: " + f); }
@@ -134,13 +142,46 @@ const CHECKS = {
     assert.equal(await go(me), 200); assert.equal(await go({ ...me, "tailscale-user-login": "you@x" }), 403); assert.equal(await go({ host: me.host }), 403);
     assert.equal(await go({ host: me.host, "x-forwarded-for": "1.2.3.4" }), 403); assert.equal(await go({ "x-forwarded-for": "1.2.3.4" }), 403);
   },
+  async mergeAsksTheSession(b) {
+    const tip = b.branch(true), main = b.git("rev-parse", "main"); await b.run();
+    assert.equal(await b.post("merge", { id: "T-1", tip: "0".repeat(40) }), 400);
+    const both = await Promise.all([b.post("merge", { id: "T-1", tip }), b.post("merge", { id: "T-1", tip })]); assert.deepEqual(both.sort(), [200, 400]);
+    await until(() => b.calls().length === 2); const [stop, go] = b.calls(); assert.deepEqual(stop, ["stop", "aaaaaaaa"]); assert.equal(go[2], "aaaaaaaa-1");
+    assert.match(go[3], new RegExp("Merge the branch work into main, at commit " + tip.slice(0, 10) + "[\\s\\S]*not for a push"));
+    assert.equal(b.git("rev-parse", "main"), main); assert.ok(b.get("tasks/merge-t-1").t); await until(() => b.get("cards/merge-t-1").state === "working");
+    assert.equal(await b.post("merge", { id: "T-1", tip }), 400);
+  },
+  async oneMergePerBranch(b) {
+    const tip = b.branch(true); b.task("aaaaaaaa-1", "start", "Yeti again"); b.task("aaaaaaaa-1", "set", "--status", "review"); await b.run();
+    assert.equal(await b.post("merge", { id: "T-1", tip }), 200); assert.equal(await b.post("merge", { id: "T-2", tip }), 400);
+  },
+  async noMergeBeforeReviews(b) {
+    const tip = b.branch(false); await b.run(); assert.equal(await b.post("merge", { id: "T-1", tip }), 400); await wait(400); assert.equal(b.calls().length, 0);
+  },
+  async noMergeDuringWork(b) {
+    const tip = b.branch(true); b.task("aaaaaaaa-1", "set", "--status", "working"); await b.run(); assert.equal(await b.post("merge", { id: "T-1", tip }), 400);
+  },
+  async mergeOnItsOwnCard(b) {
+    // Its session asks for the merge on the card, so the reviews are its matter.
+    const tip = b.branch(false, "--card", "x"); b.put("cards/x", { ...asked, done: true, approve: ["merge"] }); await b.run();
+    assert.equal(await b.post("merge", { id: "T-1", tip }), 200); await until(() => b.calls().length === 2);
+    const c = b.get("cards/x"); assert.ok(!c.done && !c.approve); assert.equal(b.get("cards/merge-t-1"), null);
+  },
+  async mergeWithoutASession(b) {
+    const tip = b.branch(false, "--card", "x"); b.put("cards/x", { ...asked, approve: ["merge"] }); b.task("", "add", "Imported", "--card", "x", "--branch", "work", "--status", "waiting");
+    await b.run(); assert.equal(await b.post("merge", { id: "T-2", tip }), 200); assert.ok(b.get("cards/x").merging);
+  },
+  async mergeSkipsAnothersCard(b) {
+    const tip = b.branch(true, "--card", "x"); b.put("cards/x", { ...asked, session: "bbbbbbbb-1" }); await b.run();
+    assert.equal(await b.post("merge", { id: "T-1", tip }), 200); await until(() => b.calls().length === 2); assert.equal(b.calls()[1][2], "aaaaaaaa-1"); assert.ok(!b.get("cards/x").inbox);
+  },
   async bothWritersKeepTheirFields(b) {
     b.put("cards/x", { state: "working" }); await b.run(); b.cli("merge", "cards/x", "reply=Half way", "step=2", 'options=["A","B"]'); await b.post("doc", { path: "cards/x", fields: { note: "mine" } });
     const c = b.get("cards/x"); assert.equal(c.reply, "Half way"); assert.equal(c.note, "mine"); assert.equal(c.step, 2); assert.deepEqual(c.options, ["A", "B"]); assert.ok(c.upd);
     assert.throws(() => b.cli("merge", "cards/x", "done=1")); assert.throws(() => b.cli("merge", "cards/x", "state=go")); assert.throws(() => b.cli("get", "tasks"));
   },
 };
-const AGENTS = { answersItsSession: [agent()], knowsTheShortId: [agent()], noticesASilentEnd: [agent()], waitsForTheTurn: [agent({ status: "busy" })], leavesTheAppsSession: [agent({ kind: "interactive" })], appSessionGoesToTheWatcher: [agent({ kind: "interactive" })], noticesADeadSession: [agent({ pid: undefined, status: undefined, state: "failed" })] };
+const AGENTS = { oneMergePerBranch: [agent()], mergeAsksTheSession: [agent()], mergeOnItsOwnCard: [agent()], mergeWithoutASession: [agent()], mergeSkipsAnothersCard: [agent()], answersItsSession: [agent()], knowsTheShortId: [agent()], noticesASilentEnd: [agent()], waitsForTheTurn: [agent({ status: "busy" })], leavesTheAppsSession: [agent({ kind: "interactive" })], appSessionGoesToTheWatcher: [agent({ kind: "interactive" })], noticesADeadSession: [agent({ pid: undefined, status: undefined, state: "failed" })] };
 const BREAKS = [
   ["givesAMessageOnce", "store", 'waits = d => d?.state === "new"', 'waits = d => d?.state !== "done"'], ["wakesForAMessage", "store", "?.data.by !== by", "?.data.by === 0"], ["stopsWaitingWithItsSession", "store", "if (!alive(", "if (0 && !alive("], ["givesALostMessageAgain", "store", "> 1800000", "> 1e15"],
   ["onlyThePageWritesMail", "store", '/^mail(\\/|$)/.test(path || "") && ', "0 && "], ["appSessionGoesToTheWatcher", "server", "if (watched()) {\n", "if (0) {\n"], ["appSessionGoesToTheWatcher", "store", 'd?.state === "answered"', "0"],
@@ -156,6 +197,9 @@ const BREAKS = [
   ["keepsAScriptsResult", "server", "store.patched(d, { state: s.state, tail })", "undefined"], ["keepsAScriptsResult", "server", 'store.patch(db, r.path, { state: "lost" })', "0"],
   ["onlyItsOwnPage", "server", 'if (req.headers["x-board"] !== "1")', "if (0)"], ["onlyItsOwnPage", "server", "if (!allowed(req.headers))", "if (0)"],
   ["onlyThePlayersPhone", "server", ' && h["tailscale-user-login"] === own.login', ""], ["onlyThePlayersPhone", "server", 'if (!h["x-forwarded-for"] && ', "if ("],
+  ["mergeAsksTheSession", "server", " || t.tip !== tip", ""], ["mergeAsksTheSession", "server", "if (asked.has(t.tip))", "if (0)"], ["oneMergePerBranch", "server", "if (asked.has(t.tip))", "if (mergeCard(t).card?.merging === t.tip)"],
+  ["noMergeBeforeReviews", "server", 't.reviewed || wanted ? "ready" : "unreviewed"', '"ready"'], ["noMergeDuringWork", "server", "if (!/^(waiting|review|done)$/.test(t.status))", "if (0)"],
+  ["mergeOnItsOwnCard", "server", "t.reviewed || wanted", "t.reviewed"], ["mergeOnItsOwnCard", "server", "merging: tip, done: null", "merging: tip"], ["mergeSkipsAnothersCard", "server", "own && (!t.session || sessionOf(t.card, own) === t.session)", "own"], ["mergeWithoutASession", "server", "(!t.session || ", "("],
   ["bothWritersKeepTheirFields", "server", "store.patch(db, path, fields); return {};", "store.update(db, path, () => fields); return {};"], ["bothWritersKeepTheirFields", "store", 'if ("done" in fields)', "if (0)"],
 ];
 let failed = 0;

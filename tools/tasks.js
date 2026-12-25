@@ -36,7 +36,17 @@ function open() {
       pc INTEGER, card TEXT, model TEXT, effort TEXT, note TEXT, session TEXT, log TEXT, repo TEXT, branch TEXT, tip TEXT,
       named INTEGER NOT NULL DEFAULT 1, created TEXT NOT NULL, updated TEXT NOT NULL, finished TEXT);
     CREATE INDEX IF NOT EXISTS tasks_session ON tasks (session);`);
+  addRead(db);
   return db;
+}
+
+// read: the player has ticked a finished task off. A list from before the column counts as read.
+function addRead(db) {
+  const has = () => db.prepare("PRAGMA table_info(tasks)").all().some(c => c.name === "read");
+  if (has()) return;
+  db.exec("BEGIN IMMEDIATE");
+  try { if (!has()) db.exec("ALTER TABLE tasks ADD COLUMN read INTEGER; UPDATE tasks SET read = 1 WHERE status = 'done'"); db.exec("COMMIT"); }
+  catch (e) { db.exec("ROLLBACK"); throw e; }
 }
 
 const fail = m => { const e = new Error(m); e.expected = true; throw e; };
@@ -47,13 +57,18 @@ const current = (db, session) => session && db.prepare(`SELECT * FROM tasks WHER
 function write(db, n, v) {
   // Work goes on, so what the player was asked to do no longer stands.
   if (v.status === "working" && !v.action && get(db, n).status !== "working") v = { ...v, action: null };
-  v = { ...v, updated: now() };
+  v = { ...(v.status ? { read: 0 } : {}), ...v, updated: now() };
   if (v.status) v.finished = /^(done|dropped)$/.test(v.status) ? v.updated : null;
   if (v.finished) Object.assign(v, { eta: null, action: null });
   else if (/^(waiting|review)$/.test(v.status) && !v.eta) v.eta = null;
   const k = Object.keys(v);
   db.prepare(`UPDATE tasks SET ${k.map(x => x + " = ?").join(", ")} WHERE n = ?`).run(...k.map(x => v[x] ?? null), n);
   return get(db, n);
+}
+// The player's checkmark: it finishes a task that waited for a look, and taking it off leaves the task finished but unread.
+function markRead(db, n, on) {
+  const r = get(db, n) || fail("No task T-" + n + ".");
+  return write(db, n, { ...(on && r.status !== "done" ? { status: "done" } : {}), read: +on });
 }
 function insert(db, v) {
   const t = now(), row = { status: "todo", ...v, created: t, updated: t }, k = Object.keys(row);
@@ -67,6 +82,11 @@ function context(cwd, effort) {
 }
 // A merge commit (--no-ff) leaves the branch's tip in main's history but off its first-parent line. A tip on that line has no work of its own.
 function mergedState(tip, inMain, firstParent) { return firstParent.has(tip) ? null : inMain.has(tip); }
+// Both reviews ran on this commit (tools/Set-ReviewStamp.ps1); the merge hook refuses one without.
+function reviewed(repo, tip) {
+  try { const have = fs.readFileSync(path.join(repo, ".git", "review-stamps", tip + ".txt"), "utf8").split(/\r?\n/); return ["simplify", "code-review"].every(x => have.includes(x)); }
+  catch { return false; }
+}
 function findMerged(db, rows) {
   for (const repo of new Set(rows.filter(r => r.branch && r.repo).map(r => r.repo))) {
     const lines = s => (s || "").split(/\r?\n/).filter(Boolean).map(l => l.split(" "));
@@ -77,7 +97,7 @@ function findMerged(db, rows) {
     for (const r of rows.filter(r => r.repo === repo && r.branch)) {
       const tip = tips.get(r.branch) || r.tip;
       if (tip !== r.tip) db.prepare("UPDATE tasks SET tip = ? WHERE n = ?").run(tip, r.n);
-      r.merged = mergedState(tip, parents, first);
+      r.tip = tip; r.merged = mergedState(tip, parents, first); r.reviewed = r.merged === false && reviewed(repo, tip);
     }
   }
   return rows;
@@ -133,8 +153,8 @@ function rows(db, all) {
   return findMerged(db, r);
 }
 const shape = r => ({ id: "T-" + r.n, title: r.title, status: r.status, action: r.action || "", model: r.model || "", effort: r.effort || "", merged: r.merged ?? null,
-  branch: r.branch || "", eta: r.eta || "", pc: r.pc === null ? null : !!r.pc, card: r.card || "", note: r.note || "", repo: path.basename(r.repo || ""), created: r.created, updated: r.updated, finished: r.finished || "" });
-const line = t => [t.id, t.status, t.title, [t.model, t.effort].filter(Boolean).join(" "), t.merged === null ? "" : t.merged ? "merged" : "not merged", t.eta && left(t.eta), t.pc ? "PC only" : "", t.action && "next: " + t.action].filter(Boolean).join(" | ");
+  reviewed: !!r.reviewed, tip: r.tip || "", read: !!r.read, branch: r.branch || "", eta: r.eta || "", pc: r.pc === null ? null : !!r.pc, card: r.card || "", note: r.note || "", repo: path.basename(r.repo || ""), root: r.repo || "", session: r.session || "", created: r.created, updated: r.updated, finished: r.finished || "" });
+const line = t => [t.id, t.status, t.title, [t.model, t.effort].filter(Boolean).join(" "), t.merged === null ? "" : t.merged ? "merged" : t.reviewed ? "reviewed, not merged" : "not merged", t.eta && left(t.eta), t.pc ? "PC only" : "", t.action && "next: " + t.action].filter(Boolean).join(" | ");
 
 function command(db, argv, env) {
   const [cmd, ...rest] = argv, { v, flags, n, text } = parse(rest), session = env.CLAUDE_CODE_SESSION_ID || null;
@@ -196,7 +216,7 @@ function hook(db, e, env) {
   return "";
 }
 
-module.exports = { command, hook, open, mainRoot, fail, etaIn, left };
+module.exports = { command, markRead, hook, open, mainRoot, fail, etaIn, left };
 if (require.main === module) {
   const isHook = process.argv[2] === "hook";
   try {
