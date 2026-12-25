@@ -11,6 +11,7 @@
 --   I / Y / T          montage sweep / gem thief or speed sweep / poison the thief's Speed
 --   Home / End / PgUp  record a take / pick, play or abort one / reset the level to its start
 --   Up / Down          move in the take picker
+--   Insert             mirror play: sync the other game to this one (tools/sync.lua)
 
 local UEHelpers = require("UEHelpers")
 local log = require("lib.log")
@@ -92,6 +93,7 @@ local playas = require("lib.playas")
 local dumpstate = require("tools.dumpstate")
 local debugunlock = require("tools.debugunlock")
 local skillpoints = require("lib.skillpoints")
+local sync = profile.wrap("sync", require("tools.sync")) -- mirror play: sync-export, sync-import, mirror
 
 local KEEP_SPARX_FULL = true
 local DEFAULT_SIM_STEP = 0.05 -- engine default MaxSimulationTimeStep; the game never changes it
@@ -159,6 +161,7 @@ local function sample()
         local r = row.buildLite(pc, pawn, cmc, statics, time)
         if KEEP_SPARX_FULL then invuln.update(pawn) end
         quicksave.update(pawn, pc, cmc, r)
+        sync.update(pawn, pc, cmc, r)
         replaytest.update(pawn, pc, cmc, r, setFpsCap)
         noteActivity(r)
         state.prevRow = r
@@ -217,6 +220,7 @@ local function sample()
     flames.update(r, frameTime)
     if KEEP_SPARX_FULL then invuln.update(pawn) end
     quicksave.update(pawn, pc, cmc, r)
+    sync.update(pawn, pc, cmc, r)
     glidetest.update(pawn, pc, cmc, r)
     spawntest.update(pawn, pc, setFpsCap, frameTime)
     slide.update(pawn, r)
@@ -311,6 +315,8 @@ if Key.PAGE_UP then
 else
     log("replay: this UE4SS build has no Key.PAGE_UP; the level reset has no key")
 end
+local insert = Key.INS or Key.INSERT
+if insert then RegisterKeyBind(insert, sync.request) else log("sync: this UE4SS build has no Insert key; use the pad or the mirror command") end
 if Key.UP_ARROW then RegisterKeyBind(Key.UP_ARROW, replaytest.menuUp) end
 if Key.DOWN_ARROW then RegisterKeyBind(Key.DOWN_ARROW, replaytest.menuDown) end
 RegisterKeyBind(Key.I, animtest.toggle)

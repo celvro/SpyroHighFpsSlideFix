@@ -31,6 +31,13 @@ end
 
 local function nameOf(o) return o:GetFName():ToString() end
 -- Two sublevels can each have an actor of the same name.
+local PENDING_KILL = 0x20000000 -- EInternalObjectFlags::PendingKill
+-- A destroyed actor stays valid, and listed, until the next garbage collection.
+local function destroyed(actor)
+    local ok, gone = pcall(function() return actor:HasAnyInternalFlags(PENDING_KILL) end)
+    return ok and gone == true
+end
+levelstate.destroyed = destroyed
 local function idOf(actor) return tostring(playerready.sublevelOf(actor)) .. "/" .. nameOf(actor) end
 local function far(origin) return math.abs(origin.x) > 1e5 or math.abs(origin.y) > 1e5 end
 local function yes(v) return v and "1" or "0" end
@@ -182,7 +189,7 @@ local function eachPlaced(level, fn)
     playerready.forgetClasses()
     for _, actor in ipairs(FindAllOf("Actor") or {}) do
         pcall(function()
-            if not valid(actor) or not playerready.wanted(playerready.sublevelOf(actor), level) then return end
+            if not valid(actor) or destroyed(actor) or not playerready.wanted(playerready.sublevelOf(actor), level) then return end
             local safe = keepable(actor) and keepClass(actor:GetClass())
             if actor:HasAnyFlags(WAS_LOADED) then fn(actor, safe and not namesOnly(actor)) end
         end)
@@ -231,13 +238,26 @@ end
 
 -- "sublevel/Actor" or "sublevel/Actor.Component", in the level as it is now. A miss costs ~10 ms, so each is searched for once per restore.
 local missing = {}
+-- "sublevel/Actor" -> actor for the sublevels a reload leaves alone (a level's exit portal is in its Transport one).
+local others = nil
+local function elsewhere(text)
+    if not others then
+        others = {}
+        for _, actor in ipairs(FindAllOf("Actor") or {}) do
+            pcall(function() if actor:IsValid() and actor:HasAnyFlags(WAS_LOADED) then others[idOf(actor)] = actor end end)
+        end
+    end
+    local actor = others[text]
+    return valid(actor) and actor or nil
+end
 local function resolve(text, live)
     local owner, comp = text:match("^([^.]+)%.(.+)$")
     local e = live[owner or text]
-    if not e or not valid(e.actor) then return nil end
-    if not comp then return e.actor end
+    local actor = e and e.actor or elsewhere(owner or text)
+    if not valid(actor) then return nil end
+    if not comp then return actor end
     if missing[text] then return nil end
-    local path = e.actor:GetFullName():match("^%S+ (.+)$")
+    local path = actor:GetFullName():match("^%S+ (.+)$")
     local found = path and StaticFindObject(path .. "." .. comp)
     if valid(found) then return found end
     missing[text] = true
@@ -301,6 +321,23 @@ local function placeOrNot(text, now, take)
     return text
 end
 
+-- The keys of `want` that `now` has otherwise, in the order they are to be set. take: { from } of the file, or nil.
+function levelstate.changed(want, now, take)
+    local keys = {}
+    for key, text in pairs(want) do
+        text = placeOrNot(text, now[key], take or {})
+        -- Empty in the take and not a plain reference here: the actor's own component, or one it spawned.
+        local own = text == "o -" and now[key] == nil
+        if differs(key, text, now[key]) and not own then keys[#keys + 1] = key end
+    end
+    table.sort(keys, function(a, b)
+        local x, y = ORDER[a:sub(1, 1)], ORDER[b:sub(1, 1)]
+        if x ~= y then return x < y end
+        return a < b
+    end)
+    return keys
+end
+
 -- Returns the keys set and those that failed.
 local function setActor(actor, want, now, take)
     local origin, live = take.origin, take.live
@@ -311,17 +348,7 @@ local function setActor(actor, want, now, take)
         now = readActor(actor, origin) -- the state's own code has changed values
         now["@state"] = want["@state"]
     end
-    for key, text in pairs(want) do
-        text = placeOrNot(text, now[key], take)
-        -- Empty in the take and not a plain reference here: the actor's own component, or one it spawned.
-        local own = text == "o -" and now[key] == nil
-        if differs(key, text, now[key]) and not own then keys[#keys + 1] = key end
-    end
-    table.sort(keys, function(a, b)
-        local x, y = ORDER[a:sub(1, 1)], ORDER[b:sub(1, 1)]
-        if x ~= y then return x < y end
-        return a < b
-    end)
+    keys = levelstate.changed(want, now, take)
     if #keys == 0 and #set == 0 then return set, failed end
     for _, key in ipairs(keys) do
         local ok, err = pcall(setKey, actor, key, placeOrNot(want[key], now[key], take), origin, live)
@@ -382,13 +409,8 @@ function levelstate.capture(level, origin)
     return { found = found, origin = origin, took = os.clock() - started }
 end
 
-function levelstate.begin(takeId, captured)
-    if not captured then return nil end
-    local file = io.open(filePath(takeId), "w")
-    if not file then
-        log("replay: could not write %s", filePath(takeId))
-        return nil
-    end
+-- The "O" and "A"/"K" lines of what capture() read, into an open file. Returns the number of actors.
+function levelstate.write(file, captured)
     file:write(string.format("O\t%.3f\t%.3f\n", captured.origin.x, captured.origin.y))
     local actors, names = 0, {}
     for name in pairs(captured.found) do names[#names + 1] = name end
@@ -399,6 +421,17 @@ function levelstate.begin(takeId, captured)
         if e.keys then writeKeys(file, e.keys) end
         actors = actors + 1
     end
+    return actors
+end
+
+function levelstate.begin(takeId, captured)
+    if not captured then return nil end
+    local file = io.open(filePath(takeId), "w")
+    if not file then
+        log("replay: could not write %s", filePath(takeId))
+        return nil
+    end
+    local actors = levelstate.write(file, captured)
     local rec = { file = file, origin = captured.origin, timelines = timelinesOf(captured.found) }
     log("replay: opened level: %d actor(s) saved with the take, %d timeline(s) watched (read in %.2f s)", actors,
         #rec.timelines, captured.took)
@@ -447,13 +480,11 @@ end
 
 -- ---------------------------------------------------------------- replaying
 
--- nil for a take without the file: it was recorded from a reset level.
-function levelstate.load(takeId)
-    local file = io.open(filePath(takeId), "r")
-    if not file then return nil end
+-- An empty take and the function that adds a line of a level file to it; other lines are ignored (false).
+function levelstate.reader()
     local take = { actors = {}, events = {}, sublevels = {} }
     local keys = nil
-    for line in file:lines() do
+    return take, function(line)
         local kind, a, b = line:match("^(%u)\t([^\t]*)\t(.*)$")
         if kind == "A" then
             keys = {}
@@ -466,8 +497,19 @@ function levelstate.load(takeId)
             take.events[#take.events + 1] = { t = tonumber(a), name = b, keys = keys }
         elseif kind == "K" and keys then
             keys[a] = b
+        else
+            return false
         end
+        return true
     end
+end
+
+-- nil for a take without the file: it was recorded from a reset level.
+function levelstate.load(takeId)
+    local file = io.open(filePath(takeId), "r")
+    if not file then return nil end
+    local take, feed = levelstate.reader()
+    for line in file:lines() do feed(line) end
     file:close()
     return next(take.actors) and take or nil
 end
@@ -475,7 +517,7 @@ end
 -- Puts the freshly reloaded level where the take found it. Returns set (actors), removed, failed (keys), all names.
 function levelstate.restore(take, level, origin)
     local live = levelstate.read(level, origin)
-    missing = {}
+    missing, others = {}, nil
     take.live, take.origin = live, origin
     local set, removed, failed = {}, {}, {}
     for name, e in pairs(live) do
@@ -504,6 +546,7 @@ function levelstate.restore(take, level, origin)
         end
     end
     table.sort(set); table.sort(removed); table.sort(failed)
+    others = nil
     return set, removed, failed
 end
 

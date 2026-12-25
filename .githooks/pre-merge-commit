@@ -1,0 +1,5 @@
+#!/bin/sh
+# A merge that needs no conflict fix runs this hook instead of pre-commit.
+unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE
+[ -f tools/Set-ReviewStamp.ps1 ] || exit 0
+exec powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/Set-ReviewStamp.ps1 -Check

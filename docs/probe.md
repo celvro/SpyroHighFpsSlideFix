@@ -330,6 +330,10 @@ Learned while measuring the 2026-11-19 reports (`docs/findings/s3-reports-2026-1
   nor `QuestLevelManager:OnPlayerReady()` brings it back. So after any replay reset or recording-start reset in such a
   level, quest-driven events (an egg reveal, a gate opening) no longer happen until a real level load. A restart into
   the level is the only clean start for anything quest-driven; check `FindFirstOf("QuestLevelActor"):IsActive()`.
+  **What does bring it back (2026-12-24, Sunny Villa):** `QuestLevelManager:OnGameStateChanged(7, 3)`, the game-state
+  change of a level entry, after which one quest actor is active again. The mirror-play sync calls it after its reload
+  (`docs/findings/mirror-sync.md`); the level replay's reload does not yet, since takes recorded after a reset were
+  recorded with the script dead.
 - **What a reload resets, and why chests stay broken (measured in LS301, 2026-11-19).** The reload does
   recreate the `design` and `Enemy` sublevels (every chest and enemy comes back at a new address;
   `GetGameTimeSinceCreation` cannot show this, it reads the time since the world started for every placed
@@ -363,6 +367,9 @@ rules), and answers in a file, so a script or a Claude session gets a result ins
 .\tools\Invoke-Probe.ps1 key F9
 .\tools\Invoke-Probe.ps1 'eval pawn.CharacterMovement.MaxWalkSpeed'
 ```
+
+Mirror play's sync (`sync-export`, `sync-diff`, `sync-import`, `mirror role=...`, the Insert key and L3+R3) is in
+`docs/findings/mirror-sync.md`.
 
 - **Protocol.** `cmd.txt` in the probe folder, one command per line: `[@id] verb [args]`, args as words or
   `key=value`. The probe looks for the file every 10 frames, renames it to `cmd.taken` before reading
