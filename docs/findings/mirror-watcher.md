@@ -67,5 +67,5 @@ Spyro's line, and is 117 units apart in the two games at the contact, 56 from Sp
 `world parted`; no debugger brief is needed. Clip: `cases\case_01\clips\side_by_side.mp4`.
 
 The ram's own speed in these replays says nothing about the framerate: it was touching Spyro. At 30 FPS Spyro clears it
-and it lunges at about 300 units/s; in the fast replays they meet and it is held under him (181 and 167). Whether it
-also gets up to speed more slowly at a high cap needs a run with Spyro out of its way (`npc-accel-check`): open.
+and it lunges at about 300 units/s; in the fast replays they meet and it is held under him (181 and 167). With Spyro out of its way and
+the NPC walk fix on, it speeds up at 200 and 320 FPS as it does at 30: not a framerate bug (`npc-stalls.md`).
