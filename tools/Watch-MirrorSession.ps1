@@ -38,8 +38,8 @@ function Resolve-Trace([string] $given, [string] $named, [string] $pattern) {
     if ($hit) { return $hit.FullName }
 }
 
-# The syncs in sync_events.txt: At, the source's export (utc=<seconds>, else the tab-separated Unix second and
-# millisecond), and Until, when the target had taken it over (the traces are not comparable in between).
+# The syncs in sync_events.txt: At, the source's export (utc=<seconds>, else the line's leading Unix second), and
+# Until, when the target had taken it over (the traces are not comparable in between).
 function Get-SyncEvents($lines) {
     $inv = [Globalization.CultureInfo]::InvariantCulture
     $syncs = New-Object Collections.Generic.List[object]
@@ -47,10 +47,12 @@ function Get-SyncEvents($lines) {
         $f = $line -split "`t"
         $time = $null
         if ($line -match '\butc=(\d+(\.\d+)?)') { $time = [double]::Parse($Matches[1], $inv) }
-        elseif ($f.Count -gt 3 -and $f[0] -match '^\d+$') { $time = [double]$f[0] + $(if ($f[1] -match '^\d+$') { [double]$f[1] / 1000 } else { 0 }) }
+        elseif ($f.Count -gt 1 -and $f[0] -match '^\d+$') { $time = [double]$f[0] }
         if ($null -eq $time) { continue }
-        $event = if ($f.Count -gt 3) { $f[3] } else { 'export' }
-        if ($event -eq 'export') { $syncs.Add(@{ At = $time; Until = $time + 2.5 }) }
+        # A bare utc= line is an export.
+        $event = @($f | Where-Object { $_ -cmatch '^(export|import-start|import-done|import-failed)$' })[0]
+        if (-not $event -and $f.Count -eq 1) { $event = 'export' }
+        if ($event -eq 'export') { $syncs.Add(@{ At = $time; Until = $time + 6 }) }
         elseif ($event -like 'import-*' -and $event -ne 'import-start' -and $syncs.Count) { $syncs[$syncs.Count - 1].Until = $time + 0.5 }
     }
     return , $syncs.ToArray()

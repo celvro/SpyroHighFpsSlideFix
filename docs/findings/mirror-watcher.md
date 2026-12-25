@@ -14,7 +14,7 @@ offline, with no AI until a case is unknown.
 ```
 
 - It reads `sync_events.txt` in the session folder, one case per `export` line (`utc=<seconds>`, else the line's Unix
-  second and millisecond), window = the 10 s before, never before the previous sync's import. `-At <s,...>` judges times by hand instead.
+  second), window = the 10 s before, never before the previous sync's import. `-At <s,...>` judges times by hand instead.
 - Traces: `-TraceA`/`-TraceB`, else `traceA`/`traceB` in `session.json`, else `A_cap*.csv`/`B_cap*.csv` in the folder. It
   ends when `session.json` holds the launcher's result (`inputSamples`) or `watch.stop` exists.
 - The launcher writes `session.json` at GO with the live traces and the level, so `-Session` alone is enough.

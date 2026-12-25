@@ -95,11 +95,11 @@ Property 'a case is replayed from the last rest before its window' -Script 'tool
 Property 'a sync is judged at its export, and the next window opens once the target had taken it over' -Script 'tools\Watch-MirrorSession.ps1' `
     -Functions 'Get-SyncEvents' -Cases 1 `
     -Check {
-        $lines = "1800000010`t250`tx`texport`tgame`tLS102`ts.txt`tutc=1800000010.2000 ", "1800000010`t-`tx`timport-start`te`tLS102`ts.txt`t",
-            "1800000012`t-`tx`timport-done`te`tLS102`ts.txt`tutc=1800000012.0000 ", "1800000030`t500`tx`texport`tgame`tLS102`tt.txt`t"
+        $lines = "1800000010`tx`texport`tgame`tLS102`ts.txt`tutc=1800000010.2000 ", "1800000010`tx`timport-start`te`tLS102`ts.txt`tutc=1800000010.3000",
+            "1800000012`tx`timport-done`te`tLS102`ts.txt`tutc=1800000012.0000 ", "1800000030`tx`texport`tgame`tLS102`tt.txt`t"
         $s = Get-SyncEvents $lines
         if ($s.Count -ne 2) { throw "$($s.Count) syncs" }
-        if ($s[0].At -ne 1800000010.2 -or $s[0].Until -ne 1800000012.5 -or $s[1].At -ne 1800000030.5) { throw ($s | ConvertTo-Json -Compress) }
+        if ($s[0].At -ne 1800000010.2 -or $s[0].Until -ne 1800000012.5 -or $s[1].At -ne 1800000030) { throw ($s | ConvertTo-Json -Compress) }
     } `
     -Breaks @{ Old = 'if ($event -eq ''export'')'; New = 'if ($true)' }
 
