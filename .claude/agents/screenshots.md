@@ -38,7 +38,7 @@ You produce pictures and clips of the game and hand over files. You never upload
 
 ## Clips
 
-Queue `tools/tests/game/video_clip.ps1` with `-Exclusive`, one clip per request, from a named take. Put them together with `tools/Make-SideBySide.ps1`. Review the contact sheet, never the video or a run of frames.
+Film with ffmpeg, never OBS (`docs/video.md`, "Recorder"), one clip per request, from a named take. `tools/tests/game/video_clip.ps1` still starts OBS: don't use it until it is switched. Put them together with `tools/Make-SideBySide.ps1`. Review the contact sheet, never the video or a run of frames.
 
 ## Composing
 

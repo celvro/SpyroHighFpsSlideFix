@@ -11,7 +11,21 @@ regression failure or a Nexus reply. A fix session records one with a single que
 .\tools\Record-Clip.ps1 -Stop
 ```
 
-## How it records
+## Recorder: ffmpeg, not OBS
+
+Decided 2026-12-24: every new clip is filmed with ffmpeg. The recorder makes no difference to review tokens (those
+depend on the images opened); ffmpeg can be pointed at one game copy's window, and needs no websocket, profile or password.
+
+- **`gfxcapture`** (in the installed ffmpeg 9.1) is the one to use: Windows Graphics Capture of a single window by
+  `hwnd`, as OBS does it, with `h264_nvenc` for encoding. Only its options have been read so far; no clip has been made with it.
+- **`gdigrab`** has filmed clips (`Save-Clip` in `tools/tests/game/opened_level.ps1`, 20 FPS). It films the screen area, so anything
+  covering the window is in the picture. Its cost per frame wasn't measured.
+- **Still on OBS:** `Record-Clip.ps1` and everything that calls it (`video_clip.ps1`, the character tests' `-Clip`/`-Video`).
+  Switching it must keep the cut to the probe's marks, the metadata and `-Baseline`; game audio would be lost, which clips drop anyway.
+
+The rest of this page describes the OBS recorder until then; sizes, contact sheets and side by side stay as they are.
+
+## How it records (OBS, being replaced)
 
 - **OBS Studio** (installed, 30.1.2), driven over its built-in websocket API (obs-websocket 5) from PowerShell
   (`tools/Obs.ps1`: connect, authenticate with the password in OBS's `global.ini`, send requests). Nothing to
