@@ -46,7 +46,6 @@ fix.OWNED_ELSEWHERE = {
 local classes = {} -- class name -> { name, skip, stints, logged }
 local entries = {} -- actor address -> per-walker state (resolve() builds it)
 local pending = {} -- characters reported by NotifyOnNewObject, resolved on the tick
-local now = 0      -- sum of the frames' world deltas, for each walker's time since it was last looked at
 local VELOCITY = { X = 0, Y = 0, Z = 0 }
 
 local function endStint(e)
@@ -179,18 +178,6 @@ local function step(e, actor, cmc, moved, dt)
     s.written = actor.CustomTimeDilation
 end
 
--- A streamed-in walker's component can be replaced after its first frame, so it is cached only later.
-local CMC_SETTLE = 0.5 -- seconds
-
-local function movementOf(e, elapsed)
-    local cmc = e.cmc
-    if cmc and cmc:IsValid() then return cmc end
-    cmc = e.actor.CharacterMovement
-    e.age = e.age + elapsed
-    if e.age >= CMC_SETTLE and cmc:IsValid() and cmc.MovementMode ~= 0 then e.cmc = cmc end
-    return cmc
-end
-
 -- AnalogInputModifier is a float; reading the Acceleration struct allocates.
 local useModifier = nil -- decided on the first call
 local function noInput(cmc)
@@ -212,10 +199,11 @@ local function rest(e, wait)
     e.wait = wait
 end
 
--- realDt: the frame's undilated length. elapsed: time since this walker's last look.
-local function correct(e, realDt, elapsed)
+-- realDt: the frame's undilated length.
+local function correct(e, realDt)
     local actor = e.actor
-    local cmc = movementOf(e, elapsed)
+    -- Asked for every time: a kept one can be freed and its address reused (a sublevel reload), which IsValid can't see.
+    local cmc = actor.CharacterMovement
     if not cmc:IsValid() then return rest(e, IDLE_RECHECK) end
     if not util.aboveReferenceFps(realDt) then return rest(e, RISK_RECHECK) end
     local request, requestRead = nil, false
@@ -385,7 +373,7 @@ local function resolve()
             end
             if not cls.skip then
                 entries[actor:GetAddress()] = { actor = actor, cls = cls, last = { X = 0, Y = 0, Z = 0 },
-                    blocked = 0, asked = 0, wait = 0, age = 0, seen = now }
+                    blocked = 0, asked = 0, wait = 0 }
             end
         end
     end
@@ -396,7 +384,6 @@ function fix.update(ctx)
     -- From the controller: a streamed-out walker can stay valid with no time passing.
     local pc = ctx and ctx.pc
     local shared = pc and pc:IsValid() and engine.worldDeltaSeconds(pc) or nil
-    now = now + (shared or 0)
     -- The possessed pawn is walking.lua's.
     local pawn = ctx and ctx.pawn
     local pawnAddress = pawn and pawn:IsValid() and pawn:GetAddress() or nil
@@ -410,10 +397,7 @@ function fix.update(ctx)
         elseif address == pawnAddress then
             rest(e, RISK_RECHECK)
         else
-            local dt = shared or engine.worldDeltaSeconds(e.actor)
-            local elapsed = shared and (now - e.seen) or dt
-            e.seen = now
-            correct(e, dt, elapsed)
+            correct(e, shared or engine.worldDeltaSeconds(e.actor))
         end
     end
 end

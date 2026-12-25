@@ -444,3 +444,12 @@ walking steadily (best 156), so there is no number for it. The mirror replay's "
 
 The runs above had the probe in full mode. Rerun on 2026-12-25 in `mode replay actors=off`, fix on: 320 reached 318 FPS
 (t90 0.182 s, 226.5) and 200 reached 198 (0.200 s, 224.7), against 0.200 s and 227.8 at 30.
+
+## Sublevel reload: the fix turned itself off (2026-12-25)
+
+Seen once (test `20261224_205517`, Colossus at 320, 0.26 s after the sublevels were streamed out):
+`npcwalk.lua:91: attempt to compare TrivialObject with number`. The module kept each walker's `CharacterMovement`
+once it was 0.5 s old; a freed one's address was taken by another object, `IsValid` said yes, and
+`MaxAcceleration` read as something else. **Fixed:** the component is read from the actor at every look, as
+`animspeed.lua` does. Offline: the "streamed back in" property in `tools/tests/props/mod_actors_props.lua` puts the
+cache back. Game test: `tools\tests\game\npcwalk_reload.ps1` (queue with `-Level LS204`).
