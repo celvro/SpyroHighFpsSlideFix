@@ -462,3 +462,31 @@ H.property {
           new = "respawnAndLog(level, broken, hadFile, pawn)\n        end\n        if fresh then actorstart.removeAndLog(run.start, pawn, level) end\n        if run and run.phase == \"reload\" then run.phase = \"place\" end\n    end) then\n        log(\"replay: no sublevels to reload; only" },
     },
 }
+
+H.property {
+    name = "a run's first played frame reads no file: a stall there moves Spyro on by up to 0.4 s in one step",
+    world = "probe",
+    check = function(w)
+        local p = probe(w, { REPLAY_ACTORS = true })
+        local rows, trace = {}, {}
+        for i = 0, 60 do
+            rows[#rows + 1] = { t = i / 30, y = 0 }
+            trace[#trace + 1] = { t = i / 30, x = 0, mode = 1, charging = false }
+        end
+        writeTake(w, "LS999_20260101_000000", 30, rows, trace)
+        w.stubs["lib.state"].fpsCap = 30
+        local open, frame, readAt = w.env.io.open, 0, nil
+        w.env.io.open = function(path, how)
+            if (how or "r"):sub(1, 1) == "r" then readAt = frame end
+            return open(path, how)
+        end
+        p.replay.requestPlay()
+        while not p.playing do
+            frame = frame + 1
+            assert(frame < 2000 and not p.finished, "the run never played")
+            p.frame(1 / 30)
+        end
+        assert(readAt and readAt < frame, "a file was read on the first played frame")
+    end,
+    breaks = { { file = REPLAY, old = "    local d = s.div\n    if not s.actors then", new = "    readFiles(s)\n    local d = s.div\n    if not s.actors then" } },
+}

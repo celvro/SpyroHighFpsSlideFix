@@ -231,9 +231,10 @@ end
 
 -- ---------------------------------------------------------------- conversations and pauses
 local TALK_MATCH = 1.0       -- seconds a text box or pause may start late in the run and still match
+local TALK_ROUGH = 0.5       -- ...and this much more when the recording's start is up to a second late itself
 local TALK_STUCK = 15        -- real seconds a run may sit in a text box or pause beyond the recording's
 
--- talks: the recording's { kind = "box" | "pause", t, len } (len: game seconds for a box, real seconds for a pause).
+-- talks: the recording's { kind = "box" | "pause", t, len, rough } (len: game seconds for a box, real seconds for a pause).
 function divergence.setTalks(d, talks)
     d.talks = talks
     d.talkUsed = {}
@@ -243,7 +244,7 @@ end
 function divergence.talkStarted(d, kind, t)
     if not d.talks then return nil end
     for i, e in ipairs(d.talks) do
-        if not d.talkUsed[i] and e.kind == kind and math.abs(e.t - t) <= TALK_MATCH then
+        if not d.talkUsed[i] and e.kind == kind and math.abs(e.t - t) <= TALK_MATCH + (e.rough and TALK_ROUGH or 0) then
             d.talkUsed[i] = true
             return e
         end
@@ -287,7 +288,7 @@ function divergence.skipBefore(d, t)
     for i, e in ipairs(d.talks or {}) do if e.t < t then d.talkUsed[i] = true end end
     for _, c in pairs(d.actors or {}) do
         if c.moveAt and c.moveAt < t then c.moveAt = nil end
-        if c.deadAt and c.deadAt < t then c.alive = false end
+        if c.deadAt and c.deadAt < t then c.alive, c.deadAt = false, nil end
     end
 end
 

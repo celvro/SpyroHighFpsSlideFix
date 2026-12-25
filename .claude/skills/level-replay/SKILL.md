@@ -179,9 +179,11 @@ take worth keeping into the repo before an uninstall, or it is gone.
   take must not open menus.
 - A camera-driven replay (any take with `cpitch,cyaw`) no longer exercises the game's own camera
   behaviour — camera-centering bugs still need takes judged by eye or the camera trackers.
-- A replay only sends the take's own inputs; nothing in it looks for text boxes or cutscenes. Jump
-  goes out as a **real Space key** (`lib/realkeys.lua`, `KeyPipe.ps1`), so the presses you made to
-  close a conversation close it in the replay too. Record conversations the way you play them.
-  Never close a text box by calling its Blueprint functions from Lua: that froze the game
+- A replay sends the take's own inputs (Jump as a **real Space key**, `lib/realkeys.lua`, `KeyPipe.ps1`) and closes each
+  recorded text box with a real Enter when the recording did (`docs/probe.md`, "Text boxes in a replay"); nothing
+  in it skips cutscenes. Record conversations the way you play them.
+- A freshly started game stalls (50-250 ms) where it loads something for the first time, which parts a run: play the stretch once
+  before the run you judge (`tools/tests/game/talk_replay.ps1 -Warm`).
+- Never close a text box by calling its Blueprint functions from Lua: that froze the game
   (`docs/probe.md`). The log says `replay: playing (Jump as a real Space key)`; anything
   else means the key helper or the Jump hook was not ready and the Jump was injected instead.
