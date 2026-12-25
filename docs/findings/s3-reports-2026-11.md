@@ -222,7 +222,32 @@ on the `Skillpoint` controller returned without starting anything (the racer arr
 real start (the conversation) and a person on the board. What to log in that run: per frame, the player racer's
 checkpoint and lap from +0x518 and the two tags.
 
-### Hand takes for the skateboard and Hunter (prepared 2026-12-23, not recorded yet)
+### Hand takes recorded 2026-12-24 (30 FPS, level takes)
+
+| take | content | put back on the track |
+|---|---|---|
+| `lostfleet-solo-first` | two solo runs | 5 |
+| `lostfleet-solo-second` | two solo runs | 3 |
+| `lostfleet-solo-clean` | one solo run | 0 |
+| `lostfleet-solo-skillpoint` | one solo run, skill point earned (the player's word) | 1 |
+| `lostfleet-races` | Oliver three times, Aiden, one solo run | 11 |
+
+- "Put back" is a position jump into the race's reset, read from the `_ref.csv`. None of the 20 came with a `skaterace crash`
+  line. **Unexplained:** either all were falls, or `IsSkateboardCrashing` does not see a crash. The gates crossed in a reset
+  were logged `ignored=1`, as predicted above.
+- The solo takes start outside the portal and have no text box, so a level replay should be able to play them. **Not replayed yet.**
+- `lostfleet-races` leaves the level at 26 s and comes back, so it cannot be replayed from its start, and its character trace
+  (Hunter included) ends there. The talk after the race is still not recorded for `hunter-braking`.
+- The log stops at 400 `skaterace` lines, during `lostfleet-solo-clean`; the limit is now 5000.
+
+**Home inside the skate area stopped the races.** The portal `LS320_ToSkateRace` activates `SkateboardRaceQuestLevelActor`
+(its `QuestsToActivate`). Home reloaded `LS320_design`, and the fresh quest actor stays inactive until Spyro walks through the
+portal again (`docs/probe.md`, "A reload kills the level's quest script"). Recording without the reset
+(`REPLAY_LEVEL_STATE`, branch `claude/festive-perlman-f3ac89`) avoids it for the recording. A replay still reloads, so a take
+that starts inside the skate area would replay with the quest off: start takes outside the portal. Idea, not built: after the
+reload, put Spyro through the portal whose partner's `LandingPoint` is nearest to the take's start.
+
+### Hand takes for the skateboard and Hunter (prepared 2026-12-23, partly recorded)
 
 Evidence: the log (`skaterace` lines), which counts wipeouts and ignored checkpoints without video.
 

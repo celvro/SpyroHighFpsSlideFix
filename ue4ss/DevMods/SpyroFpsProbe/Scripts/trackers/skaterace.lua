@@ -9,7 +9,7 @@ local skaterace = {}
 local FUNCTION = "/Script/Falcon.SkateboardRaceChallenge:CheckpointOverlapBegin"
 local TAG_INPUT = "Character.Disable.Input"
 local TAG_INVULN = "DamageSystem.CannotTakeDamage"
-local MAX_LINES = 400
+local MAX_LINES = 5000 -- a race logs 43
 local SKATE_MODE = 4 -- MOVE_Custom
 local POLL_AFTER = 3 -- s: the crash state is still read this long after skating mode ends
 
