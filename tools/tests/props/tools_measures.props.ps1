@@ -373,6 +373,27 @@ Property 'a level''s framerate by day averages each test''s fastest run at a cap
         @{ Old = '$run.cap -ge 300'; New = '$true' }
         @{ Old = '[math]::Min(320.0, ($g.Group.fps | Measure-Object -Maximum).Maximum)'; New = '($g.Group.fps | Measure-Object -Maximum).Maximum' })
 
+Property 'the board''s coverage counts only covered entries and joins each level''s defeats' -Script 'tools\Get-CoverageBoard.ps1' `
+    -Functions 'Get-BoardLevels' -Gen { param($r) $all = 'never', 'partial', 'measured', 'open', 'fixed', 'explained'
+        @{ enemies = @(1..$r.Next(2, 8) | ForEach-Object { $all[$r.Next(6)] }) + 'partial', 'measured'; kill = @('both', '30 only', 'high only', 'none')[$r.Next(4)] } } -Check {
+        param($c)
+        $entities = @($c.enemies | ForEach-Object { [pscustomobject]@{ Level = 'LS102'; Kind = 'enemy'; Key = 'x'; Status = $_ } }) +
+            [pscustomobject]@{ Level = 'LS102'; Kind = 'spyro'; Key = 'hop'; Status = 'open' } +
+            [pscustomobject]@{ Level = 'LS101'; Kind = 'spyro'; Key = 'walk'; Status = 'partial' }
+        $rows = @([pscustomobject]@{ level = 'LS102'; kind = 'enemy'; label = 'CES1015_Ram'; status = $c.kill; how = 'kill run' })
+        $got = Get-BoardLevels $entities ('measured', 'open', 'fixed', 'explained') @{ LS101 = 'Artisans Home'; LS102 = 'Stone Hill' } $rows | ConvertTo-Json -Depth 5 -Compress
+        $covered = @($c.enemies | Where-Object { $_ -in 'measured', 'open', 'fixed', 'explained' }).Count
+        $open = 1 + @($c.enemies | Where-Object { $_ -eq 'open' }).Count
+        $mark = @{ 'both' = 'b'; '30 only' = '3'; 'high only' = 'h'; 'none' = 'n' }[$c.kill]
+        $n = $c.enemies.Count
+        $want = '{"LS101":{"n":"Artisans Home","c":0,"t":1,"o":0,"ab":{"walk":"p"},"k":{},"r":[]},"LS102":{"n":"Stone Hill","c":' + ($covered + 1) +
+            ',"t":' + ($n + 1) + ',"o":' + $open + ',"ab":{"hop":"o"},"k":{"enemy":[' + "$covered,$n" + ']},"r":[{"k":"e","n":"Ram","s":"' + $mark + '","h":"kill run"}]}}'
+        if ($got -ne $want) { throw "got $got, want $want" }
+    } -Breaks @(
+        @{ Old = '-in $coveredStatuses'; New = "-ne 'never'" }
+        @{ Old = "'high only' = 'h'"; New = "'high only' = 'b'" }
+        @{ Old = '$defeats[$g.Name]) {'; New = '$rows) {' })
+
 Property 'the history line of a test keeps its verdict, fixes off and the fastest run per level and cap' -Script 'tools\TestRuns.ps1' `
     -Functions 'Read-ReachedFps', 'Get-RunLine' -Gen { param($r) @{ slow = $r.Next(200, 250); fast = $r.Next(251, 320) } } -Check {
         param($c)

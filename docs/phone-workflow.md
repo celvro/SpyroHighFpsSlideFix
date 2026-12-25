@@ -108,7 +108,7 @@ the board, the sessions and the scripts share one file. A JSON file would lose r
 | 5 | The standard-input filter reads a DualSense on USB only | `tools/PadPipe/StandardPad.cs` | an XInput source for it, only if raw takes prove too loose | later |
 | 6 | Clips and contact sheets stay in `build\` | `docs/video.md` | sessions send the contact sheet to the chat | a habit, no code |
 | 7 | A task thought of on the phone had nowhere to go | tasks were fixed in the page's code | "Add a task" | built |
-| 8 | The level map and its counts are typed into the page (16 December) | the page's own caption | keep them in the database, written by a coverage refresh | open |
+| 8 | The level map and its counts are typed into the page (16 December) | the page's own caption | keep them in the database, written by a coverage refresh | built 2026-12-25: `measures/coverage`; the jobs that capture coverage are told to refresh it |
 | 9 | Nothing records what a phone task cost the player | no log | the log below | started |
 
 If the PC restarts or the Claude app closes there, everything above stops, and nothing on the phone can bring it back.
