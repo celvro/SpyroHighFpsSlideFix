@@ -58,7 +58,7 @@ const BREAKS = [
   ["boardCard", "/\\bcards\\/([\\w-]+)/", "/\\bcard\\/([\\w-]+)/"], ["merged", "firstParent.has(tip) ? null : ", ""],
   ["oneRowPerTask", "c && !c.named ?", "false ?"], ["oneRowPerTask", "session = ? AND ${OPEN}", "? != '' AND ${OPEN}"],
   ["stop", "&& !running", ""], ["stop", 'c.status === "working" && ', ""], ["subagentsWriteNothing", "e.agent_id || ", ""],
-  ["stop", 'status: "working", action: null }', 'status: "working" }'],
+  ["stop", "v = { ...v, action: null };", ";"],
   ["quickQuestionsLeave", "named = 1 OR", "1 OR"], ["time", "m >= 0", "true"],
 ];
 let failed = 0;

@@ -94,7 +94,6 @@ async function openGames(repo) {
 }
 
 // The session task list (tools/tasks.js in the Spyro repo). The script does the work, so a change to the list needs no new extension.
-const TASK_STATUS = ["todo", "working", "waiting", "review", "done", "dropped"];
 async function tasks(...args) {
   const file = path.join(repoDir("spyro"), "tools", "tasks.js");
   if (!fs.existsSync(file)) fail("Script not found: " + file);
@@ -108,10 +107,10 @@ const TOOLS = {
     description: "Lists the sessions' task list: id, title, status, next action, model, effort, merged, expected end, PC only.", ro: true, props: {},
     async run() { return { tasks: JSON.parse(await tasks("list", "--json")) }; } },
   set_task: {
-    description: "Sets the status of one task in the sessions' task list.", props: { id: { type: "string" }, status: { type: "string", enum: TASK_STATUS } }, req: ["id", "status"],
+    description: "Sets the status of one task in the sessions' task list.", props: { id: { type: "string" }, status: { type: "string", description: "todo, working, waiting, review, done or dropped" } }, req: ["id", "status"],
     async run({ id, status }) {
       if (typeof id !== "string" || !/^T-\d+$/.test(id)) fail("The id looks like T-12.");
-      if (!TASK_STATUS.includes(status)) fail("Unknown status. Use " + TASK_STATUS.join(", ") + ".");
+      if (typeof status !== "string" || !/^[a-z]+$/.test(status)) fail("The status is one word.");
       return { task: await tasks("set", id, "--status", status) };
     } },
   list_actions: {

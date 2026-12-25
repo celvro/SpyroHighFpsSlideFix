@@ -81,7 +81,7 @@ function Test-ByHand([string] $js) {
     [IO.File]::WriteAllText("$dir\server.js", $js.Replace('if (!WIN) return [];', 'return ["Spyro.exe"];'))
     (& node "$dir\hand.js") -join ' '
 }
-# The task list comes from the repo's own script; an id or a status it doesn't know never reaches it.
+# The task list comes from the repo's own script; an option in place of an id or a status never reaches it.
 [IO.File]::WriteAllText("$dir\tools\tasks.js", 'const a = process.argv.slice(2); console.log(a[0] === "list" ? JSON.stringify([{ id: "T-1" }]) : a.join(" "))')
 [IO.File]::WriteAllText("$dir\tasklist.js", @'
 const p = require("child_process").spawn(process.execPath, [__dirname + "/server.js"], { stdio: ["pipe", "pipe", "inherit"], env: { ...process.env, SPYRO_DIR: __dirname } });
@@ -91,7 +91,7 @@ let n = 0; const ask = (name, args) => new Promise(r => { p.stdout.once("data", 
   const l = await ask("list_tasks", {}); if (l.structuredContent?.tasks?.[0]?.id !== "T-1") console.log("list_tasks gave " + l.content[0].text);
   const s = await ask("set_task", { id: "T-1", status: "done" }); if (s.structuredContent?.task !== "set T-1 --status done") console.log("set_task ran " + s.content[0].text);
   if (!(await ask("set_task", { id: "--title", status: "done" })).isError) console.log("an option was taken as an id");
-  if (!(await ask("set_task", { id: "T-1", status: "gone" })).isError) console.log("an unknown status was passed on");
+  if (!(await ask("set_task", { id: "T-1", status: "--title" })).isError) console.log("an option was taken as a status");
   p.kill();
 })();
 '@)
@@ -122,7 +122,7 @@ try {
     }
     $why = Test-TaskList $source
     if ($why) { $failed++; Write-Host "FAIL mod-bench: $why" }
-    foreach ($b in @('typeof id !== "string" || !/^T-\d+$/.test(id)', 'false'), @('!TASK_STATUS.includes(status)', 'false')) {
+    foreach ($b in @('typeof id !== "string" || !/^T-\d+$/.test(id)', 'false'), @('typeof status !== "string" || !/^[a-z]+$/.test(status)', 'false')) {
         if (-not $source.Contains($b[0])) { $failed++; Write-Host "FAIL mod-bench: PATCH text not found: $($b[0])"; continue }
         if (-not (Test-TaskList $source.Replace($b[0], $b[1]))) { $failed++; Write-Host "FAIL mod-bench: passes without $($b[0])" }
     }
