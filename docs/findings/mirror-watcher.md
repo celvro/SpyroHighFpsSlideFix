@@ -37,8 +37,17 @@ changes coincide. They part when, for longer than a few frames:
 The last allowance comes from the 30-against-30 pair (`build\mirror\20261224_193845_cap30`, up to 35 units over 14 s),
 which stays quiet at every window end.
 
-Verdicts: `noise`, `known`, `unknown`, `unusable` (no alignment, or the games read different input).
+Verdicts: `noise`, `known`, `world parted`, `unknown`, `unusable` (no alignment, or the games read different input).
 `tools/mirror-known.json` holds the known signatures; only Spyro's own movement can be told from a pad trace.
+
+## Hits: what Spyro bumped into
+
+- The launcher and the replays record with `near=1`: `lib/nearby.lua` writes every character within 800 units, ten times
+  a second, to `..._near.csv`. The live cost to the fast game's framerate is unmeasured.
+- A `hit` case lists the characters near the contact point in both games. One that was over 30 units apart makes the
+  verdict `world parted`, with `npc.md` (the `npc-accel-check` question) instead of a debugger brief.
+- A hit case's queued replays with every fix on are filmed: `clips\side_by_side.mp4` and its `.sheet.jpg`, linked from
+  `report.md`.
 
 ## The first unknown: a mid-air hit (`20261224_194156_cap320`, 30 against ~270 FPS)
 
@@ -53,7 +62,17 @@ spot with every fix on, and 320 (258) with every `FIX_*` off hits there too, abo
 about 6 units behind and lower than at 30, and passes y 1672.9 1.3 units higher. One 30 and one 320 run each way: repeat,
 and try a second fast cap, before calling it a bug.
 
-From the traces alone it matches no known issue: `sliding-walking.md` is walking only, and `jump-glide.md` is rise,
-release and glide (landing on ledge edges is listed there as untested). Whether it is a framerate bug or a 1-unit
-knife edge on a lip is open: the slow rebuild from zero resembles the zero-displacement frames of
-`charge-wall-stall.md`, which were framerate-dependent, but that is a lead, not a finding.
+**It was the ram** (replayed again with character positions and clips, 2026-12-24). `BP_CES1015_Ram_681` runs down
+Spyro's line, and is 117 units apart in the two games at the contact, 56 from Spyro in the fast one. Verdict
+`world parted`; no debugger brief is needed. Clip: `cases\case_01\clips\side_by_side.mp4`.
+
+The ram itself moves differently, one run each:
+
+| replay | top speed, units/s | farthest y | framerate |
+|---|---|---|---|
+| 30, fixes on / off | 301 / 300 | 1990 / 1990 | 30 |
+| 320, fixes on | 181 | 1778 | 278, filming |
+| 320, fixes off | 167, sets off 0.7 s late | 1646 | 311 |
+
+So the NPC walk fix (`fixes/npcwalk.lua`) makes it set off on time but does not bring it up to the 30 FPS speed. This
+needs the `npc-accel-check` skill, a second run and a second fast cap before it is called a bug.
