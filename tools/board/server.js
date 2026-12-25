@@ -161,10 +161,12 @@ function mergeOf(t, asked) {
   const { card } = mergeCard(t), wanted = Array.isArray(card?.approve) && card.approve.some(w => /^merge\b/i.test(w));
   return { merge: t.reviewed || wanted ? "ready" : "unreviewed", ...(card?.merging === t.tip && card.fail ? { fail: card.fail } : {}) };
 }
-// What waits for a release in each repo that is on this PC, looked at when the task list is.
+// What waits for a release in each repo that is on this PC, looked at once a minute.
 const releases = () => Object.entries(bench.REPOS).flatMap(([repo, dir]) => { try { const r = unreleased(dir); return r ? [{ repo, ...r }] : []; } catch (e) { console.error(e.stack); return []; } });
-let released = "";
+let released = "", releasedAt = 0;
 function tellReleases() {
+  if (!pages.size || Date.now() - releasedAt < 60000) return;
+  releasedAt = Date.now();
   const list = releases(), now = JSON.stringify(list);
   if (now === released) return;
   released = now;
@@ -173,7 +175,7 @@ function tellReleases() {
 function tellTasks() {
   const mark = tasksMark(), old = mark !== listed || Date.now() - listedAt >= 60000;
   if (!pages.size || !old && toldAt === seen) return;
-  if (old) { listed = mark; listedAt = Date.now(); rows = readRows(); tellReleases(); }
+  if (old) { listed = mark; listedAt = Date.now(); rows = readRows(); }
   toldAt = seen;
   const list = withMerge(rows), now = JSON.stringify(list);
   if (now === told) return;
@@ -323,6 +325,6 @@ server.on("listening", () => {
   for (const c of store.list(db, "cards")) if (c.data.state === "sent") store.update(db, c.path, d => store.patched(d, { state: "go", fail: "The board stopped while starting this. Check that no session has it before you start it again." }));
   for (const r of store.list(db, "runs")) if (/^(working|starting)$/.test(r.data.state)) store.patch(db, r.path, { state: "lost" });
   console.log("Mod bug board: http://localhost:" + PORT);
-  setInterval(safe(() => { noteScripts(); tell(); tellTasks(); }), 700); setInterval(work, 15000); setInterval(safe(renew), 5000); work();
+  setInterval(safe(() => { noteScripts(); tell(); tellTasks(); tellReleases(); }), 700); setInterval(work, 15000); setInterval(safe(renew), 5000); work();
 });
 listen();
