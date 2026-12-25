@@ -50,6 +50,7 @@ function write(db, n, v) {
   v = { ...v, updated: now() };
   if (v.status) v.finished = /^(done|dropped)$/.test(v.status) ? v.updated : null;
   if (v.finished) Object.assign(v, { eta: null, action: null });
+  else if (/^(waiting|review)$/.test(v.status) && !v.eta) v.eta = null;
   const k = Object.keys(v);
   db.prepare(`UPDATE tasks SET ${k.map(x => x + " = ?").join(", ")} WHERE n = ?`).run(...k.map(x => v[x] ?? null), n);
   return get(db, n);
@@ -163,8 +164,11 @@ function command(db, argv, env) {
   return line(shape(write(db, row.n, { ...set, named: 1 })));
 }
 
+// The first line the player wrote, or nothing for a prompt the app or another session sent.
 function titleOf(prompt) {
-  const t = String(prompt || "").replace(/<([\w-]+)[^>]*>[\s\S]*?<\/\1>/g, " ").split("\n").map(l => l.trim()).find(Boolean) || "";
+  const own = String(prompt || "").replace(/<(system-reminder|system)\b[^>]*>[\s\S]*?<\/\1>/g, " ").trim();
+  if (/^(<(task-notification|agent-message|side-sessions-event|ci-monitor-event)\b|\[SYSTEM NOTIFICATION|Another Claude session sent)/.test(own)) return "";
+  const t = own.replace(/<\/?[a-z][\w-]*(\s[^>]*)?>/gi, " ").split("\n").map(l => l.trim()).find(Boolean) || "";
   return t.length > 90 ? t.slice(0, 87) + "..." : t;
 }
 // What a hook adds to the session's context, or nothing.
@@ -172,9 +176,10 @@ function hook(db, e, env) {
   if (e.agent_id || !e.session_id) return "";
   const c = current(db, e.session_id), cli = `node "${path.join(__dirname, "tasks.js").replace(/\\/g, "/")}"`;
   if (e.hook_event_name === "UserPromptSubmit") {
-    if (c) { write(db, c.n, { status: "working", log: e.transcript_path }); return ""; }
-    const title = titleOf(e.prompt), last = db.prepare("SELECT n FROM tasks WHERE session = ? ORDER BY n DESC LIMIT 1").get(e.session_id);
+    const title = titleOf(e.prompt);
     if (!title) return "";
+    if (c) { write(db, c.n, { status: "working", log: e.transcript_path }); return ""; }
+    const last = db.prepare("SELECT n FROM tasks WHERE session = ? ORDER BY n DESC LIMIT 1").get(e.session_id);
     if (last) return `Task list: this session's T-${last.n} is closed. If this message starts new work, run ${cli} start "<short title>"; if it reopens T-${last.n}, run start T-${last.n}. Otherwise do nothing.`;
     const card = /\bcards\/([\w-]+)/.exec(e.prompt)?.[1];
     const t = insert(db, { title, status: "working", session: e.session_id, log: e.transcript_path, card, named: 0, ...context(e.cwd || process.cwd(), env.CLAUDE_EFFORT) });
@@ -183,9 +188,10 @@ function hook(db, e, env) {
       `Another separate piece of work: start "<title>" again. Only a quick question: drop. Status, model, effort, branch and merged are filled in for you.`;
   }
   if (e.hook_event_name === "Stop" && c) {
-    const running = e.background_tasks?.length || c.eta && Date.parse(c.eta) > Date.now();
+    const idle = r => r.status === "working" && !e.background_tasks?.length && !(r.eta && Date.parse(r.eta) > Date.now());
+    for (const r of db.prepare(`SELECT * FROM tasks WHERE session = ? AND n != ? AND ${OPEN}`).all(e.session_id, c.n)) if (idle(r)) write(db, r.n, { status: "waiting" });
     const model = family(JSON.stringify(e.model));
-    write(db, c.n, { ...(c.status === "working" && !running ? { status: "waiting" } : {}), log: e.transcript_path, ...lastModel(e.transcript_path), ...(model ? { model } : {}), ...context(e.cwd || process.cwd(), e.effort?.level || env.CLAUDE_EFFORT) });
+    write(db, c.n, { ...(idle(c) ? { status: "waiting" } : {}), log: e.transcript_path, ...lastModel(e.transcript_path), ...(model ? { model } : {}), ...context(e.cwd || process.cwd(), e.effort?.level || env.CLAUDE_EFFORT) });
   }
   return "";
 }

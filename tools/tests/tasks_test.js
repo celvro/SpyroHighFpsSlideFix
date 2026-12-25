@@ -38,6 +38,17 @@ const CHECKS = {
     t.run("a", "set", "--status", "review"); t.run("a", "set", "--action", "say merge"); t.hook("a", "Stop", {}); assert.equal(t.all()[0].action, "say merge"); assert.equal(t.all()[0].status, "review");
     t.hook("a", "UserPromptSubmit", { prompt: "merge" }); assert.deepEqual([t.all()[0].status, t.all()[0].action], ["working", ""]);
   },
+  onlyThePlayerAnswers(t) {
+    t.hook("a", "UserPromptSubmit", { prompt: '<pasted_content id="1">\nFix the log\n</pasted_content>' }); assert.equal(t.all()[0].title, "Fix the log");
+    t.run("a", "set", "--status", "review", "--action", "say merge");
+    t.hook("a", "UserPromptSubmit", { prompt: "<system-reminder>x</system-reminder>\n<task-notification>\ndone\n</task-notification>" });
+    assert.deepEqual([t.all()[0].status, t.all()[0].action], ["review", "say merge"]);
+  },
+  everyRowSettles(t) {
+    t.run("a", "start", "A", "--eta", "40m"); t.run("a", "start", "B"); t.run("a", "start", "C"); t.hook("a", "Stop", {});
+    assert.deepEqual(t.all().map(x => x.status), ["waiting", "waiting", "working"]);
+    t.run("a", "set", "T-1", "--status", "review"); assert.equal(t.all()[2].eta, "");
+  },
   subagentsWriteNothing(t) { t.hook("a", "UserPromptSubmit", { prompt: "x", agent_id: "h" }); assert.equal(t.all().length, 0); },
   boardCard(t) { t.hook("a", "UserPromptSubmit", { prompt: "Do it.\ndb_get the document cards/high-kills, then" }); assert.equal(t.all()[0].card, "high-kills"); },
   merged(t) {
@@ -57,7 +68,8 @@ const CHECKS = {
 const BREAKS = [
   ["boardCard", "/\\bcards\\/([\\w-]+)/", "/\\bcard\\/([\\w-]+)/"], ["merged", "firstParent.has(tip) ? null : ", ""],
   ["oneRowPerTask", "c && !c.named ?", "false ?"], ["oneRowPerTask", "session = ? AND ${OPEN}", "? != '' AND ${OPEN}"],
-  ["stop", "&& !running", ""], ["stop", 'c.status === "working" && ', ""], ["subagentsWriteNothing", "e.agent_id || ", ""],
+  ["stop", " && !(r.eta && Date.parse(r.eta) > Date.now())", ""], ["stop", " && !e.background_tasks?.length", ""], ["stop", 'r.status === "working" && ', ""],
+  ["onlyThePlayerAnswers", "(task-notification|", "("], ["onlyThePlayerAnswers", "(system-reminder|system)", "([\\w-]+)"], ["everyRowSettles", "if (idle(r)) write", "if (0) write"], ["everyRowSettles", "(waiting|review)$/", "(waiting)$/"], ["subagentsWriteNothing", "e.agent_id || ", ""],
   ["stop", "v = { ...v, action: null };", ";"],
   ["quickQuestionsLeave", "named = 1 OR", "1 OR"], ["time", "m >= 0", "true"],
 ];
