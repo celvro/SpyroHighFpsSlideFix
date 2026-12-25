@@ -1,0 +1,268 @@
+# A mirror-play session (queued by tools\Start-MirrorSession.ps1, docs/mirror-play.md): this game at 30 FPS, a copy
+# at -Cap beside it, one virtual pad driving both, both recording a pad trace. -Unattended: a scripted pad plays.
+param([string] $Level = 'LS102', [int] $Cap = 320, [string] $Copy = 'e', [switch] $Raw, [switch] $Unattended)
+$ErrorActionPreference = 'Stop'
+. "$PSScriptRoot\..\..\Config.ps1"
+. "$PSScriptRoot\..\..\GameTest.ps1"
+. "$PSScriptRoot\..\..\TestRuns.ps1"
+. "$PSScriptRoot\..\..\PadFilter.ps1"
+$probe = Join-Path $RepoRoot 'tools\Invoke-Probe.ps1'
+$copyRoot = if ($env:SPYRO_COPIES_ROOT) { $env:SPYRO_COPIES_ROOT } else { 'C:\SpyroCopies' }
+$a = $GameDir
+$b = Join-Path $copyRoot $Copy
+$stamp = Get-Date -Format yyyyMMdd_HHmmss
+
+function Say([string] $t) { Write-Output ("[{0:HH:mm:ss}] {1}" -f (Get-Date), $t) }
+function Invoke-In([string] $dir, [string] $command, [int] $timeout = 30) {
+    $old = $env:SPYRO_GAME_DIR
+    $env:SPYRO_GAME_DIR = $dir
+    try { $text = (@(& $probe -Command $command -Timeout $timeout -Quiet 2>&1 | ForEach-Object { "$_" }) -join ' ').Trim() }
+    finally { $env:SPYRO_GAME_DIR = $old }
+    return [pscustomobject]@{ Ok = ($LASTEXITCODE -eq 0); Text = $text }
+}
+function Get-ProbeDir([string] $dir) { Join-Path $dir 'Falcon\Binaries\Win64\ue4ss\Mods\SpyroFpsProbe' }
+function Test-GameUp([string] $dir) { @(Get-GameProcesses -Names 'Spyro-Win64-Shipping' -Dir $dir).Count -gt 0 }
+function Get-GameModules([string] $dir) {
+    foreach ($p in Get-GameProcesses -Names 'Spyro-Win64-Shipping' -Dir $dir) {
+        try { @($p.Modules | Where-Object ModuleName -like 'gameoverlayrenderer*').Count -gt 0 } catch { }
+    }
+}
+
+Add-Type -Namespace Mirror -Name Window -MemberDefinition @'
+[DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+[DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+[DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+'@
+Add-Type -AssemblyName System.Windows.Forms
+# The two games side by side, each half the screen wide with a 16:9 picture.
+function Set-Side([string] $dir, [int] $half) {
+    $area = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+    $width = [int]($area.Width / 2)
+    $height = [int](($width - 16) * 9 / 16) + 39
+    foreach ($p in Get-GameProcesses -Names 'Spyro-Win64-Shipping' -Dir $dir) {
+        $p.Refresh()
+        if ($p.MainWindowHandle -ne [IntPtr]::Zero) {
+            # SWP_NOZORDER | SWP_NOACTIVATE
+            $null = [Mirror.Window]::SetWindowPos($p.MainWindowHandle, [IntPtr]::Zero, $area.X + $half * $width, $area.Y, $width, $height, 0x14)
+        }
+    }
+}
+# The keyboard goes to the game in front, so that is the player's. Windows lets the last input source hand focus over.
+function Set-Front([string] $dir) {
+    foreach ($p in Get-GameProcesses -Names 'Spyro-Win64-Shipping' -Dir $dir) {
+        $p.Refresh()
+        [Mirror.Window]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero)
+        [Mirror.Window]::keybd_event(0x12, 0, 2, [UIntPtr]::Zero)
+        $null = [Mirror.Window]::SetForegroundWindow($p.MainWindowHandle)
+    }
+}
+
+# A pad trace's frames: count, framerate (loading gaps between segments left out), and the input on the shared clock.
+function Read-Trace([string] $path) {
+    $rows = @(Import-Csv $path | Where-Object { $_.qpc })
+    $frames = 0; $seconds = 0.0
+    foreach ($seg in ($rows | Group-Object seg)) {
+        if ($seg.Count -lt 2) { continue }
+        $frames += $seg.Count - 1
+        $seconds += [double]$seg.Group[-1].t - [double]$seg.Group[0].t
+    }
+    $pressed = @($rows | Where-Object { [math]::Abs([double]$_.lx) + [math]::Abs([double]$_.ly) -gt 0.5 -or [int]$_.buttons -ne 0 }).Count
+    [pscustomobject]@{ Rows = $rows; Count = $rows.Count; Pressed = $pressed
+        Fps = $(if ($seconds -gt 0) { [math]::Round($frames / $seconds, 1) } else { 0 }) }
+}
+# How often the two games read the same input at the same instant, every 0.1 s of the shared clock.
+function Compare-Input($one, $two) {
+    $n = 0; $same = 0; $j = 0; $next = 0.0
+    $other = $two.Rows
+    foreach ($r in $one.Rows) {
+        $at = [double]$r.qpc
+        if ($at -lt $next -or -not $other) { continue }
+        $next = $at + 0.1
+        while ($j -lt $other.Count - 1 -and [double]$other[$j + 1].qpc -le $at) { $j++ }
+        $o = $other[$j]
+        if ([math]::Abs([double]$o.qpc - $at) -gt 0.2) { continue }
+        $n++
+        if ([math]::Round([double]$r.lx) -eq [math]::Round([double]$o.lx) -and [math]::Round([double]$r.ly) -eq [math]::Round([double]$o.ly) -and $r.buttons -eq $o.buttons) { $same++ }
+    }
+    [pscustomobject]@{ Samples = $n; Same = $same }
+}
+
+# The scripted pad: seconds, stick x, stick y, buttons, each held until the next row.
+function Write-ScriptedPad([string] $path) {
+    $steps = @(
+        @(0.0, 0, 0, 0), @(2.0, 0, 1, 0), @(3.5, 0, 1, 4096), @(3.8, 0, 1, 0), @(5.0, 1, 0, 0), @(6.2, 0, 1, 16384),
+        @(8.0, 0, -1, 0), @(10.5, -1, 0, 4096), @(10.8, -1, 0, 0), @(11.0, -1, 0, 4096), @(12.5, 0, 0, 0), @(14.0, 0, 0, 0))
+    $lines = @('t,lx,ly,rx,ry,lt,rt,buttons') + @($steps | ForEach-Object { '{0},{1},{2},0,0,0,0,{3}' -f $_[0], $_[1], $_[2], $_[3] })
+    Set-Content -LiteralPath $path -Value $lines -Encoding ascii
+}
+
+$saved = $env:SPYRO_GAME_DIR
+$startedB = $false
+$takes = @{}
+$recording = @{}
+$info = [ordered]@{ level = $Level; capA = 30; capB = $Cap; copy = $Copy; unattended = [bool]$Unattended; raw = [bool]$Raw; started = (Get-Date -Format o) }
+$out = $null
+try {
+    $slots = @((Get-GameTestCoordinator).slots | ForEach-Object { $_.name })
+    if ($slots -contains $Copy) { throw "copy $Copy is a coordinator slot; pick another (-Copy)" }
+    if (-not (Test-Path (Join-Path $b 'gamecopy.json'))) { throw "no game copy $b (tools\New-GameCopy.ps1 -Name $Copy)" }
+    $padBuild = Join-Path $RepoRoot 'build\PadPipe'
+    if (-not (Test-Path (Join-Path $padBuild 'PadPipe.exe'))) {
+        New-Item -ItemType Directory -Force (Split-Path $padBuild) | Out-Null
+        Copy-Item (Join-Path $MainRepoRoot 'build\PadPipe') $padBuild -Recurse -Force
+    }
+    Say "Setting up the $Cap FPS copy. Wait for GO before you play."
+    & (Join-Path $RepoRoot 'tools\New-GameCopy.ps1') -Name $Copy -Refresh 2>&1 |
+        Where-Object { "$_" -notmatch 'up to date|Deployed Lua' } | ForEach-Object { Say "  $_" }
+    # The copy gets your progress, so both games show the same gems and open the same doors.
+    $copyInfo = Get-Content (Join-Path $b 'gamecopy.json') -Raw | ConvertFrom-Json
+    $copySaves = Join-Path $copyInfo.savedDir 'SaveGames'
+    if (Test-Path (Join-Path $SaveGamesDir '*.sav')) {
+        New-Item -ItemType Directory -Force $copySaves | Out-Null
+        Copy-Item (Join-Path $SaveGamesDir '*.sav') $copySaves -Force
+    }
+    $env:SPYRO_GAME_DIR = $b
+    $startedB = $true
+    & (Join-Path $RepoRoot 'tools\Restart-Game.ps1') -Wait 0 2>&1 | ForEach-Object { Say "  [$Copy] $_" }
+    $env:SPYRO_GAME_DIR = $saved
+
+    $deadline = (Get-Date).AddSeconds(180); $inLevel = $false
+    while (-not $inLevel -and (Get-Date) -lt $deadline) {
+        Start-Sleep -Seconds 3
+        $s = Invoke-In $b 'state' 5
+        if ($s.Ok -and $s.Text -match 'travelling=false swapping=false' -and $s.Text -match 'level=(LS\d+) ') {
+            if ($Matches[1] -ne $Level) { Say "copy in $($Matches[1]), travelling to $Level"; $null = Invoke-In $b "travel $Level" 120 }
+            $inLevel = $true
+        }
+    }
+    if (-not $inLevel) { throw "copy $Copy never reached a level" }
+    $r = Invoke-In $b "settle level=$Level" 200
+    if (-not $r.Ok) { throw "the copy did not settle in ${Level}: $($r.Text)" }
+
+    foreach ($g in @(@{ dir = $a; cap = 30 }, @{ dir = $b; cap = $Cap })) {
+        foreach ($c in 'mode replay actors=off', "cap $($g.cap)", 'console r.VSync 0') {
+            $r = Invoke-In $g.dir $c
+            if (-not $r.Ok) { throw "'$c' failed: $($r.Text)" }
+        }
+    }
+
+    # The same start: the copy's Spyro and camera are put where yours are.
+    $r = Invoke-In $a "eval local l,y,c = pawn:K2_GetActorLocation(), pawn:K2_GetActorRotation(), pc:GetControlRotation() return string.format('at %.3f %.3f %.3f %.3f %.3f %.3f', l.X, l.Y, l.Z, y.Yaw, c.Pitch, c.Yaw)"
+    if ($r.Text -notmatch 'at (\S+) (\S+) (\S+) (\S+) (\S+) ([-\d.]+)') { throw "could not read your position: $($r.Text)" }
+    $at = $Matches.Clone()
+    $r = Invoke-In $b ("eval pawn.CharacterMovement:StopMovementImmediately() pawn:K2_TeleportTo({{X={0},Y={1},Z={2}}}, {{Pitch=0,Yaw={3},Roll=0}}) pc:SetControlRotation({{Pitch={4},Yaw={5},Roll=0}}) pawn.FollowCamera:SetCameraPitchYaw({4},{5})" -f $at[1], $at[2], $at[3], $at[4], $at[5], $at[6])
+    if (-not $r.Ok) { throw "could not place the copy's Spyro: $($r.Text)" }
+
+    Set-Side $a 0
+    Set-Side $b 1
+    if (-not $Unattended) {
+        Start-PadFilter -RawUntilRecording -Raw:$Raw
+        Start-Sleep -Seconds 1
+        $said = [string](Get-Content (Join-Path ([IO.Path]::GetTempPath()) "padfilter_$PID.txt") -Raw -ErrorAction SilentlyContinue)
+        if ($said -match 'virtual pad is pad (\d+)' -and [int]$Matches[1] -ne 1) {
+            $n = [int]$Matches[1] - 1
+            foreach ($d in $a, $b) { $null = Invoke-In $d "eval UEHelpers.GetGameplayStatics():SetPlayerControllerID(pc, $n)" }
+        }
+    }
+    foreach ($d in $a, $b) {
+        $r = Invoke-In $d 'pad-record start'
+        if ($r.Text -notmatch 'recording (\S+)') { throw "no recording in ${d}: $($r.Text)" }
+        $takes[$d] = $Matches[1]
+        $recording[$d] = $true
+    }
+    $info.overlayA = [bool](Get-GameModules $a)
+    $info.overlayB = [bool](Get-GameModules $b)
+    Start-Sleep -Seconds 1
+    Set-Front $a
+
+    $traceB = Join-Path (Get-ProbeDir $b) "pad_$($takes[$b])_ref.csv"
+    if ($Unattended) {
+        $pad = Join-Path ([IO.Path]::GetTempPath()) "mirrorpad_$PID.csv"
+        Write-ScriptedPad $pad
+        Say 'GO (scripted pad)'
+        $padLog = Join-Path ([IO.Path]::GetTempPath()) "mirrorpad_$PID.txt"
+        $script:padFilter = Start-Process (Join-Path $padBuild 'PadPipe.exe') -ArgumentList 'std', '--raw', '--source', "`"$pad`"" -WindowStyle Hidden -RedirectStandardOutput $padLog -PassThru
+        Start-Sleep -Seconds 2
+        Set-Front $a
+        if (-not $padFilter.WaitForExit(60000)) { throw 'the scripted pad did not finish' }
+        Say ([string](Get-Content $padLog -Raw)).Trim()
+        Start-Sleep -Seconds 1
+    } else {
+        Say "GO: play in the left window. Close either game to end."
+    }
+
+    # Until a game is closed. The copy's framerate comes from its trace, so nothing is asked of either game.
+    $lines = 0; $at = Get-Date
+    while (-not $Unattended -and (Test-GameUp $a) -and (Test-GameUp $b)) {
+        Start-Sleep -Seconds 2
+        if (((Get-Date) - $at).TotalSeconds -ge 30 -and (Test-Path $traceB)) {
+            $now = 0
+            $fs = [IO.File]::Open($traceB, 'Open', 'Read', 'ReadWrite')
+            $sr = New-Object IO.StreamReader($fs)
+            while ($null -ne $sr.ReadLine()) { $now++ }
+            $sr.Close()
+            Say ("copy: {0:N0} FPS (cap {1})" -f (($now - $lines) / ((Get-Date) - $at).TotalSeconds), $Cap)
+            $lines = $now; $at = Get-Date
+        }
+    }
+    # Unattended ends the way a player closing the copy does.
+    if ($Unattended) {
+        foreach ($d in $b) {
+            $r = Invoke-In $d 'pad-record stop' 15
+            if ($r.Ok) { $recording[$d] = $false }
+        }
+        foreach ($p in Get-GameProcesses -Dir $b) { $null = $p.CloseMainWindow() }
+    }
+    foreach ($d in $a, $b) {
+        if ($recording[$d] -and (Test-GameUp $d)) {
+            $r = Invoke-In $d 'pad-record stop' 15
+            Say "stopped: $($r.Text)"
+            if ($r.Ok) { $recording[$d] = $false }
+        }
+    }
+
+    $out = New-ResultFolder 'mirror' $stamp
+    $traces = @{}
+    foreach ($g in @(@{ dir = $a; name = 'A_cap30.csv'; key = 'takeA' }, @{ dir = $b; name = "B_cap$Cap.csv"; key = 'takeB' })) {
+        $src = Join-Path (Get-ProbeDir $g.dir) "pad_$($takes[$g.dir])_ref.csv"
+        if (-not (Test-Path $src)) { throw "no trace $src" }
+        Copy-Item $src (Join-Path $out $g.name)
+        $info[$g.key] = $takes[$g.dir]
+        $traces[$g.key] = Read-Trace (Join-Path $out $g.name)
+    }
+    $ta = $traces.takeA; $tb = $traces.takeB
+    $agree = Compare-Input $ta $tb
+    $info.fpsA = $ta.Fps; $info.fpsB = $tb.Fps
+    $info.framesA = $ta.Count; $info.framesB = $tb.Count
+    $info.inputFramesA = $ta.Pressed; $info.inputFramesB = $tb.Pressed
+    $info.inputSame = $agree.Same; $info.inputSamples = $agree.Samples
+    $info.traceA = 'A_cap30.csv'; $info.traceB = "B_cap$Cap.csv"
+    [IO.File]::WriteAllText((Join-Path $out 'session.json'), ($info | ConvertTo-Json))
+
+    Say ("RESULT: copy reached {0} FPS (cap {1}); your game {2} FPS" -f $tb.Fps, $Cap, $ta.Fps)
+    if ($tb.Fps -lt [math]::Min($Cap, 320) - 5) {
+        Say '  Below cap: two games share the CPU, and a level has its own ceiling (LS102 about 280): docs/findings/frame-rate-ceiling.md.'
+    }
+    Say ("PAD: input in {0} of your frames and {1} of the copy's; the same input at the same instant in {2} of {3} samples" -f $ta.Pressed, $tb.Pressed, $agree.Same, $agree.Samples)
+    Say "Saved to $out"
+    if ($ta.Pressed -eq 0 -or $tb.Pressed -eq 0) { Say 'FAIL: a game never saw the pad'; $code = 1 }
+    elseif ($agree.Samples -lt 20 -or $agree.Same / $agree.Samples -lt 0.9) { Say 'FAIL: the two games read different input'; $code = 1 }
+    else { $code = 0 }
+} finally {
+    $env:SPYRO_GAME_DIR = $saved
+    Stop-PadFilter
+    if (Test-GameUp $a) {
+        if ($recording[$a]) { $null = Invoke-In $a 'pad-record stop' 15 }
+        $null = Invoke-In $a 'mode full' 10
+    }
+    if ($startedB) {
+        foreach ($p in Get-GameProcesses -Dir $b) { $null = $p.CloseMainWindow() }
+        foreach ($p in Get-GameProcesses -Dir $b) { if (-not $p.WaitForExit(20000)) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue } }
+    }
+}
+# A player who closed only the copy still has the game: the session ends when they close it too.
+if (-not $Unattended -and (Test-GameUp $a)) {
+    Say 'The mirror is over. Close your game when you are done.'
+    while (Test-GameUp $a) { Start-Sleep -Seconds 2 }
+}
+exit $code

@@ -1,15 +1,15 @@
 # The pad filter behind the player's own sessions (docs/pad-standard.md): dot-source it, Start-PadFilter, Stop-PadFilter in a finally.
-# The game gets no DualSense but through it. -RawUntilRecording: unfiltered until the probe records.
+# The game gets no DualSense but through it. -RawUntilRecording: unfiltered until the probe records; -Raw: never.
 $script:padFilter = $null
 
-function Start-PadFilter([switch] $RawUntilRecording) {
+function Start-PadFilter([switch] $RawUntilRecording, [switch] $Raw) {
     $exe = Join-Path $ProbeDir 'PadPipe\PadPipe.exe'
     if (-not (Test-Path -LiteralPath $exe)) { $exe = Join-Path $MainRepoRoot 'build\PadPipe\PadPipe.exe' }
     if (-not (Test-Path -LiteralPath $exe)) { Write-Host 'No pad filter built, so the controller is not rounded (docs\pad-standard.md).'; return }
     $flag = Join-Path $ProbeDir 'recording.flag'
     Remove-Item -LiteralPath $flag -ErrorAction SilentlyContinue
     $log = Join-Path ([IO.Path]::GetTempPath()) "padfilter_$PID.txt"
-    $arguments = @('std') + $(if ($RawUntilRecording) { '--raw', '--standard-while', "`"$flag`"" })
+    $arguments = @('std') + $(if ($Raw) { '--raw' } elseif ($RawUntilRecording) { '--raw', '--standard-while', "`"$flag`"" })
     $script:padFilter = Start-Process $exe -ArgumentList $arguments -WindowStyle Hidden -RedirectStandardOutput $log -PassThru
     Start-Sleep -Seconds 2
     $said = [string] (Get-Content -LiteralPath $log -Raw -ErrorAction SilentlyContinue)
