@@ -115,4 +115,19 @@ Property 'traces are laid side by side on their utc column, and rows from before
     } `
     -Breaks @{ Old = 'if ($shared -and $r.T -lt 0) { continue }'; New = '' }
 
+Property 'what was hit is the nearest character the two games had in different places' -Script $compare `
+    -Functions 'Get-Contact', 'Get-PartedCharacter' -Cases 20 `
+    -Gen { param($r) @{ moved = 40.0 + $r.Next(0, 300); where = $r.Next(0, 80) } } `
+    -Check { param($c)
+        $row = { param($x, $t) , @(@{ T = $t; class = 'X_C'; x = $x; y = 0.0; z = 0.0 }) }
+        $a = @{ Ram = (& $row (100.0 + $c.moved) 10.0); Gem = (& $row 5.0 10.0); Duck = (& $row 900.0 10.0) }
+        $b = @{ Ram = (& $row $c.where 50.0); Gem = (& $row 8.0 50.0); Duck = (& $row 1200.0 50.0) }
+        $contact = Get-Contact $a $b 10 50 @{ x = 0.0; y = 0.0; z = 0.0 }
+        if ($contact.Name -contains 'Duck') { throw 'a far character counts as touched' }
+        $p = Get-PartedCharacter $contact
+        $want = [Math]::Abs(100 + $c.moved - $c.where) -gt 30
+        if ($want -ne ($p.Name -eq 'Ram')) { throw "Ram $($c.where) vs $(100 + $c.moved): parted $($p.Name)" }
+    } `
+    -Breaks @{ Old = '$_.Apart -gt $tolerance'; New = '$false' }, @{ Old = 'if ($closest -gt $reach) { continue }'; New = '' }
+
 Complete-Properties

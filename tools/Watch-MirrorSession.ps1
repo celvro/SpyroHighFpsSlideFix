@@ -125,7 +125,8 @@ function Get-FixSwitches {
     @($config | ForEach-Object { if ($_ -match '^\s*(FIX_\w+)\s*=\s*true') { $Matches[1] } })
 }
 
-function Write-UnknownCase($r, [string] $dir, [string] $name, $info, [string] $pathA) {
+# The replay take and tests of a case; an unknown one also gets a debugger brief, a parted world a character brief.
+function Write-CaseTests($r, [string] $dir, [string] $name, $info, [string] $pathA) {
     $level = if ($Level) { $Level } elseif ($info.level) { $info.level } else { $null }
     $cap = if ($info.capB) { [int]$info.capB } else { 320 }
     $take = $null
@@ -136,12 +137,24 @@ function Write-UnknownCase($r, [string] $dir, [string] $name, $info, [string] $p
                 @{ cap = $c; fixes = 'on'; fixOff = @() }
                 @{ cap = $c; fixes = 'off'; fixOff = $off }
             })
-        @{ take = $take.Id; level = $level; fromRest = $take.FromRest; seconds = [Math]::Round($take.Length, 1); tests = $tests } |
+        @{ take = $take.Id; level = $level; fromRest = $take.FromRest; seconds = [Math]::Round($take.Length, 1); clip = ($r.Tags -contains 'hit'); tests = $tests } |
             ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $dir 'tests.json') -Encoding UTF8
     }
     $queued = if ($take) {
         "Queued after play by ``tools\Queue-MirrorCases.ps1``: take ``$($take.Id)`` ($([Math]::Round($take.Length, 1)) s$(if (-not $take.FromRest) { ', NOT starting at rest: it may not reproduce' })) at 30 and $cap, fixes on and off; runs land in ``runs\``."
     } else { 'No replay test: the level is unknown (give -Level) or the window has no rows.' }
+    if ($r.Verdict -eq 'world parted') {
+        @(
+            "# Character question: $name"
+            ''
+            "Mirror play: Spyro bumped into **$($r.Character.Name)** ($($r.Character.Class)), which was in another place in the two games."
+            "Level $level, $($r.FpsA) vs $($r.FpsB) FPS reached. Not a Spyro movement bug."
+            'The question: does this character move differently with the framerate? Load the `npc-accel-check` skill (`tools/Compare-ReplayActors.ps1`).'
+            "- $queued"
+        ) | Set-Content -LiteralPath (Join-Path $dir 'npc.md') -Encoding UTF8
+        return
+    }
+    if ($r.Verdict -ne 'unknown') { return }
     @(
         "# Debugger brief: $name"
         ''
@@ -160,10 +173,11 @@ function Write-CaseList {
     $rows = @(foreach ($f in Get-ChildItem -Path (Join-Path $casesDir '*\verdict.json') -ErrorAction SilentlyContinue | Sort-Object FullName) {
             $v = Get-Content -Raw -LiteralPath $f.FullName | ConvertFrom-Json
             $what = if ($v.signature) { $v.signature } else { $v.why }
-            $next = if (Test-Path (Join-Path $f.DirectoryName 'brief.md')) { "[brief](cases/$($f.Directory.Name)/brief.md)" } else { "$($v.known)" }
+            $doc = @('brief.md', 'npc.md' | Where-Object { Test-Path (Join-Path $f.DirectoryName $_) })[0]
+            $next = if ($doc) { "[$($doc -replace '\.md$')](cases/$($f.Directory.Name)/$doc) $($v.character)" } else { "$($v.known)" }
             "| [$($f.Directory.Name)](cases/$($f.Directory.Name)/report.md) | $($v.verdict) | $what | $next |"
         })
-    @('# Mirror cases', '', '| case | verdict | what | brief or known issue |', '|---|---|---|---|') + $rows |
+    @('# Mirror cases', '', '| case | verdict | what | brief, character or known issue |', '|---|---|---|---|') + $rows |
         Set-Content -LiteralPath (Join-Path $Session 'cases.md') -Encoding UTF8
 }
 
@@ -184,8 +198,8 @@ function New-MirrorCase([string] $name, [double] $time, [double] $previous) {
         Get-TraceSlice $pathB ($r.Origin + $r.Start - 1 + $r.Offset) ($r.Origin + $r.End + $r.Offset) | Set-Content -LiteralPath (Join-Path $dir 'B_window.csv') -Encoding ascii
     }
     Format-MirrorReport $r | Set-Content -LiteralPath (Join-Path $dir 'report.md') -Encoding UTF8
-    if ($r.Verdict -eq 'unknown') { Write-UnknownCase $r $dir $name $info $pathA }
-    @{ verdict = $r.Verdict; signature = $r.Signature; why = $r.Why; known = $r.Known.id; tags = $r.Tags; measures = $r.Measures } |
+    if ($r.Verdict -in 'unknown', 'world parted' -or $r.Tags -contains 'hit') { Write-CaseTests $r $dir $name $info $pathA }
+    @{ verdict = $r.Verdict; signature = $r.Signature; why = $r.Why; known = $r.Known.id; character = $r.Character.Name; tags = $r.Tags; measures = $r.Measures } |
         ConvertTo-Json | Set-Content -LiteralPath (Join-Path $dir 'verdict.json') -Encoding UTF8
     Write-CaseList
     Write-Output "${name}: $($r.Verdict)$(if ($r.Signature) { " - $($r.Signature)" } elseif ($r.Why) { " - $($r.Why)" })"

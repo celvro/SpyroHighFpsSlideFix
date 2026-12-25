@@ -234,7 +234,52 @@ function Get-Fps($rows, [double] $from, [double] $to) {
     return [Math]::Round(($j - $i) / ($rows[$j].T - $rows[$i].T))
 }
 
-# verdict: noise (no parting), known, unknown, or unusable (no alignment, or the pads got different input).
+# The character positions a game wrote beside its trace (lib/nearby.lua), by name; $null when there are none.
+function Read-Near([string] $trace) {
+    foreach ($path in ($trace -replace '_ref\.csv$', '_near.csv'), ($trace -replace '\.csv$', '_near.csv')) {
+        if ($path -eq $trace -or -not (Test-Path -LiteralPath $path)) { continue }
+        $byName = @{}
+        $inv = [Globalization.CultureInfo]::InvariantCulture
+        foreach ($line in Get-MirrorLines $path) {
+            $v = $line -split ','
+            if ($v.Count -ne 6 -or $v[0] -eq 'utc') { continue }
+            if (-not $byName[$v[1]]) { $byName[$v[1]] = New-Object Collections.Generic.List[object] }
+            $byName[$v[1]].Add(@{ T = [double]::Parse($v[0], $inv); class = $v[2]; x = [double]::Parse($v[3], $inv); y = [double]::Parse($v[4], $inv); z = [double]::Parse($v[5], $inv) })
+        }
+        return $byName
+    }
+}
+
+# The characters within reach of the contact point in either game, nearest first: how far each was from it, and how
+# far apart the two games had it (-1: the other game did not have it near Spyro).
+function Get-Contact($nearA, $nearB, [double] $tA, [double] $tB, $point, [double] $reach = 250) {
+    $at = {
+        param($rows, $t)
+        $best = $null
+        foreach ($r in $rows) { if ([Math]::Abs($r.T - $t) -le 0.25 -and ($null -eq $best -or [Math]::Abs($r.T - $t) -lt [Math]::Abs($best.T - $t))) { $best = $r } }
+        $best
+    }
+    $distance = { param($p, $q) [Math]::Sqrt([Math]::Pow($p.x - $q.x, 2) + [Math]::Pow($p.y - $q.y, 2) + [Math]::Pow($p.z - $q.z, 2)) }
+    $all = foreach ($name in @($nearA.Keys) + @($nearB.Keys) | Sort-Object -Unique) {
+        $p = & $at $nearA[$name] $tA; $q = & $at $nearB[$name] $tB
+        if (-not $p -and -not $q) { continue }
+        $da = if ($p) { & $distance $p $point } else { -1 }
+        $db = if ($q) { & $distance $q $point } else { -1 }
+        $closest = @($da, $db | Where-Object { $_ -ge 0 } | Sort-Object)[0]
+        if ($closest -gt $reach) { continue }
+        $apart = if ($p -and $q) { & $distance $p $q } else { -1 }
+        [pscustomobject]@{ Name = $name; Class = $(if ($p) { $p.class } else { $q.class }); DistA = $da; DistB = $db; Apart = $apart; Closest = $closest
+            A = $p; B = $q }
+    }
+    return , @($all | Sort-Object Closest)
+}
+
+# The nearest character the two games had in different places.
+function Get-PartedCharacter($contact, [double] $tolerance = 30) {
+    @($contact | Where-Object { $_.Apart -lt 0 -or $_.Apart -gt $tolerance })[0]
+}
+
+# verdict: noise (no parting), known, unknown, world parted (something he hit was elsewhere), or unusable (no alignment, or the pads got different input).
 function Compare-Mirror([string] $pathA, [string] $pathB, [double] $at, [double] $seconds, [double] $notBefore, $issues) {
     $a = Read-MirrorTrace $pathA; $b = Read-MirrorTrace $pathB
     $ra = $a.Rows; $rb = $b.Rows
@@ -269,6 +314,15 @@ function Compare-Mirror([string] $pathA, [string] $pathB, [double] $at, [double]
     $known = Get-KnownIssue $issues $e.Tags $e.Measures
     $result.Verdict = if ($known) { 'known' } else { 'unknown' }
     $result.Known = $known
+    if ($e.Tags -contains 'hit') {
+        $nearA = Read-Near $pathA; $nearB = Read-Near $pathB
+        if ($null -ne $nearA -and $null -ne $nearB) {
+            $point = if ($e.Tags -contains 'hit-A') { $e.A } else { $e.B }
+            $result.Contact = Get-Contact $nearA $nearB $found.T ($found.T + $result.Offset) $point
+            $result.Character = Get-PartedCharacter $result.Contact
+            if ($result.Character) { $result.Verdict = 'world parted'; $result.Known = $null }
+        }
+    }
     return $result
 }
 
@@ -287,6 +341,18 @@ function Format-MirrorReport($r) {
         foreach ($s in @(@('A', $r.RowA), @('B', $r.RowB))) {
             '| {0} | {1:F2}, {2:F2} | {3} | {4} | {5:F0} | {6:F1} |' -f $s[0], $s[1].lx, $s[1].ly, $s[1].buttons, $s[1].mode, $s[1].speed, $s[1].z
         }
+    }
+    if ($r.Tags -contains 'hit') {
+        ''
+        if ($null -eq $r.Contact) { 'Characters: no positions were recorded, so what he hit is not known.' }
+        elseif (-not @($r.Contact).Count) { 'Characters: none near the contact point in either game: geometry or a prop.' }
+        else {
+            '| character near the contact | from it in A | from it in B | apart between A and B |'
+            '|---|---|---|---|'
+            $show = { param($d) if ($d -lt 0) { 'not near' } else { '{0:F0}' -f $d } }
+            foreach ($c in @($r.Contact) | Select-Object -First 4) { '| {0} ({1}) | {2} | {3} | {4} |' -f $c.Name, $c.Class, (& $show $c.DistA), (& $show $c.DistB), (& $show $c.Apart) }
+        }
+        if ($r.Character) { '', "World parted: **$($r.Character.Name)** was in another place in the two games. Not Spyro's movement; whether the character moves differently with the framerate is the question." }
     }
     if ($r.Known) {
         $k = $r.Known

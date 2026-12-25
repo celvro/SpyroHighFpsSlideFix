@@ -176,7 +176,7 @@ try {
         Set-Pads $a $b
     }
     foreach ($d in $a, $b) {
-        $r = Invoke-In $d 'pad-record start'
+        $r = Invoke-In $d 'pad-record start near=1'
         if ($r.Text -notmatch 'recording (\S+)') { throw "no recording in ${d}: $($r.Text)" }
         $takes[$d] = $Matches[1]
         $recording[$d] = $true
@@ -186,6 +186,8 @@ try {
     $info.takeA = $takes[$a]; $info.takeB = $takes[$b]
     $info.traceA = Get-TracePath $a
     $info.traceB = Get-TracePath $b
+    # Where the characters near Spyro were (lib/nearby.lua), beside each trace.
+    $info.nearA = $info.traceA -replace '_ref\.csv$', '_near.csv'; $info.nearB = $info.traceB -replace '_ref\.csv$', '_near.csv'
     [IO.File]::WriteAllText((Join-Path $out 'session.json'), ($info | ConvertTo-Json))
     # The state sync's probe command (dir= last: it may hold spaces); a checkout without it goes on unsynced.
     foreach ($g in @(@{ dir = $a; role = 'source' }, @{ dir = $b; role = 'target' })) {
@@ -248,8 +250,11 @@ try {
         Copy-Item $src (Join-Path $out $g.name)
         $inputs = Join-Path (Get-ProbeDir $g.dir) "pad_$($takes[$g.dir]).csv"
         Copy-Item $inputs (Join-Path $out ($g.name -replace '\.csv$', '_inputs.csv'))
+        $near = $src -replace '_ref\.csv$', '_near.csv'
+        if (Test-Path $near) { Copy-Item $near (Join-Path $out ($g.name -replace '\.csv$', '_near.csv')) }
     }
     $info.traceA = Join-Path $out 'A_cap30.csv'; $info.traceB = Join-Path $out "B_cap$Cap.csv"
+    $info.nearA = Join-Path $out 'A_cap30_near.csv'; $info.nearB = Join-Path $out "B_cap${Cap}_near.csv"
     [IO.File]::WriteAllText((Join-Path $out 'session.json'), ($info | ConvertTo-Json))
     $info.char = @(Select-String -Path (Join-Path $out 'A_cap30_inputs.csv') -Pattern '^# seg,\d+,[^,]+,([^,]+),' | ForEach-Object { $_.Matches[0].Groups[1].Value } | Select-Object -Unique) -join ' '
     $ta = Read-Trace $info.traceA; $tb = Read-Trace $info.traceB

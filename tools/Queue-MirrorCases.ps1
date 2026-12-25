@@ -31,6 +31,8 @@ foreach ($f in Get-ChildItem -Path (Join-Path $Session 'cases\*\tests.json') -Er
         if ($WhatIf) { Write-Output "$($f.Directory.Name): $($t.take) in $($t.level) at $($test.cap), fixes $($test.fixes)"; continue }
         $request = @{ Script = 'tools\tests\game\mirror_case.ps1'; Level = $t.level; Exclusive = $true; Main = $true; Async = $true
             Timeout = 600; Worker = "mirror-$($f.Directory.Name)"; Arguments = @('-Case', $dir, '-Cap', "$($test.cap)", '-Fixes', $test.fixes) }
+        # A hit is filmed, fixes on: the clips and their side by side land in the case's clips\.
+        if ($t.clip -and $test.fixes -eq 'on') { $request.Arguments += '-Clip' }
         if (@($test.fixOff).Count) { $request.FixOff = @($test.fixOff) }
         & "$PSScriptRoot\Request-GameTest.ps1" @request | ForEach-Object { Add-Content -LiteralPath $done -Value $_; Write-Output $_ }
     }
