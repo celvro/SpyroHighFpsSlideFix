@@ -28,6 +28,7 @@ Fixed and verified: see the table in `docs/index.md`. Fixed since 2026-12-12 and
 | Regression suite | `regressions.md` | 10 entries can't run yet (fights and walls need a hand take) |
 | Animations | `animations.md` | montage sweep measured on one level only |
 | Untested above 270 | `turtle-soup.md` | turtle soup at 320 |
+| Enemy action choice | `replay-world-state.md` | unmeasured lead: an enemy that picks another attack or animation at high FPS every time (AI deciding per frame?); replays that feed back random draws would hide it |
 
 ## Bug classes seen so far
 
