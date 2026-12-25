@@ -1,6 +1,7 @@
-// Usage: tools/Start-InputGuard.ps1 (started by the coordinator). Minimizes the terminals games open for helpers. Drops physical keys and mouse input (not flagged
-// injected) while a game window is in front and a test runs. Tests post their keys as window messages, which no hook
-// sees, or send them injected, which pass. Alt, Tab and the Windows keys always pass, so Alt+Tab still gets out.
+// Usage: tools/Start-InputGuard.ps1 (started by the coordinator). Minimizes the terminals games open for helpers.
+// Drops physical keys and mouse input (not flagged injected) while a game window is in front and a test runs.
+// Tests post their keys as window messages, which no hook sees, or send them injected, which pass. Alt, Tab and the
+// Windows keys always pass, so Alt+Tab still gets out.
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -106,18 +107,25 @@ public static class InputGuard
         return fresh;
     }
 
-    // The window belongs to the terminal program, not to cmd.exe: it is reached through the console itself.
-    public static void MinimizeHelpers(HashSet<uint> games)
+    // One look at every process: the games, and each cmd.exe with its parent.
+    static HashSet<uint> Look(string game, List<KeyValuePair<uint, uint>> cmds)
     {
-        var cmds = new List<KeyValuePair<uint, uint>>();
+        var games = new HashSet<uint>();
         IntPtr snap = CreateToolhelp32Snapshot(2, 0);
         var e = new PROCESSENTRY32(); e.size = (uint)Marshal.SizeOf(typeof(PROCESSENTRY32));
         for (bool ok = Process32FirstW(snap, ref e); ok; ok = Process32NextW(snap, ref e))
-            if (string.Equals(e.exe, "cmd.exe", StringComparison.OrdinalIgnoreCase)) cmds.Add(new KeyValuePair<uint, uint>(e.pid, e.parent));
+            if (string.Equals(e.exe, game + ".exe", StringComparison.OrdinalIgnoreCase)) games.Add(e.pid);
+            else if (string.Equals(e.exe, "cmd.exe", StringComparison.OrdinalIgnoreCase)) cmds.Add(new KeyValuePair<uint, uint>(e.pid, e.parent));
         CloseHandle(snap);
+        return games;
+    }
+
+    // The window belongs to the terminal program, not to cmd.exe: it is reached through the console itself.
+    static void MinimizeHelpers(List<KeyValuePair<uint, uint>> cmds, HashSet<uint> games)
+    {
         foreach (uint pid in NewHelpers(cmds, games)) {
             FreeConsole();
-            if (!AttachConsole(pid)) { seen.Remove(pid); continue; }
+            if (!AttachConsole(pid)) { seen.Remove(pid); continue; }   // still opening: the next look has it
             IntPtr h = GetConsoleWindow();
             if (h != IntPtr.Zero) ShowWindow(h, 7);
             FreeConsole();
@@ -135,10 +143,10 @@ public static class InputGuard
             int tick = 0;
             while (alive()) {
                 if (tick++ % 10 == 0) {
-                    var pids = new HashSet<uint>();
-                    foreach (var p in Process.GetProcessesByName(processName)) pids.Add((uint)p.Id);
+                    var cmds = new List<KeyValuePair<uint, uint>>();
+                    var pids = Look(processName, cmds);
                     gamePids = pids;
-                    MinimizeHelpers(pids);
+                    MinimizeHelpers(cmds, pids);
                     guarding = isTesting();
                     if (guarding || wasTop) Topmost(pids, guarding);
                     wasTop = guarding;

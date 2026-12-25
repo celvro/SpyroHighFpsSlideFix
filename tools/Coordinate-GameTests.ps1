@@ -623,6 +623,12 @@ function Resume-SlotGame($slot) {
     Log "thawed the game in slot $($slot.name)"
     Update-Heartbeat
 }
+# A game no test ran in is the player's: it comes back to the screen as well.
+function Resume-UnusedSlot($slot) {
+    $was = $slot.frozen
+    Resume-SlotGame $slot
+    if ($was -and -not $slot.used) { Show-SlotGame $slot }
+}
 # ---- CPU placement beside a high-cap test: a mask from 0x..., a number, or P / E (core kinds) ----
 function Get-CoreMask([string] $spec) {
     if (-not $spec) { return $null }
@@ -783,7 +789,7 @@ function Complete-Slot($slot) {
     $slot.proc = $null; $slot.request = $null; $slot.runningFile = $null; $slot.started = $null
     $slot.phase = 'idle'; $slot.preload = $false; $slot.goAt = $null; $slot.priority = 0; $slot.basePriority = 0
     # An idle game is thawed again: Invoke-Probe may talk to it.
-    if ($wasExclusive) { foreach ($s in $slots) { if (-not $s.proc -and $s.frozen) { Resume-SlotGame $s } } }
+    if ($wasExclusive) { foreach ($s in $slots) { if (-not $s.proc -and $s.frozen) { Resume-UnusedSlot $s } } }
     Update-Heartbeat
     if ($res.status -in 'crashed', 'hung', 'error') { $script:badInARow++ } else { $script:badInARow = 0 }
     if ($script:badInARow -ge $MaxBadInARow) {
@@ -979,7 +985,7 @@ try {
     foreach ($slot in $slots) {
         if ($slot.proc -and -not $slot.proc.HasExited) { & taskkill.exe /T /F /PID $slot.proc.Id | Out-Null }
         # Nothing is left suspended: a frozen game would sit there forever.
-        try { Resume-SlotGame $slot } catch { }
+        try { Resume-UnusedSlot $slot } catch { }
         if ($placementOn) { try { Set-SlotPlacement $slot 'default' } catch { } }
     }
     Remove-Item -LiteralPath (Get-GameTestPath 'coordinator.json') -ErrorAction SilentlyContinue
