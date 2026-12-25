@@ -98,6 +98,26 @@ Check (-not ($others + $runs.ex4 | Where-Object { $_.Name -ne 'old6' -and (Test-
 Check (-not (Test-Path "$gt\coordinator.json")) 'the heartbeat is gone after exit'
 Check (@(Get-ChildItem "$gt\running" -Filter *.json).Count -eq 0 -and @(Get-ChildItem "$gt\queue" -Filter *.json).Count -eq 0) 'queue and running are empty'
 
+
+# Hooks into running tests: a log read when a level comes up, and a picture that fails without a game.
+$hookLog = Join-Path $copies 'a\Falcon\Binaries\Win64\ue4ss\UE4SS.log'
+$null = New-Item -ItemType Directory -Force (Split-Path $hookLog), "$gt\hooks"
+[IO.File]::WriteAllText($hookLog, "x`r`ntravel: arrived in LS101 after 3 s`r`nin the first`r`ntravel: loading LS102 (game index 1)`r`ntravel: arrived in LS102 after 3 s`r`nin the second`r`n")
+$until = (Get-Date).AddHours(1).ToString('o')
+@{ id = 'hkLog'; action = 'log'; level = 'LS102'; test = 'hkA'; expires = $until } | ConvertTo-Json | Set-Content "$gt\hooks\hkLog.json" -Encoding ascii
+@{ id = 'hkShot'; action = 'shot'; level = 'LS102'; test = 'hkA'; delay = 0; expires = $until } | ConvertTo-Json | Set-Content "$gt\hooks\hkShot.json" -Encoding ascii
+@{ id = 'hkNever'; action = 'log'; level = 'LS333'; expires = $until } | ConvertTo-Json | Set-Content "$gt\hooks\hkNever.json" -Encoding ascii
+Add-Request 'hkA' 5 0
+$env:SPYRO_GAMETEST_DIR = $gt
+try {
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'tools\Coordinate-GameTests.ps1') `
+        -DryRun -Once -Poll 1 -Copies 'a' -CopiesRoot $copies -GameProcess 'NoSuchProcessForTest' | Out-Null
+} finally { Remove-Item Env:\SPYRO_GAMETEST_DIR }
+$hookLines = if (Test-Path "$gt\hooks\done\hkLog\log.txt") { (Get-Content "$gt\hooks\done\hkLog\log.txt") -join '|' }
+Check ($hookLines -like '*LS102 after 3 s|in the second') "hooks: the log of the level it asked for ($hookLines)"
+Check (Test-Path "$gt\hooks\done\hkShot\result.json") 'hooks: a picture that can''t be taken still answers'
+Check ((Get-Result 'hkA').status -eq 'passed') 'hooks: the test they look into passes'
+Check ((Test-Path "$gt\hooks\hkNever.json") -and -not (Get-ChildItem "$gt\hooks\taken" -ErrorAction SilentlyContinue)) 'hooks: one whose level never came waits on'
 # High-cap requests: ordinary ones leave main to them, and one runs at a time.
 Add-Request 'o1' 6 0
 Add-Request 'hc2' 8 0 -highCap

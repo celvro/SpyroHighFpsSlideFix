@@ -11,7 +11,6 @@ $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 $probe = Join-Path $root 'Invoke-Probe.ps1'
 . (Join-Path $root 'Config.ps1')
 . (Join-Path $root 'GameTest.ps1')
-. (Join-Path $root 'Obs.ps1')
 $store = Join-Path $MainRepoRoot 'build\opened'
 $null = New-Item -ItemType Directory -Force $store
 $inv = [Globalization.CultureInfo]::InvariantCulture
@@ -29,28 +28,10 @@ function Eval([string] $code) { Probe "eval $code" 25 }
 function Import-Lua { $null = Eval "dofile([[$lua]])" }
 function Show-Log { Select-String -LiteralPath $log -Pattern 'opened level|failed on|replay: PlayerReady|start state|error' | Select-Object -Last 14 | ForEach-Object { '    ' + $_.Line } }
 function Read-Samples([string] $name) { @(Import-Csv (Join-Path $out "$name.csv")) }
-# OBS cannot tell this copy's window from the frozen others', so the screen where it stands is filmed, in a replay of its own:
-# filming costs frame time. The clip is the end of that replay.
+# A replay of its own: filming costs frame time.
 function Save-Clip([string] $name, [int] $cap) {
-    Add-Type -Name Win -Namespace Clip -MemberDefinition @'
-[DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
-[DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h, [Out] int[] r);
-[DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, [In, Out] int[] p);
-'@
-    $null = [Clip.Win]::SetProcessDPIAware()
-    $window = (Get-GameProcesses @('Spyro-Win64-Shipping') | Select-Object -First 1).MainWindowHandle
-    $rect = New-Object int[] 4; $at = New-Object int[] 2
-    $null = [Clip.Win]::GetClientRect($window, $rect); $null = [Clip.Win]::ClientToScreen($window, $at)
-    $size = '{0}x{1}' -f ($rect[2] - $rect[2] % 2), ($rect[3] - $rect[3] % 2)
-    $ffmpeg = Find-Ffmpeg
-    $raw = Join-Path $out "$name.mkv"; $clip = Join-Path $store "opened_${Take}_${View}_$name.mp4"
-    $film = Start-Process $ffmpeg -PassThru -WindowStyle Hidden -ArgumentList ("-hide_banner -loglevel error -y -f gdigrab -framerate 20 " +
-        "-offset_x $($at[0]) -offset_y $($at[1]) -video_size $size -t 60 -i desktop -c:v libx264 -preset ultrafast `"$raw`"")
-    $null = Probe "replay take=$Take cap=$cap diverge=go" 120
-    Stop-Process -Id $film.Id -ErrorAction SilentlyContinue; $film.WaitForExit()
-    & $ffmpeg -hide_banner -loglevel error -y -i $raw -c copy "$raw.fixed.mkv"
-    & $ffmpeg -hide_banner -loglevel error -y -sseof -$Seconds -i "$raw.fixed.mkv" -c:v libx264 -crf 26 -pix_fmt yuv420p $clip
-    & (Join-Path $root 'Make-ContactSheet.ps1') -Clip $clip -Frames 6 -Label "$name, $View" -Quiet
+    & (Join-Path $root 'Record-Clip.ps1') -Replay -Take $Take -Cap $cap -PlayOn -Label "$name, $View" -Timeout 120 -Out (Join-Path $store "opened_${Take}_${View}_$name.mp4") | Out-Host
+    if ($LASTEXITCODE) { throw "no clip of $name" }
 }
 function Move-To([string] $what) {
     $spot = if ((Eval "return OPENED.place('$what')") -match '(-?[\d.]+) (-?[\d.]+) (-?[\d.]+)') { $Matches[1..3] } else { throw "no $what" }

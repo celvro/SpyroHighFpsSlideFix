@@ -1,20 +1,17 @@
 <#
 .SYNOPSIS
-    Records the game window with OBS Studio: by hand (-Start/-Stop) or exactly one level replay (-Replay).
+    Records the game window with ffmpeg: by hand (-Start/-Stop) or exactly one level replay (-Replay).
 
 .DESCRIPTION
-    OBS is driven over its websocket API (tools\Obs.ps1) with a profile and scene collection of its own,
-    "SpyroClips", made on first use; the user's own are switched back afterwards. An OBS this script
-    started is closed again when the clip is done. docs\video.md has the setup.
+    ffmpeg films the window of this folder's game alone (tools\Recorder.ps1), so other copies may be open and
+    windows may cover it. docs\video.md has the details.
 
     -Replay plays one take through the probe. The probe marks the frames the take starts and ends in
-    record_marks.txt, and the raw recording is cut to that span with ffmpeg. Without ffmpeg the raw mkv is
-    kept and the span is in the metadata.
+    record_marks.txt, and the raw recording is cut to that span.
 
-    Every clip gets <clip>.json: take, cap, the frame rate the run reached, the span and OBS's settings.
+    Every clip gets <clip>.json: take, cap, the frame rate the run reached, the span and the recorder.
     Recording costs frame time, so a clip's own frame rate is not the game's: -Baseline plays the replay
-    once more without OBS first and puts both frame rates in the metadata.
-    frame rates in the metadata.
+    once more without recording first and puts both frame rates in the metadata.
 
 .PARAMETER Start
     Start recording now (paired with -Stop). -Out names the clip.
@@ -23,7 +20,7 @@
     Stop the recording -Start began, and write the clip to the -Out given at -Start.
 
 .PARAMETER Replay
-    Record one replay of -Take at -Cap: start OBS, replay, cut to the marks, stop.
+    Record one replay of -Take at -Cap, cut to the marks.
 
 .PARAMETER Out
     The clip's path (always written as .mp4). Default build\video\<take>_cap<cap>_<stamp>.mp4.
@@ -32,7 +29,7 @@
 
 .PARAMETER ClipHeight
     Deliverable size, -ClipFps and -Crf: 480 lines, 30 FPS, x264 CRF 30, no audio by default (docs\video.md,
-    "Size"). OBS records 1280x720 at 60 FPS; that raw file is deleted unless -KeepRaw.
+    "Size"). The recorder films the window's own size at 60 FPS; that raw file is deleted unless -KeepRaw.
 
 .PARAMETER NoSheet
     Skip the contact sheet (<clip>.sheet.jpg, tools\Make-ContactSheet.ps1) written beside every clip.
@@ -42,6 +39,9 @@
 
 .PARAMETER Baseline
     With -Replay: play the take once without recording first, and record both frame rates.
+
+.PARAMETER PlayOn
+    With -Replay: play on after the replay diverges (the probe's diverge=go).
 
 .EXAMPLE
     .\tools\Record-Clip.ps1 -Replay -Take <id> -Cap 320 -Out ramp_320.mp4 -Label 'fix on' -Baseline
@@ -58,6 +58,7 @@ param(
     [Parameter(ParameterSetName = 'Replay', Mandatory)] [string] $Take,
     [Parameter(ParameterSetName = 'Replay', Mandatory)] [int] $Cap,
     [Parameter(ParameterSetName = 'Replay')] [switch] $Baseline,
+    [Parameter(ParameterSetName = 'Replay')] [switch] $PlayOn,
     [Parameter(ParameterSetName = 'Replay')] [int] $Timeout = 600,
     [Parameter(ParameterSetName = 'Start')] [Parameter(ParameterSetName = 'Replay')] [string] $Out,
     [Parameter(ParameterSetName = 'Start')] [Parameter(ParameterSetName = 'Replay')] [string] $Label = '',
@@ -74,7 +75,7 @@ $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\Takes.ps1"
 if ($Take) { $Take = Resolve-Take $Take }
 . "$PSScriptRoot\GameTest.ps1"
-. "$PSScriptRoot\Obs.ps1"
+. "$PSScriptRoot\Recorder.ps1"
 
 $videoDir = Join-Path $BuildDir 'video'
 $rawDir = Join-Path $videoDir 'raw'
@@ -93,86 +94,26 @@ function Resolve-ClipPath([string] $path, [string] $default) {
     return [IO.Path]::GetFullPath($path)
 }
 
-function Get-RecordSeconds($ws) { [double](Invoke-Obs $ws 'GetRecordStatus').outputDuration / 1000.0 }
+function New-RawPath { Join-Path $rawDir ("clip_{0}_{1}.mkv" -f (Get-Date -Format 'yyyyMMdd_HHmmss'), $PID) }
 
-function Start-ClipRecording([string] $outPath) {
-    # OBS can't tell the game copies' windows apart.
-    $games = @(Get-Process ($ObsGameExe -replace '\.exe$') -ErrorAction SilentlyContinue)
-    if ($games.Count -gt 1) { throw "$($games.Count) games are running and OBS cannot tell their windows apart; request the test with -Exclusive" }
-    $launched = Start-ObsIfNeeded
-    $ws = Connect-Obs
-    try {
-        $status = Invoke-Obs $ws 'GetRecordStatus'
-        if ($status.outputActive) { throw 'OBS is already recording; not touching it' }
-        $canvas = Get-ObsCanvasSize 720 # the game window's aspect: no bars in the clip or its sheet
-        $before = Use-ObsClips $ws $rawDir $Fps $canvas.width $canvas.height
-        Start-Sleep -Milliseconds 500 # the window capture's first frames after a collection switch are black
-        Invoke-Obs $ws 'StartRecord' | Out-Null
-        $deadline = (Get-Date).AddSeconds(10)
-        while (-not (Invoke-Obs $ws 'GetRecordStatus').outputActive) {
-            if ((Get-Date) -gt $deadline) { throw 'OBS did not start recording within 10 s' }
-            Start-Sleep -Milliseconds 50
-        }
-        $video = Invoke-Obs $ws 'GetVideoSettings'
-        return [ordered]@{ ws = $ws; out = $outPath; launched = $launched; before = $before
-            obs = [ordered]@{ version = (Invoke-Obs $ws 'GetVersion').obsVersion; encoder = 'nvenc (simple output, HQ)'
-                capture = 'window_capture, Windows Graphics Capture'; width = $video.outputWidth; height = $video.outputHeight
-                fps = [double]$video.fpsNumerator / $video.fpsDenominator } }
-    } catch {
-        # A failed start leaves a modal dialog in OBS.
-        $err = $_
-        try { if ($before) { Restore-ObsUser $ws $before } } catch { }
-        Disconnect-Obs $ws
-        if ($launched) { Get-Process obs64 -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue }
-        throw $err
-    }
+# A game that closes ends its recording: what was filmed until then is still the clip.
+function Stop-ClipRecorder($rec) {
+    try { Stop-Recorder $rec } catch { Write-Warning "$_"; return "$_" }
 }
 
-function Stop-ClipRecording($rec) {
-    $ws = $rec.ws
-    $raw = $null
-    try {
-        $res = Invoke-Obs $ws 'StopRecord' -AllowFail
-        if ($res) { $raw = $res.outputPath }
-        $deadline = (Get-Date).AddSeconds(15)
-        while ((Invoke-Obs $ws 'GetRecordStatus').outputActive -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 100 }
-        Restore-ObsUser $ws $rec.before
-    } finally { Disconnect-Obs $ws }
-    if ($rec.launched -and -not (Stop-ObsGracefully)) { Write-Warning 'OBS did not close; it is still running' }
-    if (-not $raw) { $raw = Get-ChildItem $rawDir -Filter '*.mkv' | Sort-Object LastWriteTime -Descending | Select-Object -First 1 -ExpandProperty FullName }
-    # The muxer may still hold the file for a moment after the output stops.
-    for ($i = 0; $i -lt 50; $i++) { try { [IO.File]::Open($raw, 'Open', 'Read', 'None').Dispose(); break } catch { Start-Sleep -Milliseconds 100 } }
-    return $raw
-}
-
-# Re-encoded, so the cut is frame exact.
-function Write-Clip([string] $raw, [string] $outPath, $from, $length) {
-    $ffmpeg = Find-Ffmpeg
-    if (-not $ffmpeg) {
-        $keep = [IO.Path]::ChangeExtension($outPath, '.mkv')
-        Move-Item -LiteralPath $raw -Destination $keep -Force
-        return @{ path = $keep; cut = $false; note = 'no ffmpeg: the raw recording, uncut; the replayed span is in the metadata' }
-    }
+function Write-Clip($rec, [string] $outPath, [double] $from, [double] $to) {
     $outPath = [IO.Path]::ChangeExtension($outPath, '.mp4')
-    $ffArgs = @('-hide_banner', '-loglevel', 'error', '-y')
-    if ($null -ne $from) { $ffArgs += @('-ss', ('{0:0.###}' -f $from)) }
-    $ffArgs += @('-i', $raw)
-    if ($null -ne $length) { $ffArgs += @('-t', ('{0:0.###}' -f $length)) }
-    $ffArgs += @('-vf', "scale=-2:${ClipHeight}:flags=lanczos,fps=$ClipFps", '-c:v', 'libx264', '-preset', 'slow',
-        '-crf', "$Crf", '-pix_fmt', 'yuv420p', '-an', '-movflags', '+faststart', $outPath)
-    & $ffmpeg @ffArgs
-    if ($LASTEXITCODE -ne 0) { throw "ffmpeg failed ($LASTEXITCODE) writing $outPath from $raw" }
-    if ($KeepRaw) { Move-Item -LiteralPath $raw -Destination ([IO.Path]::ChangeExtension($outPath, '.raw.mkv')) -Force }
-    else { Remove-Item -LiteralPath $raw -Force }
-    $sheet = $null
-    if (-not $NoSheet) {
-        $sheet = & "$PSScriptRoot\Make-ContactSheet.ps1" -Clip $outPath -Quiet
-    }
-    return @{ path = $outPath; cut = ($null -ne $from); bytes = (Get-Item -LiteralPath $outPath).Length; sheet = $sheet }
+    Export-ClipSpan $rec.raw $outPath $from $to $ClipHeight $ClipFps $Crf
+    if ($KeepRaw) { Move-Item -LiteralPath $rec.raw -Destination ([IO.Path]::ChangeExtension($outPath, '.raw.mkv')) -Force }
+    else { Remove-Item -LiteralPath $rec.raw -Force }
+    return @{ path = $outPath; bytes = (Get-Item -LiteralPath $outPath).Length }
 }
 
+# The sheet's header is read from the metadata, so that is written first.
 function Write-Meta([string] $clip, $meta) {
+    if (-not $NoSheet) { $meta.sheet = [IO.Path]::ChangeExtension($clip, '.sheet.jpg') }
     [IO.File]::WriteAllText("$clip.json", ($meta | ConvertTo-Json -Depth 6), $noBom)
+    if (-not $NoSheet) { $null = & "$PSScriptRoot\Make-ContactSheet.ps1" -Clip $clip -Quiet }
 }
 
 # The probe's marks: { start = @{take, cap, trace}, end = @{take, cap, reason, elapsed, frames} }.
@@ -193,10 +134,10 @@ function Read-Marks {
     return $marks
 }
 
-# Invoke-Probe runs in a job, so this thread can watch the marks. With $ws they get OBS's recording time.
-function Invoke-MarkedReplay($ws) {
+# Invoke-Probe runs in a job, so this thread can watch the marks. With $rec they get the recording's time.
+function Invoke-MarkedReplay($rec) {
     [IO.File]::WriteAllText($marksFile, '', $noBom)
-    $command = "replay take=$Take cap=$Cap record=1"
+    $command = "replay take=$Take cap=$Cap record=1$(if ($PlayOn) { ' diverge=go' })"
     $job = Start-Job -ScriptBlock {
         param($root, $command, $timeout)
         Set-Location $root
@@ -208,9 +149,9 @@ function Invoke-MarkedReplay($ws) {
     try {
         while ($true) {
             $marks = Read-Marks
-            if ($ws) {
-                if ($marks.start -and -not $times.ContainsKey('start')) { $times.start = Get-RecordSeconds $ws }
-                if ($marks.end -and -not $times.ContainsKey('end')) { $times.end = Get-RecordSeconds $ws }
+            if ($rec) {
+                if ($marks.start -and -not $times.ContainsKey('start')) { $times.start = Get-RecorderSeconds $rec }
+                if ($marks.end -and -not $times.ContainsKey('end')) { $times.end = Get-RecorderSeconds $rec }
             }
             if ($job.State -ne 'Running') { break }
             if ((Get-Date) -gt $deadline) { throw "the replay did not finish within $Timeout s" }
@@ -230,13 +171,16 @@ function Invoke-MarkedReplay($ws) {
 New-Item -ItemType Directory -Force $rawDir | Out-Null
 
 if ($Start) {
-    if (Test-Path -LiteralPath $stateFile) { throw "A clip is already being recorded ($stateFile); -Stop it first" }
+    if (Test-Path -LiteralPath $stateFile) {
+        $old = Get-Content -LiteralPath $stateFile -Raw | ConvertFrom-Json
+        if (Get-RecorderProcess $old) { throw "A clip is already being recorded ($stateFile); -Stop it first" }
+    }
     $outPath = Resolve-ClipPath $Out (Join-Path $videoDir ("clip_{0}.mp4" -f (Get-Date -Format 'yyyyMMdd_HHmmss')))
-    $rec = Start-ClipRecording $outPath
-    Disconnect-Obs $rec.ws
-    $rec.Remove('ws')
+    $rec = Start-Recorder (New-RawPath) $Fps
+    $rec.out = $outPath
     $rec.label = $Label
-    $rec.started = (Get-Date).ToString('o')
+    $rec.started = Get-RecorderSeconds $rec
+    $rec.recorded = (Get-Date).ToString('o')
     [IO.File]::WriteAllText($stateFile, ($rec | ConvertTo-Json -Depth 6), $noBom)
     Write-Output "recording to $outPath (-Stop ends it)"
     exit 0
@@ -244,14 +188,13 @@ if ($Start) {
 
 if ($Stop) {
     if (-not (Test-Path -LiteralPath $stateFile)) { throw 'No clip is being recorded (no -Start)' }
-    $saved = Get-Content -LiteralPath $stateFile -Raw | ConvertFrom-Json
-    $rec = @{ ws = (Connect-Obs); launched = $saved.launched
-        before = @{ profile = $saved.before.profile; collection = $saved.before.collection } }
-    $raw = Stop-ClipRecording $rec
+    $rec = Get-Content -LiteralPath $stateFile -Raw | ConvertFrom-Json
+    $to = Get-RecorderSeconds $rec
     Remove-Item -LiteralPath $stateFile
-    $clip = Write-Clip $raw $saved.out $null $null
-    Write-Meta $clip.path ([ordered]@{ kind = 'manual'; label = $saved.label; started = $saved.started
-        stopped = (Get-Date).ToString('o'); obs = $saved.obs; note = $clip.note; bytes = $clip.bytes; sheet = $clip.sheet })
+    $note = Stop-ClipRecorder $rec
+    $clip = Write-Clip $rec $rec.out $rec.started $to
+    Write-Meta $clip.path ([ordered]@{ kind = 'manual'; label = $rec.label; started = $rec.recorded
+        stopped = (Get-Date).ToString('o'); recorder = $rec.recorder; note = $note; bytes = $clip.bytes })
     Write-Output "clip: $($clip.path)"
     exit 0
 }
@@ -261,21 +204,21 @@ $outPath = Resolve-ClipPath $Out (Join-Path $videoDir ("{0}_cap{1}_{2}.mp4" -f $
 $meta = [ordered]@{ kind = 'replay'; take = $Take; cap = $Cap; label = $Label; recorded = (Get-Date).ToString('o') }
 
 if ($Baseline) {
-    if (Test-ObsRunning) { Write-Warning 'OBS is already running: the baseline includes whatever it is capturing' }
     Write-Output "baseline: replaying $Take at $Cap FPS without recording"
     $base = Invoke-MarkedReplay $null
     if (-not $base.ok) { throw "baseline replay failed: $($base.answer)" }
-    $meta.baseline = [ordered]@{ fps = $base.fps; frameMs = $base.frameMs; obsRunning = (Test-ObsRunning); answer = $base.answer }
+    $meta.baseline = [ordered]@{ fps = $base.fps; frameMs = $base.frameMs; answer = $base.answer }
     Write-Output ("baseline: {0} FPS ({1} ms a frame)" -f $base.fps, $base.frameMs)
 }
 
-$rec = Start-ClipRecording $outPath
+$rec = Start-Recorder (New-RawPath) $Fps
 $run = $null
-try { $run = Invoke-MarkedReplay $rec.ws }
-finally { $raw = Stop-ClipRecording $rec }
+try { $run = Invoke-MarkedReplay $rec }
+finally { $stopped = Get-RecorderSeconds $rec; $note = Stop-ClipRecorder $rec }
 if (-not $run.ok) { Write-Warning "the replay did not complete: $($run.answer)" }
 
-$meta.obs = $rec.obs
+$meta.recorder = $rec.recorder
+if ($note) { $meta.note = $note }
 $meta.fps = $run.fps
 $meta.frameMs = $run.frameMs
 $meta.trace = $run.marks.start.trace
@@ -286,20 +229,18 @@ $meta.probeAnswer = $run.answer
 if ($meta.baseline -and $run.frameMs -and $meta.baseline.frameMs) {
     $meta.recordingCostMs = [math]::Round($run.frameMs - $meta.baseline.frameMs, 3)
 }
-$from, $length = $null, $null
-if ($run.times.start -ne $null) {
+$from, $to = 0.0, $stopped
+if ($null -ne $run.times.start) {
     $from = $run.times.start
-    if ($run.times.end -ne $null) { $length = $run.times.end - $run.times.start }
-    $meta.span = [ordered]@{ fromSeconds = [math]::Round($from, 3); lengthSeconds = $(if ($length) { [math]::Round($length, 3) })
-        note = 'OBS recording time when the probe marked replay time 0 and the end (polled every 5 ms; OBS counts whole output frames)' }
+    if ($null -ne $run.times.end) { $to = $run.times.end }
+    $meta.span = [ordered]@{ fromSeconds = [math]::Round($from, 3); lengthSeconds = [math]::Round($to - $from, 3)
+        note = 'recording time when the probe marked replay time 0 and the end (polled every 5 ms)' }
 } else {
     Write-Warning 'no start mark seen: the clip is the whole recording'
 }
-$clip = Write-Clip $raw $outPath $from $length
-if ($clip.note) { $meta.note = $clip.note }
-$meta.cut = $clip.cut
+$clip = Write-Clip $rec $outPath $from $to
+$meta.cut = $null -ne $run.times.start
 $meta.bytes = $clip.bytes
-$meta.sheet = $clip.sheet
 $meta.encode = "${ClipHeight}p $ClipFps fps, x264 crf $Crf, no audio"
 Write-Meta $clip.path $meta
 Write-Output ("clip: {0}  ({1} FPS reached at cap {2}{3})" -f $clip.path, $run.fps, $Cap,

@@ -67,7 +67,7 @@ Windows asks "allow on public and private networks?" the first time an exe at a 
 ```
 
 Which socket: a copy holds `udp 0.0.0.0:11111` (plus a loopback-only TCP listener, which needs no permission) from its launch, and neither `-nosteam` nor `-nomessaging -nosteam` removes it (`tools\tests\game\multicopy_nolisten.ps1`: the copy stays up and scans fine with either, the socket stays). The install, started by Steam, holds `udp 0.0.0.0:27015` (Steam's game-server port) and ~30 more UDP ports instead. So the prompt cannot be avoided with a launch switch; a rule per copy path is the fix.
-It adds an inbound **Block** rule for copies `a`..`h` (both exes; `-Names` for others) and for OBS (`C:\Program Files\obs-studio\bin\64bit\obs64.exe`, which the video-clip tests start; `-ExtraPrograms` for others), replaces the rules the prompts made for those paths, and with `-RemoveOthers` deletes the rules left by experiment copies that no longer exist. Outgoing traffic (Steam) and the install's own rules are untouched. `New-GameCopy.ps1` warns when the copy's exe has no rule. Sessions cannot do this themselves: firewall rules need administrator.
+It adds an inbound **Block** rule for copies `a`..`h` (both exes; `-Names` for others) and for OBS (`C:\Program Files\obs-studio\bin\64bit\obs64.exe`, which the video-clip tests started until 2026-12-24; `-ExtraPrograms` for others), replaces the rules the prompts made for those paths, and with `-RemoveOthers` deletes the rules left by experiment copies that no longer exist. Outgoing traffic (Steam) and the install's own rules are untouched. `New-GameCopy.ps1` warns when the copy's exe has no rule. Sessions cannot do this themselves: firewall rules need administrator.
 
 ## How many at once
 

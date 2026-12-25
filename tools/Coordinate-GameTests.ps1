@@ -31,6 +31,8 @@
     anyone else for the games in its slots. When the queue drains, every game a test ran in is closed and the
     main checkout's mods are put back (unless -NoRestore).
 
+    tools\Watch-GameTest.ps1 looks into a running test: a screenshot, a clip or its log (tools\TestHooks.ps1).
+
     Create build\gametest\pause to hold new tests (to play), build\gametest\stop to exit after the
     current ones. Run it in a terminal of its own; it keeps going until stopped.
 
@@ -92,6 +94,8 @@ $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\Config.ps1"
 . "$PSScriptRoot\GameTest.ps1"
 . "$PSScriptRoot\TestRuns.ps1"
+. "$PSScriptRoot\Recorder.ps1"
+. "$PSScriptRoot\TestHooks.ps1"
 
 $env:SPYRO_GAMETEST_COORDINATOR = '1'
 $dumpInfo = Join-Path $MainRepoRoot 'build\DumpInfo\DumpInfo.exe'
@@ -292,7 +296,7 @@ function Invoke-Request($request) {
     $status = 'error'; $exitCode = $null; $note = $null; $idle = $null; $deployed = $null; $scriptStarted = $null; $waited = $null
     $vsync = if ("$($request.vsync)" -eq 'on') { 'on' } else { 'off' }; $vsyncSet = $null
     $shadows = 'off'; $shadowsSet = $null; $settingsChanged = $null; $gameStarted = $null
-    $settingsBefore = Read-UserSettings
+    $settingsBefore = Read-UserSettings; $hooks = $null
     if ($request.byHand) { $env:SPYRO_MAIN_WINDOW = '160,40,1600,900' }
     try {
         Log "test $id ($($request.worker)$(if ($request.exclusive) { ', exclusive' } elseif ($request.highCap) { ', high cap' })$(if ($vsync -eq 'on') { ', vsync on' })$(if ($request.fixOff) { ", fix off: $($request.fixOff -join ' ')" })): $($request.script)"
@@ -345,7 +349,9 @@ function Invoke-Request($request) {
         $notResponding = $null
         $hangDump = $null
         $activityFile = Join-Path $GameDir 'Falcon\Binaries\Win64\ue4ss\Mods\SpyroFpsProbe\activity.txt'
+        $hooks = New-HookContext $request (Join-Path $GameDir 'Falcon\Binaries\Win64\ue4ss\UE4SS.log')
         while (-not $p.WaitForExit(2000)) {
+            try { Step-TestHooks $hooks } catch { Log "  hooks: $_" }
             if ($request.byHand -and -not (Get-Process -Id $request.waiter -ErrorAction SilentlyContinue)) {
                 & taskkill.exe /T /F /PID $p.Id | Out-Null
                 $status = 'failed'; $note = 'the player stopped it'
@@ -404,6 +410,7 @@ function Invoke-Request($request) {
                 break
             }
         }
+        try { Complete-TestHooks $hooks } catch { Log "  hooks: $_" }
         if ($p.HasExited -and $status -eq 'error') {
             $p.WaitForExit()
             $exitCode = $p.ExitCode
@@ -447,6 +454,7 @@ function Invoke-Request($request) {
             Log "  $note (crash.txt)"
         }
     } finally {
+        if ($hooks -and $hooks.active.Count) { try { Complete-TestHooks $hooks } catch { Log "  hooks: $_" } }
         Remove-Item Env:\SPYRO_GAMETEST_ID -ErrorAction SilentlyContinue
         Remove-Item Env:\SPYRO_GAMETEST_SLOT -ErrorAction SilentlyContinue
         Remove-Item Env:\SPYRO_GAMETEST_VSYNC -ErrorAction SilentlyContinue
@@ -524,6 +532,7 @@ function Update-Heartbeat {
     } catch { Write-Warning "heartbeat not written: $_" }
 }
 Update-Heartbeat
+try { Restore-LostHooks } catch { Write-Warning "hooks: $_" }
 
 $badInARow = 0
 $SlotName = 'coord'
@@ -658,7 +667,7 @@ function Test-NeedsMain($request) {
     return ("$($request.script) $($request.arguments -join ' ')" -match 'video|Record-Clip|Measure-FrameTime|Tour-Unattended|Sweep-AllGames|Test-EnemyAnims|Capture-FlameParticles|Watch-Game')
 }
 
-# A test that records video needs the only game window: OBS can't tell the games apart.
+# A test that records video needs the only game window: an older checkout's recorder can't tell the games apart.
 function Test-NeedsOnlyGame($request) {
     return ("$($request.script) $($request.arguments -join ' ')" -match 'video|Record-Clip|(^|\s)-Clip\b')
 }
@@ -719,6 +728,7 @@ function Undo-SlotPreload($slot, [string] $why) {
 }
 
 function Complete-Slot($slot) {
+    try { Restore-LostHooks } catch { Log "hooks: $_" }
     $id = $slot.request.id
     $doneDir = Join-Path (Get-GameTestPath 'done') $id
     $resultFile = Join-Path $doneDir 'result.json'

@@ -6,7 +6,7 @@
     -Character Bentley (queue -Level LS324), Agent9 (LS333) or Sheila (LS306).
     -Regression writes "REGRESSION <cap> <check> <value> <limit> PASS|FAIL|ERROR <note>" lines: apexes against 30 FPS.
     -Expect on (the fix deployed) passes within 2%; off passes a held jump that is more than 2% higher.
-    -Video records each cap's jumps with OBS; queue it -Exclusive -Main.
+    -Video records each cap's jumps; queue it -Exclusive -Main.
 .EXAMPLE
     .\tools\Request-GameTest.ps1 -Script tools\tests\game\subjump.ps1 -Level LS324 -Exclusive -Arguments @('-Character','Bentley','-Caps','30,60,144,320')
 #>

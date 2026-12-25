@@ -9,7 +9,7 @@
 param([string] $Caps = '30,320', [int] $Passes = 2, [string] $Only = '', [double] $Yaw = 0, [double] $Dx = 0, [double] $Dy = -150, [double] $Dz = 15, [switch] $Map, [string] $Out = '', [switch] $Regression,
       [Alias('Video')] [switch] $Clip, [string] $ClipLabel = '')
 # -Regression: only the measure's REGRESSION lines go to the output.
-# -Video (-Clip): an OBS clip of each cap's moves; queue -Exclusive -Main.
+# -Video (-Clip): a clip of each cap's moves; queue -Exclusive -Main.
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path
 $probe = Join-Path $root 'tools\Invoke-Probe.ps1'
