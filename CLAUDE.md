@@ -23,7 +23,7 @@ Investigation logs live in `docs/`; each fix module in `ue4ss/Mods/HighFpsSlidin
 - `docs/restart-loop.md`: faster test restarts, `settle`, replay trims
 - `docs/video.md`: clips, side by side, contact sheets
 - `docs/process-review.md`: how each bug was found and what it cost; detectors, skill and token measurements
-- `docs/phone-workflow.md`: the Mod bug board, working from the phone
+- `docs/phone-workflow.md`: the Mod bug board, a page on this PC, and the sessions' task list
 - `docs/measured-fixes.md`: every fix's measured numbers, linked from the Nexus description
 - `docs/roadmap.md`: goal, definition of done, open items
 - `docs/regressions.md`: the regression suite and its takes
@@ -168,7 +168,9 @@ Examples: `fixes/balloon.lua` and `fixes/dragon.lua` (level Blueprints), `fixes/
 - `tools/Watch-GameTest.ps1 (-Log [-Pattern <regex>] | -Shot | -Video [-Seconds n]) [-Level LS###] [-Test <id>]` — looks into another session's running test, now or the next time a level comes up: its log lines, a picture or a clip (`docs/gametest.md`, "Looking into other tests"). **Try it before queueing a test only to see or read something.**
 - Results other sessions need (kill runs, animation tests, regression reports) go to the **main checkout's** `build\`, from any worktree (`tools/TestRuns.ps1`, `New-ResultFolder`).
 - `.claude/agents/` — roles a session can start as (`claude --agent <name>`): `nexus` (the Nexus pages, comments and bug reports; asks before each change) and `screenshots` (captures and clips, uploads nothing).
-- `tools/mod-bench/` — the Mod bug board's desktop extension; `tools/Package-ModBench.ps1` packs it (`docs/phone-workflow.md`).
+- `tools/tasks.js` — the sessions' task list: `list`, `add`, `start`, `set`, `done`, `drop` (`docs/phone-workflow.md`; test `node tools\tests\tasks_test.js`). A hook tells each session its row's id and what to write.
+- `tools/Open-Board.ps1` — opens the Mod bug board (http://localhost:8766): `tools/board/` serves it, keeps its cards in `build\tasks.db`, and starts and answers the sessions that do its jobs. Read and write a card with `node tools/board/store.js` (`docs/phone-workflow.md`).
+- `tools/mod-bench/` — the scripts and the session start the board uses; `tools/Package-ModBench.ps1` packs it as a desktop extension for the older claude.ai page.
 - `tools/Get-JobCost.ps1 [-Session <id>]` — offline: a session's model, effort, steps and token cost from its log, for the board's job log (`docs/phone-workflow.md`).
 - `tools/Get-LevelFps.ps1` — offline, seconds: the average framerate high-cap tests reached per level and day, into `build\coverage\level-fps.json`; the board's level map draws it (`docs/phone-workflow.md`).
 - `tools/Get-DefeatMatrix.ps1 [-HighCap 120]` — offline, ~10 s: the stricter view, whether each enemy, boss and minigame was defeated or finished in a recording at 30 and a high cap, by whom, and how to fill each gap (tour, hand take, minigame take), into `build\coverage\defeats.md` and `.json` (its `summary` line is for the dashboard; `docs/defeat-matrix.md`; self-tests `tools\tests\Test-DefeatMatrix.ps1`, `lua tools\tests\actortrace_deaths_test.lua`). Its gaps are filled by kill runs (`tools/Queue-KillRuns.ps1 [-Cap 320]`: one coordinator request per level running the world tour's kill mode, `tools/worldtour/kill.lua`, which attacks each enemy class with the weakness `tools/Get-EnemyWeakness.ps1` read from its Blueprint state machine; `lua tools\tests\killplan_test.lua`) and by hand takes listed in `build\coverage\hand-takes.md`.

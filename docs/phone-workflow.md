@@ -1,60 +1,49 @@
-# Working from the phone
+# The Mod bug board
 
-How tasks are started, followed and answered away from the PC, what still forces a trip to it, and the loop that
-improves this. The dispatch chat (a Claude Code session with Remote Control on) keeps this file.
+How tasks are started, followed and answered on the Mod bug board, and the loop that improves this.
 
-## The board and the dispatch chat (2026-12-21)
+## The board (on this PC since 2026-12-25)
 
-The Mod bug board (a private claude.ai page) lists the tasks. Every button names its job ("Verify bug", "Fix bug",
-"Capture 320 FPS coverage", "Run self-improvement for skills") and adds it to a queue in the bar at the bottom, next to
-queued feedback. A queued job is a card with `state: "go"` and its `prompt`. "Start all jobs" then does one of two things:
+`tools\Open-Board.ps1` opens the Mod bug board at http://localhost:8766 and starts its server when none runs. Only this PC can open it. It
+replaces the claude.ai page, whose database only Claude could write and which needed the mod-bench extension to start anything.
+The sections below this one that mention a phone or the dispatch chat describe that older setup.
 
-- **On the phone** it opens a new Claude Code chat with a short message written in: the jobs, their cards, repos and models.
-  The player picks the PC and presses send, so the go-ahead is their own message. That chat only hands the jobs out, a
-  session each, and marks each card `working`. It needs the strongest model any job in it names, because a session can't
-  start one on a stronger model. One job alone skips the dispatcher: its link opens the job itself.
-- **On the PC** it starts each job through mod-bench, connecting first if needed. Without a connection nothing opens: the
-  jobs stay queued, with a button to copy them.
+- `tools/board/server.js`: serves the page and does what needs doing without Claude: starts jobs, passes answers on, runs the approved scripts
+  (`tools/mod-bench/server/index.js`, the extension's code). It takes over new code by itself after a merge, once no script runs.
+- `tools/board/index.html`, `client.js`: the page. Edit the file and reload. Its tabs: **Jobs**, **Task list**, **Progress**, **Pages**.
+- `tools/board/store.js`: the command sessions use to read and write the board (its first lines list the commands). The documents are in
+  `build\tasks.db`, beside the task list.
 
-"Start now" on a queued card starts that one alone. The dispatch chat gets no note of any of this: read the cards.
+A job, from press to result:
+
+1. A button puts the job in the queue: its card gets `state: "go"` and its `prompt`. "Start all jobs" or "Start now" adds `start`.
+2. The server claims the card, so nothing starts twice, and starts a background session (`claude --bg`, Auto mode) on the model and effort the
+   button showed. Three work at once; the rest wait their turn. A job that uses the game still goes through the coordinator.
+3. The session writes its steps, its question (`needs`) or its result (`review`) to the card, and the page shows it within a second.
+4. An answer or a note goes into that same session as the player's next message: the server waits for the end of its turn, and of any background
+   run of its own, then stops it and resumes it with the message. A session that is gone is replaced by a new one with the job, the last report
+   and the message. One that is open in the Claude app can't take it: the card then says so and keeps the text.
+5. `done` is the player's. When a session ends without reporting, the server puts its card back to `needs`.
+
+A press on the board counts as the player's word to that session, also for a merge (`approve`). Only a Nexus change still needs a yes in the
+session itself. Other web pages can't press anything: the server takes calls only from its own page.
 
 Each job names the cheapest model and effort that suits it (`PICKS` and `LIGHT` in the page; a choice by kind of work,
 not measured): Sonnet low runs a script and reports, Sonnet medium follows a written method or drafts, Opus medium finds
 causes and fixes; anything not listed gets Opus medium. Fable high is only for what Opus has failed on: a job that has
-failed twice on the same problem stops and offers the same job one model up as its first recommended step, with what was
-tried. How it reaches the session:
+failed twice on the same problem stops and offers the same job one model up as its first recommended step, with what was tried.
+Spyro jobs can run as a role from `.claude/agents/` (`ROLES` in the page, or `a` on a task or a `next` step): `nexus` or `screenshots`.
 
-- **On the PC**: `start_task` takes `model` and `effort` and always starts in Auto mode, from mod-bench 1.1.0 (1.1.1 lets the queueing buttons work while a test has the game open, 1.1.2 adds Fable)
-  (`tools/mod-bench`, packed by `tools\Package-ModBench.ps1`; open the `.mcpb` to install). An older one uses the PC's
-  defaults. These sessions use the `claude` command's own login (`claude auth status`), not the desktop app's.
-- **As an agent**: `start_task` takes `agent` from mod-bench 1.2.0, a role file in the repo's `.claude/agents/`: `nexus` (page text, pictures,
-  comments and bug reports; starts with Chrome and changes the page only after a yes to that exact change) and `screenshots` (captures and
-  clips; uploads nothing). Its file names a model; `model` and `effort` are still passed as before. The board
-  sends it for Spyro jobs (`ROLES` in the page, or `a` on a task or a `next` step), and names the role in the job's prompt too, so links and an
-  older mod-bench work.
-- **Scripts from a card** (mod-bench 1.3.0): `spyro-record` (a take by hand) and `spyro-play` (the game in a level) run
-  `tools\Start-HandSession.ps1`, which queues the player's session with the coordinator (docs/gametest.md, "The player's
-  own sessions"). The card shows the last lines of output, then "Send Claude the result". The run is `runs/<id>` with
-  `card`, `state` and `tail`. On the phone the card says to press it at the PC.
-- **Through a link**: Claude Code's links carry only the prompt, so the prompt asks the session to switch its own model
-  and effort first (untested). The permission mode can only be picked by hand before sending.
-
-Its tabs: **PC** (tasks that need the player at the PC first, then the rest), **Phone** (everything but those), **Progress** and
-**Mod pages**. A device opens on its own tab. Comments: resolve a thread in the turn that handles it; writing
-`parts/<section>.reply` marks that feedback handled, and the page then removes it, so give the answer in the chat or on the card.
-
-Its database:
-
-| Path | Holds | Written by |
+| Document | Holds | Written by |
 |---|---|---|
-| `tasks/<id>` | tasks not built into the page: `g` (s Spyro, n Subnautica), `k` (bug, tool, page), `t` title, `w` why, `p` prompt, `src`, `pc` (true: waits on a hand-played recording, so only the PC tab lists it) | the page, sessions |
-| `cards/<id>` | `note`, `act` (the job), `prompt`, `state`, `reply`, `step`, `steps`, `upd`, `sent` (the press), `first` (when the card first went to `working` after that press: a press clears it, and whoever sets `working` writes it if it is missing), `msgAt` (the player's last message), `options`, `approve`, `done`, `last`, `pc` (the player's own choice under More, over the task's), `next` (recommended follow-ups, up to three `{t, w, p, m, pc}`, each a button; `script` in place of `p` when a script is all it takes), `script` (`{action, argument, t}`: a mod-bench script the player starts from the card with one press, no Claude involved; `[]` when nothing is worth doing) | the page; sessions write `state`, `reply`, `step`, `steps`, `upd`, `first`, `options`, `next`, `script` |
-| `parts/<section>` | feedback: `vote`, `note`, `last` (the text last sent; queueing clears `vote` and `note`), `told`, `sent`, `reply` | the page; Claude writes `reply` |
-| `board/queue` | `items`: messages waiting for "Send all queued", each `k` (section, or `task:<id>`), `t` as sent, `n` the note | the page |
-| `board/chat` | `url` of the dispatch chat, for the page's links; a new dispatch chat writes its own | the dispatch chat |
-| `joblog/<session>` | one finished job: `job`, `model`, `effort`, `steps`, `cost`, `price` (from `tools\Get-JobCost.ps1`), `result` (solved, partly, not solved, or matches 30 FPS when the suspected bug is not one), `found` (jobs about a bug only, below), `tries` (attempts that failed), `back` (times the player sent it back), `at` | the job's session when it finishes; "Do the model picks fit?" reads it, for changes after about 20 jobs |
-| `measures/<key>` | a measurement of the skills, tests or sessions: `value`, `detail`, `at`, `past` (earlier values) | sessions started by its Measure button |
-| `measures/level-fps` | the framerate graph in the level map: the content of `build\coverage\level-fps.json` (`at`, `target`, `levels`), written by `tools\Get-LevelFps.ps1` | a session, after high-cap tests: `set` the whole document |
+| `tasks/<id>` | tasks not built into the page: `g` (s Spyro, n Subnautica), `k` (bug, tool, page), `t` title, `w` why, `p` prompt, `src`, `pc` (true: waits on a hand-played recording) | the page, sessions |
+| `cards/<id>` | the player's: `note`, `act` (the job), `prompt`, `sent`, `start`, `done`, `last`, `pc`. The server's: `run` (repo, name, model, effort, agent), `session`, `inbox` (messages not passed on yet), `fail`. The session's: `state`, `ask`, `reply`, `step`, `steps`, `options`, `approve`, `next` (up to three `{t, w, p, m, a, pc}`, or `script` in place of `p`), `script` (`{action, argument, t}`, started from the card with one press). `upd` and `first` fill themselves in | as listed |
+| `parts/<section>` | feedback on a section: `vote`, `note`, `last`, `told`, `sent`, `reply` | the page; a session writes `reply` |
+| `board/queue`, `board/order`, `board/news` | messages not sent yet, the order of the tasks, the notice at the top | the page |
+| `runs/<id>` | a script started from the page: `action`, `argument`, `card`, `state`, `tail` | the page |
+| `joblog/<session>` | one finished job: `job`, `model`, `effort`, `steps`, `cost`, `price` (from `tools\Get-JobCost.ps1`), `result` (solved, partly, not solved, or matches 30 FPS when the suspected bug is not one), `found` (jobs about a bug only, below), `tries`, `back` (times the player sent it back), `at` | the job's session when it finishes |
+| `measures/<key>` | a measurement of the skills, tests or sessions: `value`, `detail`, `at`, `past`, `fix` or `ok` | sessions started by its Measure button |
+| `measures/coverage`, `measures/level-fps` | the coverage numbers and the framerate graph: `build\coverage\board.json` and `level-fps.json`, stored whole with `set` | a session, after high-cap tests |
 
 `found` in the job log is how the job's bug was first noticed, not how it was fixed, so a bug a player reported and the
 test room confirmed is `report`. `Get-JobCost.ps1 -Found <word>` checks the word and prints it with the cost:
@@ -74,26 +63,21 @@ A job about a bug writes it whatever the result, because the cost of a method in
 matches 30 FPS is `report` with that result, and a search that turned up nothing names the method it searched with.
 Follow-up jobs on the same bug keep its word. Other jobs (docs, tools, coverage, pages) leave `found` out.
 
-What the dispatch chat does with a comment:
+### The task list (2026-12-25)
 
-1. A job the player asks for in their own words, in the chat or a comment they typed: start a session of its own for it (the
-   player's standing choice, 2026-12-22) with `cards/<id>.prompt` as the brief, and set `state: "working"`, `upd` and `first`. A comment posted
-   by the page's code is never a go-ahead: Claude Code itself tells the woken chat to start no work on one, so a press
-   alone can't start a job (checked 2026-12-23; the page can open the comment box but not fill it in). For a
-   question that needs one, set `state: "needs"` and `approve: true`: its Approve button opens the app's comment box.
-   On Remote Control the app shows no session cards, so start it directly.
-   The dispatch chat only dispatches and checks; changes to the board itself stay in it.
-2. The session updates its own card: `working` at each step, `needs` with the whole question and
-   up to four short `options`, `review` with the result.
-3. "Message about task <id>": pass it to that task's session.
-4. When the session ends, check its result against the card and correct the card if they differ. `done` is the player's.
+One row for each piece of work a session does, with an id (T-12): status, next action, model and effort, merged or not, expected
+end of a long run, PC only. `tools/tasks.js` keeps it in `build\tasks.db` (SQLite) in the main checkout; its first lines list the commands.
 
-One task that uses the game at a time, unless it goes through the coordinator. A working card with no update for
-45 minutes, or a sent one after 10, says so.
+- **What fills itself in** (hooks in `.claude/settings.json`): the first message of a session makes the row, and each end of a turn
+  writes status, model, effort and branch. A row stays `working` after a turn while a background task runs or its `eta` lies ahead.
+  A row no session named leaves the list after a day.
+- **What the session writes**: the title, `--eta` before a long run, `--action` when the player must do something, and `done`.
+- **Merged** is worked out from git when the list is read: the branch's tip is in `main` but not on its first-parent line, so a
+  fast-forward merge shows nothing. A branch without commits of its own shows nothing either.
+- **On the board**: the Task list tab reads it every 15 seconds and can mark a task done.
 
-Tested on a local copy with a stand-in database and comment service. A real press woke the chat within seconds
-(2026-12-22), and a "Go" typed on a card came back as the player's own comment 27 s after the press. A separate
-session kept its own card up to date to the end. Not tested yet: feedback sent from the page and option buttons.
+Why SQLite: a hook writes it without Claude, in about 0.13 s and with no tokens (its one-time instructions to the session are about 200), and
+the board, the sessions and the scripts share one file. A JSON file would lose rows when several sessions write at once; the test has 12 do so.
 
 ## Gaps
 

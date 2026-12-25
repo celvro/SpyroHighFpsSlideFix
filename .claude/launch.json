@@ -6,6 +6,12 @@
       "runtimeExecutable": "powershell",
       "runtimeArgs": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "tools/Show-GameTestDashboard.ps1", "-Port", "8765"],
       "port": 8765
+    },
+    {
+      "name": "mod-board",
+      "runtimeExecutable": "node",
+      "runtimeArgs": ["tools/board/server.js", "8766"],
+      "port": 8766
     }
   ]
 }
