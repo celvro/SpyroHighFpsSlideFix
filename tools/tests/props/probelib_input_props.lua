@@ -142,8 +142,14 @@ H.property {
         assert(realkeys.start() and not realkeys.ready(), "ready before the helper found the window")
         w.files[".\\keypipe.ready"] = "1 2"
         assert(realkeys.ready() and realkeys.tap(realkeys.ENTER) and lines[1] == "t 13\n", "the key did not reach the helper")
+        for front, text in pairs { [true] = "1 2 1", [false] = "1 2 0" } do
+            w.files[".\\keypipe.ready"] = text
+            assert(realkeys.focused() == front, "in front: " .. tostring(realkeys.focused()) .. " for " .. text)
+        end
+        w.files[".\\keypipe.ready"] = ""
+        assert(realkeys.focused() == nil, "an answer while the file is being written")
     end,
-    breaks = { { file = KEYS, old = 'pipe = io.open(SERVER, "r+")', new = "" } },
+    breaks = { { file = KEYS, old = 'front and front == "1"', new = 'front ~= nil' }, { file = KEYS, old = 'pipe = io.open(SERVER, "r+")', new = "" } },
 }
 
 H.property {

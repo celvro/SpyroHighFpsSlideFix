@@ -1,4 +1,5 @@
-// Commands on stdin, driving a virtual Xbox 360 pad (ViGEmBus). It writes "ok <serial>" or "error <text>" to the ready file (first argument).
+// Commands driving a virtual Xbox 360 pad (ViGEmBus), from the named pipe in the second argument, or stdin without one.
+// It writes "ok <serial>" or "error <text>" to the ready file (first argument).
 //   p <lx> <ly> <rx> <ry> <lt> <rt> <buttons>   sticks -1..1, triggers 0..1, buttons as XInput wButtons bits
 //   f   bring a Spyro window to the front and keep one there      q   quit (also on end of input)
 // The pad is centred while any other window is in front (FocusGuard.cs). "<ready file>.held" then says "<times> <seconds>".
@@ -7,18 +8,22 @@ using Nefarius.ViGEm.Client;
 using Nefarius.ViGEm.Client.Targets;
 using Nefarius.ViGEm.Client.Targets.Xbox360;
 using System.Globalization;
+using System.IO.Pipes;
 
 if (args.Length > 0 && args[0] == "selftest") return FilterTest.Run();
 var std = args.Length > 0 && args[0] == "std";
 if (!std) Focus.MinimizeConsole();
 if (!std && EventWaitHandle.TryOpenExisting(StandardPad.QuitEvent, out var running)) { running.Set(); running.Dispose(); Thread.Sleep(300); }
 var ready = std ? null : args.Length > 0 ? args[0] : null;
+NamedPipeServerStream? server = null;
 void Ready(string text) { if (ready != null) File.WriteAllText(ready, text); }
 
 ViGEmClient client;
 IXbox360Controller pad;
 try
 {
+    // The buffer keeps a write from waiting for this side to read: it would hold up the game's frame.
+    if (!std && args.Length > 1) server = new NamedPipeServerStream(args[1], PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 4096, 4096);
     client = new ViGEmClient();
     pad = client.CreateXbox360Controller();
     pad.AutoSubmitReport = false;
@@ -85,8 +90,10 @@ try
 {
     if (std) Console.WriteLine(pad.UserIndex == 0 ? "virtual pad is pad 1" : $"WARNING: virtual pad is pad {pad.UserIndex + 1}; the game only listens to pad 1 (is another virtual pad running?)");
     if (std) return StandardPad.Run(args, Submit);
+    if (server != null && !server.WaitForConnectionAsync().Wait(20000)) return 1;
+    var input = server == null ? Console.In : new StreamReader(server);
     string? line;
-    while ((line = Console.ReadLine()) != null)
+    while ((line = input.ReadLine()) != null)
     {
         var f = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         if (f.Length == 0) continue;
@@ -106,6 +113,7 @@ finally
     pad.SubmitReport();
     pad.Disconnect();
     client.Dispose();
+    server?.Dispose(); // last: the game waits for it, then reads the held file
 }
 return 0;
 
@@ -137,7 +145,7 @@ static class Focus
     }
 
     [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern IntPtr GetConsoleWindow();
-    // The game starts this helper with io.popen, which opens a blank terminal window.
+    // Started by hand it has a terminal; from KeyPipe.ps1 it has none.
     public static void MinimizeConsole() { var h = GetConsoleWindow(); if (h != IntPtr.Zero) ShowWindow(h, 7); }
 
     // Any copy of the game will do: each one listens to its own pad.

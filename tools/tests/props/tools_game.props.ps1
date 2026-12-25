@@ -426,8 +426,9 @@ Property 'the hidden key helper listens under the name lib/realkeys.lua connects
         foreach ($s in '\', '/') {
             $n = Get-PipeName ('C:', 'Games (x86)', 'Spyro-1', 'SpyroFpsProbe' -join $s)
             if ($n -cne 'spyrokeys_c_games_x86_spyro_1_spyrofpsprobe') { throw $n }
+            if ((Get-PipeName 'C:\a' 'spyropad') -cne 'spyropad_c_a') { throw 'the pad helper needs a name of its own' }
         }
-    } -Breaks @(@{ Old = '.ToLowerInvariant()'; New = '' }, @{ Old = '[^A-Za-z0-9]+'; New = '[^A-Za-z0-9]' })
+    } -Breaks @(@{ Old = '.ToLowerInvariant()'; New = '' }, @{ Old = "`$kind + '_'"; New = "'spyrokeys_'" }, @{ Old = '[^A-Za-z0-9]+'; New = '[^A-Za-z0-9]' })
 
 Property 'a game copy gets every file a take is replayed with, and none of its runs' -Script 'tools\New-GameCopy.ps1' -Functions 'Test-ProbeSeed' -Cases 1 -Check {
         foreach ($k in 'inputs.csv', 'ref.csv', 'ref_actors.csv', 'npcmoves.csv', 'hockey.csv', 'level.txt', 'events.txt', 'chests.txt', 'state.txt') {

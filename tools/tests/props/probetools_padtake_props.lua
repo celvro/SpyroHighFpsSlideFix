@@ -21,10 +21,21 @@ local function probe(w)
     M.files(w)
     local p = { state = 3, commands = {}, sent = {}, n = 0, read = CENTRED, teleports = {}, plugged = false, origin = { X = 1000, Y = 2000 } }
     w.files["D:\\PadPipe\\PadPipe.exe"] = "x"
-    w.env.io.popen = function()
-        p.plugged, w.files["D:\\padpipe.ready"] = true, p.ready or "ready"
+    -- The pad helper: started through the key helper, spoken to on its own pipe; it ends after a "q", which a read waits for.
+    w.env.io.popen = function() error("a terminal window opened") end
+    w.stubs["lib.realkeys"] = { pipeName = function() return "PAD" end, start = function() return true end,
+        startPad = function() p.plugged, w.files["D:\\padpipe.ready"] = true, p.ready or "ready" return true end }
+    local open = w.env.io.open
+    w.env.io.open = function(path, mode)
+        if path ~= "PAD" then return open(path, mode) end
+        if p.old then return nil end
         return { write = function(_, line) p.sent[#p.sent + 1] = { at = p.n, line = line } return true end,
-            flush = function() return true end, close = function() p.plugged, w.files["D:\\padpipe.ready.held"] = false, p.held end }
+            flush = function() return true end, close = function() end,
+            read = function()
+                assert(p.sent[#p.sent].line == "q", "waits for a helper that was not told to quit")
+                p.plugged, w.files["D:\\padpipe.ready.held"] = false, p.held
+                return ""
+            end }
     end
     w.env.FName = function(name) return name end
     w.env.RegisterHook = function() end
@@ -339,8 +350,26 @@ H.property {
     end,
     breaks = {
         { file = PAD, old = 'if send("q") then', new = "if false then" },
+        { file = PAD, old = 'pipe:read("a"); pipe:close()', new = "pipe:close()" },
         { file = PAD, old = "send(NEUTRAL)\n    if play.trace then play.trace:close() end", new = "if play.trace then play.trace:close() end" },
     },
+}
+
+H.property {
+    name = "a pad helper that cannot be reached gives the reason, and the next try starts it again",
+    world = "probe", cases = 4,
+    gen = function(r) return { old = r:bool() } end,
+    check = function(w, c)
+        local p = probe(w)
+        p.old, p.ready = c.old, not c.old and "error no driver" or nil
+        local state, why = p.commands["pad-press"]({}, { "4096" })
+        assert(state == "error" and why:find(c.old and "rebuild it" or "error no driver", 1, true), "the reason is missing: " .. tostring(why))
+        p.old, p.ready = false, nil
+        state, why = p.commands["pad-press"]({}, { "4096" })
+        assert(state == "ok", why)
+    end,
+    breaks = { { file = PAD, old = "    asked = nil\n    if text:match", new = "    if text:match" },
+        { file = PAD, old = "    if not pipe then return false, \"the pad helper does not listen", new = "    if false then return false, \"the pad helper does not listen" } },
 }
 
 H.property {

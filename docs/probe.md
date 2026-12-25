@@ -824,7 +824,7 @@ on a 272 ms frame is what added the stall check.
 - **Jump as a real Space key (2026-11-19).** The take's Jump column goes out as a real Space down/up
   posted to the game window (`lib/realkeys.lua`, helper `KeyPipe.ps1` in the probe folder, started
   hidden by `Restart-Game.ps1` and reached through a named pipe, or without one through `io.popen`, which
-  opens a terminal window; fed one line per key; the window is the process's
+  opens a terminal window; fed one line per key or mouse press, and it also starts `PadPipe.exe` without a window; the window is the process's
   `UnrealWindow`, not its `MainWindowHandle`, which is UE4SS's console). Space is Jump and UI_Confirm,
   so a press the recording made into a text box closes it. That holds only for a press the take has: see
   "Text boxes in a replay" below.

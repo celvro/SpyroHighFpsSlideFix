@@ -30,7 +30,7 @@ local MOVES = {
     { "bouncetap", 3.5, { { 0, "d", "SPACE" }, { 0.05, "u", "SPACE" }, { 0.82, "d", "SPACE" }, { 0.87, "u", "SPACE" } } },
     { "stomp",     2.5, { { 0, "d", "SPACE" }, { 0.6, "u", "SPACE" }, { 0.8, "d", "F" }, { 0.9, "u", "F" } } },
     { "kick",      1.5, { { 0, "d", "SHIFT" }, { 0.1, "u", "SHIFT" } } },
-    -- Melee is the left mouse button; lib/realkeys.lua has no mouse, so it goes through tools/tests/game/sparx_keys.ps1.
+    -- Melee is the left mouse button.
     { "kicklmb",   1.5, { { 0, "d", "LMB" }, { 0.1, "u", "LMB" } } },
     -- Standing, the kick shows in nothing this tool reads; walking, it slows her.
     { "walkkick",  3.0, { { 0, "d", "W" }, { 0.8, "d", "SHIFT" }, { 0.9, "u", "SHIFT" }, { 2.0, "u", "W" } }, { -300, 0 } },
@@ -44,33 +44,8 @@ local MOVES = {
     { "runjump",   3.5, { { 0, "d", "W" }, { 0.6, "d", "SPACE" }, { 1.1, "u", "SPACE" }, { 2.0, "u", "W" } }, { -300, 0 } },
 }
 
--- The mouse helper (start{ mouse = <sparx_keys.ps1> }), started once per probe session.
-local mousePipe, mouseReady = nil, nil
-
-local function startMouse(helper)
-    if mousePipe or not helper then return true end
-    mouseReady = paths.modDir .. "\\sheilamouse.ready"
-    os.remove(mouseReady)
-    local command = string.format('powershell -NoProfile -NonInteractive -WindowStyle Minimized -ExecutionPolicy Bypass -File "%s" "%s" "%s"',
-        helper, paths.modDir, mouseReady)
-    local ok, handle = pcall(io.popen, command, "w")
-    if not ok or not handle then return false end
-    mousePipe = handle
-    return true
-end
-
-local function mouseIsReady()
-    if not mousePipe then return true end
-    local f = io.open(mouseReady, "r")
-    if not f then return false end
-    f:close()
-    return true
-end
-
--- One key down or up: the mouse through the helper, the rest through lib/realkeys.lua.
 local function press(key, isDown)
-    if key == "LMB" then
-        if mousePipe then mousePipe:write(isDown and "md\n" or "mu\n"); mousePipe:flush() end
+    if key == "LMB" then realkeys.mouse(isDown)
     elseif isDown then realkeys.down(VK[key]) else realkeys.up(VK[key]) end
 end
 
@@ -172,7 +147,7 @@ local function tick()
     run.lastT = t
 
     if run.phase == "keys" then
-        if not (realkeys.ready() and mouseIsReady()) then
+        if not realkeys.ready() then
             if t - run.t0 > 10 then finish("error: key helper not ready") end
             return
         end
@@ -272,7 +247,6 @@ function M.start(opts)
             order = order, index = 1, yaw = tonumber(opts.yaw) or 0, pass = 1, passes = opts.passes or 1, cap = opts.cap, path = path,
             file = file, down = {}, phase = "keys", t0 = now(pawn) }
     realkeys.start()
-    if not startMouse(opts.mouse) then return "error: could not start the mouse helper" end
     if not rawget(_G, "CHARTEST_SHEILA_LOOP") then
         rawset(_G, "CHARTEST_SHEILA_LOOP", true)
         LoopInGameThreadAfterFrames(1, function()

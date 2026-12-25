@@ -11,7 +11,6 @@ if ($GameCopy) {
     if ($Regression) { Write-Output 'REGRESSION - harness - - ERROR ran in a game copy: queue with -Main' }
     exit 1
 }
-$helper = (Resolve-Path (Join-Path $PSScriptRoot 'sparx_keys.ps1')).Path -replace '\\', '/'
 
 function Invoke-P([string] $command, [int] $timeout = 30) {
     $out = & $probe $command -Timeout $timeout 2>&1 | Out-String
@@ -66,7 +65,7 @@ if (-not $InfoOnly) {
             Invoke-P "cap $cap" 15 | Out-Null
             Start-Sleep -Milliseconds 800
             Write-Host "== cap $cap (pass $i)"
-            $out = Invoke-Run "sparx run label=p$i helper=$helper" 150
+            $out = Invoke-Run "sparx run label=p$i" 150
             Write-Host $out
             if ($out -match 'window focused false') {
                 Write-Host 'the game window never came to the front: no key reached Sparx'
@@ -85,7 +84,7 @@ if (-not $InfoOnly) {
             Write-Host "== $name, cap $cap"
             Write-Host (Invoke-P "sparx powerup $name" 15)
             Start-Sleep -Milliseconds 500
-            Write-Host (Invoke-Run "sparx run script=$PowerupScript label=$name helper=$helper" 120)
+            Write-Host (Invoke-Run "sparx run script=$PowerupScript label=$name" 120)
         }
     }
     # -Clip '<label>' (with -SkipFull, queue -Exclusive): the default shot held for 5 s, one clip per cap.
@@ -95,7 +94,7 @@ if (-not $InfoOnly) {
             Start-Sleep -Milliseconds 500
             Write-Host "== clip, cap $cap"
             & (Join-Path $PSScriptRoot '..\..\Record-Clip.ps1') -Start -Out "sparx_fire_cap$cap.mp4" -Label "$Clip, cap $cap"
-            Write-Host (Invoke-Run "sparx run script=fire label=clip helper=$helper" 120)
+            Write-Host (Invoke-Run "sparx run script=fire label=clip" 120)
             & (Join-Path $PSScriptRoot '..\..\Record-Clip.ps1') -Stop
         }
     }

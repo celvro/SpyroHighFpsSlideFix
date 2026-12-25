@@ -6,6 +6,7 @@ local UEHelpers = require("UEHelpers")
 local log = require("lib.log")
 local cmd = require("lib.cmd")
 local input = require("lib.input")
+local realkeys = require("lib.realkeys")
 local paths = require("lib.paths")
 local dump = require("lib.dump")
 
@@ -64,42 +65,11 @@ local SPECIAL_SCRIPT = {
 }
 local SCRIPTS = { full = SCRIPT, fire = FIRE_SCRIPT, special = SPECIAL_SCRIPT }
 
--- The key helper (tools/tests/game/sparx_keys.ps1), started once per probe session.
-local keyPipe, keyReady = nil, nil
 local down = {} -- key name -> true while the game was told it is down
 
-local function startKeys(helper)
-    if keyPipe then return true end
-    keyReady = paths.modDir .. "\\sparxkeys.ready"
-    os.remove(keyReady)
-    local command = string.format('powershell -NoProfile -NonInteractive -WindowStyle Minimized -ExecutionPolicy Bypass -File "%s" "%s" "%s"',
-        helper, paths.modDir, keyReady)
-    local ok, handle = pcall(io.popen, command, "w")
-    if not ok or not handle then return false end
-    keyPipe = handle
-    return true
-end
-
-local function keyLine(text)
-    if not keyPipe then return end
-    keyPipe:write(text, "\n")
-    keyPipe:flush()
-end
-
--- "<pid> <window> <focused>" once the helper has found the window, else nil.
-local function keyState()
-    local file = keyReady and io.open(keyReady, "r")
-    if not file then return nil end
-    local text = file:read("a") or ""
-    file:close()
-    local focused = text:match("%S+%s+%S+%s+(%d)")
-    if not focused then return nil end
-    return focused == "1"
-end
-
 local function sendKey(name, isDown)
-    if name == "MOUSE" then keyLine(isDown and "md" or "mu")
-    else keyLine(string.format("%s %d", isDown and "d" or "u", VK[name])) end
+    if name == "MOUSE" then realkeys.mouse(isDown)
+    elseif isDown then realkeys.down(VK[name]) else realkeys.up(VK[name]) end
 end
 
 local function setKeys(wanted)
@@ -392,11 +362,11 @@ local function tick()
         -- Posted keys need the window focused: wait for the helper to say so, then 3 frames.
         setKeys({})
         r.placeClock = r.placeClock or os.clock()
-        local focused = keyState()
+        local focused = realkeys.focused()
         if focused == nil or (not focused and os.clock() - r.placeClock < 3) then
             if not r.askedFocus or os.clock() - r.askedFocus > 0.5 then
                 r.askedFocus = os.clock()
-                keyLine("f")
+                realkeys.focus()
             end
             return
         end
@@ -523,13 +493,12 @@ cmd.register("sparx", function(ctx, args)
         statics:FinishSpawningActor(actor, transform)
         return "ok", "spawned " .. name .. " 120 left of the run start"
     end
-    if verb ~= "run" then return "error", "sparx info|home|powerup <Name>|run helper=<ps1> [script=full|fire] [label=x]" end
+    if verb ~= "run" then return "error", "sparx info|home|powerup <Name>|run [script=full|fire] [label=x]" end
     if run and not run.done then return "error", "a run is going" end
     if not home then
         home = { loc = vec(pawn:K2_GetActorLocation()), rot = pawn:K2_GetActorRotation() }
     end
-    if not args.helper then return "error", "helper=<path of tools/tests/game/sparx_keys.ps1>" end
-    if not startKeys(args.helper) then return "error", "could not start the key helper" end
+    if not realkeys.start() then return "error", "could not start the key helper" end
     registerNotify()
     startLoop()
     projectiles, spawnedThisFrame = {}, 0
@@ -552,7 +521,7 @@ cmd.register("sparx", function(ctx, args)
         lines[#lines + 1] = "csv " .. tostring(csv)
         return "done", table.concat(lines, "\n")
     end, 120
-end, { pawn = true, help = "sparx info|home|run helper=<sparx_keys.ps1> [label=x] - Sparx shooter test (tools/sparxtest.lua)" })
+end, { pawn = true, help = "sparx info|home|run [label=x] - Sparx shooter test (tools/sparxtest.lua)" })
 
 log("sparxtest: loaded; `sparx info|home|run`")
 

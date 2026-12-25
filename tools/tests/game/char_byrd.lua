@@ -1,10 +1,11 @@
--- Commands for Sgt. Byrd's basic moves at one cap: a scripted real-key sequence (char_keys.ps1), state and rockets written per frame.
+-- Commands for Sgt. Byrd's basic moves at one cap: a scripted real-key sequence (lib/realkeys.lua), state and rockets written per frame.
 --   byrd-home                        remember where Byrd stands now as every run's start
 --   byrd-run [tag=...] [sched=jump|idle] [len=s]   put him back, wait until he stands still, play; done with the two CSV paths
 local UEHelpers = require("UEHelpers")
 local cmd = require("lib.cmd")
 local log = require("lib.log")
 local paths = require("lib.paths")
+local realkeys = require("lib.realkeys")
 
 local ROCKET_CLASS = "/CPS3341_SgtByrd/Blueprints/BP_CPS3341_RocketProj.BP_CPS3341_RocketProj_C"
 
@@ -30,11 +31,7 @@ local SCHEDULE = {
     { 24.5, 26.5, { "SHIFT" } },            -- hold FaceL 2 s
     { 26.5, 29.0, {} },                     -- rockets fly out
 }
--- key -> helper command suffixes
-local KEYS = {
-    W = { "d 87", "u 87" }, D = { "d 68", "u 68" }, SPACE = { "d 32", "u 32" },
-    SHIFT = { "d 16", "u 16" }, LMB = { "md L", "mu L" },
-}
+local VK = { W = 87, D = 68, SPACE = 32, SHIFT = 16 } -- LMB is the mouse
 local KEY_ORDER = { "W", "D", "SPACE", "SHIFT", "LMB" }
 local LENGTH = 29.0
 
@@ -79,55 +76,21 @@ local function rocketActive(obj)
     return true
 end
 
-local HELPER = (debug.getinfo(1, "S").source:match("^@(.*)[/\\]") or ".") .. "/char_keys.ps1"
-local READY = paths.modDir .. "\\charkeys.ready"
-local EXE = paths.modDir .. "\\..\\..\\..\\Spyro-Win64-Shipping.exe"
 B.down = B.down or {}
-
-local function keysStart()
-    if B.pipe then return true end
-    os.remove(READY)
-    local command = string.format('powershell -NoProfile -NonInteractive -WindowStyle Minimized -ExecutionPolicy Bypass -File "%s" -Exe "%s" -Ready "%s"',
-        HELPER, EXE, READY)
-    local ok, handle = pcall(io.popen, command, "w")
-    if not ok or not handle then
-        log("byrd: could not start the key helper: %s", tostring(handle))
-        return false
-    end
-    B.pipe = handle
-    return true
-end
-
-local function keysReady()
-    if not B.pipe then return false end
-    local f = io.open(READY, "r")
-    if not f then return false end
-    f:close()
-    return true
-end
-
-local function send(line)
-    if not B.pipe then return end
-    local ok = pcall(function() assert(B.pipe:write(line, "\n")); assert(B.pipe:flush()) end)
-    if not ok then
-        log("byrd: key helper is gone")
-        pcall(function() B.pipe:close() end)
-        B.pipe = nil
-    end
-end
 
 -- Holds exactly the keys in `want` (a set), sending a down or up for each change.
 local function setKeys(want)
     for _, k in ipairs(KEY_ORDER) do
         local on = want[k] == true
         if (B.down[k] == true) ~= on then
-            send(KEYS[k][on and 1 or 2])
+            if k == "LMB" then realkeys.mouse(on)
+            elseif on then realkeys.down(VK[k]) else realkeys.up(VK[k]) end
             B.down[k] = on
         end
     end
 end
 
-keysStart()
+realkeys.start()
 
 local function stepAt(t)
     for _, s in ipairs(schedule) do
@@ -210,7 +173,7 @@ cmd.register("byrd-run", function(ctx, args)
         pawn.CharacterMovement.Velocity = { X = 0, Y = 0, Z = 0 }
         face(pawn, pc)
     end
-    if not keysStart() then return "error", "no key helper" end
+    if not realkeys.start() then return "error", "no key helper" end
     place(ctx.pawn, ctx.pc)
     return "started", "placing Byrd", function(c)
         local pawn, pc = c.pawn, c.pc
@@ -236,13 +199,13 @@ cmd.register("byrd-run", function(ctx, args)
                     pawn:K2_GetActorRotation().Yaw, h.yaw, s.maxOff or 0, pc:GetControlRotation().Yaw, cmc.MovementMode,
                     cmc.CustomMovementMode, speed, s.still, cameraFailed and "failed" or "ok")
             end
-            if s.t > 12 and not keysReady() then
+            if s.t > 12 and not realkeys.ready() then
                 main:close()
                 rk:close()
-                return "error", "the key helper (char_keys.ps1) never wrote " .. READY
+                return "error", "the key helper never found the game window"
             end
             if s.t > 1 then s.maxOff = math.max(s.maxOff or 0, yawOff) end
-            if s.still >= PLACE_SETTLE and yawOff <= 2 and keysReady() then
+            if s.still >= PLACE_SETTLE and yawOff <= 2 and realkeys.ready() then
                 s.placeMode = string.format("%d/%d yaw=%.1f", cmc.MovementMode, cmc.CustomMovementMode,
                     pawn:K2_GetActorRotation().Yaw)
                 face(pawn, pc)

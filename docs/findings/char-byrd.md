@@ -25,7 +25,7 @@ CSVs into the table below.
 
 **SP3 sub-characters read the native axis mappings, not the Blueprint input component.** `lib/input.lua` drives
 `CharacterInputComponent_Spyro_C`, which moved nothing for Byrd (test `20261213_201448_183`). The test posts real
-key and mouse messages to the game's window through `tools/tests/game/char_keys.ps1` (WM_KEYDOWN/UP,
+key and mouse messages to the game's window through `lib/realkeys.lua` (WM_KEYDOWN/UP,
 WM_LBUTTONDOWN/UP; `DefaultInput.ini`: `SP3_Char_JoyL_X` A/D, `JoyL_Y` W/S, `FaceD` Space, `FaceL`
 LShift/RMB, `FaceR` LMB). The game sees a posted key 2 frames after it is sent at 30 FPS (0.067 s).
 
