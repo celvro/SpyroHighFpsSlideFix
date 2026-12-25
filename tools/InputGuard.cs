@@ -1,4 +1,4 @@
-// Usage: tools/Start-InputGuard.ps1 (started by the coordinator). Drops physical keys and mouse input (not flagged
+// Usage: tools/Start-InputGuard.ps1 (started by the coordinator). Minimizes the terminals games open for helpers. Drops physical keys and mouse input (not flagged
 // injected) while a game window is in front and a test runs. Tests post their keys as window messages, which no hook
 // sees, or send them injected, which pass. Alt, Tab and the Windows keys always pass, so Alt+Tab still gets out.
 using System;
@@ -84,6 +84,46 @@ public static class InputGuard
         }, IntPtr.Zero);
     }
 
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct PROCESSENTRY32 {
+        public uint size, usage, pid; public IntPtr heap; public uint module, threads, parent; public int pri; public uint flags;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string exe; }
+    [DllImport("kernel32.dll")] static extern IntPtr CreateToolhelp32Snapshot(uint flags, uint pid);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool Process32FirstW(IntPtr snap, ref PROCESSENTRY32 e);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool Process32NextW(IntPtr snap, ref PROCESSENTRY32 e);
+    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+    [DllImport("kernel32.dll")] static extern bool AttachConsole(uint pid);
+    [DllImport("kernel32.dll")] static extern bool FreeConsole();
+    [DllImport("kernel32.dll")] static extern IntPtr GetConsoleWindow();
+    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
+
+    static HashSet<uint> seen = new HashSet<uint>();
+    // The cmd.exe of each helper a game started, once each: a window the player opens again stays open.
+    public static List<uint> NewHelpers(IEnumerable<KeyValuePair<uint, uint>> cmds, HashSet<uint> games)
+    {
+        var now = new HashSet<uint>(); var fresh = new List<uint>();
+        foreach (var c in cmds) if (games.Contains(c.Value)) { now.Add(c.Key); if (!seen.Contains(c.Key)) fresh.Add(c.Key); }
+        seen = now;
+        return fresh;
+    }
+
+    // The window belongs to the terminal program, not to cmd.exe: it is reached through the console itself.
+    public static void MinimizeHelpers(HashSet<uint> games)
+    {
+        var cmds = new List<KeyValuePair<uint, uint>>();
+        IntPtr snap = CreateToolhelp32Snapshot(2, 0);
+        var e = new PROCESSENTRY32(); e.size = (uint)Marshal.SizeOf(typeof(PROCESSENTRY32));
+        for (bool ok = Process32FirstW(snap, ref e); ok; ok = Process32NextW(snap, ref e))
+            if (string.Equals(e.exe, "cmd.exe", StringComparison.OrdinalIgnoreCase)) cmds.Add(new KeyValuePair<uint, uint>(e.pid, e.parent));
+        CloseHandle(snap);
+        foreach (uint pid in NewHelpers(cmds, games)) {
+            FreeConsole();
+            if (!AttachConsole(pid)) { seen.Remove(pid); continue; }
+            IntPtr h = GetConsoleWindow();
+            if (h != IntPtr.Zero) ShowWindow(h, 7);
+            FreeConsole();
+        }
+    }
+
     // Until the coordinator (coordinatorPid) exits: guards while a test runs, and keeps the game windows topmost.
     public static void Run(string heartbeat, int coordinatorPid, string processName)
     {
@@ -98,6 +138,7 @@ public static class InputGuard
                     var pids = new HashSet<uint>();
                     foreach (var p in Process.GetProcessesByName(processName)) pids.Add((uint)p.Id);
                     gamePids = pids;
+                    MinimizeHelpers(pids);
                     guarding = isTesting();
                     if (guarding || wasTop) Topmost(pids, guarding);
                     wasTop = guarding;
