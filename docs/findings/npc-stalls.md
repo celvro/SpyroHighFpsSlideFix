@@ -419,3 +419,28 @@ replay first), in `build\gametest\done\`, each with a `.sheet.jpg`: fixed at 30
 `20261213_045105_218_epic-cartwright-fixoff\LS305_20261213_040524_cap320.mp4`. They play properly, but the camera
 faces the house and the duck is small in the contact sheets: the numbers above are the proof, the clips only
 show the replay is the same run.
+
+## The ram's lunge in mirror play: matches 30 FPS with the fix (2026-12-24)
+
+Mirror play reported `BP_CES1015_Ram_681` at 301 units/s top speed at 30 FPS and 181 at ~278 (fix on). The ram's
+`Attack` state raises `MaxWalkSpeed` from 180 to 300 (no root motion), so this looked like an acceleration that
+rounds away. It isn't: in those replays Spyro jumps over the ram, clears it at 30 FPS and lands against it at
+~278, where it crawls under him (43-88 units/s) before reaching 300. The attack starts at the same time and place
+in both.
+
+Checked away from Spyro with `tools\tests\game\ramlunge.ps1` (Stone Hill, the ram charging from ~600 away gets
+`MaxWalkSpeed` 300 and is read every frame; t90 is to 270 units/s):
+
+| cap (FPS reached) | `FIX_NPC_WALK` | runs | t90 | distance in 0.8 s |
+|---|---|---|---|---|
+| 30 | on, off | 2 | 0.200 s | 227.8 |
+| 200 (193-200) | on | 2 | 0.176-0.180 s | 226.2-227.1 |
+| 320 (304-309) | on | 2 | 0.174-0.176 s | 226.0-227.5 |
+| 320 (308-310) | off | 2 | 0.369-0.502 s | 201.0-205.7 |
+
+So `npcwalk.lua` already covers the speed-up, and no change was made. The fix-off 200 FPS run never got a ram
+walking steadily (best 156), so there is no number for it. The mirror replay's "every fix off" ram (sets off late,
+167) is the slow start above, which the `rams` regression covers.
+
+The runs above had the probe in full mode. Rerun on 2026-12-25 in `mode replay actors=off`, fix on: 320 reached 318 FPS
+(t90 0.182 s, 226.5) and 200 reached 198 (0.200 s, 224.7), against 0.200 s and 227.8 at 30.
