@@ -38,16 +38,29 @@ function Resolve-Trace([string] $given, [string] $named, [string] $pattern) {
     if ($hit) { return $hit.FullName }
 }
 
-# A sync line's time on the shared clock: qpc=<seconds>, else its first decimal number.
-function Get-SyncTime([string] $line) {
-    if ($line -match 'qpc=(\d+(\.\d+)?)' -or $line -match '(\d+\.\d+)') { return [double]::Parse($Matches[1], [Globalization.CultureInfo]::InvariantCulture) }
+# The syncs in sync_events.txt: At, the source's export (utc=<seconds>, else the tab-separated Unix second and
+# millisecond), and Until, when the target had taken it over (the traces are not comparable in between).
+function Get-SyncEvents($lines) {
+    $inv = [Globalization.CultureInfo]::InvariantCulture
+    $syncs = New-Object Collections.Generic.List[object]
+    foreach ($line in $lines) {
+        $f = $line -split "`t"
+        $time = $null
+        if ($line -match '\butc=(\d+(\.\d+)?)') { $time = [double]::Parse($Matches[1], $inv) }
+        elseif ($f.Count -gt 3 -and $f[0] -match '^\d+$') { $time = [double]$f[0] + $(if ($f[1] -match '^\d+$') { [double]$f[1] / 1000 } else { 0 }) }
+        if ($null -eq $time) { continue }
+        $event = if ($f.Count -gt 3) { $f[3] } else { 'export' }
+        if ($event -eq 'export') { $syncs.Add(@{ At = $time; Until = $time + 2.5 }) }
+        elseif ($event -like 'import-*' -and $event -ne 'import-start' -and $syncs.Count) { $syncs[$syncs.Count - 1].Until = $time + 0.5 }
+    }
+    return , $syncs.ToArray()
 }
 
 # The header and the rows of a live or finished trace between two times of its own clock.
 function Get-TraceSlice([string] $path, [double] $from, [double] $to) {
     $lines = @(Get-MirrorLines $path)
     $names = $lines[0] -split ','
-    $time = 'qpc', 'wall', 't' | Where-Object { $names -contains $_ } | Select-Object -First 1
+    $time = 'utc', 'wall', 't' | Where-Object { $names -contains $_ } | Select-Object -First 1
     $i = [array]::IndexOf($names, $time)
     $lines[0]
     foreach ($l in $lines) {
@@ -74,7 +87,7 @@ function Write-PadTake([string] $trace, [double] $from, [double] $to, [string] $
     $lines = @(Get-TraceSlice $trace ($from - 15) $to)
     $names = $lines[0] -split ','
     $col = @{}; for ($i = 0; $i -lt $names.Count; $i++) { $col[$names[$i]] = $i }
-    $time = 'qpc', 'wall', 't' | Where-Object { $col.ContainsKey($_) } | Select-Object -First 1
+    $time = 'utc', 'wall', 't' | Where-Object { $col.ContainsKey($_) } | Select-Object -First 1
     $inv = [Globalization.CultureInfo]::InvariantCulture
     $rows = @(for ($n = 1; $n -lt $lines.Count; $n++) { , ($lines[$n] -split ',') })
     if (-not $rows.Count) { return $null }
@@ -200,13 +213,13 @@ try {
         # Read before the syncs, so none written just before the session ended is missed.
         $info = Get-SessionInfo
         $over = $Once -or (Test-Path (Join-Path $Session 'watch.stop')) -or $null -ne $info.inputSamples
-        $times = @()
-        if (Test-Path -LiteralPath $SyncFile) { $times = @(Get-MirrorLines $SyncFile | ForEach-Object { Get-SyncTime $_ } | Where-Object { $null -ne $_ }) }
-        for ($n = 0; $n -lt $times.Count; $n++) {
+        $syncs = @()
+        if (Test-Path -LiteralPath $SyncFile) { $syncs = Get-SyncEvents @(Get-MirrorLines $SyncFile) }
+        for ($n = 0; $n -lt $syncs.Count; $n++) {
             $name = 'case_{0:D2}' -f ($n + 1)
             if (Test-Path (Join-Path $casesDir "$name\verdict.json")) { continue }
-            if (-not $over) { Wait-Trace $times[$n] }
-            New-MirrorCase $name $times[$n] $(if ($n) { $times[$n - 1] + 0.5 } else { [double]::NaN })
+            if (-not $over) { Wait-Trace $syncs[$n].At }
+            New-MirrorCase $name $syncs[$n].At $(if ($n) { $syncs[$n - 1].Until } else { [double]::NaN })
         }
         if ($over) { break }
         Start-Sleep -Seconds 2

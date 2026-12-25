@@ -79,7 +79,7 @@ Property 'a case is replayed from the last rest before its window' -Script 'tool
         New-Item -ItemType Directory -Force $dir | Out-Null
         try {
             # Still until 2 s, then running.
-            $lines = @('seg,t,x,y,z,yaw,speed,mode,lx,ly,rx,ry,lt,rt,buttons,cpitch,cyaw,qpc') + @(0..80 | ForEach-Object {
+            $lines = @('seg,t,x,y,z,yaw,speed,mode,lx,ly,rx,ry,lt,rt,buttons,cpitch,cyaw,utc') + @(0..80 | ForEach-Object {
                     $t = $_ / 10.0; $on = [int]($t -gt 2)
                     '1,{0},{1},0,0,90,{2},1,0,{3},0,0,0,0,0,-9,90,{4}' -f $t, $_, (270 * $on), $on, (1000 + $t) })
             Set-Content -LiteralPath (Join-Path $dir 'a.csv') -Value $lines
@@ -91,5 +91,28 @@ Property 'a case is replayed from the last rest before its window' -Script 'tool
         } finally { Remove-Item -Recurse -Force $dir }
     } `
     -Breaks @{ Old = '{ $start = $n; $rest = $true }'; New = '{ }' }
+
+Property 'a sync is judged at its export, and the next window opens once the target had taken it over' -Script 'tools\Watch-MirrorSession.ps1' `
+    -Functions 'Get-SyncEvents' -Cases 1 `
+    -Check {
+        $lines = "1800000010`t250`tx`texport`tgame`tLS102`ts.txt`tutc=1800000010.2000 ", "1800000010`t-`tx`timport-start`te`tLS102`ts.txt`t",
+            "1800000012`t-`tx`timport-done`te`tLS102`ts.txt`tutc=1800000012.0000 ", "1800000030`t500`tx`texport`tgame`tLS102`tt.txt`t"
+        $s = Get-SyncEvents $lines
+        if ($s.Count -ne 2) { throw "$($s.Count) syncs" }
+        if ($s[0].At -ne 1800000010.2 -or $s[0].Until -ne 1800000012.5 -or $s[1].At -ne 1800000030.5) { throw ($s | ConvertTo-Json -Compress) }
+    } `
+    -Breaks @{ Old = 'if ($event -eq ''export'')'; New = 'if ($true)' }
+
+Property 'traces are laid side by side on their utc column, and rows from before it was calibrated are left out' -Script $compare `
+    -Functions 'Get-MirrorLines', 'Read-MirrorTrace' -Cases 1 `
+    -Check {
+        $file = Join-Path ([IO.Path]::GetTempPath()) "mirrorutc_$PID.csv"
+        try {
+            Set-Content -LiteralPath $file -Value 'x,y,z,yaw,vz,speed,mode,lx,ly,rx,ry,buttons,wall,utc', '0,0,0,0,0,0,1,0,0,0,0,0,3,-1.0000', '0,0,0,0,0,0,1,0,0,0,0,0,4,1800000000.5000'
+            $t = Read-MirrorTrace $file
+            if (-not $t.Shared -or $t.Rows.Count -ne 1 -or $t.Rows[0].T -ne 1800000000.5) { throw "shared $($t.Shared), $($t.Rows.Count) rows, T $($t.Rows[0].T)" }
+        } finally { Remove-Item $file }
+    } `
+    -Breaks @{ Old = 'if ($shared -and $r.T -lt 0) { continue }'; New = '' }
 
 Complete-Properties

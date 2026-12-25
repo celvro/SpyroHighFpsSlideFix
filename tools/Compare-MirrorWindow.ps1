@@ -3,8 +3,8 @@
     Compares two mirror-play pad traces and says where they first part beyond the noise of two games at 30 FPS.
 .DESCRIPTION
     docs/findings/mirror-watcher.md. -A is the 30 FPS reference. The traces are aligned by a shared clock column
-    when both have one (qpc, utc, epoch), else by every change of stick or buttons. -At is on that shared
-    clock, or seconds since A's first row; without it the window ends at A's last row.
+    when both have one (utc; -1 means not calibrated), else by every change of stick or buttons. -At is a Unix time
+    on that clock or seconds since A's first row; without it the window ends at A's last row.
 .PARAMETER From
     Never look before this time (the previous sync), same clock as -At.
 .PARAMETER PassThru
@@ -25,8 +25,8 @@ function Read-MirrorTrace([string] $path) {
     $lines = @(Get-MirrorLines $path)
     $col = @{}; $names = $lines[0] -split ','
     for ($i = 0; $i -lt $names.Count; $i++) { $col[$names[$i].Trim()] = $i }
-    $shared = @('qpc', 'utc', 'epoch' | Where-Object { $col.ContainsKey($_) })[0]
-    if ($shared -and $lines.Count -gt 1 -and ($lines[1] -split ',')[$col[$shared]] -eq '-1.0000') { $shared = $null } # unreadable in this game
+    $shared = @('utc' | Where-Object { $col.ContainsKey($_) })[0]
+    if ($shared -and -not ($lines | Where-Object { $_ -match '^\d.*,\d{6,}\.\d+$' } | Select-Object -First 1)) { $shared = $null }
     $time = if ($shared) { $col[$shared] } elseif ($col.ContainsKey('wall')) { $col['wall'] } else { $col['t'] }
     $rows = New-Object Collections.Generic.List[object]
     $inv = [Globalization.CultureInfo]::InvariantCulture
@@ -34,6 +34,7 @@ function Read-MirrorTrace([string] $path) {
         $v = $lines[$n] -split ','
         if ($v.Count -ne $names.Count) { continue } # the last line of a live trace may be half written
         $r = @{ T = [double]::Parse($v[$time], $inv) }
+        if ($shared -and $r.T -lt 0) { continue } # before the clock was calibrated
         foreach ($k in 'x', 'y', 'z', 'yaw', 'vz', 'speed', 'lx', 'ly', 'rx', 'ry') { $r[$k] = [double]::Parse($v[$col[$k]], $inv) }
         $r.mode = [int]$v[$col['mode']]; $r.buttons = [int]$v[$col['buttons']]
         $rows.Add($r)
@@ -239,7 +240,10 @@ function Compare-Mirror([string] $pathA, [string] $pathB, [double] $at, [double]
     $ra = $a.Rows; $rb = $b.Rows
     if ($ra.Count -lt 2 -or $rb.Count -lt 2) { return @{ Verdict = 'unusable'; Why = 'a trace has no rows' } }
     $shared = $a.Shared -and $b.Shared -and $ra[0].T -lt $rb[-1].T -and $rb[0].T -lt $ra[-1].T
-    $origin = if ($shared) { 0 } else { $ra[0].T }
+    # Times are given on the shared clock (Unix seconds) or as seconds into A, and reported as the latter.
+    $origin = $ra[0].T
+    if ($at -gt 1e8) { $at -= $origin }
+    if ($notBefore -gt 1e8) { $notBefore -= $origin }
     $end = if ([double]::IsNaN($at)) { $ra[-1].T } else { [Math]::Min($origin + $at, $ra[-1].T) }
     $start = [Math]::Max($end - $seconds, $ra[0].T)
     if (-not [double]::IsNaN($notBefore)) { $start = [Math]::Max($start, $origin + $notBefore) }

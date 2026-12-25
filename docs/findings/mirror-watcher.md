@@ -13,12 +13,11 @@ offline, with no AI until a case is unknown.
 .\tools\Queue-MirrorCases.ps1 -Session <build\mirror\stamp>
 ```
 
-- It reads `sync_events.txt` in the session folder (`qpc=<seconds>` or the first decimal number of each line), one case per
-  line, window = the 10 s before, never before the previous sync. `-At <s,...>` judges times by hand instead.
+- It reads `sync_events.txt` in the session folder, one case per `export` line (`utc=<seconds>`, else the line's Unix
+  second and millisecond), window = the 10 s before, never before the previous sync's import. `-At <s,...>` judges times by hand instead.
 - Traces: `-TraceA`/`-TraceB`, else `traceA`/`traceB` in `session.json`, else `A_cap*.csv`/`B_cap*.csv` in the folder. It
   ends when `session.json` holds the launcher's result (`inputSamples`) or `watch.stop` exists.
-- The launcher copies the traces and writes `session.json` when the session ends; during play they are only in each
-  game's probe folder, so a live watch needs `-TraceA`/`-TraceB`/`-Level`.
+- The launcher writes `session.json` at GO with the live traces and the level, so `-Session` alone is enough.
 - `cases\case_NN\`: the two trace windows, `report.md`, `verdict.json`; `cases.md` lists them. An unknown case also gets
   `brief.md` (for a debugger session; the watcher starts none) and a pad take plus `tests.json`: replays at 30 and the
   copy's cap with every `FIX_*` on and off, queued by `Queue-MirrorCases.ps1` after play. The take starts at the last
@@ -27,7 +26,7 @@ offline, with no AI until a case is unknown.
 
 ## Alignment and noise model
 
-Traces are aligned on the `qpc` column when both have it, else by the offset under which the most stick and button
+Traces are aligned on the `utc` column when both have it, else by the offset under which the most stick and button
 changes coincide. They part when, for longer than a few frames:
 
 - speed: each game's speed is over 25 units/s outside the other's within ±0.05 s;
