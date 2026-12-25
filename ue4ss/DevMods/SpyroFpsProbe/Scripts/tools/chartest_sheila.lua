@@ -51,7 +51,7 @@ local function startMouse(helper)
     if mousePipe or not helper then return true end
     mouseReady = paths.modDir .. "\\sheilamouse.ready"
     os.remove(mouseReady)
-    local command = string.format('powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "%s" "%s" "%s"',
+    local command = string.format('powershell -NoProfile -NonInteractive -WindowStyle Minimized -ExecutionPolicy Bypass -File "%s" "%s" "%s"',
         helper, paths.modDir, mouseReady)
     local ok, handle = pcall(io.popen, command, "w")
     if not ok or not handle then return false end

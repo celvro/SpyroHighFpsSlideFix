@@ -9,7 +9,7 @@ realkeys.ENTER = 13 -- UI_Confirm only
 
 local SCRIPT = paths.modDir .. "\\KeyPipe.ps1"
 local READY = paths.modDir .. "\\keypipe.ready"
-local COMMAND = 'powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' .. SCRIPT .. '"'
+local COMMAND = 'powershell -NoProfile -NonInteractive -WindowStyle Minimized -ExecutionPolicy Bypass -File "' .. SCRIPT .. '"'
 
 local pipe = nil
 local isReady = false

@@ -392,4 +392,33 @@ Property 'a coordinator whose heartbeat is being replaced still counts as runnin
         if (Get-GameTestCoordinator) { throw 'a coordinator with no heartbeat at all' }
     } -Breaks @(@{ Old = '$try -le 10 -and'; New = '$try -le 1 -and' })
 
+# A game as the coordinator sees it: a frozen one's window ignores minimize and restore, like the real one.
+if (-not ('GameTestFreeze' -as [type])) {
+    Add-Type -TypeDefinition @'
+public static class GameTestFreeze {
+    public static bool Frozen, Minimized;
+    public static int Suspend(int pid) { Frozen = true; return 0; }
+    public static int Resume(int pid) { Frozen = false; return 0; }
+    public static bool Minimize(int pid) { if (!Frozen) Minimized = true; return Minimized; }
+    public static bool Restore(int pid) { if (!Frozen) Minimized = false; return !Minimized; }
+}
+'@
+}
+Property 'a game waiting frozen is off the screen, and back on it only when shown again' -Script 'tools\Coordinate-GameTests.ps1' `
+    -Functions 'Hide-SlotGame', 'Show-SlotGame', 'Suspend-SlotGame', 'Resume-SlotGame' -Cases 20 -Gen { param($r) @{ steps = @(1..8 | ForEach-Object { $r.Next(0, 3) }) } } -Check {
+        param($c)
+        $DryRun = $false
+        function Get-GameProcesses { param($Dir) [pscustomobject]@{ Id = 1 } }
+        function Log { }; function Update-Heartbeat { }
+        [GameTestFreeze]::Frozen = $false; [GameTestFreeze]::Minimized = $false
+        $slot = [pscustomobject]@{ name = 'a'; gameDir = 'x'; frozen = $false; frozenPids = @() }
+        foreach ($s in $c.steps) {
+            switch ($s) {
+                0 { Suspend-SlotGame $slot; if (-not [GameTestFreeze]::Minimized) { throw 'frozen on screen' } }
+                1 { $was = [GameTestFreeze]::Minimized; Resume-SlotGame $slot; if ([GameTestFreeze]::Minimized -ne $was) { throw 'an idle thaw brought the window back' } }
+                2 { Resume-SlotGame $slot; Show-SlotGame $slot; if ([GameTestFreeze]::Minimized) { throw 'the running game is minimized' } }
+            }
+        }
+    } -Breaks @(@{ Old = "if (`$slot.frozen) { return }`n    Hide-SlotGame `$slot"; New = 'if ($slot.frozen) { return }' }, @{ Old = '[GameTestFreeze]::Restore($p.Id)'; New = '$true' })
+
 Complete-Properties

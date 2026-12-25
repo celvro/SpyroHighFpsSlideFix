@@ -21,6 +21,7 @@ function Say([string] $t) { [Console]::WriteLine(("[{0:HH:mm:ss}] {1}" -f (Get-D
 $mainState = (@(& $probe state -Quiet 2>&1) -join ' ')
 $mainCap = if ($mainState -match 'cap=(\d+)') { $Matches[1] } else { '0' }
 $null = & $probe 'cap 30' -Quiet
+$null = & $probe 'wait 400 the copies are tested, not this game' -Quiet
 
 foreach ($c in @($MainCopy) + $Copies) {
     $exists = Test-Path (Join-Path $copiesRoot "$c\gamecopy.json")
