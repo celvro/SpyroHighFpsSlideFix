@@ -441,3 +441,6 @@ Checked away from Spyro with `tools\tests\game\ramlunge.ps1` (Stone Hill, the ra
 So `npcwalk.lua` already covers the speed-up, and no change was made. The fix-off 200 FPS run never got a ram
 walking steadily (best 156), so there is no number for it. The mirror replay's "every fix off" ram (sets off late,
 167) is the slow start above, which the `rams` regression covers.
+
+The runs above had the probe in full mode. Rerun on 2026-12-25 in `mode replay actors=off`, fix on: 320 reached 318 FPS
+(t90 0.182 s, 226.5) and 200 reached 198 (0.200 s, 224.7), against 0.200 s and 227.8 at 30.
