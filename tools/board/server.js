@@ -92,8 +92,8 @@ async function start(c) {
   tell();
 }
 
-// The watcher (watcher.md) reads these. It asks every few minutes, so a longer silence means that none runs.
-const watched = () => Date.now() - Date.parse(store.list(db, "board").find(d => d.path === "board/watcher")?.data.at) < 1200000;
+// The watcher (watcher.md) reads these. store.js says until when one counts as running.
+const watched = () => Date.now() < Date.parse(store.get(db, "board/watcher")?.data.until);
 const post = m => store.update(db, "mail/m" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), () => ({ ...m, at: now(), state: "new" }));
 
 async function deliver(c, all) {
@@ -104,7 +104,7 @@ async function deliver(c, all) {
   if (a && a.kind !== "background") {
     // Only another session of the app can write to one that is open there.
     if (watched()) {
-      post({ kind: "session", card: id(c), session: sid, name: a.name || "", text, report: REPORT(id(c)).trim() });
+      post({ kind: "session", card: id(c), session: sid, name: a.name || "", text, brief: REPORT(id(c)).trim() });
       settle({ state: "answered", session: sid, ask: null, options: null, approve: null, fail: null }); return tell();
     }
     settle({ state: "needs", fail: `Not sent: this job's session, "${a.name || sid}", is open in the Claude app. Answer it there. Your message was: ${text}` });
@@ -181,6 +181,7 @@ const text = (v, max) => typeof v === "string" && v.trim() && v.length <= max ? 
 const REPORT = id => `
 
 Report on card ${id} of my Mod bug board, where I follow you: ${CLI} merge cards/${id} state=working step=2 steps=5 reply="One or two plain sentences." (or give a JSON file outside the repo in place of the fields). state is working at each real step; needs when you need me, with ask (the question, under 45 characters), reply (all of it) and options (up to four short answers) or, for a merge or push, approve (a list such as "merge"), and then end your turn; review when you finish, with reply holding the result and what you did not check. My answer arrives as my next message. Don't merge, push, publish or post anything without it.`;
+const FEEDBACK = `This is my feedback on sections of my Mod bug board, a page on this PC: tools/board/index.html in the SpyroFpsFixes repo. Make each change on a branch, in a worktree, and check it in a browser. For each section, say in one or two plain sentences what you did or need to know: ${CLI} merge parts/<section> reply="..." (the section's name in lower case, with - for spaces). Don't merge or push.`;
 const API = {
   // The page sends only the fields it changed, so a session's report in the meantime stays.
   doc: ({ path, fields, remove }) => { if (remove) store.update(db, path, () => null); else store.patch(db, path, fields); return {}; },
@@ -203,9 +204,8 @@ const API = {
     store.update(db, "tasks/" + id, () => ({ g, k: "tool", src: "Your message", t, w: "", p }));
     work(true); return { card: id };
   },
-  feedback: async ({ message }) => watched() ? (post({ kind: "feedback", text: text(message, 10000) }), {}) : bench.TOOLS.start_task.run({ repo: "spyro", name: "Board feedback", model: "sonnet", effort: "medium", prompt: text(message, 10000) + `
-
-This is my feedback on sections of my Mod bug board, a page on this PC: tools/board/index.html in the SpyroFpsFixes repo. Make each change on a branch, in a worktree, and check it in a browser. For each section, say in one or two plain sentences what you did or need to know: ${CLI} merge parts/<section> reply="..." (the section's name in lower case, with - for spaces). Don't merge or push.` }),
+  feedback: async ({ message }) => watched() ? (post({ kind: "feedback", text: text(message, 10000), brief: FEEDBACK }), {})
+    : bench.TOOLS.start_task.run({ repo: "spyro", name: "Board feedback", model: "sonnet", effort: "medium", prompt: text(message, 10000) + "\n\n" + FEEDBACK }),
   // The script's own id names the document, so a stop needs nothing else.
   run: async ({ title, action, argument, card }) => {
     const { id } = await bench.TOOLS.run_script.run({ action, ...(argument ? { argument } : {}) });

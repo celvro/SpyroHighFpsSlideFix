@@ -383,10 +383,10 @@ for(const q of["#nsend","#nidea"])$(q).innerHTML=face($(q).textContent,"");
 const stay=()=>window.event?.preventDefault();
 // messages for the watcher, and what came of them; a finished one stays for a day
 const MS={new:["Waiting for the watcher","b"],taken:["Claude is on it","w"],done:["Done","d"],failed:["Not done","f"]};let ML=[],WA="";
-const watching=()=>Date.now()-Date.parse(WA)<12e5;
+const watching=()=>Date.now()<Date.parse(WA);
 function mail(){const L=ML.filter(m=>(m.kind!=="session"||m.state==="new"&&!watching())&&(/^(new|taken)$/.test(m.state)||mins(m.at)<1440)).sort((a,b)=>b.at.localeCompare(a.at)).slice(0,6);
 $("#ml").innerHTML=L.map(m=>`<li><span class="st ${MS[m.state][1]}">${m.state==="new"&&!watching()?"No watcher is running":MS[m.state][0]}</span> <span class="sm mut">${since(mins(m.at))}</span>${cl("ml-"+m.id,m.text)}${m.reply?`<p class="sm"><b>Claude:</b> ${esc(m.reply)}</p>`:""}</li>`).join("")}
-$("#nmsg").onclick=async e=>{const b=e.currentTarget,m=$("#nt").value.trim();if(!m){$("#nt").focus();return}b.disabled=true;try{const r=await Board.post("tell",{message:m});$("#nt").value="";draft();$("#nst").textContent=r.watched?"Sent. The watcher looks every few minutes.":"Saved, but no watcher is running. Ask Claude to start one."}catch(x){$("#nst").textContent=why(x)}b.disabled=false};
+$("#nmsg").onclick=async e=>{const b=e.currentTarget,m=$("#nt").value.trim();if(!m){$("#nt").focus();return}b.disabled=true;try{const r=await Board.post("tell",{message:m});$("#nt").value="";draft();$("#nst").textContent=r.watched?"Sent. Claude gets it in a few seconds.":"Saved, but no watcher is running. Ask Claude to start one."}catch(x){$("#nst").textContent=why(x)}b.disabled=false};
 $("#nadd").onclick=e=>addTask(false,e.currentTarget);$("#nsend").onclick=e=>addTask(VF[0],e.currentTarget);$("#nidea").onclick=e=>addTask(["Build idea",""],e.currentTarget,"tool");
 // a button is [label, how]; how is added to the task's prompt
 const HOW={verify:"The player pressed a button to verify only. Find out whether this is real: reproduce it or rule it out, at 30 FPS and at a high cap where the framerate matters, and report the evidence. Don't write a fix yet. This takes precedence over the text above.",
@@ -600,6 +600,6 @@ Board.watch("mail",D=>{ML=D.map(d=>({...d.data(),id:d.id}));mail()});
 Board.watch("runs",D=>{const seen=new Set();D.forEach(d=>{seen.add(d.id);const o=R.get(d.id);R.set(d.id,{...d.data(),id:d.id,open:o?.open})});for(const k of[...R.keys()])if(!seen.has(k))R.delete(k);if([...R.values()].some(q=>q.card))now();runs()});
 Board.watch("tasks",D=>{const seen=new Set();D.forEach(d=>{seen.add(d.id);put(d.id,d.data())});for(const x of[...X])if(!seen.has(x)&&!SL[S.cards[x]?.state])drop(x);paint()});
 Board.watch("measures",D=>{for(const k in MEAS)delete MEAS[k];D.forEach(d=>{MEAS[d.id]=d.data()});now();covLoad()});
-for(const c of["board","cards","parts"])Board.watch(c,D=>{if(c!=="board"){const has=new Set(D.map(d=>d.id));for(const id in S[c])if(!has.has(id)&&!dirty.has(c+"/"+id)&&!busy[c+"/"+id]){delete S[c][id];delete base[c+"/"+id]}}D.forEach(d=>{const p=c+"/"+d.id;if(dirty.has(p)||busy[p])return;const v=base[p]=d.data();if(c==="board"){if(d.id==="order")S.order=fix(v.ids);if(d.id==="queue")S.queue=Array.isArray(v.items)?v.items.filter(x=>x&&typeof x.t==="string"):[];if(d.id==="watcher"){WA=v.at;mail()}if(d.id==="news"){S.news={...v};news()}}else{S[c][d.id]=structuredClone(v);heard(c,d.id)}});ready(c);paint()});
+for(const c of["board","cards","parts"])Board.watch(c,D=>{if(c!=="board"){const has=new Set(D.map(d=>d.id));for(const id in S[c])if(!has.has(id)&&!dirty.has(c+"/"+id)&&!busy[c+"/"+id]){delete S[c][id];delete base[c+"/"+id]}}D.forEach(d=>{const p=c+"/"+d.id;if(dirty.has(p)||busy[p])return;const v=base[p]=d.data();if(c==="board"){if(d.id==="order")S.order=fix(v.ids);if(d.id==="queue")S.queue=Array.isArray(v.items)?v.items.filter(x=>x&&typeof x.t==="string"):[];if(d.id==="watcher"){WA=v.until;mail()}if(d.id==="news"){S.news={...v};news()}}else{S[c][d.id]=structuredClone(v);heard(c,d.id)}});ready(c);paint()});
 }
 </script></body></html>

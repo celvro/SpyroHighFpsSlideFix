@@ -4,8 +4,8 @@ How tasks are started, followed and answered on the Mod bug board, and the loop 
 
 ## The board (on this PC since 2026-12-25)
 
-`tools\Open-Board.ps1` opens the Mod bug board at http://localhost:8766 and starts its server when none runs. Your phone can too, once set up (below). It
-replaces the claude.ai page, whose database only Claude could write and which needed the mod-bench extension to start anything.
+`tools\Open-Board.ps1` opens the Mod bug board at http://localhost:8766 and starts its server when none runs. Only this PC can open it, and your phone
+once that is set up (below). It replaces the claude.ai page, whose database only Claude could write and which needed the mod-bench extension to start anything.
 The sections below this one that mention a phone or the dispatch chat describe that older setup.
 
 - `tools/board/server.js`: serves the page and does what needs doing without Claude: starts jobs, passes answers on, runs the approved scripts
@@ -25,11 +25,11 @@ A job, from press to result:
    and the message. One that is open in the Claude app gets it from the watcher (below); without a watcher the card says so and keeps the text.
 5. `done` is the player's. When a session ends without reporting, the server puts its card back to `needs`.
 
-**The watcher** is a Claude session with a scheduled job that looks for messages every few minutes (`store.js mail`). It gets what the server can't
-pass on by itself: "Just tell Claude" under Add a task, feedback on a section, and answers to a session that is open in the Claude app. It runs an
+**The watcher** is a Claude session that sleeps until a message is there: `store.js mail wait`, running in its background, ends with the message and so wakes it. It gets
+what the server can't pass on by itself: "Just tell Claude" under Add a task, feedback on a section, and answers to a session that is open in the Claude app. It runs an
 approved script, starts a worker with a card of its own, or writes to the running session, and its outcome shows under the message.
-Its rules are in `tools/board/watcher.md`. The job ends with its session, and after 30 days: ask Claude to start the watcher again. While none has looked
-for 20 minutes, the board says so, and feedback starts a session as before.
+Its rules are in `tools/board/watcher.md`. It ends with its session: ask Claude to start the watcher again. About 6 minutes after
+one stopped the board says so, and feedback starts a session as before.
 
 **From the phone:** `tools\Open-Board.ps1 -Phone`, once, with Tailscale installed and signed in on the PC and the phone. It has Tailscale pass
 `https://<this PC>.<network>.ts.net` on to the board and prints that address. The server still listens on this PC only, and takes forwarded calls just for

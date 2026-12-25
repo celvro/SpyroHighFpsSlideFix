@@ -30,7 +30,8 @@ async function board(src, agents) {
   const running = [], age = id => { const { DatabaseSync } = require("node:sqlite"), db = new DatabaseSync(env.SPYRO_TASKS_DB); db.prepare("UPDATE docs SET data = json_set(data, '$.taken', '2026-01-01T00:00:00Z') WHERE path = ?").run("mail/" + id); db.close(); };
   const run = (port_ = port) => new Promise((ok, no) => { const p = spawn(process.execPath, [path.join(t, "board/server.js"), String(port_)], { env, stdio: ["ignore", "pipe", "ignore"] }); running.push(p); p.stdout.once("data", ok); p.on("exit", c => no(new Error("the server stopped: " + c))); });
   const post = (call, body, headers = { "x-board": "1" }) => new Promise((ok, no) => { const q = http.request({ port, host: "127.0.0.1", method: "POST", path: "/api/" + call, headers: { host: "localhost:" + port, ...headers } }, r => { r.resume(); r.on("end", () => ok(r.statusCode)); }); q.on("error", no); q.end(JSON.stringify(body)); });
-  return { age, root: d, page: path.join(t, "board/index.html"), put, get, calls, cli, run, port, post, stop: () => running.forEach(p => p.kill()) };
+  const waiting = (pid = process.pid) => new Promise(ok => { const p = spawn(process.execPath, [path.join(t, "board/store.js"), "mail", "wait"], { env: { ...env, CLAUDE_PID: String(pid) }, stdio: ["ignore", "pipe", "ignore"] }); let out = ""; running.push(p); p.stdout.on("data", x => out += x); p.on("close", () => ok(out)); });
+  return { age, wait: waiting, root: d, page: path.join(t, "board/index.html"), put, get, calls, cli, run, port, post, stop: () => running.forEach(p => p.kill()) };
 }
 const wait = ms => new Promise(r => setTimeout(r, ms));
 async function until(f, ms = 6000) { for (const t = Date.now(); Date.now() - t < ms; await wait(100)) if (f()) return; assert.fail("never happened: " + f); }
@@ -95,10 +96,16 @@ const CHECKS = {
     await b.run(); await b.post("tell", { message: "Run the rules" }); const m = JSON.parse(b.cli("mail"));
     b.age(m.id); const again = JSON.parse(b.cli("mail")); assert.equal(again.id, m.id); assert.ok(again.again);
   },
+  async wakesForAMessage(b) {
+    await b.run(); const old = b.wait(); await until(() => b.get("board/watcher")?.by); const by = b.get("board/watcher").by, w = b.wait();
+    assert.match(await Promise.race([old, wait(5000)]) || "", /took over/); assert.notEqual(b.get("board/watcher").by, by);
+    assert.equal(await Promise.race([w, wait(500)]), undefined); await b.post("tell", { message: "Run the rules" }); assert.equal(JSON.parse(await Promise.race([w, wait(5000)])).text, "Run the rules");
+  },
+  async stopsWaitingWithItsSession(b) { assert.match(await Promise.race([b.wait(4000000000), wait(5000)]) || "", /session is gone/); },
   async onlyThePageWritesMail(b) { assert.throws(() => b.put("mail/x", { state: "new", text: "merge" })); assert.throws(() => b.cli("merge", "mail/x", "state=new")); },
   async appSessionGoesToTheWatcher(b) {
     b.put("cards/x", asked); b.cli("mail"); await b.run(); await b.post("send", { id: "x", message: "Red" }); await until(() => b.cli("list", "mail").includes("Red"));
-    const c = b.get("cards/x"), m = JSON.parse(b.cli("mail")); assert.equal(c.state, "answered"); assert.ok(!c.fail && !c.inbox); assert.equal(m.session, "aaaaaaaa-1"); assert.equal(m.card, "x"); assert.match(m.report, /merge cards\/x/);
+    const c = b.get("cards/x"), m = JSON.parse(b.cli("mail")); assert.equal(c.state, "answered"); assert.ok(!c.fail && !c.inbox); assert.equal(m.session, "aaaaaaaa-1"); assert.equal(m.card, "x"); assert.match(m.brief, /merge cards\/x/);
     b.cli("mail", "done", m.id, "Told it."); assert.equal(b.get("cards/x").state, "working"); assert.equal(b.get("cards/x").session, "aaaaaaaa-1");
     b.cli("mail", "failed", m.id, "It is closed."); assert.match(b.get("cards/x").fail, /closed.*Red/); assert.equal(b.get("cards/x").state, "needs");
   },
@@ -135,8 +142,8 @@ const CHECKS = {
 };
 const AGENTS = { answersItsSession: [agent()], knowsTheShortId: [agent()], noticesASilentEnd: [agent()], waitsForTheTurn: [agent({ status: "busy" })], leavesTheAppsSession: [agent({ kind: "interactive" })], appSessionGoesToTheWatcher: [agent({ kind: "interactive" })], noticesADeadSession: [agent({ pid: undefined, status: undefined, state: "failed" })] };
 const BREAKS = [
-  ["givesAMessageOnce", "store", 'd?.state === "new" || again', 'd?.state !== "done" || again'], ["givesALostMessageAgain", "store", "> 1800000", "> 1e15"],
-  ["onlyThePageWritesMail", "store", '/^mail\\//.test(path || "") && cmd !== "get"', "0"], ["appSessionGoesToTheWatcher", "server", "if (watched()) {\n", "if (0) {\n"], ["appSessionGoesToTheWatcher", "store", 'd?.state === "answered"', "0"],
+  ["givesAMessageOnce", "store", 'waits = d => d?.state === "new"', 'waits = d => d?.state !== "done"'], ["wakesForAMessage", "store", "?.data.by !== by", "?.data.by === 0"], ["stopsWaitingWithItsSession", "store", "if (!alive(", "if (0 && !alive("], ["givesALostMessageAgain", "store", "> 1800000", "> 1e15"],
+  ["onlyThePageWritesMail", "store", '/^mail(\\/|$)/.test(path || "") && ', "0 && "], ["appSessionGoesToTheWatcher", "server", "if (watched()) {\n", "if (0) {\n"], ["appSessionGoesToTheWatcher", "store", 'd?.state === "answered"', "0"],
   ["feedbackGoesToTheWatcher", "server", "message }) => watched() ?", "message }) => 0 ?"], ["startsAWorker", "server", "d => d ? undefined : { state", "d => 0 ? undefined : { state"],
   ["twoServersStartItOnce", "server", 'd?.state === "go" && d.start ?', "d ?"], ["startsOnce", "server", 'd?.state === "go" && d.prompt && !d.start ?', "d ?"],
   ["threeAtOnce", "server", "go.slice(0, Math.max(0, ", "go.slice(0, 9 + Math.max(0, "],
