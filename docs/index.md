@@ -44,6 +44,7 @@ Every doc with its topic, tools and status. `CLAUDE.md` names each in one line; 
 | `docs/findings/freed-dragon-walkin.md` | Walk-in after freeing a dragon (path following vs walking fix) | fixed, verified |
 | `docs/findings/frame-spikes.md` | Hitches from `StaticFindObject` misses | fixed, verified |
 | `docs/findings/charge-wall-stall.md` | Charge stalls against walls at high FPS (zero-displacement blocked frames); stuck at bevelled step edges above ~180 FPS (Cloud Temples ramp beam, `FIX_STEP_UP`) | fixed, verified (step edges 2026-12-12) |
+| `docs/findings/mirror-watcher.md` | Mirror-play watcher: `tools/Watch-MirrorSession.ps1`, `Compare-MirrorWindow.ps1`, `Queue-MirrorCases.ps1`, known signatures in `tools/mirror-known.json` | built, offline; first unknown (mid-air hit) open |
 | `docs/findings/flame-breath.md` | Stray flame lines (`hard_flames_velocity_muzzle`) | fixed (velocity scaling) |
 | `docs/findings/balloon-camera.md` | Camera whirls around the balloonist's balloon (0.5 deg per tick timeline); same timeline in the Spyro 3 rocket (`S3RocketTransporter`, LS319) | fixed, verified; rocket fixed and verified 2026-12-13 (regression `rocket-camera`) |
 | `docs/findings/dino-mines-rocks.md` | Dino Mines tunnel rocks fall 13 units per tick, ~10x faster at 314 FPS (`fixes/rockfall.lua`) | fixed, verified 2026-12-13 (regression `falling-rocks`) |

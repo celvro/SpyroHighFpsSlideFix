@@ -11,6 +11,7 @@ local cmd = require("lib.cmd")
 local gamestate = require("lib.gamestate")
 local skillpoints = require("lib.skillpoints")
 local recordflag = require("lib.recordflag")
+local nearby = require("lib.nearby")
 local UEHelpers = require("UEHelpers")
 
 local padtake = {}
@@ -198,6 +199,7 @@ local function stopRecord(why)
     recordflag.set(nil)
     skillpoints.release(true)
     rec.file:close(); rec.trace:close()
+    nearby.close(rec.near)
     lastSaved = { id = rec.id, frames = rec.frames, seconds = rec.seconds, segments = rec.seg, std = rec.std, loose = rec.loose or 0, snaps = rec.camSnaps or 0 }
     log("padtake: session %s saved, %d segment(s), %d frames, %.1f s (%s)", rec.id, rec.seg, rec.frames, rec.seconds, why)
     rec = nil
@@ -261,6 +263,7 @@ local function updateRecord(pc)
     local lx, ly, rx, ry, lt, rt, bits = readPad(pc)
     rec.file:write(string.format("%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%d\n", t, lx, ly, rx, ry, lt, rt, bits))
     traceRow(rec.trace, rec.seg, t, pawn, origin, lx, ly, rx, ry, lt, rt, bits, pc)
+    if rec.near then nearby.sample(rec.near, sharedClock(), pawn, origin) end
     rec.frames = rec.frames + 1
     -- a game closed mid-recording keeps all but the last second
     local now = os.clock()
@@ -428,6 +431,7 @@ local function finishPlay(why, failed)
     if not play or play.done then return end
     send(NEUTRAL)
     if play.trace then play.trace:close() end
+    nearby.close(play.near)
     play.done, play.failed, play.why = true, failed, why
     skillpoints.release(false)
     -- Left in, the virtual pad stays pad 1 and the one of "PadPipe std" comes up as pad 2, unheard.
@@ -823,6 +827,7 @@ local function updatePlay(pc, dt)
     if play.trace and pawn then
         local lx, ly, rx, ry, lt, rt, bits = readPad(pc)
         traceRow(play.trace, seg.n, t, pawn, origin, lx, ly, rx, ry, lt, rt, bits, pc)
+        if play.near then nearby.sample(play.near, sharedClock(), pawn, origin) end
     end
 end
 
@@ -849,6 +854,10 @@ local function startPlay(id, opts)
         trace = io.open(path, "w"), tracePath = path, snap = opts.snap ~= "0" and opts.snap ~= false,
         anchor = tonumber(opts.anchor), camera = opts.cam ~= "0", camLoaded = readCamera(id, segs), hold = opts.hold ~= "0",
         rest = opts.rest == "1", travel = opts.travel == "1", cap = tonumber(opts.cap) }
+    if opts.near == "1" then
+        calibrateClock() -- the positions are matched to the trace on utc
+        play.near = nearby.open((path:gsub("%.csv$", "_near.csv")))
+    end
     if tonumber(opts.at) then play.resume = startAt(segs[1], tonumber(opts.at)) end
     if play.trace then play.trace:write(TRACE_HEADER) end
     log("padtake: playback of %s armed: %d segment(s), first %s", id, #segs, segs[1].level)
@@ -946,6 +955,7 @@ cmd.register("pad-record", function(ctx, args)
         calibrateClock()
         local s, err = startRecord(ctx.pawn, args.std == "1", args.arm)
         if not s then return "error", err end
+        if args.near == "1" then rec.near = nearby.open(string.format("%s\\pad_%s_near.csv", paths.modDir, rec.id)) end
         return "ok", "recording " .. rec.id .. (args.arm and " (from the next level arrival)" or "")
     elseif want == "stop" then
         if not rec then return "ok", "not recording" end
