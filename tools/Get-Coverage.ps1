@@ -764,5 +764,5 @@ if (-not $Quiet) {
 }
 if ($PassThru) {
     [pscustomobject]@{ Entities = $entities; Classes = $classRows; Counts = $counts; LevelsComplete = $levelsComplete
-                       Next = $nextRows; Inputs = $inputs; Takes = $takeSummary }
+                       Next = $nextRows; Inputs = $inputs; Takes = $takeSummary; LevelNames = $levelNames }
 }

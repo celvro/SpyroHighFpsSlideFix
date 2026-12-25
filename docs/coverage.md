@@ -9,6 +9,9 @@ other tools already wrote, so it needs no game and runs in about 30 s.
 .\tools\Get-Coverage.ps1 -HighCap 160    # what counts as "high" (default 120; uncapped always counts)
 ```
 
+`tools\Get-CoverageBoard.ps1` runs it with the defeat matrix and writes both as one file for the Mod bug board
+(`docs/phone-workflow.md`).
+
 From any worktree it reads the main checkout's `build\`
 (`-BuildDir` overrides). The probe folder is read in place and opened shared, so it can run while the
 game is writing a trace.
