@@ -262,6 +262,9 @@ Property 'a test loaded ahead is not idle for the time it waited frozen' -Script
         function Get-UserSettingsPath { }
         function Compare-UserSettings { }
         function Get-GameTestCoordinator { }
+        function New-HookContext { @{ active = @() } }
+        function Step-TestHooks { }
+        function Complete-TestHooks { }
         function Get-SlotGame { Get-Process -Id $PID }
         function Start-Sleep { }
         function taskkill.exe { }
