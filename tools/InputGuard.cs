@@ -95,7 +95,10 @@ public static class InputGuard
     [DllImport("kernel32.dll")] static extern bool AttachConsole(uint pid);
     [DllImport("kernel32.dll")] static extern bool FreeConsole();
     [DllImport("kernel32.dll")] static extern IntPtr GetConsoleWindow();
-    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int cmd);
+    [DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr h, int cmd);
+    [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint flags);
 
     static HashSet<uint> seen = new HashSet<uint>();
     // The cmd.exe of each helper a game started, once each: a window the player opens again stays open.
@@ -105,6 +108,16 @@ public static class InputGuard
         foreach (var c in cmds) if (games.Contains(c.Value)) { now.Add(c.Key); if (!seen.Contains(c.Key)) fresh.Add(c.Key); }
         seen = now;
         return fresh;
+    }
+
+    static readonly Dictionary<uint, int> tries = new Dictionary<uint, int>();
+    // A terminal minimized while it opens shows itself again: its helper stays new until a later look finds it
+    // minimized, for ten looks.
+    public static void Looked(uint pid, bool minimized)
+    {
+        int n; tries.TryGetValue(pid, out n);
+        if (minimized || n >= 9) { tries.Remove(pid); return; }
+        tries[pid] = n + 1; seen.Remove(pid);
     }
 
     // One look at every process: the games, and each cmd.exe with its parent.
@@ -120,15 +133,18 @@ public static class InputGuard
         return games;
     }
 
-    // The window belongs to the terminal program, not to cmd.exe: it is reached through the console itself.
+    // The window belongs to the terminal program, not to cmd.exe: it owns the console's own, invisible one.
     static void MinimizeHelpers(List<KeyValuePair<uint, uint>> cmds, HashSet<uint> games)
     {
         foreach (uint pid in NewHelpers(cmds, games)) {
             FreeConsole();
-            if (!AttachConsole(pid)) { seen.Remove(pid); continue; }   // still opening: the next look has it
-            IntPtr h = GetConsoleWindow();
-            if (h != IntPtr.Zero) ShowWindow(h, 7);
+            IntPtr h = AttachConsole(pid) ? GetConsoleWindow() : IntPtr.Zero;
             FreeConsole();
+            IntPtr top = h == IntPtr.Zero ? h : GetAncestor(h, 3);   // GA_ROOTOWNER
+            var c = new StringBuilder(64); GetClassName(top, c, 64);
+            bool minimized = c.ToString() != "PseudoConsoleWindow" && IsWindowVisible(top) && IsIconic(top);
+            if (!minimized && h != IntPtr.Zero) { ShowWindowAsync(h, 7); if (top != h) ShowWindowAsync(top, 7); }
+            Looked(pid, minimized);
         }
     }
 

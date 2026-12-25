@@ -127,6 +127,26 @@ H.property {
 }
 
 H.property {
+    name = "keys go to the hidden helper when one listens for this folder, and no terminal is opened for another",
+    world = "probe",
+    check = function(w)
+        P.setup(w)
+        local real, lines = w.env.io.open, {}
+        w.env.io.open = function(path, mode)
+            if path ~= "\\\\.\\pipe\\spyrokeys_" .. w.require("lib.paths").modDir:gsub("[^%w]+", "_"):lower() then return real(path, mode) end
+            return { write = function(self, ...) lines[#lines + 1] = table.concat({ ... }) return self end,
+                flush = function(self) return self end, close = function() end }
+        end
+        w.env.io.popen = function() error("a terminal window opened") end
+        local realkeys = w.require("lib.realkeys")
+        assert(realkeys.start() and not realkeys.ready(), "ready before the helper found the window")
+        w.files[".\\keypipe.ready"] = "1 2"
+        assert(realkeys.ready() and realkeys.tap(realkeys.ENTER) and lines[1] == "t 13\n", "the key did not reach the helper")
+    end,
+    breaks = { { file = KEYS, old = 'pipe = io.open(SERVER, "r+")', new = "" } },
+}
+
+H.property {
     name = "topping up keeps health and lives full and leaves Sparx's pickup sphere alone",
     world = "probe", cases = 30,
     gen = function(r) return { max = r:int(1, 4), plain = r:bool(), minutes = r:int(1, 10), seed = r:int(1, 1e6) } end,

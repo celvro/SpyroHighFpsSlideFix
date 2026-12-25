@@ -20,6 +20,13 @@ public static class Look__N__ {
                 }
             }
         }
+        // Asked again at each look until the window is found minimized, ten times at most.
+        for (uint pid = 1000; pid < 1015; pid++) {
+            int follows = (int)(pid - 999), asked = 0; var one = new Dictionary<uint, uint> { { pid, 10 } };
+            for (int look = 0; look < 30; look++)
+                foreach (uint p in InputGuard__N__.NewHelpers(one, new HashSet<uint> { 10 })) { asked++; InputGuard__N__.Looked(p, asked >= follows); }
+            if (asked != System.Math.Min(follows, 10)) return "a terminal minimized at look " + follows + " was looked at " + asked + " times";
+        }
         return "";
     }
 }
@@ -34,7 +41,7 @@ $failed = 0
 $why = Test-Guard 0
 if ($why) { $failed++; Write-Host "FAIL a game's helper terminal is minimized once, other programs' never`n     $why" }
 $n = 0
-foreach ($b in @(@('if (games.Contains(c.Value)) {', '{'), @('if (!seen.Contains(c.Key)) fresh', 'fresh'), @('seen = now;', 'foreach (var x in cmds) now.Add(x.Key); seen = now; fresh.Clear();'))) {
+foreach ($b in @(@('if (games.Contains(c.Value)) {', '{'), @('if (!seen.Contains(c.Key)) fresh', 'fresh'), @('seen = now;', 'foreach (var x in cmds) now.Add(x.Key); seen = now; fresh.Clear();'), @('tries[pid] = n + 1; seen.Remove(pid);', ''), @('minimized || n >= 9', 'minimized'))) {
     $n++
     if (-not (Test-Guard $n $b[0] $b[1])) { $failed++; Write-Host "FAIL passes even with the bug put back: $($b[1])" }
 }

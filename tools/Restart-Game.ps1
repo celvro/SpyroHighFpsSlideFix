@@ -200,6 +200,12 @@ function Wait-GameUp([int] $seconds = 30) {
 }
 foreach ($c in @(Set-ShadowsOff (Join-Path $SavedDir 'Config\WindowsNoEditor'))) { Write-Host "Shadows off: $c" }
 
+# Hidden, so the game needs no terminal window of its own for it. An older checkout's helper can't serve.
+$keyPipe = Join-Path $probeDir 'KeyPipe.ps1'
+if ((Test-Path -LiteralPath $keyPipe) -and (Select-String -LiteralPath $keyPipe -Pattern '[switch] $Serve' -SimpleMatch -Quiet)) {
+    Start-Process powershell.exe -WindowStyle Hidden -ArgumentList "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$keyPipe`" -Serve"
+}
+
 # The launch can land in Steam's "Game already running" window and do nothing.
 for ($try = 1; $try -le 3; $try++) {
     if ($direct) {

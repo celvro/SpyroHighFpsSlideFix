@@ -6,7 +6,7 @@
 param(
     [string] $MainCopy = 'h',
     [string[]] $Copies = @('e', 'f'),
-    [string[]] $Takes = @('LS102_20261116_233040', 'LS224_20261212_210309'),
+    [string[]] $Takes = @('LS204_20261223_050440', 'LS204_20261223_050440'),
     [switch] $Baseline
 )
 $ErrorActionPreference = 'Stop'

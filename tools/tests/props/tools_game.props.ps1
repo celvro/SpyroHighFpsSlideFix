@@ -422,4 +422,11 @@ Property 'a game waiting frozen is off the screen, and back on it only when show
         }
     } -Breaks @(@{ Old = "if (`$slot.frozen) { return }`n    Hide-SlotGame `$slot"; New = 'if ($slot.frozen) { return }' }, @{ Old = '[GameTestFreeze]::Restore($p.Id)'; New = '$true' }, @{ Old = '$was -and -not $slot.used'; New = '$false' })
 
+Property 'the hidden key helper listens under the name lib/realkeys.lua connects to' -Script 'ue4ss\DevMods\SpyroFpsProbe\KeyPipe.ps1' -Functions 'Get-PipeName' -Cases 1 -Check {
+        foreach ($s in '\', '/') {
+            $n = Get-PipeName ('C:', 'Games (x86)', 'Spyro-1', 'SpyroFpsProbe' -join $s)
+            if ($n -cne 'spyrokeys_c_games_x86_spyro_1_spyrofpsprobe') { throw $n }
+        }
+    } -Breaks @(@{ Old = '.ToLowerInvariant()'; New = '' }, @{ Old = '[^A-Za-z0-9]+'; New = '[^A-Za-z0-9]' })
+
 Complete-Properties
