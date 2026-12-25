@@ -1,0 +1,208 @@
+#!/usr/bin/env node
+// Usage: node tools/board/server.js [port]     default 8766; tools\Open-Board.ps1 starts it and opens the page
+// The Mod bug board on this PC only: serves index.html, keeps its documents in SQLite (store.js), and starts and answers the
+// Claude Code sessions that do the jobs, through mod-bench's code. It uses no tokens itself.
+"use strict";
+const http = require("node:http"), fs = require("node:fs"), os = require("node:os"), path = require("node:path");
+const { spawn } = require("node:child_process");
+globalThis.MOD_BENCH_LIBRARY = true;
+const bench = require("../mod-bench/server/index.js"), tasks = require("../tasks.js"), store = require("./store.js");
+
+const PORT = +process.argv[2] || 8766, HERE = __dirname;
+// How many jobs work at once; the rest wait their turn.
+const LIMIT = 3;
+const now = () => new Date().toISOString();
+const root = tasks.mainRoot(HERE), main = path.join(root, "tools", "board", "store.js");
+const CLI = `node "${(fs.existsSync(main) ? main : path.join(HERE, "store.js")).replace(/\\/g, "/")}"`;
+
+// A server started from a Claude session must not pass that session's identity on to the ones it starts.
+for (const k of ["CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_CHILD_SESSION", "CLAUDE_CODE_HOST_SESSION_ID", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_EFFORT"]) delete process.env[k];
+
+const db = store.open(), pages = new Set();
+let seen = store.since(db, 0).at(-1)?.version || 0, trouble = "";
+const send = (res, event, data) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+// Sessions write to the file from their own processes, so changes are looked up rather than announced.
+function tell() {
+  const docs = store.since(db, seen);
+  if (!docs.length) return;
+  seen = docs.at(-1).version;
+  for (const p of pages) send(p, "docs", docs);
+}
+const setTrouble = t => { if (t !== trouble) { trouble = t; for (const p of pages) send(p, "trouble", t); } };
+
+async function agents() {
+  const r = await bench.claude(["agents", "--json", "--all"], { timeout: 45000 });
+  if (r.code) throw new Error("Claude Code couldn't list its sessions: " + (r.err || r.out).trim().slice(0, 300));
+  return JSON.parse(r.out.slice(r.out.indexOf("[")));
+}
+// "backgrounded · df45301c · name": the short id is the start of the session's own id.
+async function sessionId(text) {
+  const id = /backgrounded · (\w+)/.exec(text)?.[1];
+  return id && ((await agents()).find(a => a.id === id)?.sessionId || id);
+}
+function sessionFolder(id) {
+  const all = path.join(os.homedir(), ".claude", "projects");
+  for (const d of fs.readdirSync(all)) {
+    const f = path.join(all, d, id + ".jsonl");
+    if (!fs.existsSync(f)) continue;
+    const cwd = /"cwd":("(?:[^"\\]|\\.)*")/.exec(fs.readFileSync(f, "utf8"));
+    const dir = cwd && JSON.parse(cwd[1]);
+    return dir && fs.existsSync(dir) ? dir : null;
+  }
+  return null;
+}
+// The session that did a card's job: noted when the board started it, else from the task list or the job log.
+function sessionOf(id, card) {
+  return card.session || db.prepare("SELECT session FROM tasks WHERE card = ? AND session IS NOT NULL ORDER BY n DESC LIMIT 1").get(id)?.session
+    || store.list(db, "joblog").filter(d => d.data.job === id && d.data.session).sort((a, b) => String(b.data.at).localeCompare(String(a.data.at)))[0]?.data.session;
+}
+
+// In the middle of a turn, or waiting for a run of its own that ends with the session. Claude Code's "state" stays on working after a
+// turn, so "status" tells the turn, and the task list, whose hook sees background runs, tells the rest.
+function inWork(card, a) {
+  if (!a?.pid) return false;
+  if (a.status !== "idle") return true;
+  return card.state === "working" && db.prepare("SELECT status FROM tasks WHERE session = ? ORDER BY n DESC LIMIT 1").get(a.sessionId)?.status === "working";
+}
+
+const RUN = ["repo", "name", "model", "effort", "agent"];
+const pickRun = r => Object.fromEntries(RUN.filter(k => typeof r?.[k] === "string" && r[k]).map(k => [k, r[k]]));
+async function begun(run, prompt) {
+  const r = pickRun(run);
+  // The brief names the role as well, so a repo without its file can still do the job.
+  if (r.agent && !bench.agents(bench.REPOS[r.repo] || "").includes(r.agent)) delete r.agent;
+  return sessionId((await bench.TOOLS.start_task.run({ ...r, prompt })).message);
+}
+const id = c => c.path.slice(6);
+
+async function start(c) {
+  // Claimed in one step, so a second press or a second server can't start it twice.
+  const mine = store.update(db, c.path, d => d?.state === "go" && d.start ? store.patched(d, { state: "sent", start: null, fail: null }) : undefined);
+  if (!mine) return;
+  tell();
+  try {
+    const session = await begun(mine.data.run, mine.data.prompt);
+    // A quick session may have reported already.
+    store.update(db, c.path, d => store.patched(d, { session, first: d.first || now(), ...(d.state === "sent" ? { state: "working", upd: now() } : {}) }));
+  } catch (e) { store.update(db, c.path, d => store.patched(d, { state: "go", fail: "Not started. " + e.message })); }
+  tell();
+}
+
+async function deliver(c, all) {
+  const card = c.data, mail = card.inbox, text = mail.map(m => m.text).join("\n\n"), sid = sessionOf(id(c), card), a = sid && all.find(x => x.sessionId === sid);
+  // Passing a message on stops the session first, so it waits for the end of its work.
+  if (a?.kind === "background" && inWork(card, a)) return;
+  const settle = fields => store.update(db, c.path, d => { const left = (d.inbox || []).filter(m => !mail.some(x => x.at === m.at)); return store.patched(d, { inbox: left.length ? left : null, ...fields }); });
+  if (a && a.kind !== "background") {
+    settle({ state: "needs", fail: `Not sent: this job's session, "${a.name || sid}", is open in the Claude app. Answer it there. Your message was: ${text}` });
+    return tell();
+  }
+  settle({ state: "working", upd: now(), ask: null, options: null, approve: null, fail: null });
+  tell();
+  try {
+    const cwd = sid && sessionFolder(sid), said = `My message on the Mod bug board, about card ${id(c)}: ${text}`;
+    let session;
+    if (cwd) {
+      // A session that still runs would only be copied.
+      if (a?.pid) await bench.claude(["stop", a.id], { timeout: 30000 });
+      const r = await bench.claude(["--bg", "--resume", sid, said], { cwd, timeout: 90000 });
+      if (r.code) throw new Error((r.err || r.out).trim().slice(0, 300));
+      session = await sessionId(r.out + r.err);
+    } else session = await begun(card.run, (card.prompt || `Work on card ${id(c)} of my Mod bug board. Read it with: ${CLI} get cards/${id(c)}`)
+      + `\n\nAn earlier session worked on this and is gone.${card.reply ? " Its last report was: " + card.reply : ""}\n\n${said}`);
+    store.patch(db, c.path, { session: session || sid });
+  } catch (e) { store.update(db, c.path, d => store.patched(d, { state: "needs", fail: "Not sent: " + e.message + " Your message was: " + text })); }
+  tell();
+}
+
+let busy = false, again = false, looked = 0;
+// Everything the board does by itself: start approved jobs, pass messages on, and notice a session that died.
+async function work(asked) {
+  if (busy) { again ||= asked; return; }
+  busy = true;
+  try {
+    const cards = store.list(db, "cards"), go = cards.filter(c => c.data.state === "go" && c.data.start).sort((a, b) => a.data.start.localeCompare(b.data.start));
+    const mail = cards.filter(c => c.data.inbox?.length), live = cards.filter(c => c.data.state === "working" && c.data.session);
+    if (!go.length && !mail.length && !(live.length && Date.now() - looked > 60000)) return;
+    const all = await agents(); looked = Date.now();
+    const its = c => all.find(a => a.sessionId === c.data.session), state = c => its(c)?.state;
+    for (const c of live) if (/^(failed|stopped)$/.test(state(c)) && !c.data.inbox?.length)
+      store.update(db, c.path, d => d.state === "working" && d.session === c.data.session ? store.patched(d, { state: "needs", fail: `Its session ${state(c)} before it reported back. Send a message to carry on.` }) : undefined);
+    for (const c of mail) await deliver(c, all);
+    for (const c of go.slice(0, Math.max(0, LIMIT - live.filter(c => inWork(c.data, its(c))).length))) await start(c);
+    setTrouble("");
+  } catch (e) { setTrouble(e.message); }
+  finally { busy = false; tell(); if (again) { again = false; setImmediate(work, true); } }
+}
+
+const text = (v, max) => typeof v === "string" && v.trim() && v.length <= max ? v.trim() : (() => { const e = new Error(`Needs a text of up to ${max} characters.`); e.expected = true; throw e; })();
+const API = {
+  // The page sends only the fields it changed, so a session's report in the meantime stays.
+  doc: ({ path, fields, remove }) => { if (remove) store.update(db, path, () => null); else store.patch(db, path, fields); return {}; },
+  start: ({ jobs }) => {
+    const started = jobs.filter(j => store.update(db, "cards/" + j.id, d => d?.state === "go" && d.prompt && !d.start ? store.patched(d, { start: now(), run: pickRun(j.run), session: null, fail: null }) : undefined)).length;
+    work(true); return { started };
+  },
+  send: ({ id, run, prompt, message }) => {
+    const m = { at: now(), text: text(message, 4000) };
+    store.update(db, "cards/" + id, d => store.patched(d, { inbox: [...(d?.inbox || []), m], msgAt: m.at, fail: null, options: null, approve: null, ...(d?.run ? {} : { run: pickRun(run) }), ...(d?.prompt || !prompt ? {} : { prompt }), ...(d?.state === "working" ? {} : { state: "answered" }) }));
+    work(true); return {};
+  },
+  feedback: async ({ message }) => bench.TOOLS.start_task.run({ repo: "spyro", name: "Board feedback", model: "sonnet", effort: "medium", prompt: text(message, 8000) + `
+
+This is my feedback on sections of my Mod bug board, a page on this PC: tools/board/index.html in the SpyroFpsFixes repo. Make each change on a branch, in a worktree, and check it in a browser. For each section, say in one or two plain sentences what you did or need to know: ${CLI} merge parts/<section> reply="..." (the section's name in lower case, with - for spaces). Don't merge or push.` }),
+  tool: async ({ name, args = {} }) => {
+    if (name === "list_tasks") return { tasks: JSON.parse(tasks.command(db, ["list", "--json"], {})) };
+    if (name === "set_task") return { task: tasks.command(db, ["set", /^T-\d+$/.test(args.id) ? args.id : "", "--status", String(args.status)], {}) };
+    if (name === "list_scripts") return { runs: bench.scripts() };
+    if (!Object.hasOwn(bench.TOOLS, name)) throw new Error("Unknown tool");
+    return bench.TOOLS[name].run(args);
+  },
+};
+
+const FILES = { "/": ["index.html", "text/html"], "/client.js": ["client.js", "text/javascript"] };
+const server = http.createServer(async (req, res) => {
+  const end = (code, body, type = "application/json") => { res.writeHead(code, { "content-type": type + "; charset=utf-8", "cache-control": "no-store", "x-frame-options": "SAMEORIGIN" }); res.end(body); };
+  // Another site's page must not reach this one: its name isn't this PC's, and it can't send the header without asking.
+  if (!HOSTS.includes(req.headers.host)) return end(403, "{}");
+  if (req.method === "GET" && req.url === "/events") {
+    res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store" });
+    tell();
+    send(res, "hello", { docs: store.since(db, 0).filter(d => d.data !== null), cli: CLI, trouble, limit: LIMIT });
+    pages.add(res); req.on("close", () => pages.delete(res)); return;
+  }
+  const file = req.method === "GET" && FILES[req.url.split("?")[0]];
+  if (file) return end(200, fs.readFileSync(path.join(HERE, file[0])), file[1]);
+  const call = req.method === "POST" && /^\/api\/(\w+)$/.exec(req.url)?.[1];
+  if (!call || !Object.hasOwn(API, call)) return end(404, "{}");
+  if (req.headers["x-board"] !== "1") return end(403, "{}");
+  try {
+    let body = ""; req.setEncoding("utf8");
+    for await (const d of req) { body += d; if (body.length > 1e6) return end(413, "{}"); }
+    const out = await API[call](JSON.parse(body)); tell(); end(200, JSON.stringify(out));
+  } catch (e) { if (!e.expected) console.error(e.stack); end(400, JSON.stringify({ message: e.message })); }
+});
+const HOSTS = ["localhost", "127.0.0.1"].map(h => h + ":" + PORT);
+
+// After a merge the code on disk is newer: once nothing runs, a fresh server takes over. The open page connects again by itself.
+const CODE = [__filename, ...Object.keys(require.cache)], stamp = () => CODE.map(f => fs.statSync(f, { throwIfNoEntry: false })?.mtimeMs).join(), loaded = stamp();
+function renew() {
+  if (busy || stamp() === loaded || bench.scripts().some(s => s.state === "working")) return;
+  spawn(process.execPath, [__filename, String(PORT)], { detached: true, stdio: "ignore", windowsHide: true }).unref();
+  process.exit();
+}
+
+let tries = 0;
+server.on("error", e => {
+  // The server this one takes over from may need a moment to let go of the port.
+  if (e.code === "EADDRINUSE" && ++tries < 6) return setTimeout(listen, 500);
+  console.error(e.code === "EADDRINUSE" ? "The board already runs on port " + PORT + "." : e.message); process.exit(1);
+});
+const listen = () => server.listen(PORT, "127.0.0.1");
+server.on("listening", () => {
+  // A job claimed by a server that then stopped may or may not run.
+  for (const c of store.list(db, "cards")) if (c.data.state === "sent") store.update(db, c.path, d => store.patched(d, { state: "go", fail: "The board stopped while starting this. Check that no session has it before you start it again." }));
+  console.log("Mod bug board: http://localhost:" + PORT);
+  setInterval(tell, 700); setInterval(work, 15000); setInterval(renew, 5000); work();
+});
+listen();

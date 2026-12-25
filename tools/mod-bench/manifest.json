@@ -2,7 +2,7 @@
   "manifest_version": "0.3",
   "name": "mod-bench",
   "display_name": "mod-bench",
-  "version": "1.4.0",
+  "version": "1.3.0",
   "description": "Runs Mod bug board actions on this PC: starts Claude Code tasks in the Spyro and QuickSlots+ repos, and runs a fixed list of their scripts.",
   "author": { "name": "celvro" },
   "server": {
@@ -15,8 +15,6 @@
     }
   },
   "tools": [
-    { "name": "list_tasks", "description": "List the sessions' tasks" },
-    { "name": "set_task", "description": "Set a task's status" },
     { "name": "list_actions", "description": "List the approved scripts" },
     { "name": "start_task", "description": "Start a Claude Code background task" },
     { "name": "run_script", "description": "Run an approved script" },

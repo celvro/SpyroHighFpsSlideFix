@@ -1,0 +1,111 @@
+// tools/board against a throwaway database and a stand-in for Claude Code. Each entry in BREAKS puts a bug back and must make a check fail.
+"use strict";
+const fs = require("node:fs"), os = require("node:os"), path = require("node:path"), http = require("node:http"), assert = require("node:assert");
+const { spawn, execFileSync } = require("node:child_process");
+const tools = path.join(__dirname, ".."), dir = fs.mkdtempSync(path.join(os.tmpdir(), "board_"));
+const read = f => fs.readFileSync(path.join(tools, f), "utf8");
+const SOURCE = { server: read("board/server.js"), store: read("board/store.js") };
+// Keeps its sessions in agents.json and writes every call that changes something to calls.jsonl.
+const CLAUDE = `const fs = require("fs"), a = process.argv.slice(2), f = __dirname + "/agents.json", all = JSON.parse(fs.readFileSync(f, "utf8"));
+if (a[0] === "agents") return console.log(JSON.stringify(all));
+fs.appendFileSync(__dirname + "/calls.jsonl", JSON.stringify(a) + "\\n");
+if (a.includes("Fail this")) { console.error("no such model"); process.exit(1); }
+if (a[0] === "stop") return;
+const r = a.indexOf("--resume"), id = r > 0 ? a[r + 1].slice(0, 8) : "new" + process.pid;
+if (r < 0) { all.push({ id, sessionId: id + "-full", kind: "background", pid: 1, status: "busy", state: "working", name: a[2] }); fs.writeFileSync(f, JSON.stringify(all)); }
+console.log("backgrounded \\u00b7 " + id + " \\u00b7 x");`;
+
+let n = 0;
+async function board(src, agents) {
+  const d = path.join(dir, "b" + ++n), t = path.join(d, "tools"), port = 20000 + Math.floor(Math.random() * 30000), at = (f, x) => { fs.mkdirSync(path.dirname(path.join(d, f)), { recursive: true }); fs.writeFileSync(path.join(d, f), x); };
+  fs.mkdirSync(path.join(d, ".git"), { recursive: true });
+  at("tools/board/server.js", src.server); at("tools/board/store.js", src.store); at("tools/board/index.html", "page"); at("tools/board/client.js", "x");
+  at("tools/tasks.js", read("tasks.js")); at("tools/mod-bench/server/index.js", read("mod-bench/server/index.js"));
+  at("claude.js", CLAUDE); at("agents.json", JSON.stringify(agents || [])); at("calls.jsonl", "");
+  for (const a of agents || []) at(".claude/projects/p/" + a.sessionId + ".jsonl", JSON.stringify({ cwd: d }) + "\n");
+  const env = { ...process.env, SPYRO_TASKS_DB: path.join(d, "t.db"), CLAUDE_PATH: path.join(d, "claude.js"), SPYRO_DIR: d, USERPROFILE: d, HOME: d };
+  const cli = (...a) => execFileSync(process.execPath, [path.join(t, "board/store.js"), ...a], { env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  const put = (p, v) => { at("doc.json", JSON.stringify(v)); cli("set", p, path.join(d, "doc.json")); };
+  const get = p => JSON.parse(cli("get", p)), calls = () => fs.readFileSync(path.join(d, "calls.jsonl"), "utf8").split("\n").filter(Boolean).map(JSON.parse);
+  const running = [];
+  const run = (port_ = port) => new Promise((ok, no) => { const p = spawn(process.execPath, [path.join(t, "board/server.js"), String(port_)], { env, stdio: ["ignore", "pipe", "inherit"] }); running.push(p); p.stdout.once("data", ok); p.on("exit", c => no(new Error("the server stopped: " + c))); });
+  const post = (call, body, headers = { "x-board": "1" }) => new Promise((ok, no) => { const q = http.request({ port, host: "127.0.0.1", method: "POST", path: "/api/" + call, headers: { host: "localhost:" + port, ...headers } }, r => { r.resume(); r.on("end", () => ok(r.statusCode)); }); q.on("error", no); q.end(JSON.stringify(body)); });
+  return { put, get, calls, cli, run, port, post, stop: () => running.forEach(p => p.kill()) };
+}
+const wait = ms => new Promise(r => setTimeout(r, ms));
+async function until(f, ms = 6000) { for (const t = Date.now(); Date.now() - t < ms; await wait(100)) if (f()) return; assert.fail("never happened: " + f); }
+const go = { state: "go", prompt: "Do it" }, job = id => ({ id, run: { repo: "spyro", name: id, model: "sonnet", effort: "low" } });
+const agent = x => ({ id: "aaaaaaaa", sessionId: "aaaaaaaa-1", kind: "background", pid: 5, status: "idle", state: "working", name: "s", ...x });
+const asked = { state: "needs", session: "aaaaaaaa-1", prompt: "Do it", options: ["Red"] };
+
+const CHECKS = {
+  async startsOnce(b) {
+    b.put("cards/x", go); await b.run();
+    await Promise.all([b.post("start", { jobs: [job("x")] }), b.post("start", { jobs: [job("x")] })]);
+    await until(() => b.get("cards/x").state === "working"); await b.post("start", { jobs: [job("x")] }); await wait(500);
+    const c = b.get("cards/x"), k = b.calls(); assert.equal(k.length, 1); assert.match(k[0].join(" "), /--model sonnet --effort low/); assert.match(c.session, /-full$/); assert.ok(c.first && !c.start);
+  },
+  async twoServersStartItOnce(b) {
+    for (const i of "abc") b.put("cards/" + i, { ...go, start: "2026", run: job(i).run });
+    await Promise.all([b.run(), b.run(b.port + 1)]); await until(() => b.calls().length >= 3); await wait(1500); assert.equal(b.calls().length, 3);
+  },
+  async threeAtOnce(b) {
+    for (const i of "abcd") b.put("cards/" + i, go);
+    await b.run(); await b.post("start", { jobs: [..."abcd"].map(job) }); await until(() => b.calls().length === 3);
+    await until(() => b.get("cards/c").state === "working"); await b.post("start", { jobs: [] }); await wait(700); assert.equal(b.calls().length, 3); assert.ok(b.get("cards/d").start);
+  },
+  async saysWhyNotStarted(b) {
+    b.put("cards/x", { ...go, prompt: "x" }); await b.run(); await b.post("start", { jobs: [{ id: "x", run: { repo: "spyro", name: "Fail this", model: "sonnet" } }] });
+    await until(() => b.get("cards/x").fail); const c = b.get("cards/x"); assert.equal(c.state, "go"); assert.match(c.fail, /no such model/); assert.ok(!c.start);
+  },
+  async answersItsSession(b) {
+    b.put("cards/x", asked); await b.run(); await b.post("send", { id: "x", message: "Red" }); await until(() => b.calls().length === 2);
+    const [stop, go] = b.calls(); assert.deepEqual(stop, ["stop", "aaaaaaaa"]); assert.equal(go[2], "aaaaaaaa-1"); assert.match(go[3], /Red$/);
+    await until(() => b.get("cards/x").state === "working"); assert.ok(!b.get("cards/x").inbox && !b.get("cards/x").options);
+  },
+  async waitsForTheTurn(b) {
+    b.put("cards/x", asked); await b.run(); await b.post("send", { id: "x", message: "Red" }); await wait(1200);
+    assert.equal(b.calls().length, 0); assert.equal(b.get("cards/x").inbox[0].text, "Red");
+  },
+  async leavesTheAppsSession(b) {
+    b.put("cards/x", asked); await b.run(); await b.post("send", { id: "x", message: "Red" }); await until(() => b.get("cards/x").fail);
+    assert.equal(b.calls().length, 0); assert.match(b.get("cards/x").fail, /open in the Claude app.*Red/); assert.equal(b.get("cards/x").state, "needs");
+  },
+  async noticesADeadSession(b) { b.put("cards/x", { state: "working", session: "aaaaaaaa-1" }); await b.run(); await until(() => b.get("cards/x").state === "needs"); },
+  async onlyItsOwnPage(b) {
+    b.put("cards/x", go); await b.run();
+    assert.equal(await b.post("start", { jobs: [job("x")] }, {}), 403); assert.equal(await b.post("start", { jobs: [job("x")] }, { "x-board": "1", host: "evil.example" }), 403);
+    await wait(400); assert.equal(b.calls().length, 0);
+  },
+  async bothWritersKeepTheirFields(b) {
+    b.put("cards/x", { state: "working" }); await b.run(); b.cli("merge", "cards/x", "reply=Half way", "step=2", 'options=["A","B"]'); await b.post("doc", { path: "cards/x", fields: { note: "mine" } });
+    const c = b.get("cards/x"); assert.equal(c.reply, "Half way"); assert.equal(c.note, "mine"); assert.equal(c.step, 2); assert.deepEqual(c.options, ["A", "B"]); assert.ok(c.upd);
+    assert.throws(() => b.cli("merge", "cards/x", "done=1")); assert.throws(() => b.cli("merge", "cards/x", "state=go")); assert.throws(() => b.cli("get", "tasks"));
+  },
+};
+const AGENTS = { answersItsSession: [agent()], waitsForTheTurn: [agent({ status: "busy" })], leavesTheAppsSession: [agent({ kind: "interactive" })], noticesADeadSession: [agent({ pid: undefined, status: undefined, state: "failed" })] };
+const BREAKS = [
+  ["twoServersStartItOnce", "server", 'd?.state === "go" && d.start ?', "d ?"], ["startsOnce", "server", 'd?.state === "go" && d.prompt && !d.start ?', "d ?"],
+  ["threeAtOnce", "server", "go.slice(0, Math.max(0, ", "go.slice(0, 9 + Math.max(0, "],
+  ["saysWhyNotStarted", "server", 'state: "go", fail: "Not started. "', 'state: "sent", fail: "Not started. "'],
+  ["answersItsSession", "server", 'if (a.status !== "idle") return true;', "return true;"], ["answersItsSession", "server", 'if (a?.pid) await bench.claude(["stop"', 'if (0) await bench.claude(["stop"'],
+  ["waitsForTheTurn", "server", 'if (a.status !== "idle") return true;', ""], ["leavesTheAppsSession", "server", 'if (a && a.kind !== "background")', "if (0)"],
+  ["noticesADeadSession", "server", "/^(failed|stopped)$/", "/^(stopped)$/"],
+  ["onlyItsOwnPage", "server", 'if (req.headers["x-board"] !== "1")', "if (0)"], ["onlyItsOwnPage", "server", "if (!HOSTS.includes(req.headers.host))", "if (0)"],
+  ["bothWritersKeepTheirFields", "server", "store.patch(db, path, fields); return {};", "store.update(db, path, () => fields); return {};"], ["bothWritersKeepTheirFields", "store", 'if ("done" in fields)', "if (0)"],
+];
+let failed = 0;
+async function attempt(name, src) { let b; try { b = await board(src, AGENTS[name]); await CHECKS[name](b); } catch (e) { return e; } finally { b?.stop(); } }
+(async () => {
+  const say = (name, why) => { failed++; console.log(`FAIL ${name}: ${why}`); };
+  const jobs = Object.keys(CHECKS).map(name => async () => { const e = await attempt(name, SOURCE); if (e) say(name, e.message); });
+  for (const [name, part, a, b] of BREAKS) jobs.push(async () => {
+    if (SOURCE[part].split(a).length !== 2) return say(name, "PATCH text not found once: " + a);
+    if (!await attempt(name, { ...SOURCE, [part]: SOURCE[part].replace(a, () => b) })) say(name, "passes with " + JSON.stringify(b) + " for " + a);
+  });
+  await Promise.all(Array.from({ length: 6 }, async () => { while (jobs.length) await jobs.shift()(); }));
+  await wait(300);
+  try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); } catch { }
+  console.log(`${Object.keys(CHECKS).length} checks, ${BREAKS.length} breaks, ${failed} failed`);
+  process.exitCode = failed ? 1 : 0;
+})();

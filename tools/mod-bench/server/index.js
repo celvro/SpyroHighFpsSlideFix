@@ -4,7 +4,7 @@
 "use strict";
 const { spawn } = require("node:child_process");
 const fs = require("node:fs"), os = require("node:os"), path = require("node:path");
-const VERSION = "1.4.0", WIN = process.platform === "win32";
+const VERSION = "1.3.0", WIN = process.platform === "win32";
 const env = k => { const v = (process.env[k] || "").trim(); return v.startsWith("${") ? "" : v; };
 const REPOS = {
   spyro: env("SPYRO_DIR") || path.join(os.homedir(), "code", "SpyroFpsFixes"),
@@ -93,26 +93,7 @@ async function openGames(repo) {
   return GAMES[repo].filter(g => r.out.toLowerCase().includes('"' + g.toLowerCase() + '"'));
 }
 
-// The session task list (tools/tasks.js in the Spyro repo). The script does the work, so a change to the list needs no new extension.
-async function tasks(...args) {
-  const file = path.join(repoDir("spyro"), "tools", "tasks.js");
-  if (!fs.existsSync(file)) fail("Script not found: " + file);
-  const r = await run("node", [file, ...args], { cwd: REPOS.spyro, timeout: 30000 });
-  if (r.code) fail(r.err.trim().slice(0, 300) || "The task list didn't answer.");
-  return r.out.trim();
-}
-
 const TOOLS = {
-  list_tasks: {
-    description: "Lists the sessions' task list: id, title, status, next action, model, effort, merged, expected end, PC only.", ro: true, props: {},
-    async run() { return { tasks: JSON.parse(await tasks("list", "--json")) }; } },
-  set_task: {
-    description: "Sets the status of one task in the sessions' task list.", props: { id: { type: "string" }, status: { type: "string", description: "todo, working, waiting, review, done or dropped" } }, req: ["id", "status"],
-    async run({ id, status }) {
-      if (typeof id !== "string" || !/^T-\d+$/.test(id)) fail("The id looks like T-12.");
-      if (typeof status !== "string" || !/^[a-z]+$/.test(status)) fail("The status is one word.");
-      return { task: await tasks("set", id, "--status", status) };
-    } },
   list_actions: {
     description: "Lists the scripts run_script can run, which ones use the game, the agents start_task can start, and the folders in use.", ro: true, props: {},
     async run() { return { version: VERSION, models: MODELS, efforts: EFFORTS, agents: Object.fromEntries(Object.entries(REPOS).map(([r, d]) => [r, agents(d)])), repos: REPOS, actions: Object.entries(ACTIONS).map(([id, a]) => ({ id, title: a.title, repo: a.repo, usesGame: !!(a.game || a.queues), argument: a.arg ? a.arg.hint : "" })) }; } },
@@ -192,7 +173,11 @@ async function handle(m) {
   }
   send({ id, error: { code: -32601, message: "Method not found" } });
 }
+// tools/board/server.js uses the same code without the extension.
+module.exports = { TOOLS, REPOS, agents, claude, scripts: () => [...scripts.values()].map(scriptRow) };
 let buf = "";
+if (!globalThis.MOD_BENCH_LIBRARY) {
 process.stdin.setEncoding("utf8");
 process.stdin.on("data", d => { buf += d; let i; while ((i = buf.indexOf("\n")) >= 0) { const l = buf.slice(0, i).trim(); buf = buf.slice(i + 1); if (l) { let m; try { m = JSON.parse(l); } catch { send({ id: null, error: { code: -32700, message: "Parse error" } }); continue; } handle(m); } } });
 process.stdin.on("end", () => process.exit(0));
+}

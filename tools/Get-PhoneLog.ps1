@@ -3,9 +3,7 @@ Adds the Mod bug board's finished cards to the log table in docs/phone-workflow.
 
 Usage:  tools\Get-PhoneLog.ps1 [-CardsDir <dir>] [-Doc <file>] [-WhatIf]
 
-The board's database can only be read through the claude-artifacts tools, so a session first saves the collection:
-  ArtifactData list, url <board>, collection cards, out_dir <dir>   (writes <dir>\cards\<id>.json)
-and passes <dir> (default build\phonelog) here.
+The cards come from the board itself (tools\board\store.js), or from <dir>\cards\<id>.json with -CardsDir.
 
 Per card: date = local day of `sent` (else `last`), task = `act`, wait = `sent` (the press) to `first` (when it first went to "working"),
 result = `state`, or "done". A card without `first` gives `sent` to its newest `upd`, which is the whole job, and its row says so.
@@ -14,7 +12,7 @@ A row someone wrote or checked by hand stays as it is.
 #>
 [CmdletBinding(SupportsShouldProcess)]
 param(
-    [string]$CardsDir = (Join-Path $PSScriptRoot '..\build\phonelog'),
+    [string]$CardsDir,
     [string]$Doc = (Join-Path $PSScriptRoot '..\docs\phone-workflow.md')
 )
 $ErrorActionPreference = 'Stop'
@@ -68,8 +66,16 @@ while ($last + 1 -lt $lines.Count -and $lines[$last + 1] -like '|*') { $last++ }
 
 $rows = @()
 $updated = 0
-foreach ($f in Get-ChildItem -LiteralPath (Join-Path $CardsDir 'cards') -Filter *.json) {
-    $row = Get-CardRow (Get-Content -LiteralPath $f.FullName -Raw -Encoding UTF8 | ConvertFrom-Json) $f.BaseName
+$cards = if ($CardsDir) {
+    Get-ChildItem -LiteralPath (Join-Path $CardsDir 'cards') -Filter *.json |
+        ForEach-Object { [pscustomobject]@{ id = $_.BaseName; data = Get-Content -LiteralPath $_.FullName -Raw -Encoding UTF8 | ConvertFrom-Json } }
+} else {
+    [Console]::OutputEncoding = [Text.Encoding]::UTF8
+    & node (Join-Path $PSScriptRoot 'board\store.js') list cards | ForEach-Object { ConvertFrom-Json $_ }
+    if ($LASTEXITCODE) { throw 'Could not read the board.' }
+}
+foreach ($c in $cards) {
+    $row = Get-CardRow $c.data $c.id
     if (-not $row) { continue }
     $at = $lines.FindIndex([Predicate[string]] { param($l) $l.StartsWith($row.Key) })
     if ($at -lt 0) { $rows += $row; continue }
