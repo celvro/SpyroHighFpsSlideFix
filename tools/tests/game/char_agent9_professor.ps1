@@ -1,5 +1,5 @@
 # Usage: -Level LS333 -Exclusive. Does Agent 9 keep his running animation while talking to the Professor?
-# release: W let go as soon as the box is seen. hold: W kept down 3 s into the conversation. -Video: an OBS clip per run.
+# release: W let go as soon as the box is seen. hold: W kept down 3 s into the conversation. -Video: a clip per run.
 # Writes a9_prof_<way>_cap<cap>.csv (char_agent9.lua with A9.watchTalk on). docs/findings/char-agent9.md
 param([string] $Caps = '30,320', [string] $Ways = 'release,hold', [string] $Level = 'LS333', [double] $Distance = 300, [switch] $Video)
 $ErrorActionPreference = 'Stop'

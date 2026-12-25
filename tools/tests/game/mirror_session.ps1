@@ -21,8 +21,9 @@ function Invoke-In([string] $dir, [string] $command, [int] $timeout = 30) {
     return [pscustomobject]@{ Ok = ($LASTEXITCODE -eq 0); Text = $text }
 }
 function Get-ProbeDir([string] $dir) { Join-Path $dir 'Falcon\Binaries\Win64\ue4ss\Mods\SpyroFpsProbe' }
+function Get-TracePath([string] $dir) { Join-Path (Get-ProbeDir $dir) "pad_$($takes[$dir])_ref.csv" }
 function Test-GameUp([string] $dir) { @(Get-GameProcesses -Names 'Spyro-Win64-Shipping' -Dir $dir).Count -gt 0 }
-function Get-GameModules([string] $dir) {
+function Test-Overlay([string] $dir) {
     foreach ($p in Get-GameProcesses -Names 'Spyro-Win64-Shipping' -Dir $dir) {
         try { @($p.Modules | Where-Object ModuleName -like 'gameoverlayrenderer*').Count -gt 0 } catch { }
     }
@@ -167,10 +168,8 @@ try {
     Set-Side $b 1
     if (-not $Unattended) {
         Start-PadFilter -RawUntilRecording -Raw:$Raw
-        Start-Sleep -Seconds 1
-        $said = [string](Get-Content (Join-Path ([IO.Path]::GetTempPath()) "padfilter_$PID.txt") -Raw -ErrorAction SilentlyContinue)
-        if ($said -match 'virtual pad is pad (\d+)' -and [int]$Matches[1] -ne 1) {
-            $n = [int]$Matches[1] - 1
+        if ($padIndex) {
+            $n = $padIndex
             foreach ($d in $a, $b) { $null = Invoke-In $d "eval UEHelpers.GetGameplayStatics():SetPlayerControllerID(pc, $n)" }
         }
     }
@@ -183,55 +182,49 @@ try {
     # The session folder exists from GO, with the live traces in session.json, for whoever watches along.
     $out = New-ResultFolder 'mirror' $stamp
     $info.takeA = $takes[$a]; $info.takeB = $takes[$b]
-    $info.traceA = Join-Path (Get-ProbeDir $a) "pad_$($takes[$a])_ref.csv"
-    $info.traceB = Join-Path (Get-ProbeDir $b) "pad_$($takes[$b])_ref.csv"
+    $info.traceA = Get-TracePath $a
+    $info.traceB = Get-TracePath $b
     [IO.File]::WriteAllText((Join-Path $out 'session.json'), ($info | ConvertTo-Json))
     # The state sync's probe command (dir= last: it may hold spaces); a checkout without it goes on unsynced.
     foreach ($g in @(@{ dir = $a; role = 'source' }, @{ dir = $b; role = 'target' })) {
         $r = Invoke-In $g.dir "mirror role=$($g.role) dir=$out" 10
         if (-not $r.Ok) { Say "no state sync ($($g.role)): $($r.Text)"; break }
     }
-    $info.overlayA = [bool](Get-GameModules $a)
-    $info.overlayB = [bool](Get-GameModules $b)
+    $info.overlayA = [bool](Test-Overlay $a)
+    $info.overlayB = [bool](Test-Overlay $b)
     Start-Sleep -Seconds 1
     Set-Front $a
 
-    $traceB = Join-Path (Get-ProbeDir $b) "pad_$($takes[$b])_ref.csv"
+    $traceB = Get-TracePath $b
     if ($Unattended) {
         $pad = Join-Path ([IO.Path]::GetTempPath()) "mirrorpad_$PID.csv"
         Write-ScriptedPad $pad
         Say 'GO (scripted pad)'
-        $padLog = Join-Path ([IO.Path]::GetTempPath()) "mirrorpad_$PID.txt"
-        $script:padFilter = Start-Process (Join-Path $padBuild 'PadPipe.exe') -ArgumentList 'std', '--raw', '--source', "`"$pad`"" -WindowStyle Hidden -RedirectStandardOutput $padLog -PassThru
-        Start-Sleep -Seconds 2
+        Start-PadFilter -Raw -Source $pad
         Set-Front $a
         if (-not $padFilter.WaitForExit(60000)) { throw 'the scripted pad did not finish' }
-        Say ([string](Get-Content $padLog -Raw)).Trim()
         Start-Sleep -Seconds 1
     } else {
         Say "GO: play in the left window. Close either game to end."
     }
 
     # Until a game is closed. The copy's framerate comes from its trace, so nothing is asked of either game.
-    $lines = 0; $at = Get-Date
+    $reader = $null; $at = Get-Date
     while (-not $Unattended -and (Test-GameUp $a) -and (Test-GameUp $b)) {
         Start-Sleep -Seconds 2
         if (((Get-Date) - $at).TotalSeconds -ge 30 -and (Test-Path $traceB)) {
-            $now = 0
-            $fs = [IO.File]::Open($traceB, 'Open', 'Read', 'ReadWrite')
-            $sr = New-Object IO.StreamReader($fs)
-            while ($null -ne $sr.ReadLine()) { $now++ }
-            $sr.Close()
-            Say ("copy: {0:N0} FPS (cap {1})" -f (($now - $lines) / ((Get-Date) - $at).TotalSeconds), $Cap)
-            $lines = $now; $at = Get-Date
+            if (-not $reader) { $reader = New-Object IO.StreamReader([IO.File]::Open($traceB, 'Open', 'Read', 'ReadWrite')) }
+            $new = 0
+            while ($null -ne $reader.ReadLine()) { $new++ }
+            Say ("copy: {0:N0} FPS (cap {1})" -f ($new / ((Get-Date) - $at).TotalSeconds), $Cap)
+            $at = Get-Date
         }
     }
+    if ($reader) { $reader.Close() }
     # Unattended ends the way a player closing the copy does.
     if ($Unattended) {
-        foreach ($d in $b) {
-            $r = Invoke-In $d 'pad-record stop' 15
-            if ($r.Ok) { $recording[$d] = $false }
-        }
+        $r = Invoke-In $b 'pad-record stop' 15
+        if ($r.Ok) { $recording[$b] = $false }
         foreach ($p in Get-GameProcesses -Dir $b) { $null = $p.CloseMainWindow() }
     }
     foreach ($d in $a, $b) {
@@ -244,14 +237,14 @@ try {
 
     $traces = @{}
     foreach ($g in @(@{ dir = $a; name = 'A_cap30.csv'; key = 'takeA' }, @{ dir = $b; name = "B_cap$Cap.csv"; key = 'takeB' })) {
-        $src = Join-Path (Get-ProbeDir $g.dir) "pad_$($takes[$g.dir])_ref.csv"
+        $src = Get-TracePath $g.dir
         if (-not (Test-Path $src)) { throw "no trace $src" }
         Copy-Item $src (Join-Path $out $g.name)
         $inputs = Join-Path (Get-ProbeDir $g.dir) "pad_$($takes[$g.dir]).csv"
         Copy-Item $inputs (Join-Path $out ($g.name -replace '\.csv$', '_inputs.csv'))
-        if ($g.key -eq 'takeA') { $info.char = @(Select-String -Path $inputs -Pattern '^# seg,\d+,[^,]+,([^,]+),' | ForEach-Object { $_.Matches[0].Groups[1].Value } | Select-Object -Unique) -join ' ' }
         $traces[$g.key] = Read-Trace (Join-Path $out $g.name)
     }
+    $info.char = @(Select-String -Path (Join-Path $out 'A_cap30_inputs.csv') -Pattern '^# seg,\d+,[^,]+,([^,]+),' | ForEach-Object { $_.Matches[0].Groups[1].Value } | Select-Object -Unique) -join ' '
     $ta = $traces.takeA; $tb = $traces.takeB
     $agree = Compare-Input $ta $tb
     $info.fpsA = $ta.Fps; $info.fpsB = $tb.Fps

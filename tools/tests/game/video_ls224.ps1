@@ -1,5 +1,5 @@
 # In-game check for tools\Record-Clip.ps1: one clip of the Cloud Temples ramp beam take (docs\video.md). Queue: -Level LS224 -Exclusive -Timeout 300.
-# -Baseline plays the take once without OBS first. -Attempts records again until one stalls (with FIX_STEP_UP off the stall is intermittent).
+# -Baseline plays the take once without recording first. -Attempts records again until one stalls (with FIX_STEP_UP off the stall is intermittent).
 param([string] $Take = 'LS224_20261212_210309', [int] $Cap = 320, [switch] $Baseline, [int] $Attempts = 1)
 $ErrorActionPreference = 'Stop'
 . .\tools\Config.ps1

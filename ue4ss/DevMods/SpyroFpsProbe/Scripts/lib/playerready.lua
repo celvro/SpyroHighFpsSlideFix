@@ -12,7 +12,9 @@ playerready.GAME_STATE_CLASS = "FalconGameStateBase"
 -- Other classes whose OnPlayerReady handler starts something visible (docs/findings/onplayerready-handlers.md).
 playerready.STARTERS = { BP_Whirlwind_C = "Begin" }
 
-local kinds = {} -- class address -> { [class name] = true/false }
+-- class address -> { [class name] = true/false }. A reload frees the classes and reuses their addresses: forget it then.
+local kinds = {}
+function playerready.forgetClasses() kinds = {} end
 
 local function alive(object)
     if object == nil then return false end
@@ -54,7 +56,7 @@ end
 function playerready.isSelector(actor) return playerready.derives(actor, playerready.CLASS) end
 function playerready.isIgc(actor) return playerready.derives(actor, playerready.IGC_CLASS) end
 
-local function sublevelOf(actor)
+function playerready.sublevelOf(actor)
     local name
     pcall(function() name = actor:GetOuter():GetOuter():GetFName():ToString() end)
     return name
@@ -71,10 +73,11 @@ end
 
 -- Returns the names of the actors called and failed (ready, state, started) and the game state sent; current is nil for none.
 function playerready.notify(level)
+    playerready.forgetClasses()
     local result = { ready = {}, readyFailed = {}, state = {}, stateFailed = {}, started = {}, startFailed = {} }
     result.current, result.previous = playerready.gameState()
     for _, actor in ipairs(FindAllOf("Actor") or {}) do
-        if alive(actor) and playerready.wanted(sublevelOf(actor), level) then
+        if alive(actor) and playerready.wanted(playerready.sublevelOf(actor), level) then
             if playerready.isSelector(actor) then
                 local name = actor:GetFName():ToString()
                 local list = pcall(function() actor:PlayerReady() end) and result.ready or result.readyFailed

@@ -1,4 +1,4 @@
-# Game-test script: the rise of Sgt. Byrd's jumps per cap (fixes/byrdjump.lua). Queue: -Level LS315 -Exclusive. -Clip also records with OBS.
+# Game-test script: the rise of Sgt. Byrd's jumps per cap (fixes/byrdjump.lua). Queue: -Level LS315 -Exclusive. -Clip also films it.
 # -Expect on / off: exit 1 when the high caps do not match / do not miss 30 FPS by -Tolerance %; exit 2 when the harness failed.
 param([string] $Caps = '30,120,320', [Alias('Video')] [switch] $Clip, [ValidateSet('', 'on', 'off')] [string] $Expect = '',
     [double] $Tolerance = 2.0, [switch] $Regression)

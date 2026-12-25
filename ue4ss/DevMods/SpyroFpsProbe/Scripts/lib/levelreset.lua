@@ -50,6 +50,7 @@ function levelreset.reload(pawn, level, onDone)
     local quicksave = require("tools.quicksave")
     local levels = require("lib.levels")
     if not levelreset.byTravel(level) then
+        require("lib.levelstate").keepClasses(level)
         return quicksave.reloadLevel(pawn, function()
             local now = nil
             pcall(function() now = levels.current(pawn) end)

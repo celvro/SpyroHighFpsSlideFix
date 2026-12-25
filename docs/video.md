@@ -11,38 +11,31 @@ regression failure or a Nexus reply. A fix session records one with a single que
 .\tools\Record-Clip.ps1 -Stop
 ```
 
-## How it records
+## Recorder: ffmpeg, not OBS
 
-- **OBS Studio** (installed, 30.1.2), driven over its built-in websocket API (obs-websocket 5) from PowerShell
-  (`tools/Obs.ps1`: connect, authenticate with the password in OBS's `global.ini`, send requests). Nothing to
-  install, and OBS keeps the encoding on the GPU (NVENC).
-- **Its own profile and scene collection, both `SpyroClips`**, made through the API on first use and set up
-  again before every clip (cheap, and puts back anything changed by hand): simple output, NVENC "high
-  quality", mkv (a crash mid-clip leaves a playable file), 720 lines at the game window's own aspect (960x720 for the coordinator's 640x480 window, 1280x720 for 16:9; `Get-ObsCanvasSize`) at 60 FPS, one scene with the game window
-  (`window_capture` with Windows Graphics Capture, matched on the game's own window: its `UnrealWindow` title, class and exe; client area, no cursor, scaled to fit) and
-  the game's own audio (`wasapi_process_output_capture`); the desktop and microphone of a new collection are
-  muted. The user's profile and collection are switched back after each clip and never edited.
-- **Window capture, not game capture**: game capture injects OBS's graphics hook into the game, which already
-  carries UE4SS. Window Graphics Capture reads the window's own surface, so the game window may be covered by
-  others (not minimized). The game runs windowed (`FullscreenMode=0`).
-- **OBS only runs while a clip is recorded** when the script started it: it is started in the tray
-  (`--minimize-to-tray --disable-updater --disable-shutdown-check --multi`) and closed with a window close
-  afterwards. An OBS left running would keep capturing (the user's own collection has a display capture) and
-  cost every later test frame time. An OBS that was already running is left running, and a recording already
-  in progress is refused.
+Decided and switched 2026-12-24 (`tools/Recorder.ps1`); the OBS recorder is in git before that. Review tokens are the same
+either way: they depend on the images opened.
+
+- **`gfxcapture`** (ffmpeg 9.1, Windows Graphics Capture) films one window by `hwnd`: the `UnrealWindow` of the game in this
+  checkout's `$GameDir`. Other copies may be open and windows may cover it (not minimize it). Nothing is injected into the
+  game. The window's own size, no border, no cursor, no audio, 60 FPS, encoded on the GPU (`h264_nvenc`).
+- **The clock**: each frame is stamped with the wall clock since the recorder's start, so a moment is placed in the recording by
+  the time it happened. Checked on a window showing a clock: the frame cut at 3.000 s showed a time 13 ms earlier.
+- **Stopping**: ffmpeg is ended by its process id after a second's wait; the mkv is flushed as it is written, so it stays whole.
+  A recorder nobody stops ends after 30 minutes. One that ended by itself makes the clip fail with ffmpeg's message.
 - **Clip span**: `replay ... record=1` (probe, `lib/cmd.lua`) writes `record_marks.txt` in the probe folder:
   a `start` line on the frame the take starts playing (replay time 0, after the level reload and the settle;
   `tools/replay.lua`'s `onPlay`) and an `end` line when the run ends (with game seconds played and frames).
-  `Record-Clip.ps1` starts OBS recording before the replay, polls that file every 5 ms and reads OBS's
-  recording time (`GetRecordStatus.outputDuration`) at each mark, then cuts the raw recording to that span with
+  `Record-Clip.ps1` starts recording before the replay, polls that file every 5 ms and takes the recording's
+  time at each mark, then cuts the raw recording to that span with
   ffmpeg (re-encoded with x264, so the cut is frame exact). The probe's replay overlay (`[PLAY] <take> @<cap>
   fps play t/T s`) is burnt into every clip, so the alignment can be checked by eye.
 - **Under the game test coordinator** a relative `-Out` without a folder goes in the test's done folder,
   `build\gametest\done\<id>\`, next to `result.json`. Elsewhere clips default to `build\video\`.
 
 Each clip gets `<clip>.json`: take, cap, label, `fps` and `frameMs` (frames / game time of the run, from the
-probe's end mark: the frame rate the run *reached*, recording included), the trace CSV, the span cut, OBS's
-settings and, with `-Baseline`, the same replay's frame rate without OBS and `recordingCostMs`.
+probe's end mark: the frame rate the run *reached*, recording included), the trace CSV, the span cut, the
+recorder and, with `-Baseline`, the same replay's frame rate without recording and `recordingCostMs`.
 
 ## Side by side
 
@@ -58,7 +51,7 @@ output gets `<out>.json` with the clips and labels.
 Video is costly to hand around and costlier to look at, so the deliverables are small and a picture of a clip
 is a single sheet (the user's rule, roadmap item 13):
 
-- **Only the replayed span** is kept (the marks above). OBS records 720 lines (at the window's aspect) at 60 FPS with NVENC (capture and
+- **Only the replayed span** is kept (the marks above). The recorder films the window's own size at 60 FPS with NVENC (capture and
   encode on the GPU, off the game thread); that raw file is deleted once cut unless `-KeepRaw` (the full
   quality original, only on request).
 - **The clip**: 480 lines at the window's aspect (640x480 for a 4:3 window, 854x480 for 16:9), 30 FPS, x264 CRF 30 `slow`, no audio (`-ClipHeight`, `-ClipFps`, `-Crf`). The
@@ -87,13 +80,9 @@ From a session's own worktree, with the fix set as wanted in that checkout's `co
 .\tools\Request-GameTest.ps1 -Script tools\tests\game\video_clip.ps1 -Arguments '-Take','<take id>','-Cap','320','-Label','FIX_X on' -Level <LS###> -Exclusive -Timeout 240
 ```
 
-- **Always `-Exclusive`.** Every game copy's window has the same title, class and exe, so OBS cannot be
-  pointed at one slot's game, and `Record-Clip.ps1` refuses to record while more than one game runs. An
-  exclusive request also keeps other games off the GPU and CPU while the clip records and encodes.
-  `-Exclusive` alone stopped being enough with the coordinator's frozen batch mode, which keeps the copies' games
-  open (frozen) between tests: every clip failed with "4 games are running". Since 2026-12-14 the coordinator
-  sends a request whose script or arguments mention `video` or `Record-Clip` (`Test-NeedsOnlyGame`) the way it
-  sends an old checkout's: it waits for every slot, closes the copies' games, and runs it alone in main.
+- **Always `-Exclusive`**: it keeps other games off the GPU and CPU while the clip records and encodes. The coordinator still
+  closes the copies' games for a request that mentions `video` or `Record-Clip` (`Test-NeedsOnlyGame`), because checkouts
+  from before 2026-12-24 film with OBS, which can't tell the windows apart.
 - **One clip per request** (about 1-2 minutes with the restart): the fix on at the high cap, then off (flip it
   in `config.lua`, queue, wait for the result before flipping it back: the coordinator deploys the working
   tree when the request starts), and a 30 FPS reference if the take has none. Add `-Baseline` only when the
@@ -106,31 +95,26 @@ From a session's own worktree, with the fix set as wanted in that checkout's `co
 
 ## Setup (once)
 
-1. Turn OBS's websocket server on: `.\tools\Enable-ObsWebSocket.ps1` with OBS closed (or in OBS, Tools >
-   WebSocket Server Settings > Enable). It keeps the port (4455) and the generated password; authentication
-   stays on. Run it from a normal terminal: inside the Claude desktop app's package, writes to `%APPDATA%` go
-   to a private copy that the real OBS never reads (found 2026-12-12). For the same reason a clip is best
-   recorded from a script the coordinator runs (it runs in the user's terminal), so the OBS it starts is the
-   real one.
-2. ffmpeg for cutting and side by side: `winget install Gyan.FFmpeg` (`Find-Ffmpeg` also finds it in winget's
-   package folder when PATH has not caught up). Without it a clip is the raw mkv, uncut, with the span in its
-   metadata, and there is no side by side.
+ffmpeg: `winget install Gyan.FFmpeg` (`Find-Ffmpeg` also finds it in winget's package folder when PATH has not caught up).
 
 ## Cost
 
 Recording costs frame time on the same machine: window capture and compositing on the GPU the game renders
-with, NVENC, and OBS's own threads. A clip's frame rate is therefore not the game's own, and a framerate
-measurement must never be taken with a clip running. `-Baseline` plays the take once without OBS before
+with, and NVENC. A clip's frame rate is therefore not the game's own, and a framerate
+measurement must never be taken with a clip running. `-Baseline` plays the take once without recording before
 recording it and stores both.
 
-Measured with `-Baseline` at cap 320 on the Cloud Temples take, the probe loaded, exclusive (2026-12-13):
+ffmpeg, Cloud Temples take, exclusive, one run each (2026-12-24): 0.036 ms a frame at cap 320 (237.3 FPS without, 235.4 recording),
+0.003 ms at cap 30.
+
+OBS, measured the same way (2026-12-13):
 
 | Run | Without OBS | Recording | Cost |
 |---|---|---|---|
 | `FIX_STEP_UP` off | 256.1 FPS (3.905 ms) | 248.8 FPS (4.019 ms) | 0.115 ms a frame |
 | `FIX_STEP_UP` on | 226.3 FPS (4.418 ms) | 208.0 FPS (4.808 ms) | 0.390 ms a frame |
 
-So recording costs roughly 0.1-0.4 ms a frame (3-8% at ~250 FPS), within the run-to-run spread of the
+So recording with OBS cost roughly 0.1-0.4 ms a frame (3-8% at ~250 FPS), within the run-to-run spread of the
 baseline itself (226 against 256 FPS for the same take). Enough to matter for a frame-time measurement
 (never take one with a clip running) and for a stall that only shows above some framerate: a clip at cap 320
 runs at ~210-250 FPS, so check the clip's `fps` against the cap the bug needs (`docs/cap-sweep.md`).
@@ -152,7 +136,7 @@ courtyard and into the next room. Side by side: `build\video\ls224_beam_sbs.mp4`
 in the branch's worktree) and a beam-moment sheet made with `-From 2.6 -To 5.0`; at three cells across the
 sheet tiles are small, so the per-clip sheets are the better evidence for a stall.
 
-Two harness bugs this run found and fixed: `SetVideoSettings` over the websocket left OBS's recording output
+Two harness bugs this run found and fixed in the OBS recorder: `SetVideoSettings` over the websocket left OBS's recording output
 unable to start (a "Starting the output failed" dialog, nothing in OBS's log; the canvas now goes in the
 profile, which is reloaded), and the window spec took its title from `MainWindowTitle`, which is UE4SS's
 console when the game starts through `Spyro.exe`, so OBS captured the console (it now names the game's own

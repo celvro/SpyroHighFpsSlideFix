@@ -257,6 +257,44 @@ name the fix. The true cost lies between or near them; the order is what matters
   for dust, dragon, druid and flame. 28% of all cost names no fix in the wide count, 79% in the narrow one. Kinds 3 and 8 have one or two fixes.
   A kind's cost is also its bugs' difficulty: it says what to expect, not that another kind would have been cheaper.
 
+## Cost per confirmed bug, by method (2026-12-24)
+
+**The methods can't be ranked yet.** The one clear result: the world tour cost 35-85 and found no bug that got fixed.
+
+Cost is in millions of weighted tokens, as above, and is the whole job (find, measure, fix, test, rework), grouped by the
+"Found by" column. "Wide" and "narrow" are the two counts of "Cost by kind of fix".
+
+| Found by | Bugs | Mean per bug, wide / narrow | Median per job, wide / narrow | Largest single job, wide |
+|---|---|---|---|---|
+| Report (R) | 17 | 13.3 / 3.8 | 9.3 / 2.8 | flame 69 |
+| Character test room (CT) | 9 | 8.9 / 3.2 | 5.4 / 2.3 | Byrd 32 |
+| Probe trace (P): glide start and distance, one job | 2 | 10.9 / 2.3 | (one job) | |
+| Scanner (SS) | 2 | 2.2 / 0.7 | 2.2 / 0.7 | rocket 2.6 |
+| Level replay (LR) | 1 | 13.3 / 6.9 | | walk-off turn |
+| NPC walk, one general rule (R, R+LR, SP) | 5 | 23 / 6.7 | | one job, 115 |
+| World tour (T) | 0 | all 35-85 wasted as a bug finder | | |
+| User playing (U), stall predictor alone (SP) | - | not measurable | | |
+
+Why this is not a fair comparison:
+
+- "Found by" says who noticed the bug. The job cost mostly says how hard that bug was to fix (flame is 30% of R).
+- Samples are 1 or 2 for every method but R and CT. CT's finds are mostly one easy class (native timers, walk start),
+  so its lower median is not evidence that it is the cheaper way to find the same bug.
+- Dead ends are missing: reports that did not reproduce and test room runs that matched 30 FPS are not charged to R or CT.
+- The detectors' own building and running cost is separate, matched by tool name (wide / narrow): scanners 3.4 / 1.5,
+  stall predictor 3.3 / 1.7, test room 4.5 / 1.9, level replay 40 / 8, world tour 85 / 35. Replay and probe also serve
+  testing, and the tour also serves coverage and kill runs, so none of these is a pure finding cost.
+- The user's playing and the players' reports cost no tokens to find, only their time.
+- U's two (braking slide, jump height) and the other September fixes without logs are left out: 36 bugs are counted.
+
+Method: the two scripts behind "Cost by kind of fix" (step matched to a fix by words; logs to 2026-12-22, and no fix
+was written after 12-20), rerun, then grouped by found-by. Scripts and output are in `build/method-cost/` of the main
+checkout (not in git). The rerun reproduces that section's per-fix costs.
+
+To make it measurable: board jobs about a bug now record `found` in their job log, dead ends included
+(`docs/phone-workflow.md`). Next time, group the job log by it: total `cost` of a method's jobs, those with result "matches
+30 FPS" or "not solved" too, over its bugs with result "solved". Jobs from before 2026-12-24 have no `found`.
+
 ## How well the project skills work (2026-12-22)
 
 **8 of 9 skill runs worked or mostly worked: 1 worked, 7 mostly worked, 1 failed.** Open: 2 fundamental fixes and
@@ -318,7 +356,7 @@ Fundamental:
 Edge cases:
 
 1. `spyro-fps-bug-hunt`: when scripted tries at two caps don't show a player's report, stop and ask for a hand take.
-2. `level-replay`: on a new save or during a story scene, record with `REPLAY_RESET_BEFORE_RECORD` off, or use
+2. `level-replay`: (now the default) on a new save or during a story scene, record with `REPLAY_RESET_BEFORE_RECORD` off, or use
    `tools/Watch-HandTakes.ps1`, which the skill doesn't mention.
 3. `level-replay`: before a take or replay of an egg race or quest, reset its eggs (`egg-reset`).
 4. `level-replay`: launch through Steam when the player uses a controller.
@@ -444,3 +482,17 @@ check a second fast cap.
 Method: condensed logs (messages and game commands) of the 12 tasks, read by one reader, so small detours may be
 missing. Active time counts gaps under 5 minutes between log entries, which leaves out queue waits. The lost stretches
 are upper bounds, since other work ran in them.
+
+## Do the model picks fit? (2026-12-23)
+
+**Too early to judge: 15 finished board jobs, under the 20 needed. No change recommended.**
+
+| Kind of job | Model | Jobs | Solved, not sent back | Median price |
+|---|---|---|---|---|
+| a: run a script and report | Sonnet | 4 | 4 of 4 | 0.085 |
+| b: follow a written method or draft | Sonnet | 8 | 5 of 8 | 0.14 |
+| c: find causes or change code | Opus | 3 | 2 of 3 | 0.34 |
+
+- Method: every document in the board database's `joblog`. The kind is the board's own default pick for the job id (`pickOf` in the page), not stored in the log. Price is in millions of Opus input tokens (`tools/Get-JobCost.ps1`).
+- The rows that were not solved were all "partly"; none was sent back (`back` 0 on all 15). One (`lost-fleet`, b) logged 3 failed tries.
+- Limits: each kind ran on one model only, so the log cannot yet say whether another model would do as well or cheaper, even past 20 jobs. That needs the same kind of job on two models. The jobs span about a day, several are follow-ups of one another, and a price is read before the job's last steps.

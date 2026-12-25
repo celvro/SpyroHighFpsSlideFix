@@ -48,8 +48,11 @@ return {
     -- Chests the take broke come back whole (lib/chestreset.lua).
     REPLAY_CHEST_RESET = true,
 
-    -- Home resets the level as a replay's start does before it records.
-    REPLAY_RESET_BEFORE_RECORD = true,
+    -- Save what the player has opened with a take and give it to its replays (lib/levelstate.lua).
+    REPLAY_LEVEL_STATE = true,
+
+    -- Home puts the level back to its start before it records: "arenas" (only boss arenas), true (always) or false (never).
+    REPLAY_RESET_BEFORE_RECORD = "arenas",
 
     -- Restore the take's spirit-particle count, which lights Spyro 2's power-up gates (lib/replaystate.lua).
     REPLAY_WORLD_STATE = true,
@@ -63,6 +66,8 @@ return {
     -- Stop a replay at the first point it parts from its recording (lib/divergence.lua): the run is only worth reading
     -- up to there. false plays the take out and only logs it.
     REPLAY_STOP_ON_DIVERGENCE = true,
+    -- Close a take's text boxes when the recording closed them, with a real Enter (lib/replaytalk.lua).
+    REPLAY_CLOSE_TALKS = true,
 
     -- Optional reads in lib/row.lua; one that is off leaves its fields NaN or nil.
     ROW_CAMERA = true,     -- camera rotation/location, FOV, FollowCamera yaw, m_radDefault,

@@ -117,6 +117,9 @@ d = divergence.new(ref)
 d.actors = chars
 local died = divergence.stepActors(d, 2, { Thief = { present = true }, Rhynoc = { present = true, deadAt = 2 } })
 check(died and died[1].name == "Rhynoc", "a death only the run had: " .. divergence.describe(died and died[1]))
+local old = divergence.new({})
+old.actors = divergence.readActors({ "# actor,Rhynoc,BP_Rhynoc_C,alive" })
+check(not divergence.stepActors(old, 2, { Rhynoc = { present = true, deadAt = 2 } }), "a take from before deaths were logged can't call one new")
 
 -- Conversations: a text box at 5 s in the recording; the run never opens it, or opens one at 2 s, or sits in it.
 d = divergence.new(ref)
@@ -151,6 +154,12 @@ check(free and free.t > 6.3 and free.t < 7.0, "a 3 s fall where the recording fe
 local longRef = trace(1 / 30, 10, falling(4, 2))
 fd, ffirst = run(longRef, trace(1 / 320, 10, falling(4, 2)))
 check(ffirst == nil, "a 2 s fall both had parts: " .. divergence.describe(ffirst))
+
+-- A run trimmed to start at 10 s: a character that died at 8 s in the recording is not asked to die again.
+d = divergence.new(ref)
+d.actors = { Goat = { name = "Goat", class = "Goat_C", alive = true, deadAt = 8 } }
+divergence.skipBefore(d, 10)
+check(divergence.stepActors(d, 12, { Goat = { present = true } }) == nil, "a death before a trimmed run's start counts as parting")
 
 if failures > 0 then print(failures .. " failure(s)") os.exit(1) end
 print("divergence_test: all checks passed")

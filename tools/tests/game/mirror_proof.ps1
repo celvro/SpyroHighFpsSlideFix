@@ -9,12 +9,12 @@ param([int] $Cap = 320, [string] $Copy = 'e', [string] $Level = 'LS102')
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\..\..\Config.ps1"
 . "$PSScriptRoot\..\..\GameTest.ps1"
+. "$PSScriptRoot\..\..\TestRuns.ps1"
 $probe = Join-Path $RepoRoot 'tools\Invoke-Probe.ps1'
 $copyRoot = if ($env:SPYRO_COPIES_ROOT) { $env:SPYRO_COPIES_ROOT } else { 'C:\SpyroCopies' }
 $a = $GameDir
 $b = Join-Path $copyRoot $Copy
-$outDir = Join-Path $MainRepoRoot ("build\mirror\{0}_cap{1}" -f (Get-Date -Format yyyyMMdd_HHmmss), $Cap)
-New-Item -ItemType Directory -Force $outDir | Out-Null
+$outDir = New-ResultFolder 'mirror' ("{0}_cap{1}" -f (Get-Date -Format yyyyMMdd_HHmmss), $Cap)
 
 function Say([string] $t) { Write-Output ("[{0:HH:mm:ss}] {1}" -f (Get-Date), $t) }
 function Invoke-In([string] $dir, [string] $command, [int] $timeout = 30) {

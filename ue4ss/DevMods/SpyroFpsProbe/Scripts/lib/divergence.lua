@@ -168,6 +168,7 @@ local ACTOR_MATCH = 1.0      -- seconds a character's move or death may be late 
 -- death, and who was there.
 function divergence.readActors(lines)
     local chars, rows = {}, {}
+    local deathsLogged = false
     local nextLine = lines
     if type(lines) == "table" then
         local i = 0
@@ -177,6 +178,8 @@ function divergence.readActors(lines)
         local name, class, alive = line:match("^# actor,([^,]*),([^,]*),(%a+)")
         if name then
             chars[name] = { name = name, class = class, alive = alive == "alive" }
+        elseif line:find("# deaths,on", 1, true) then
+            deathsLogged = true
         else
             local dt, dname = line:match("^# death,([^,]*),([^,]*),")
             if dt and chars[dname] and not chars[dname].deadAt then chars[dname].deadAt = tonumber(dt) end
@@ -195,6 +198,8 @@ function divergence.readActors(lines)
             end
         end
     end
+    -- An older take has no death lines whoever died, so it can't say that one is new.
+    for _, c in pairs(chars) do c.deathsLogged = deathsLogged end
     return chars
 end
 
@@ -221,7 +226,7 @@ function divergence.stepActors(d, t, run)
         if c.deadAt and t > c.deadAt + ACTOR_MATCH and r and not r.deadAt then
             add("alive", { t = c.deadAt, what = string.format("did not die (it died at %.2f s in the recording)", c.deadAt) })
         end
-        if r and r.deadAt and not (c.deadAt and math.abs(c.deadAt - r.deadAt) <= ACTOR_MATCH) then
+        if c.deathsLogged and r and r.deadAt and not (c.deadAt and math.abs(c.deadAt - r.deadAt) <= ACTOR_MATCH) then
             add("died", { t = r.deadAt, what = "died where it did not in the recording" })
         end
     end
@@ -231,9 +236,10 @@ end
 
 -- ---------------------------------------------------------------- conversations and pauses
 local TALK_MATCH = 1.0       -- seconds a text box or pause may start late in the run and still match
+local TALK_ROUGH = 0.5       -- ...and this much more when the recording's start is up to a second late itself
 local TALK_STUCK = 15        -- real seconds a run may sit in a text box or pause beyond the recording's
 
--- talks: the recording's { kind = "box" | "pause", t, len } (len: game seconds for a box, real seconds for a pause).
+-- talks: the recording's { kind = "box" | "pause", t, len, rough } (len: game seconds for a box, real seconds for a pause).
 function divergence.setTalks(d, talks)
     d.talks = talks
     d.talkUsed = {}
@@ -243,7 +249,7 @@ end
 function divergence.talkStarted(d, kind, t)
     if not d.talks then return nil end
     for i, e in ipairs(d.talks) do
-        if not d.talkUsed[i] and e.kind == kind and math.abs(e.t - t) <= TALK_MATCH then
+        if not d.talkUsed[i] and e.kind == kind and math.abs(e.t - t) <= TALK_MATCH + (e.rough and TALK_ROUGH or 0) then
             d.talkUsed[i] = true
             return e
         end
@@ -287,7 +293,7 @@ function divergence.skipBefore(d, t)
     for i, e in ipairs(d.talks or {}) do if e.t < t then d.talkUsed[i] = true end end
     for _, c in pairs(d.actors or {}) do
         if c.moveAt and c.moveAt < t then c.moveAt = nil end
-        if c.deadAt and c.deadAt < t then c.alive = false end
+        if c.deadAt and c.deadAt < t then c.alive, c.deadAt = false, nil end
     end
 end
 

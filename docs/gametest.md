@@ -45,6 +45,24 @@ Each request costs one restart (about 1–2 minutes), so put everything a change
 
 Files: `build\gametest\queue\`, `running\`, `done\<id>\` (`result.json`, `output.txt`, `ue4ss.log`), `runs.jsonl` (one line per finished test: level, cap and framerate reached, fixes off, verdict; search it with `tools\Find-TestRuns.ps1`), `coordinator.json` (pid and state). The queue is always in the main checkout's `build\`, found from any worktree through git.
 
+## Looking into other tests
+
+`tools\Watch-GameTest.ps1` hooks into a test that another session runs, without touching it (nothing is sent to its game):
+
+```powershell
+.\tools\Watch-GameTest.ps1 -Log -Level LS204 -Pattern 'error|replay:'   # its log lines, the next time LS204 comes up
+.\tools\Watch-GameTest.ps1 -Shot                                        # a picture of the next running test, within ~2 s
+.\tools\Watch-GameTest.ps1 -Video -Seconds 15 -Level LS224 -Delay 5     # a clip and its contact sheet
+```
+
+- `-Level`, `-Test` (part of the id) and `-Script` (part of the path) choose the test; without them any running one will do. `-Async`
+  returns an id for `-Result`; `-List` and `-Remove` manage the waiting ones, which are dropped after `-Hours` (24).
+- **Each hook fires once**, for one test. A picture or clip whose level is left before its `-Delay` is over waits for the next test.
+- **Clips skip tests that need their framerate** (exclusive, high cap, by hand), and wait while one runs in another slot, unless `-Measuring` is given. They are encoded, and
+  logs are cut out, when the test's script ends. If the game crashes, the clip up to then is kept.
+- How: `build\gametest\hooks\*.json`, served every 2 s by the coordinator's process for that test (`tools\TestHooks.ps1`); results
+  in `hooks\done\<id>\`. The level is read from the probe's log lines.
+
 ## Nothing happening (idle check)
 
 While a test runs, the coordinator reads the probe's `activity.txt` (`lib/activity.lua`, written once a second): the
@@ -52,6 +70,8 @@ last time the player moved 2 units or the camera turned 2 degrees, a level was l
 busy (the animation test does). After `-IdleSeconds` (15) with none of that, it says so in its log and to the waiting
 `Request-GameTest.ps1` (`IDLE: ...`, also `idle.txt` in the test's done folder); after `-IdleStopSeconds` (60) it
 stops the test with status `idle`, and the result records the longest idle stretch (`idleSeconds`, `idleLast`).
+Only the time since the test's script started counts: a test loaded ahead waited frozen before that, which stopped
+12 of the 22 Spyro 2 kill runs of 2026-12-23 seconds after their thaw.
 
 A test that stands still on purpose (frame-time and CPU measurements) first sends the probe
 `wait <seconds> <reason>`; `Measure-FrameTime.ps1` does it itself. A probe that stops writing (loading, frozen, hung)

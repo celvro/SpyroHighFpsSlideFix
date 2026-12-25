@@ -1,34 +1,37 @@
 -- Columns of replay_<take>_events.txt (what a take's player went through besides moving, for lib/divergence.lua):
 --   pause,<t>,<real seconds>     the game stood still at take time t
---   box,<t>,<game seconds>       a text box was up from t
+--   version,2                    first line; without it a box's times are up to a second late and no press is noted
+--   box,<t>,<game seconds>[,exact]  a text box was up from t (several in a row are one); exact: seen as it opened
+--   press,<t>                    the confirm that closed a text box
 --   death,<t>                    Spyro's health reached 0 at t
 local dialogue = require("lib.dialogue")
 local invuln = require("lib.invuln")
 local log = require("lib.log")
 local paths = require("lib.paths")
+local textbox = require("lib.textbox")
 
 local replayevents = {}
 
-local BOX_EVERY = 1.0   -- real seconds between text box checks: a search that finds none costs ~10 ms
+local BOX_JOIN = 1.0    -- take seconds after a box closes in which the next one still belongs to it
 local DEATH_MATCH = 1.5 -- seconds a run's death may be from the recording's and still be the same death
 
 local function pathOf(id) return string.format("%s\\replay_%s_events.txt", paths.modDir, id) end
 
 -- Watches one recording or one run: the same bookkeeping, a file only when recording.
 function replayevents.open(id, recording)
-    local w = { boxAt = nil, nextBox = 0, pauseAt = nil, pauseClock = nil, dead = false, list = {} }
+    local w = { boxAt = nil, box = textbox.new(), pauseAt = nil, pauseClock = nil, dead = false, list = {} }
     if recording then
         w.file = io.open(pathOf(id), "w")
-        if not w.file then log("replay: could not open %s", pathOf(id)) end
+        if w.file then w.file:write("version,2\n") else log("replay: could not open %s", pathOf(id)) end
     end
     return w
 end
 
-local function add(w, kind, t, len)
+local function add(w, kind, t, len, note)
     local e = { kind = kind, t = t, len = len }
     w.list[#w.list + 1] = e
     if w.file then
-        w.file:write(len and string.format("%s,%.5f,%.3f\n", kind, t, len) or string.format("%s,%.5f\n", kind, t))
+        w.file:write(string.format("%s,%.5f", kind, t), len and string.format(",%.3f", len) or "", note and "," .. note or "", "\n")
         w.file:flush()
     end
     return e
@@ -46,6 +49,13 @@ function replayevents.paused(w, t)
         w.pauseTalk = dialogue.up() ~= nil
     end
     return w.pauseAt, now - w.pauseClock, w.pauseTalk
+end
+
+local function endBox(w)
+    local e = add(w, "box", w.boxAt, w.boxEnd - w.boxAt, w.boxExact and "exact" or nil)
+    e.ended = true
+    w.boxAt, w.boxEnd = nil, nil
+    return e
 end
 
 -- Each frame the game runs, at take time t. Returns a list of what started or ended: { kind, t, len, ended }.
@@ -67,20 +77,23 @@ function replayevents.frame(w, t, pawn)
         out[#out + 1] = add(w, "death", t)
     end
     w.dead = dead
-    local now = os.clock()
-    if now >= w.nextBox then
-        w.nextBox = now + BOX_EVERY
-        local up = dialogue.up() ~= nil
-        if up and not w.boxAt then
-            w.boxAt = t
+    local box = textbox.frame(w.box, os.clock())
+    if box.replied and w.repliedTo ~= box.serial then
+        w.repliedTo = box.serial
+        add(w, "press", t)
+    end
+    if box.up then
+        w.boxEnd = nil
+        if not w.boxAt then
+            w.boxAt, w.boxExact = t, box.exact
             out = out or {}
             out[#out + 1] = { kind = "box", t = t, started = true }
-        elseif not up and w.boxAt then
-            local e = add(w, "box", w.boxAt, t - w.boxAt)
-            e.ended = true
+        end
+    elseif w.boxAt then
+        w.boxEnd = w.boxEnd or t
+        if t - w.boxEnd >= BOX_JOIN then
             out = out or {}
-            out[#out + 1] = e
-            w.boxAt = nil
+            out[#out + 1] = endBox(w)
         end
     end
     return out
@@ -88,27 +101,33 @@ end
 
 -- Game seconds the current text box has been up, or nil.
 function replayevents.boxFor(w, t)
-    return w and w.boxAt and (t - w.boxAt) or nil
+    return w and w.boxAt and ((w.boxEnd or t) - w.boxAt) or nil
 end
 
 function replayevents.close(w)
-    if w and w.file then w.file:close() end
+    if not w then return end
+    if w.boxEnd then endBox(w) end
+    if w.file then w.file:close() end
 end
 
--- A take's recorded events: talks (boxes and pauses, for divergence.setTalks) and deaths. nil when the take has none
--- (taken before this file existed).
+-- A take's recorded events: talks (boxes and pauses, for divergence.setTalks), deaths, and presses (nil when the take
+-- is older than version 2). nil when the take has no file.
 function replayevents.read(id)
     local file = io.open(pathOf(id), "r")
     if not file then return nil end
-    local talks, deaths = {}, {}
+    local talks, deaths, presses = {}, {}, nil
     for line in file:lines() do
         local kind, t, len = line:match("^(%a+),([%d.]+),?([%d.]*)")
         t, len = tonumber(t), tonumber(len)
-        if kind == "death" and t then deaths[#deaths + 1] = { t = t }
-        elseif (kind == "box" or kind == "pause") and t then talks[#talks + 1] = { kind = kind, t = t, len = len or 0 } end
+        if kind == "version" then presses = {}
+        elseif kind == "press" and t and presses then presses[#presses + 1] = t
+        elseif kind == "death" and t then deaths[#deaths + 1] = { t = t }
+        elseif (kind == "box" or kind == "pause") and t then
+            talks[#talks + 1] = { kind = kind, t = t, len = len or 0, rough = kind == "box" and not line:find(",exact", 1, true) }
+        end
     end
     file:close()
-    return { talks = talks, deaths = deaths }
+    return { talks = talks, deaths = deaths, presses = presses }
 end
 
 -- True once for a run's death at t that the recording also had (the run then plays on through the respawn).

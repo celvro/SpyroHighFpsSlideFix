@@ -73,12 +73,7 @@ $ids = foreach ($r in $requests) {
 if (-not $Wait) { return }
 
 $done = Get-GameTestPath 'done'
-while ($true) {
-    $left = @($ids | Where-Object { -not (Test-Path (Join-Path (Join-Path $done $_) 'result.json')) })
-    if (-not $left.Count) { break }
-    if (Test-Path (Get-GameTestPath 'pause')) { Write-Warning "the coordinator paused itself: $(Get-Content (Get-GameTestPath 'pause') -Raw)"; break }
-    Start-Sleep -Seconds 15
-}
+Wait-GameTestResult $ids
 $sum = [ordered]@{ PASS = [Collections.Generic.List[string]]::new(); FAIL = [Collections.Generic.List[string]]::new(); ERROR = [Collections.Generic.List[string]]::new() }
 foreach ($i in 0..($ids.Count - 1)) {
     $dir = Join-Path $done $ids[$i]
