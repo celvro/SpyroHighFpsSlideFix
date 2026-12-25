@@ -58,10 +58,11 @@ function Get-TraceSlice([string] $path, [double] $from, [double] $to) {
     }
 }
 
-# The recorded inputs beside a trace (pad_<take>.csv) name the character; else the game is asked at replay time.
+# The recorded inputs name the character: <trace>_inputs.csv in a finished session, pad_<take>.csv beside a live
+# trace; else the game is asked at replay time.
 function Get-CharacterName([string] $trace) {
-    $inputs = $trace -replace '_ref\.csv$', '.csv'
-    if ($inputs -ne $trace -and (Test-Path -LiteralPath $inputs)) {
+    foreach ($inputs in ($trace -replace '\.csv$', '_inputs.csv'), ($trace -replace '_ref\.csv$', '.csv')) {
+        if ($inputs -eq $trace -or -not (Test-Path -LiteralPath $inputs)) { continue }
         foreach ($l in Get-MirrorLines $inputs) { if ($l -match '^# seg,\d+,[^,]+,([^,]+),') { return $Matches[1] } }
     }
     return '__CHAR__'

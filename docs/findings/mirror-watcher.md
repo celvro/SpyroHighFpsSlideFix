@@ -17,6 +17,8 @@ offline, with no AI until a case is unknown.
   line, window = the 10 s before, never before the previous sync. `-At <s,...>` judges times by hand instead.
 - Traces: `-TraceA`/`-TraceB`, else `traceA`/`traceB` in `session.json`, else `A_cap*.csv`/`B_cap*.csv` in the folder. It
   ends when `session.json` holds the launcher's result (`inputSamples`) or `watch.stop` exists.
+- The launcher copies the traces and writes `session.json` when the session ends; during play they are only in each
+  game's probe folder, so a live watch needs `-TraceA`/`-TraceB`/`-Level`.
 - `cases\case_NN\`: the two trace windows, `report.md`, `verdict.json`; `cases.md` lists them. An unknown case also gets
   `brief.md` (for a debugger session; the watcher starts none) and a pad take plus `tests.json`: replays at 30 and the
   copy's cap with every `FIX_*` on and off, queued by `Queue-MirrorCases.ps1` after play. The take starts at the last
