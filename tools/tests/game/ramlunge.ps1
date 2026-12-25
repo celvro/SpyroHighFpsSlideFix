@@ -9,6 +9,7 @@ $lua = "$PSScriptRoot\ramlunge.lua"
 
 $n = 0
 $missed = 0
+Invoke-P 'mode replay actors=off' | Out-Null
 foreach ($cap in $caps) {
     Go-Level 'LS103'   # leave and come back: the ram starts at home, idle
     Go-Level 'LS102'
@@ -32,5 +33,6 @@ foreach ($cap in $caps) {
     if ($out -notmatch '^ok ') { $missed++ }
 }
 Invoke-P 'cap 30' | Out-Null
+Invoke-P 'mode full' | Out-Null
 if ($missed) { Write-Host "$missed run(s) without a lunge"; exit 1 }
 exit 0
