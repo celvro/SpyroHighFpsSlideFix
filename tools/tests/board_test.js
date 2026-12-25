@@ -98,13 +98,14 @@ const CHECKS = {
   async onlyThePageWritesMail(b) { assert.throws(() => b.put("mail/x", { state: "new", text: "merge" })); assert.throws(() => b.cli("merge", "mail/x", "state=new")); },
   async appSessionGoesToTheWatcher(b) {
     b.put("cards/x", asked); b.cli("mail"); await b.run(); await b.post("send", { id: "x", message: "Red" }); await until(() => b.cli("list", "mail").includes("Red"));
-    const c = b.get("cards/x"), m = JSON.parse(b.cli("mail")); assert.equal(c.state, "answered"); assert.ok(!c.fail && !c.inbox); assert.equal(m.session, "aaaaaaaa-1"); assert.equal(m.card, "x");
+    const c = b.get("cards/x"), m = JSON.parse(b.cli("mail")); assert.equal(c.state, "answered"); assert.ok(!c.fail && !c.inbox); assert.equal(m.session, "aaaaaaaa-1"); assert.equal(m.card, "x"); assert.match(m.report, /merge cards\/x/);
+    b.cli("mail", "done", m.id, "Told it."); assert.equal(b.get("cards/x").state, "working"); assert.equal(b.get("cards/x").session, "aaaaaaaa-1");
     b.cli("mail", "failed", m.id, "It is closed."); assert.match(b.get("cards/x").fail, /closed.*Red/); assert.equal(b.get("cards/x").state, "needs");
   },
   async feedbackGoesToTheWatcher(b) { b.cli("mail"); await b.run(); await b.post("feedback", { message: "Bigger" }); assert.equal(JSON.parse(b.cli("mail")).kind, "feedback"); assert.equal(b.calls().length, 0); },
   async startsAWorker(b) {
     await b.run(); const w = '{"id":"yeti","title":"Check the yeti","prompt":"Do it","model":"sonnet"}';
-    b.cli("call", "worker", w); await until(() => b.get("cards/yeti").state === "working"); assert.match(b.calls()[0].at(-1), /Do it[\s\S]*merge cards\/yeti/);
+    fs.writeFileSync(b.page + ".json", w); b.cli("call", "worker", b.page + ".json"); await until(() => b.get("cards/yeti").state === "working"); assert.match(b.calls()[0].at(-1), /Do it[\s\S]*merge cards\/yeti/);
     assert.throws(() => b.cli("call", "worker", w)); assert.throws(() => b.cli("call", "doc", "{}")); assert.equal(b.calls().length, 1);
   },
   async noticesADeadSession(b) { b.put("cards/x", { state: "working", session: "aaaaaaaa-1" }); await b.run(); await until(() => b.get("cards/x").state === "needs"); },
@@ -128,7 +129,7 @@ const CHECKS = {
 const AGENTS = { answersItsSession: [agent()], knowsTheShortId: [agent()], noticesASilentEnd: [agent()], waitsForTheTurn: [agent({ status: "busy" })], leavesTheAppsSession: [agent({ kind: "interactive" })], appSessionGoesToTheWatcher: [agent({ kind: "interactive" })], noticesADeadSession: [agent({ pid: undefined, status: undefined, state: "failed" })] };
 const BREAKS = [
   ["givesAMessageOnce", "store", 'd?.state === "new" || again', 'd?.state !== "done" || again'], ["givesALostMessageAgain", "store", "> 1800000", "> 1e15"],
-  ["onlyThePageWritesMail", "store", '/^mail\\//.test(path || "") && cmd !== "get"', "0"], ["appSessionGoesToTheWatcher", "server", "if (watched()) { settle(", "if (0) { settle("],
+  ["onlyThePageWritesMail", "store", '/^mail\\//.test(path || "") && cmd !== "get"', "0"], ["appSessionGoesToTheWatcher", "server", "if (watched()) {\n", "if (0) {\n"], ["appSessionGoesToTheWatcher", "store", 'd?.state === "answered"', "0"],
   ["feedbackGoesToTheWatcher", "server", "message }) => watched() ?", "message }) => 0 ?"], ["startsAWorker", "server", "d => d ? undefined : { state", "d => 0 ? undefined : { state"],
   ["twoServersStartItOnce", "server", 'd?.state === "go" && d.start ?', "d ?"], ["startsOnce", "server", 'd?.state === "go" && d.prompt && !d.start ?', "d ?"],
   ["threeAtOnce", "server", "go.slice(0, Math.max(0, ", "go.slice(0, 9 + Math.max(0, "],

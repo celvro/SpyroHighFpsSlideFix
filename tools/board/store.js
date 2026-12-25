@@ -7,7 +7,7 @@
 //   load <collection> <file>         add {id, data, updatedAt} lines, keeping a document that is newer here
 //   mail                             the player's messages for the watcher (watcher.md), each handed out once
 //   mail done|failed <id> "text"     what came of one, shown on the board
-//   call run|worker '<json>'         have the board run an approved script, or start a session with a card of its own
+//   call run|worker <file|json>       have the board run an approved script, or start a session with a card of its own
 // A merge into cards/<id> fills in upd, and first when the work starts.
 "use strict";
 const fs = require("node:fs"), tasks = require("../tasks.js");
@@ -72,11 +72,13 @@ function closeMail(db, state, id, reply) {
   if (!reply) fail('Say what came of it: mail done <id> "Ran the rules check: all passed."');
   const m = update(db, "mail/" + id, d => d ? { ...d, state, reply } : fail("No message " + id + "."));
   if (state === "failed" && m.data.card) patch(db, "cards/" + m.data.card, { state: "needs", fail: `Not passed on: ${reply} Your message was: ${m.data.text}` });
+  // The session has the answer now; if it ends without reporting, the server says so on the card.
+  if (state === "done" && m.data.card) update(db, "cards/" + m.data.card, d => d?.state === "answered" ? { ...d, state: "working", upd: new Date().toISOString() } : undefined);
   return m.data;
 }
-async function call(name, json) {
+async function call(name, json = "") {
   if (!/^(run|worker)$/.test(name || "")) fail("call takes run or worker.");
-  let body; try { body = JSON.stringify(object(JSON.parse(json))); } catch { fail("call needs one JSON object."); }
+  let body; try { body = JSON.stringify(object(JSON.parse(/^\s*\{/.test(json) ? json : fs.readFileSync(json, "utf8").replace(/^\uFEFF/, "")))); } catch { fail("call needs one JSON object, or a file with one."); }
   const port = process.env.SPYRO_BOARD_PORT || 8766;
   const r = await fetch(`http://127.0.0.1:${port}/api/${name}`, { method: "POST", headers: { "x-board": "1" }, body }).catch(() => fail("The board isn't running. Start it with tools\\Open-Board.ps1 -NoBrowser."));
   const out = await r.json();

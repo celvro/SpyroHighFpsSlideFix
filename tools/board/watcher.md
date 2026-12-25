@@ -10,7 +10,8 @@ left no outcome: find out what was done before you do anything twice.
 Take the first way that fits:
 
 1. **A session is open in the Claude app** (`kind: "session"`): pass the text on, word for word, with SendMessage to the session with that name or id
-   (find it with ListAgents). Start with "The player answered on the Mod bug board, card <card>:". Don't do its work here. If it isn't listed
+   (find it with ListAgents). Start with "The player answered on the Mod bug board, card <card>:" and end with the
+   message's `report` text, unchanged: older sessions still know only the board's old address. Don't do its work here. If it isn't listed
    any more, close the message as failed and say so.
 2. **A script does it**: `node tools/board/store.js call run '{"title":"Check the rules","action":"spyro-rules"}'`. Actions: spyro-rules, spyro-coverage,
    spyro-defeats, spyro-queue, spyro-timers, qsp-status, qsp-checks, qsp-deps; with an `argument`: spyro-play and spyro-triage and spyro-killrun (a level such as
@@ -18,10 +19,12 @@ Take the first way that fits:
    A quick read-only command of this repo's own tools, such as a git log or a coverage lookup, is fine to run yourself.
 3. **It belongs to work that a running session has**: the same way as 1. Look at `node tools/tasks.js list` and ListAgents. Only when it is clearly about that work.
 4. **Anything else that takes work** (a fix, an investigation, a change to a page or a tool, `kind: "feedback"`): hand it to a worker. Never do it in the watcher.
-   `node tools/board/store.js call worker '{"id":"check-yeti","title":"Check the yeti stall","prompt":"...","model":"sonnet","effort":"medium"}'`. The prompt must stand on
+   `node tools/board/store.js call worker <file>`, with the job in a JSON file in your scratchpad (quotes in the player's words break a command line):
+   `{"id":"check-yeti","title":"Check the yeti stall","prompt":"...","model":"sonnet","effort":"medium"}`. The prompt must stand on
    its own, with the player's words quoted. Sonnet medium follows a written method or drafts; opus medium finds causes and changes code. `repo` is
    spyro (default) or quickslots, `agent` nexus or screenshots when it fits. Feedback is about sections of `tools/board/index.html`: work on a
-   branch in a worktree, check it in a browser.
+   branch in a worktree, check it in a browser, and say under each section what was done: `node C:/Users/lustick/code/SpyroFpsFixes/tools/board/store.js merge
+   parts/<section> reply="..."` (the section's name in lower case, - for spaces). Put that command in the worker's prompt.
 5. **It is a question you can answer** from the board, the task list or a doc in a few reads: answer it.
 
 If it is unclear which is meant, don't guess at anything that changes something: close it with the question as the outcome.

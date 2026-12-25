@@ -103,7 +103,10 @@ async function deliver(c, all) {
   const settle = fields => store.update(db, c.path, d => { const left = (d.inbox || []).filter(m => !mail.some(x => x.at === m.at)); return store.patched(d, { inbox: left.length ? left : null, ...fields }); });
   if (a && a.kind !== "background") {
     // Only another session of the app can write to one that is open there.
-    if (watched()) { settle({ state: "answered", ask: null, options: null, approve: null, fail: null }); post({ kind: "session", card: id(c), session: sid, name: a.name || "", text }); return tell(); }
+    if (watched()) {
+      post({ kind: "session", card: id(c), session: sid, name: a.name || "", text, report: REPORT(id(c)).trim() });
+      settle({ state: "answered", session: sid, ask: null, options: null, approve: null, fail: null }); return tell();
+    }
     settle({ state: "needs", fail: `Not sent: this job's session, "${a.name || sid}", is open in the Claude app. Answer it there. Your message was: ${text}` });
     return tell();
   }
