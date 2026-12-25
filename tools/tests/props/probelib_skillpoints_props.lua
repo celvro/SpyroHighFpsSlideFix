@@ -38,9 +38,8 @@ local function game(w, earned)
     local gs = { IsValid = valid, PhasmidObjectSave = { objectSaveData = { saveDataList = live } },
         skillPointComponent = { IsValid = valid, GetSkillPointObtained = function(_, id) return has(live, id) end },
         ["get game index"] = function(_, o) o["the game index"] = g.index end, ["get slot index"] = function(_, o) o["slot index"] = 0 end }
-    local records = {}
-    records[4] = { levelObjectMap = map("Global", { objectDataMap = map("FalconGameState_C_0", { saveDataList = saved }) }) }
-    records[7] = { levelObjectMap = map("Global", { objectDataMap = map("FalconGameState_C_0", { saveDataList = saved }) }) }
+    local record = { levelObjectMap = map("Global", { objectDataMap = map("FalconGameState_C_0", { saveDataList = saved }) }) }
+    local records = { [4] = record, [7] = record }
     w.env.FindFirstOf = function() return { GetFalconSaveGameObject = function() return { saveDataMapArray = records } end } end
     w.stubs["UEHelpers"] = { GetGameplayStatics = function() return { GetGameState = function() return gs end } end }
     g.pc = { IsValid = function() return g.here end }
@@ -98,7 +97,7 @@ H.property {
         assert(not w.files["D:\\skillpoints_held.txt"], "still marked as taken away")
     end,
     breaks = {
-        { file = FILE, old = "want[id] = had or (due.keepNew and (held.earned[id] or obtained(c, id))) or false", new = "want[id] = had" },
+        { file = FILE, old = "want[id] = had or (h.keepNew and (h.earned[id] or obtained(c, id))) or false", new = "want[id] = had" },
         { file = FILE, old = "writeHeld() -- before", new = "-- before" },
         { file = FILE, old = "elseif obtained(c, id) then held.earned[id] = true end", new = "end" },
         { file = FILE, old = "        readHeld()\n        local c", new = "        local c" },
@@ -108,12 +107,10 @@ H.property {
 H.property {
     name = "skill points still held for another game don't block a take, and are given back once that game is loaded",
     world = "probe", cases = 20,
-    gen = function(r) return { had = { r:bool(), r:bool() }, again = { false, false }, left = r:bool() } end,
+    gen = function(r) return { had = { r:bool(), r:bool() }, left = r:bool() } end,
     check = function(w, c)
-        local g = start(w, c)
+        local g, sp = start(w, c)
         w.files["D:\\skillpoints_held.txt"] = c.left and "1 0 16\n" or "1 0 \n"
-        w.loaded = {}
-        local sp = w.require("lib.skillpoints")
         sp.update()
         sp.hold(g.pc, LEVEL)
         for _, id in ipairs(POINTS) do assert(not g.earned(id), "still earned: " .. id) end
@@ -128,6 +125,6 @@ H.property {
     end,
     breaks = {
         { file = FILE, old = "if h.game == c.game and h.slot == c.slot then", new = "if true then" },
-        { file = FILE, old = "    if not due and not held and #parked > 0", new = "    if false" },
+        { file = FILE, old = "if not held and #owed > 0", new = "if false" },
     },
 }
