@@ -227,6 +227,9 @@ try {
         $src = Join-Path (Get-ProbeDir $g.dir) "pad_$($takes[$g.dir])_ref.csv"
         if (-not (Test-Path $src)) { throw "no trace $src" }
         Copy-Item $src (Join-Path $out $g.name)
+        $inputs = Join-Path (Get-ProbeDir $g.dir) "pad_$($takes[$g.dir]).csv"
+        Copy-Item $inputs (Join-Path $out ($g.name -replace '\.csv$', '_inputs.csv'))
+        if ($g.key -eq 'takeA') { $info.char = @(Select-String -Path $inputs -Pattern '^# seg,\d+,[^,]+,([^,]+),' | ForEach-Object { $_.Matches[0].Groups[1].Value } | Select-Object -Unique) -join ' ' }
         $info[$g.key] = $takes[$g.dir]
         $traces[$g.key] = Read-Trace (Join-Path $out $g.name)
     }
