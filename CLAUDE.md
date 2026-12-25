@@ -168,6 +168,7 @@ Examples: `fixes/balloon.lua` and `fixes/dragon.lua` (level Blueprints), `fixes/
 - `tools/Watch-GameTest.ps1 (-Log [-Pattern <regex>] | -Shot | -Video [-Seconds n]) [-Level LS###] [-Test <id>]` — looks into another session's running test, now or the next time a level comes up: its log lines, a picture or a clip (`docs/gametest.md`, "Looking into other tests"). **Try it before queueing a test only to see or read something.**
 - Results other sessions need (kill runs, animation tests, regression reports) go to the **main checkout's** `build\`, from any worktree (`tools/TestRuns.ps1`, `New-ResultFolder`).
 - `.claude/agents/` — roles a session can start as (`claude --agent <name>`): `nexus` (the Nexus pages, comments and bug reports; asks before each change) and `screenshots` (captures and clips, uploads nothing).
+- `tools/tasks.js` — the sessions' task list: `list`, `add`, `start`, `set`, `done`, `drop` (`docs/phone-workflow.md`; test `node tools\tests\tasks_test.js`). A hook tells each session its row's id and what to write.
 - `tools/mod-bench/` — the Mod bug board's desktop extension; `tools/Package-ModBench.ps1` packs it (`docs/phone-workflow.md`).
 - `tools/Get-JobCost.ps1 [-Session <id>]` — offline: a session's model, effort, steps and token cost from its log, for the board's job log (`docs/phone-workflow.md`).
 - `tools/Get-LevelFps.ps1` — offline, seconds: the average framerate high-cap tests reached per level and day, into `build\coverage\level-fps.json`; the board's level map draws it (`docs/phone-workflow.md`).

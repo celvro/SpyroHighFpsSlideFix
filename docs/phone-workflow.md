@@ -39,8 +39,8 @@ tried. How it reaches the session:
 - **Through a link**: Claude Code's links carry only the prompt, so the prompt asks the session to switch its own model
   and effort first (untested). The permission mode can only be picked by hand before sending.
 
-Its tabs: **PC** (tasks that need the player at the PC first, then the rest), **Phone** (everything but those), **Progress** and
-**Mod pages**. A device opens on its own tab. Comments: resolve a thread in the turn that handles it; writing
+Its tabs: **PC** (tasks that need the player at the PC first, then the rest), **Phone** (everything but those), **Task list** (what
+every session is doing, below), **Progress** and **Pages** (the mod pages). A device opens on its own tab. Comments: resolve a thread in the turn that handles it; writing
 `parts/<section>.reply` marks that feedback handled, and the page then removes it, so give the answer in the chat or on the card.
 
 Its database:
@@ -51,6 +51,7 @@ Its database:
 | `cards/<id>` | `note`, `act` (the job), `prompt`, `state`, `reply`, `step`, `steps`, `upd`, `sent` (the press), `first` (when the card first went to `working` after that press: a press clears it, and whoever sets `working` writes it if it is missing), `msgAt` (the player's last message), `options`, `approve`, `done`, `last`, `pc` (the player's own choice under More, over the task's), `next` (recommended follow-ups, up to three `{t, w, p, m, pc}`, each a button; `script` in place of `p` when a script is all it takes), `script` (`{action, argument, t}`: a mod-bench script the player starts from the card with one press, no Claude involved; `[]` when nothing is worth doing) | the page; sessions write `state`, `reply`, `step`, `steps`, `upd`, `first`, `options`, `next`, `script` |
 | `parts/<section>` | feedback: `vote`, `note`, `last` (the text last sent; queueing clears `vote` and `note`), `told`, `sent`, `reply` | the page; Claude writes `reply` |
 | `board/queue` | `items`: messages waiting for "Send all queued", each `k` (section, or `task:<id>`), `t` as sent, `n` the note | the page |
+| `board/worklist` | the copy of the task list: `at`, `rows` | the page, on the PC |
 | `board/chat` | `url` of the dispatch chat, for the page's links; a new dispatch chat writes its own | the dispatch chat |
 | `joblog/<session>` | one finished job: `job`, `model`, `effort`, `steps`, `cost`, `price` (from `tools\Get-JobCost.ps1`), `result` (solved, partly, not solved, or matches 30 FPS when the suspected bug is not one), `found` (jobs about a bug only, below), `tries` (attempts that failed), `back` (times the player sent it back), `at` | the job's session when it finishes; "Do the model picks fit?" reads it, for changes after about 20 jobs |
 | `measures/<key>` | a measurement of the skills, tests or sessions: `value`, `detail`, `at`, `past` (earlier values) | sessions started by its Measure button |
@@ -73,6 +74,24 @@ test room confirmed is `report`. `Get-JobCost.ps1 -Found <word>` checks the word
 A job about a bug writes it whatever the result, because the cost of a method includes its dead ends: a report that
 matches 30 FPS is `report` with that result, and a search that turned up nothing names the method it searched with.
 Follow-up jobs on the same bug keep its word. Other jobs (docs, tools, coverage, pages) leave `found` out.
+
+### The task list (2026-12-25)
+
+One row for each piece of work a session does, with an id (T-12): status, next action, model and effort, merged or not, expected
+end of a long run, PC only. `tools/tasks.js` keeps it in `build\tasks.db` (SQLite) in the main checkout; its first lines list the commands.
+
+- **What fills itself in** (hooks in `.claude/settings.json`): the first message of a session makes the row, and each end of a turn
+  writes status, model, effort and branch. A row stays `working` after a turn while a background task runs or its `eta` lies ahead.
+  A row no session named leaves the list after a day.
+- **What the session writes**: the title, `--eta` before a long run, `--action` when the player must do something, and `done`.
+- **Merged** is worked out from git when the list is read: the branch's tip is in `main` but not on its first-parent line, so a
+  fast-forward merge shows nothing. A branch without commits of its own shows nothing either.
+- **On the board**: mod-bench 1.4.0 (`list_tasks`, `set_task`) reads it on the PC. The page copies it to `board/worklist` while it is
+  open there, so the phone shows the list as it was then, with its age. Marking a task done works on the PC only.
+
+Why SQLite and not the board's database: only Claude's own tool calls can write to that one, a read for the version and then the
+write each time, and a session that forgets leaves no trace. A hook writes the local file without Claude, in about 0.13 s and with no
+tokens (its one-time instructions to the session are about 200). A JSON file would lose rows when several sessions write at once; the test has 12 do so.
 
 What the dispatch chat does with a comment:
 
