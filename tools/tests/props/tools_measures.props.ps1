@@ -338,7 +338,7 @@ Property '-Wait asks for a kill run''s result only once it has one' -Script 'too
         try { $got = @(Show-KillRunResults 'a', 'b') -join '|' } finally { $env:KILLRUN_DONE = $null; Remove-Item $root -Recurse -Force }
         if ($got -ne '== a passed|== log|== b passed|== log') { throw $got }
     } -Breaks @(
-        @{ Old = '$null = Wait-GameTestResult $ids'; New = '' }
+        @{ Old = 'Wait-GameTestResult $ids'; New = '' }
         @{ Old = ' 6>&1'; New = '' })
 
 Property 'a kill run says when a stop ran below its cap' -Script 'tools\tests\game\tour_part.ps1' -Functions 'Get-ReachedFps' `

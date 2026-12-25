@@ -53,7 +53,7 @@ function Get-KillRunLevels($Matrix, [int] $Cap) {
 
 # Waits for the queued runs, then gives the result lines of each (-Result prints with Write-Host).
 function Show-KillRunResults([string[]] $ids) {
-    $null = Wait-GameTestResult $ids
+    Wait-GameTestResult $ids
     foreach ($id in $ids) { & "$root\tools\Request-GameTest.ps1" -Result $id 6>&1 | Select-Object -Last 2 | ForEach-Object { "$_" } }
 }
 

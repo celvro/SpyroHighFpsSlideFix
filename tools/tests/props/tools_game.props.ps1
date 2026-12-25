@@ -243,7 +243,7 @@ Property 'a test is idle only when the probe is writing, nothing happened for th
                 @{ Old = '[Math]::Max($last, $waitUntil)'; New = '$last' },
                 @{ Old = '[Math]::Max([Math]::Max($last, $waitUntil), $since)'; New = '[Math]::Max($last, $waitUntil)' })
 
-# Runs the coordinator's real test loop on a stand-in game (this process) whose probe last saw activity before the freeze.
+# Runs the coordinator's real test loop on a stand-in game (this process) and script (it ends at the second look).
 Property 'a test loaded ahead is not idle for the time it waited frozen' -Script 'tools\Coordinate-GameTests.ps1' -Functions 'Invoke-Request', 'Get-TestTimeout' -Cases 1 -Setup {
         . $temp
         . ([scriptblock]::Create((Get-FunctionSource 'tools\GameTest.ps1' 'Get-IdleVerdict', 'Write-JsonAtomic') -join "`n"))
@@ -258,16 +258,22 @@ Property 'a test loaded ahead is not idle for the time it waited frozen' -Script
         function Compare-UserSettings { }
         function Get-GameTestCoordinator { }
         function Get-SlotGame { Get-Process -Id $PID }
+        function Start-Sleep { }
+        function taskkill.exe { }
+        function Start-Process {
+            $p = [pscustomobject]@{ Id = 0; Handle = 0; HasExited = $false; ExitCode = 0; looks = 0 }
+            $p | Add-Member ScriptMethod WaitForExit { $this.looks++; $this.HasExited = $this.looks -gt 1; $this.HasExited } -PassThru
+        }
         $Preload = $true; $DryRun = $false; $IdleSeconds = 15; $IdleStopSeconds = 60; $HangSeconds = 90; $MaxTimeout = 60; $MaxExclusiveTimeout = 60
         $SlotName = 'a'; $GameDir = $tempDir; $RunRequest = Join-Path $tempDir 'request.json'
     } -Check {
         $probe = Join-Path $tempDir 'Falcon\Binaries\Win64\ue4ss\Mods\SpyroFpsProbe'
         $null = New-Item -ItemType Directory -Force $probe
-        # The probe writes again once the script runs; its last activity is 100 s old.
-        $script = Join-Path $tempDir 'test.ps1'
-        [IO.File]::WriteAllText($script, "`$t = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds(); [IO.File]::WriteAllText('$probe\activity.txt', `"`$t `$(`$t - 100) 0 camera turned`"); Start-Sleep 4")
+        # The probe writes again after the thaw; its last activity is 100 s old.
+        $t = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+        [IO.File]::WriteAllText("$probe\activity.txt", "$t $($t - 100) 0 camera turned")
         [IO.File]::WriteAllText("$RunRequest.go", '')
-        Invoke-Request ([pscustomobject]@{ id = 't'; worker = 'w'; checkout = $tempDir; branch = 'b'; script = $script; arguments = @(); level = 'LS202'; timeout = 60; exclusive = $true; vsync = 'off'; fixOff = @(); byHand = $false; priority = 0; main = $false; highCap = $false })
+        Invoke-Request ([pscustomobject]@{ id = 't'; worker = 'w'; checkout = $tempDir; branch = 'b'; script = 'test.ps1'; arguments = @(); level = 'LS202'; timeout = 60; exclusive = $true; vsync = 'off'; fixOff = @(); byHand = $false; priority = 0; main = $false; highCap = $false })
         $res = Get-Content (Join-Path $tempDir 'done\t\result.json') -Raw | ConvertFrom-Json
         if ($res.status -ne 'passed') { throw "$($res.status): $($res.note)" }
     } -Breaks @{ Old = ' ([DateTimeOffset]$scriptStarted).ToUnixTimeSeconds()'; New = '' }
@@ -282,30 +288,35 @@ $pending = {
     # A running test's done folder is there before its result.
     $null = New-Item -ItemType Directory -Force (Get-GameTestPath 'done\t1')
 }
-Property 'waiting for queued tests ends when each has its result, or the queue is paused' -Script 'tools\GameTest.ps1' -Functions 'Wait-GameTestResult' -Cases 8 -Setup $pending `
-    -Gen { param($r) @{ tests = $r.Next(1, 5); pauseAt = $r.Next(0, 6) } } -Check {
+Property 'waiting for queued tests ends when each has its result, the queue is paused or no coordinator is left' -Script 'tools\GameTest.ps1' -Functions 'Wait-GameTestResult' -Cases 40 -Setup $pending `
+    -Gen { param($r) @{ tests = $r.Next(1, 5); pauseAt = $r.Next(0, 6); diesAt = @(99, $r.Next(2, 5))[$r.Next(0, 2)] } } -Check {
         param($c)
         $script:polls = 0
         function Write-Warning { }
+        # Away for a few looks at first, as during a restart.
+        function Get-GameTestCoordinator { $script:polls -gt 0 -and $script:polls -lt $c.diesAt }
         function Start-Sleep {
             $script:polls++
-            if ($script:polls -gt 9) { throw 'never ended' }
-            Complete-Test "t$script:polls"
+            if ($script:polls -gt 40) { throw 'never ended' }
+            if ($script:polls -le $c.diesAt) { Complete-Test "t$script:polls" }
             if ($script:polls -eq $c.pauseAt) { [IO.File]::WriteAllText((Get-GameTestPath 'pause'), 'why') }
         }
-        $left = @(Wait-GameTestResult @(1..$c.tests | ForEach-Object { "t$_" }))
-        $want = if ($c.pauseAt) { [Math]::Max(0, $c.tests - $c.pauseAt) } else { 0 }
-        if ($left.Count -ne $want) { throw "$($left.Count) without a result, want $want" }
+        Wait-GameTestResult @(1..$c.tests | ForEach-Object { "t$_" })
+        $want = if ($c.diesAt -ge $c.tests) { $c.tests } else { $c.diesAt + 20 }
+        if ($c.pauseAt) { $want = [Math]::Min($want, $c.pauseAt) }
+        if ($script:polls -ne $want) { throw "ended after $($script:polls) tests, want $want" }
     } -Breaks @(
         @{ Old = 'if (-not $left.Count) { return }'; New = 'if ($left.Count -lt $ids.Count) { return }' }
-        @{ Old = '; return $left }'; New = '; return }' })
+        @{ Old = '-Raw)"; return }'; New = '-Raw)" }' }
+        @{ Old = 'if ($gone -gt 20)'; New = 'if ($false)' }
+        @{ Old = 'if ($gone -gt 20)'; New = 'if ($gone)' })
 
 Property 'the result of a test that has none yet is exit code 2, not an exception' -Script 'tools\Request-GameTest.ps1' -Functions 'Show-Result' -Cases 3 -Setup $pending -Check {
         function Write-Host { }
         if ((Show-Result 't1') -ne 2) { throw 'no result must be 2' }
         Complete-Test 't1'
         if ((Show-Result 't1') -ne 0) { throw 'a passed test must be 0' }
-    } -Breaks @{ Old = "if (-not (Test-Path -LiteralPath (Join-Path `$dir 'result.json'))) {"; New = 'if ($false) {' }
+    } -Breaks @{ Old = 'if (-not (Test-Path -LiteralPath $resultFile)) {'; New = 'if ($false) {' }
 
 Property 'a request from a branch waiting to merge runs before every other, whatever their priority' -Script 'tools\GameTest.ps1' `
     -Functions 'Get-PriorityMap', 'Get-MergeWaiting', 'Get-AgedPriority', 'Get-GameTestQueue' -Cases 10 -Setup $temp `

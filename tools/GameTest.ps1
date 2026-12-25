@@ -235,13 +235,17 @@ function Write-JsonAtomic([string] $path, $object) {
     }
 }
 
-# Waits until every test has its result. Returns the ids without one: the queue was paused.
-function Wait-GameTestResult([string[]] $ids, [int] $poll = 15) {
+# Waits until every test has its result. Gives up when the queue is paused, or no coordinator ran for 5 minutes
+# (Update-AfterMerge.ps1 restarts it, which takes less).
+function Wait-GameTestResult([string[]] $ids) {
+    $gone = 0
     while ($true) {
-        $left = @($ids | Where-Object { -not (Test-Path -LiteralPath (Join-Path (Join-Path (Get-GameTestPath 'done') $_) 'result.json')) })
+        $left = @($ids | Where-Object { -not (Test-Path -LiteralPath (Get-GameTestPath "done\$_\result.json")) })
         if (-not $left.Count) { return }
-        if (Test-Path (Get-GameTestPath 'pause')) { Write-Warning "the test queue is paused: $(Get-Content (Get-GameTestPath 'pause') -Raw)"; return $left }
-        Start-Sleep -Seconds $poll
+        if (Test-Path (Get-GameTestPath 'pause')) { Write-Warning "the test queue is paused: $(Get-Content (Get-GameTestPath 'pause') -Raw)"; return }
+        $gone = if (Get-GameTestCoordinator) { 0 } else { $gone + 1 }
+        if ($gone -gt 20) { Write-Warning "no test coordinator runs; $($left.Count) test(s) have no result: $($left -join ', ')"; return }
+        Start-Sleep -Seconds 15
     }
 }
 

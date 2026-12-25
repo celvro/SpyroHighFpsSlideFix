@@ -73,7 +73,7 @@ $ids = foreach ($r in $requests) {
 if (-not $Wait) { return }
 
 $done = Get-GameTestPath 'done'
-$null = Wait-GameTestResult $ids
+Wait-GameTestResult $ids
 $sum = [ordered]@{ PASS = [Collections.Generic.List[string]]::new(); FAIL = [Collections.Generic.List[string]]::new(); ERROR = [Collections.Generic.List[string]]::new() }
 foreach ($i in 0..($ids.Count - 1)) {
     $dir = Join-Path $done $ids[$i]
