@@ -170,6 +170,17 @@ try {
         $takes[$d] = $Matches[1]
         $recording[$d] = $true
     }
+    # The session folder exists from GO, with the live traces in session.json, for whoever watches along.
+    $out = New-ResultFolder 'mirror' $stamp
+    $info.takeA = $takes[$a]; $info.takeB = $takes[$b]
+    $info.traceA = Join-Path (Get-ProbeDir $a) "pad_$($takes[$a])_ref.csv"
+    $info.traceB = Join-Path (Get-ProbeDir $b) "pad_$($takes[$b])_ref.csv"
+    [IO.File]::WriteAllText((Join-Path $out 'session.json'), ($info | ConvertTo-Json))
+    # The state sync's probe command (dir= last: it may hold spaces); a checkout without it goes on unsynced.
+    foreach ($g in @(@{ dir = $a; role = 'source' }, @{ dir = $b; role = 'target' })) {
+        $r = Invoke-In $g.dir "mirror role=$($g.role) dir=$out" 10
+        if (-not $r.Ok) { Say "no state sync ($($g.role)): $($r.Text)"; break }
+    }
     $info.overlayA = [bool](Get-GameModules $a)
     $info.overlayB = [bool](Get-GameModules $b)
     Start-Sleep -Seconds 1
@@ -221,7 +232,6 @@ try {
         }
     }
 
-    $out = New-ResultFolder 'mirror' $stamp
     $traces = @{}
     foreach ($g in @(@{ dir = $a; name = 'A_cap30.csv'; key = 'takeA' }, @{ dir = $b; name = "B_cap$Cap.csv"; key = 'takeB' })) {
         $src = Join-Path (Get-ProbeDir $g.dir) "pad_$($takes[$g.dir])_ref.csv"
@@ -230,7 +240,6 @@ try {
         $inputs = Join-Path (Get-ProbeDir $g.dir) "pad_$($takes[$g.dir]).csv"
         Copy-Item $inputs (Join-Path $out ($g.name -replace '\.csv$', '_inputs.csv'))
         if ($g.key -eq 'takeA') { $info.char = @(Select-String -Path $inputs -Pattern '^# seg,\d+,[^,]+,([^,]+),' | ForEach-Object { $_.Matches[0].Groups[1].Value } | Select-Object -Unique) -join ' ' }
-        $info[$g.key] = $takes[$g.dir]
         $traces[$g.key] = Read-Trace (Join-Path $out $g.name)
     }
     $ta = $traces.takeA; $tb = $traces.takeB
@@ -239,7 +248,7 @@ try {
     $info.framesA = $ta.Count; $info.framesB = $tb.Count
     $info.inputFramesA = $ta.Pressed; $info.inputFramesB = $tb.Pressed
     $info.inputSame = $agree.Same; $info.inputSamples = $agree.Samples
-    $info.traceA = 'A_cap30.csv'; $info.traceB = "B_cap$Cap.csv"
+    $info.traceA = Join-Path $out 'A_cap30.csv'; $info.traceB = Join-Path $out "B_cap$Cap.csv"
     [IO.File]::WriteAllText((Join-Path $out 'session.json'), ($info | ConvertTo-Json))
 
     Say ("RESULT: copy reached {0} FPS (cap {1}); your game {2} FPS" -f $tb.Fps, $Cap, $ta.Fps)
