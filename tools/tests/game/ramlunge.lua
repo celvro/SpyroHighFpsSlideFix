@@ -1,9 +1,12 @@
 -- Gives a charging Stone Hill ram its Attack state's walk speed (300) while Spyro is still far off, and records it
--- every frame: the lunge's acceleration with nothing in its way. Loaded by ramlunge.ps1 (RAMLUNGE_NAME first).
+-- every frame: the lunge's acceleration with nothing in its way. Loaded by ramlunge.ps1.
 local UEHelpers = require("UEHelpers")
-local NAME, CHARGE, LUNGE_SPEED = RAMLUNGE_NAME, 1, 300
+local controller = require("lib.controller")
+local gameplay = UEHelpers.GetGameplayStatics()
+local NAME, CHARGE, LUNGE_SPEED = "BP_CES1015_Ram_681", 1, 300
 local WALKING, BOOST_AT, BOOST_GAP, SECONDS, TIMEOUT = 165, 0.3, 250, 0.8, 15
 
+RAMLUNGE = nil   -- a failed load must not leave the last run to be reported again
 local ram
 for _, a in pairs(FindAllOf("BP_CES1015_Ram_C") or {}) do
     if a:IsValid() and a:GetFName():ToString() == NAME then ram = a end
@@ -17,9 +20,8 @@ local function stop(why) run.done, run.why = true, why end
 
 local function tick()
     if not ram:IsValid() then return stop("ram gone") end
-    local pc = UEHelpers.GetPlayerController()
-    local pawn = pc.Pawn
-    local dt = UEHelpers.GetGameplayStatics():GetWorldDeltaSeconds(ram)
+    local pawn = controller.get().Pawn
+    local dt = gameplay:GetWorldDeltaSeconds(ram)
     run.t = run.t + dt
     local cmc = ram.CharacterMovement
     local loc, at, v = ram:K2_GetActorLocation(), pawn:K2_GetActorLocation(), cmc.Velocity
@@ -37,9 +39,9 @@ local function tick()
         return
     end
     local since = run.t - run.boost
-    run.rows[#run.rows + 1] = { t = since, speed = speed, gap = gap,
-        d = math.sqrt((loc.X - run.from.x) ^ 2 + (loc.Y - run.from.y) ^ 2), state = ram.StateEnum,
-        max = cmc.MaxWalkSpeed, dt = dt }
+    run.state, run.max = ram.StateEnum, cmc.MaxWalkSpeed
+    run.rows[#run.rows + 1] = { t = since, speed = speed, dt = dt,
+        d = math.sqrt((loc.X - run.from.x) ^ 2 + (loc.Y - run.from.y) ^ 2) }
     if since >= SECONDS then stop("ok") end
 end
 
@@ -58,15 +60,15 @@ function run.report()
         end
         return -1
     end
-    local t90, top, frames, sum, state = -1, 0, #run.rows, 0, -1
+    local t90, top, frames, sum = -1, 0, #run.rows, 0
     for _, row in ipairs(run.rows) do
         if t90 < 0 and row.speed >= 0.9 * LUNGE_SPEED then t90 = row.t end
-        top, sum, state = math.max(top, row.speed), sum + row.dt, row.state
+        top, sum = math.max(top, row.speed), sum + row.dt
     end
     return string.format("%s boost gap=%.0f from=%.0f t90=%.3f v0.2=%.0f v0.4=%.0f top=%.0f d0.5=%.1f d0.8=%.1f fps=%.0f state=%d max=%.0f",
-        run.why or "running", run.from and run.from.gap or -1, run.from and run.from.speed or -1, t90, at(0.2, "speed"),
-        at(0.4, "speed"), top, at(0.5, "d"), at(SECONDS, "d"), frames > 0 and frames / sum or 0, state,
-        frames > 0 and run.rows[frames].max or -1)
+        run.why, run.from and run.from.gap or -1, run.from and run.from.speed or -1, t90, at(0.2, "speed"),
+        at(0.4, "speed"), top, at(0.5, "d"), at(SECONDS, "d"), frames > 0 and frames / sum or 0,
+        run.state or -1, run.max or -1)
 end
 
 return "watching " .. NAME
