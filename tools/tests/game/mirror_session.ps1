@@ -57,32 +57,42 @@ function Set-Front([string] $dir) {
     }
 }
 
-# A pad trace's frames: count, framerate (loading gaps between segments left out), and the input on the shared clock (utc).
+# A pad trace: frames with their input on the shared clock (utc), the framerate over ordinary frames (so hitches
+# don't drag it) and the frames over 50 ms. Read line by line: a long session must finish soon after the game closes.
 function Read-Trace([string] $path) {
-    $rows = @(Import-Csv $path | Where-Object { [double]$_.utc -gt 0 })
-    $frames = 0; $seconds = 0.0
-    foreach ($seg in ($rows | Group-Object seg)) {
-        if ($seg.Count -lt 2) { continue }
-        $frames += $seg.Count - 1
-        $seconds += [double]$seg.Group[-1].t - [double]$seg.Group[0].t
+    $utc = New-Object System.Collections.Generic.List[double]
+    $keys = New-Object System.Collections.Generic.List[string]
+    $steps = New-Object System.Collections.Generic.List[double]
+    $col = @{}; $pressed = 0; $hitches = 0; $seg = $null; $last = 0.0
+    foreach ($line in [IO.File]::ReadLines($path)) {
+        $v = $line.Split(',')
+        if (-not $col.Count) { for ($i = 0; $i -lt $v.Count; $i++) { $col[$v[$i]] = $i }; continue }
+        if ($v.Count -lt $col.Count) { continue }   # the last line of a killed game
+        $t = [double]$v[$col.t]
+        if ($v[$col.seg] -eq $seg) { $steps.Add($t - $last); if ($t - $last -gt 0.05) { $hitches++ } }
+        $seg = $v[$col.seg]; $last = $t
+        $lx = [math]::Round([double]$v[$col.lx]); $ly = [math]::Round([double]$v[$col.ly])
+        if ($lx -or $ly -or $v[$col.buttons] -ne '0') { $pressed++ }
+        $at = [double]$v[$col.utc]
+        if ($at -gt 0) { $utc.Add($at); $keys.Add("$lx $ly $($v[$col.buttons])") }
     }
-    $pressed = @($rows | Where-Object { [math]::Abs([double]$_.lx) + [math]::Abs([double]$_.ly) -gt 0.5 -or [int]$_.buttons -ne 0 }).Count
-    [pscustomobject]@{ Rows = $rows; Count = $rows.Count; Pressed = $pressed
-        Fps = $(if ($seconds -gt 0) { [math]::Round($frames / $seconds, 1) } else { 0 }) }
+    # os.clock ticks in whole milliseconds, so the mean of the ordinary frames, not the median
+    $sum = 0.0; $n = 0
+    foreach ($s in $steps) { if ($s -le 0.05) { $sum += $s; $n++ } }
+    [pscustomobject]@{ Utc = $utc; Keys = $keys; Count = $utc.Count; Pressed = $pressed; Hitches = $hitches
+        Fps = $(if ($sum -gt 0) { [math]::Round($n / $sum, 1) } else { 0 }) }
 }
 # How often the two games read the same input at the same instant, every 0.1 s of the shared clock (utc).
 function Compare-Input($one, $two) {
     $n = 0; $same = 0; $j = 0; $next = 0.0
-    $other = $two.Rows
-    foreach ($r in $one.Rows) {
-        $at = [double]$r.utc
-        if ($at -lt $next -or -not $other) { continue }
+    for ($i = 0; $i -lt $one.Count -and $two.Count; $i++) {
+        $at = $one.Utc[$i]
+        if ($at -lt $next) { continue }
         $next = $at + 0.1
-        while ($j -lt $other.Count - 1 -and [double]$other[$j + 1].utc -le $at) { $j++ }
-        $o = $other[$j]
-        if ([math]::Abs([double]$o.utc - $at) -gt 0.2) { continue }
+        while ($j -lt $two.Count - 1 -and $two.Utc[$j + 1] -le $at) { $j++ }
+        if ([math]::Abs($two.Utc[$j] - $at) -gt 0.2) { continue }
         $n++
-        if ([math]::Round([double]$r.lx) -eq [math]::Round([double]$o.lx) -and [math]::Round([double]$r.ly) -eq [math]::Round([double]$o.ly) -and $r.buttons -eq $o.buttons) { $same++ }
+        if ($one.Keys[$i] -eq $two.Keys[$j]) { $same++ }
     }
     [pscustomobject]@{ Samples = $n; Same = $same }
 }
@@ -245,13 +255,14 @@ try {
     $ta = $traces.takeA; $tb = $traces.takeB
     $agree = Compare-Input $ta $tb
     $info.fpsA = $ta.Fps; $info.fpsB = $tb.Fps
+    $info.hitchesA = $ta.Hitches; $info.hitchesB = $tb.Hitches
     $info.framesA = $ta.Count; $info.framesB = $tb.Count
     $info.inputFramesA = $ta.Pressed; $info.inputFramesB = $tb.Pressed
     $info.inputSame = $agree.Same; $info.inputSamples = $agree.Samples
     $info.traceA = Join-Path $out 'A_cap30.csv'; $info.traceB = Join-Path $out "B_cap$Cap.csv"
     [IO.File]::WriteAllText((Join-Path $out 'session.json'), ($info | ConvertTo-Json))
 
-    Say ("RESULT: copy reached {0} FPS (cap {1}); your game {2} FPS" -f $tb.Fps, $Cap, $ta.Fps)
+    Say ("RESULT: copy reached {0} FPS (cap {1}, {2} hitches over 50 ms); your game {3} FPS ({4} hitches)" -f $tb.Fps, $Cap, $tb.Hitches, $ta.Fps, $ta.Hitches)
     if ($tb.Fps -lt [math]::Min($Cap, 320) - 5) {
         Say '  Below cap: two games share the CPU, and a level has its own ceiling (LS102 about 280): docs/findings/frame-rate-ceiling.md.'
     }
