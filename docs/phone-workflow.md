@@ -4,8 +4,8 @@ How tasks are started, followed and answered on the Mod bug board, and the loop 
 
 ## The board (on this PC since 2026-12-25)
 
-`tools\Open-Board.ps1` opens the Mod bug board at http://localhost:8766 and starts its server when none runs. Only this PC can open it. It
-replaces the claude.ai page, whose database only Claude could write and which needed the mod-bench extension to start anything.
+`tools\Open-Board.ps1` opens the Mod bug board at http://localhost:8766 and starts its server when none runs. Only this PC can open it, and your phone
+once that is set up (below). It replaces the claude.ai page, whose database only Claude could write and which needed the mod-bench extension to start anything.
 The sections below this one that mention a phone or the dispatch chat describe that older setup.
 
 - `tools/board/server.js`: serves the page and does what needs doing without Claude: starts jobs, passes answers on, runs the approved scripts
@@ -22,8 +22,19 @@ A job, from press to result:
 3. The session writes its steps, its question (`needs`) or its result (`review`) to the card, and the page shows it within a second.
 4. An answer or a note goes into that same session as the player's next message: the server waits for the end of its turn, and of any background
    run of its own, then stops it and resumes it with the message. A session that is gone is replaced by a new one with the job, the last report
-   and the message. One that is open in the Claude app can't take it: the card then says so and keeps the text.
+   and the message. One that is open in the Claude app gets it from the watcher (below); without a watcher the card says so and keeps the text.
 5. `done` is the player's. When a session ends without reporting, the server puts its card back to `needs`.
+
+**The watcher** is a Claude session that sleeps until a message is there: `store.js mail wait`, running in its background, ends with the message and so wakes it. It gets
+what the server can't pass on by itself: "Just tell Claude" under Add a task, feedback on a section, and answers to a session that is open in the Claude app. It runs an
+approved script, starts a worker with a card of its own, or writes to the running session, and its outcome shows under the message.
+Its rules are in `tools/board/watcher.md`. It ends with its session: ask Claude to start the watcher again. About 6 minutes after
+one stopped the board says so, and feedback starts a session as before.
+
+**From the phone:** `tools\Open-Board.ps1 -Phone`, once, with Tailscale installed and signed in on the PC and the phone. It has Tailscale pass
+`https://<this PC>.<network>.ts.net` on to the board and prints that address. The server still listens on this PC only, and takes forwarded calls just for
+that address and your own Tailscale login (`build\board-phone.json`). The PC must be on and awake. Never use Tailscale Funnel or ngrok for it: those are public.
+Undo: `tailscale serve reset`, and delete that file.
 
 A press on the board counts as the player's word to that session, also for a merge (`approve`). Only a Nexus change still needs a yes in the
 session itself. Other web pages can't press anything: the server takes calls only from its own page.
@@ -41,6 +52,7 @@ Spyro jobs can run as a role from `.claude/agents/` (`ROLES` in the page, or `a`
 | `parts/<section>` | feedback on a section: `vote`, `note`, `last`, `told`, `sent`, `reply` | the page; a session writes `reply` |
 | `board/queue`, `board/order`, `board/news` | messages not sent yet, the order of the tasks, the notice at the top | the page |
 | `runs/<id>` | a script started from the page: `action`, `argument`, `card`, `state`, `tail` | the page |
+| `mail/<id>` | a message for the watcher: `kind` (message, feedback, session), `text`, `card`, `state` (new, taken, done, failed), `reply` | the page; the watcher closes it |
 | `joblog/<session>` | one finished job: `job`, `model`, `effort`, `steps`, `cost`, `price` (from `tools\Get-JobCost.ps1`), `result` (solved, partly, not solved, or matches 30 FPS when the suspected bug is not one), `found` (jobs about a bug only, below), `tries`, `back` (times the player sent it back), `at` | the job's session when it finishes |
 | `measures/<key>` | a measurement of the skills, tests or sessions: `value`, `detail`, `at`, `past`, `fix` or `ok` | sessions started by its Measure button |
 | `measures/coverage`, `measures/level-fps` | the coverage numbers and the framerate graph: `build\coverage\board.json` and `level-fps.json`, stored whole with `set` | a session, after high-cap tests |

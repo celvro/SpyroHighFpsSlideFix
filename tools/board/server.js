@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Usage: node tools/board/server.js [port]     default 8766; tools\Open-Board.ps1 starts it and opens the page
-// The Mod bug board on this PC only: serves index.html, keeps its documents in SQLite (store.js), and starts and answers the
+// The Mod bug board on this PC only: serves index.html (to the player's own phone too, allowed() below), keeps its documents in SQLite (store.js), and starts and answers the
 // Claude Code sessions that do the jobs, through mod-bench's code. It uses no tokens itself.
 "use strict";
 const http = require("node:http"), fs = require("node:fs"), os = require("node:os"), path = require("node:path");
@@ -92,12 +92,21 @@ async function start(c) {
   tell();
 }
 
+// The watcher (watcher.md) reads these. store.js says until when one counts as running.
+const watched = () => Date.now() < Date.parse(store.get(db, "board/watcher")?.data.until);
+const post = m => store.update(db, "mail/m" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), () => ({ ...m, at: now(), state: "new" }));
+
 async function deliver(c, all) {
   const card = c.data, mail = card.inbox, text = mail.map(m => m.text).join("\n\n"), known = sessionOf(id(c), card), a = known && listedAs(all, known), sid = a?.sessionId || known;
   // Passing a message on stops the session first, so it waits for the end of its work.
   if (a?.kind === "background" && inWork(card, a)) return;
   const settle = fields => store.update(db, c.path, d => { const left = (d.inbox || []).filter(m => !mail.some(x => x.at === m.at)); return store.patched(d, { inbox: left.length ? left : null, ...fields }); });
   if (a && a.kind !== "background") {
+    // Only another session of the app can write to one that is open there.
+    if (watched()) {
+      post({ kind: "session", card: id(c), session: sid, name: a.name || "", text, brief: REPORT(id(c)).trim() });
+      settle({ state: "answered", session: sid, ask: null, options: null, approve: null, fail: null }); return tell();
+    }
     settle({ state: "needs", fail: `Not sent: this job's session, "${a.name || sid}", is open in the Claude app. Answer it there. Your message was: ${text}` });
     return tell();
   }
@@ -169,6 +178,10 @@ async function work(asked) {
 }
 
 const text = (v, max) => typeof v === "string" && v.trim() && v.length <= max ? v.trim() : tasks.fail(`Needs a text of up to ${max} characters.`);
+const REPORT = id => `
+
+Report on card ${id} of my Mod bug board, where I follow you: ${CLI} merge cards/${id} state=working step=2 steps=5 reply="One or two plain sentences." (or give a JSON file outside the repo in place of the fields). state is working at each real step; needs when you need me, with ask (the question, under 45 characters), reply (all of it) and options (up to four short answers) or, for a merge or push, approve (a list such as "merge"), and then end your turn; review when you finish, with reply holding the result and what you did not check. My answer arrives as my next message. Don't merge, push, publish or post anything without it.`;
+const FEEDBACK = `This is my feedback on sections of my Mod bug board, a page on this PC: tools/board/index.html in the SpyroFpsFixes repo. Make each change on a branch, in a worktree, and check it in a browser. For each section, say in one or two plain sentences what you did or need to know: ${CLI} merge parts/<section> reply="..." (the section's name in lower case, with - for spaces). Don't merge or push.`;
 const API = {
   // The page sends only the fields it changed, so a session's report in the meantime stays.
   doc: ({ path, fields, remove }) => { if (remove) store.update(db, path, () => null); else store.patch(db, path, fields); return {}; },
@@ -181,9 +194,18 @@ const API = {
     store.update(db, "cards/" + id, d => store.patched(d, { inbox: [...(d?.inbox || []), m], msgAt: m.at, fail: null, options: null, approve: null, ...(d?.run ? {} : { run: pickRun(run) }), ...(d?.prompt || !prompt ? {} : { prompt }), ...(d?.state === "working" ? {} : { state: "answered" }) }));
     work(true); return {};
   },
-  feedback: async ({ message }) => bench.TOOLS.start_task.run({ repo: "spyro", name: "Board feedback", model: "sonnet", effort: "medium", prompt: text(message, 10000) + `
-
-This is my feedback on sections of my Mod bug board, a page on this PC: tools/board/index.html in the SpyroFpsFixes repo. Make each change on a branch, in a worktree, and check it in a browser. For each section, say in one or two plain sentences what you did or need to know: ${CLI} merge parts/<section> reply="..." (the section's name in lower case, with - for spaces). Don't merge or push.` }),
+  tell: ({ message }) => { post({ kind: "message", text: text(message, 4000) }); return { watched: watched() }; },
+  // A job the watcher hands out: a task and a card like any other, started at once.
+  worker: ({ id, title, prompt, repo, model, effort, agent }) => {
+    if (!/^[\w-]{1,60}$/.test(id || "")) tasks.fail("id is a short name such as check-yeti.");
+    const t = text(title, 90), p = text(prompt, 9000), g = repo === "quickslots" ? "n" : "s";
+    const mine = store.update(db, "cards/" + id, d => d ? undefined : { state: "go", start: now(), act: t, sent: now(), prompt: p + REPORT(id), run: pickRun({ repo: g === "n" ? "quickslots" : "spyro", name: t, model: model || "opus", effort: effort || "medium", agent }) });
+    if (!mine) tasks.fail("There is a card " + id + " already. Take another id.");
+    store.update(db, "tasks/" + id, () => ({ g, k: "tool", src: "Your message", t, w: "", p }));
+    work(true); return { card: id };
+  },
+  feedback: async ({ message }) => watched() ? (post({ kind: "feedback", text: text(message, 10000), brief: FEEDBACK }), {})
+    : bench.TOOLS.start_task.run({ repo: "spyro", name: "Board feedback", model: "sonnet", effort: "medium", prompt: text(message, 10000) + "\n\n" + FEEDBACK }),
   // The script's own id names the document, so a stop needs nothing else.
   run: async ({ title, action, argument, card }) => {
     const { id } = await bench.TOOLS.run_script.run({ action, ...(argument ? { argument } : {}) });
@@ -198,7 +220,7 @@ const FILES = { "/": ["index.html", "text/html"], "/client.js": ["client.js", "t
 async function answer(req, res) {
   const end = (code, body, type = "application/json") => { res.writeHead(code, { "content-type": type + "; charset=utf-8", "cache-control": "no-store", "x-frame-options": "SAMEORIGIN" }); res.end(body); };
   // Another site's page must not reach this one: its name isn't this PC's, and it can't send the header without asking.
-  if (!HOSTS.includes(req.headers.host)) return end(403, "{}");
+  if (!allowed(req.headers)) return end(403, "{}");
   if (req.method === "GET" && req.url === "/events") {
     res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store" });
     tell();
@@ -223,6 +245,13 @@ async function answer(req, res) {
 const server = http.createServer((req, res) => answer(req, res).catch(e => { console.error(e.stack); if (!res.headersSent) res.writeHead(500); res.end(); }));
 const safe = f => () => { try { f(); } catch (e) { console.error(e.stack); } };
 const HOSTS = ["localhost", "127.0.0.1"].map(h => h + ":" + PORT);
+// The player's phone comes through Tailscale's proxy on this PC, which names the signed-in person and drops that header from outside.
+// Open-Board.ps1 -Phone writes the one address and login that count. Anything else that was forwarded is refused, a public (Funnel) visit too.
+function allowed(h) {
+  if (!h["x-forwarded-for"] && !h["tailscale-user-login"]) return HOSTS.includes(h.host);
+  let own; try { own = JSON.parse(fs.readFileSync(path.join(root, "build", "board-phone.json"), "utf8")); } catch { return false; }
+  return !!own.host && !!own.login && h.host === own.host && h["tailscale-user-login"] === own.login;
+}
 
 // After a merge the code on disk is newer: once nothing runs, a fresh server takes over. The open page connects again by itself.
 const CODE = [__filename, ...Object.keys(require.cache)], stamp = () => CODE.map(f => fs.statSync(f, { throwIfNoEntry: false })?.mtimeMs).join(), loaded = stamp();
