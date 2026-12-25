@@ -330,6 +330,17 @@ Property 'a high-cap kill run is alone in the queue, within the coordinator''s l
         @{ Old = '[Math]::Min(16, [Math]::Floor($Budget / 25))'; New = '16' }
         @{ Old = '$_.status -eq ''30 only'' -and '; New = '' })
 
+Property '-Wait asks for a kill run''s result only once it has one' -Script 'tools\Queue-KillRuns.ps1' -Functions 'Show-KillRunResults' -Cases 1 -Check {
+        $root = Join-Path ([IO.Path]::GetTempPath()) "killrunprops_$PID"
+        $null = New-Item -ItemType Directory -Force "$root\tools"
+        [IO.File]::WriteAllText("$root\tools\Request-GameTest.ps1", 'param($Result) if (-not $env:KILLRUN_DONE) { throw "no result.json" }; Write-Host "output"; Write-Host "== $Result passed"; Write-Host "== log"')
+        function Wait-GameTestResult { $env:KILLRUN_DONE = '1' }
+        try { $got = @(Show-KillRunResults 'a', 'b') -join '|' } finally { $env:KILLRUN_DONE = $null; Remove-Item $root -Recurse -Force }
+        if ($got -ne '== a passed|== log|== b passed|== log') { throw $got }
+    } -Breaks @(
+        @{ Old = 'Wait-GameTestResult $ids'; New = '' }
+        @{ Old = ' 6>&1'; New = '' })
+
 Property 'a kill run says when a stop ran below its cap' -Script 'tools\tests\game\tour_part.ps1' -Functions 'Get-ReachedFps' `
     -Gen { param($r) @{ fps = @(1..$r.Next(1, 8) | ForEach-Object { $r.Next(150, 322) }) } } -Check {
         param($c)
