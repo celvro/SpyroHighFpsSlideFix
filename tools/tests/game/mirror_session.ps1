@@ -23,6 +23,11 @@ function Invoke-In([string] $dir, [string] $command, [int] $timeout = 30) {
 function Get-ProbeDir([string] $dir) { Join-Path $dir 'Falcon\Binaries\Win64\ue4ss\Mods\SpyroFpsProbe' }
 function Get-TracePath([string] $dir) { Join-Path (Get-ProbeDir $dir) "pad_$($takes[$dir])_ref.csv" }
 function Test-GameUp([string] $dir) { @(Get-GameProcesses -Names 'Spyro-Win64-Shipping' -Dir $dir).Count -gt 0 }
+# A virtual pad that is not the first (another one is plugged in) has to be pointed out to the games.
+function Set-Pads {
+    if (-not $padIndex) { return }
+    foreach ($d in $args) { $null = Invoke-In $d "eval UEHelpers.GetGameplayStatics():SetPlayerControllerID(pc, $padIndex)" }
+}
 function Test-Overlay([string] $dir) {
     foreach ($p in Get-GameProcesses -Names 'Spyro-Win64-Shipping' -Dir $dir) {
         try { @($p.Modules | Where-Object ModuleName -like 'gameoverlayrenderer*').Count -gt 0 } catch { }
@@ -168,10 +173,7 @@ try {
     Set-Side $b 1
     if (-not $Unattended) {
         Start-PadFilter -RawUntilRecording -Raw:$Raw
-        if ($padIndex) {
-            $n = $padIndex
-            foreach ($d in $a, $b) { $null = Invoke-In $d "eval UEHelpers.GetGameplayStatics():SetPlayerControllerID(pc, $n)" }
-        }
+        Set-Pads $a $b
     }
     foreach ($d in $a, $b) {
         $r = Invoke-In $d 'pad-record start'
@@ -201,6 +203,7 @@ try {
         Write-ScriptedPad $pad
         Say 'GO (scripted pad)'
         Start-PadFilter -Raw -Source $pad
+        Set-Pads $a $b
         Set-Front $a
         if (-not $padFilter.WaitForExit(60000)) { throw 'the scripted pad did not finish' }
         Start-Sleep -Seconds 1
@@ -209,11 +212,15 @@ try {
     }
 
     # Until a game is closed. The copy's framerate comes from its trace, so nothing is asked of either game.
-    $reader = $null; $at = Get-Date
+    $reader = $null; $at = $null
     while (-not $Unattended -and (Test-GameUp $a) -and (Test-GameUp $b)) {
         Start-Sleep -Seconds 2
-        if (((Get-Date) - $at).TotalSeconds -ge 30 -and (Test-Path $traceB)) {
-            if (-not $reader) { $reader = New-Object IO.StreamReader([IO.File]::Open($traceB, 'Open', 'Read', 'ReadWrite')) }
+        if (-not $reader -and (Test-Path $traceB)) {
+            $reader = New-Object IO.StreamReader([IO.File]::Open($traceB, 'Open', 'Read', 'ReadWrite'))
+            while ($null -ne $reader.ReadLine()) { }
+            $at = Get-Date
+        }
+        if ($reader -and ((Get-Date) - $at).TotalSeconds -ge 30) {
             $new = 0
             while ($null -ne $reader.ReadLine()) { $new++ }
             Say ("copy: {0:N0} FPS (cap {1})" -f ($new / ((Get-Date) - $at).TotalSeconds), $Cap)
@@ -235,24 +242,23 @@ try {
         }
     }
 
-    $traces = @{}
-    foreach ($g in @(@{ dir = $a; name = 'A_cap30.csv'; key = 'takeA' }, @{ dir = $b; name = "B_cap$Cap.csv"; key = 'takeB' })) {
+    foreach ($g in @(@{ dir = $a; name = 'A_cap30.csv' }, @{ dir = $b; name = "B_cap$Cap.csv" })) {
         $src = Get-TracePath $g.dir
         if (-not (Test-Path $src)) { throw "no trace $src" }
         Copy-Item $src (Join-Path $out $g.name)
         $inputs = Join-Path (Get-ProbeDir $g.dir) "pad_$($takes[$g.dir]).csv"
         Copy-Item $inputs (Join-Path $out ($g.name -replace '\.csv$', '_inputs.csv'))
-        $traces[$g.key] = Read-Trace (Join-Path $out $g.name)
     }
+    $info.traceA = Join-Path $out 'A_cap30.csv'; $info.traceB = Join-Path $out "B_cap$Cap.csv"
+    [IO.File]::WriteAllText((Join-Path $out 'session.json'), ($info | ConvertTo-Json))
     $info.char = @(Select-String -Path (Join-Path $out 'A_cap30_inputs.csv') -Pattern '^# seg,\d+,[^,]+,([^,]+),' | ForEach-Object { $_.Matches[0].Groups[1].Value } | Select-Object -Unique) -join ' '
-    $ta = $traces.takeA; $tb = $traces.takeB
+    $ta = Read-Trace $info.traceA; $tb = Read-Trace $info.traceB
     $agree = Compare-Input $ta $tb
     $info.fpsA = $ta.Fps; $info.fpsB = $tb.Fps
     $info.hitchesA = $ta.Hitches; $info.hitchesB = $tb.Hitches
     $info.framesA = $ta.Count; $info.framesB = $tb.Count
     $info.inputFramesA = $ta.Pressed; $info.inputFramesB = $tb.Pressed
     $info.inputSame = $agree.Same; $info.inputSamples = $agree.Samples
-    $info.traceA = Join-Path $out 'A_cap30.csv'; $info.traceB = Join-Path $out "B_cap$Cap.csv"
     [IO.File]::WriteAllText((Join-Path $out 'session.json'), ($info | ConvertTo-Json))
 
     Say ("RESULT: copy reached {0} FPS (cap {1}, {2} hitches over 50 ms); your game {3} FPS ({4} hitches)" -f $tb.Fps, $Cap, $tb.Hitches, $ta.Fps, $ta.Hitches)
@@ -264,9 +270,16 @@ try {
     if ($ta.Pressed -eq 0 -or $tb.Pressed -eq 0) { Say 'FAIL: a game never saw the pad'; $code = 1 }
     elseif ($agree.Samples -lt 20 -or $agree.Same / $agree.Samples -lt 0.9) { Say 'FAIL: the two games read different input'; $code = 1 }
     else { $code = 0 }
+    # A player who closed only the copy still has the game, and its pad: the session ends when they close it too.
+    if (-not $Unattended) {
+        foreach ($p in Get-GameProcesses -Dir $b) { $null = $p.CloseMainWindow() }
+        $null = Invoke-In $a 'mode full' 10
+        if (Test-GameUp $a) { Say 'The mirror is over. Close your game when you are done.' }
+        while (Test-GameUp $a) { Start-Sleep -Seconds 2 }
+    }
 } finally {
-    $env:SPYRO_GAME_DIR = $saved
     Stop-PadFilter
+    $env:SPYRO_GAME_DIR = $saved
     if (Test-GameUp $a) {
         if ($recording[$a]) { $null = Invoke-In $a 'pad-record stop' 15 }
         $null = Invoke-In $a 'mode full' 10
@@ -275,10 +288,5 @@ try {
         foreach ($p in Get-GameProcesses -Dir $b) { $null = $p.CloseMainWindow() }
         foreach ($p in Get-GameProcesses -Dir $b) { if (-not $p.WaitForExit(20000)) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue } }
     }
-}
-# A player who closed only the copy still has the game: the session ends when they close it too.
-if (-not $Unattended -and (Test-GameUp $a)) {
-    Say 'The mirror is over. Close your game when you are done.'
-    while (Test-GameUp $a) { Start-Sleep -Seconds 2 }
 }
 exit $code
