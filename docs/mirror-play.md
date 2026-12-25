@@ -55,8 +55,10 @@ A scripted pad (`PadPipe std --source`) stood in for the player, pad-only, throu
   them (`hitchesA`/`hitchesB` in `session.json`).
 - Without the sync branch the game answers `unknown command 'mirror'` and the session goes on unsynced.
 
-## Open: the live test with the PS5 pad
+## Live test with the PS5 pad (2026-12-24, 20:36, LS102, `build\mirror\20261224_203617`)
 
-Plug the DualSense in by USB, run `.\tools\Start-MirrorSession.ps1`, wait for `GO`, then in the left window walk,
-turn and jump for a few seconds and close it. The `PAD:` line must show input in both games' frames and nearly all
-samples the same.
+The player's DualSense on USB drove both games through `PadPipe std`, with the install in front:
+
+- Input in 398 frames of the 30 FPS game and 3800 of the copy; the same input at the same instant in 606 of 620 samples.
+- The game held 30 FPS (one frame over 50 ms); the copy 303.6 (cap 320), no hitches.
+- The session ended by closing a game, and the traces and `session.json` were written.
