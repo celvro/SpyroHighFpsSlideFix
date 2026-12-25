@@ -166,8 +166,24 @@ try {
     $r = Invoke-In $a "eval local l,y,c = pawn:K2_GetActorLocation(), pawn:K2_GetActorRotation(), pc:GetControlRotation() return string.format('at %.3f %.3f %.3f %.3f %.3f %.3f', l.X, l.Y, l.Z, y.Yaw, c.Pitch, c.Yaw)"
     if ($r.Text -notmatch 'at (\S+) (\S+) (\S+) (\S+) (\S+) ([-\d.]+)') { throw "could not read your position: $($r.Text)" }
     $at = $Matches.Clone()
+    # Each game loads a level at its own world offset (a travel and a resume differ), so the spot is carried over
+    # relative to the level: state's pos minus rel is that game's offset.
+    $offset = @{}
+    foreach ($g in $a, $b) {
+        $s = Invoke-In $g 'state'
+        if ($s.Text -notmatch 'level=(LS\d+) .*pos=([-\d.]+),([-\d.]+),[-\d.]+ rel=([-\d.]+),([-\d.]+),') { throw "could not read the level offset: $($s.Text)" }
+        if ($Matches[1] -ne $Level) { throw "a game is in $($Matches[1]), not ${Level}: $($s.Text)" }
+        $offset[$g] = @(([double]$Matches[2] - [double]$Matches[4]), ([double]$Matches[3] - [double]$Matches[5]))
+    }
+    $at[1] = '{0:F3}' -f ([double]$at[1] - $offset[$a][0] + $offset[$b][0])
+    $at[2] = '{0:F3}' -f ([double]$at[2] - $offset[$a][1] + $offset[$b][1])
     $r = Invoke-In $b ("eval pawn.CharacterMovement:StopMovementImmediately() pawn:K2_TeleportTo({{X={0},Y={1},Z={2}}}, {{Pitch=0,Yaw={3},Roll=0}}) pc:SetControlRotation({{Pitch={4},Yaw={5},Roll=0}}) pawn.FollowCamera:SetCameraPitchYaw({4},{5})" -f $at[1], $at[2], $at[3], $at[4], $at[5], $at[6])
     if (-not $r.Ok) { throw "could not place the copy's Spyro: $($r.Text)" }
+    Start-Sleep -Milliseconds 1500
+    $s = Invoke-In $b 'state'
+    if ($s.Text -notmatch "level=$Level .*pos=[-\d.]+,[-\d.]+,([-\d.]+) " -or [math]::Abs([double]$Matches[1] - [double]$at[3]) -gt 150) {
+        throw "the copy's Spyro is not standing where yours is (yours at z $($at[3])): $($s.Text)"
+    }
 
     Set-Side $a 0
     Set-Side $b 1
