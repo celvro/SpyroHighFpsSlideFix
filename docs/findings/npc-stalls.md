@@ -453,3 +453,10 @@ once it was 0.5 s old; a freed one's address was taken by another object, `IsVal
 `MaxAcceleration` read as something else. **Fixed:** the component is read from the actor at every look, as
 `animspeed.lua` does. Offline: the "streamed back in" property in `tools/tests/props/mod_actors_props.lua` puts the
 cache back. Game test: `tools\tests\game\npcwalk_reload.ps1` (queue with `-Level LS204`).
+
+- **Reload run** (`20261225_060834_771`, LS204, cap 320, 315 FPS in the closing state read): 30 sublevel reloads of
+  take `LS204_20261224_070953`, no `error:` or "disabled" line, walkers still corrected. The error had shown once in
+  about ten reloads; no run reproduced it with the old code.
+- **Cost** (`npcwalk_cost.ps1`, Zephyr uncapped, `PROFILE` and `GC_PROFILE`, two launches each, standing): NPC walk
+  allocates 3.1-4.0 KB a frame against 1.9-2.4 with the cache; the whole fix mod 0.29-0.34 ms a frame against
+  0.26-0.28. The replay halves vary too much between launches to compare.
