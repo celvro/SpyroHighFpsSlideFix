@@ -30,7 +30,7 @@ async function board(src, agents) {
   const running = [], age = id => { const { DatabaseSync } = require("node:sqlite"), db = new DatabaseSync(env.SPYRO_TASKS_DB); db.prepare("UPDATE docs SET data = json_set(data, '$.taken', '2026-01-01T00:00:00Z') WHERE path = ?").run("mail/" + id); db.close(); };
   const run = (port_ = port) => new Promise((ok, no) => { const p = spawn(process.execPath, [path.join(t, "board/server.js"), String(port_)], { env, stdio: ["ignore", "pipe", "ignore"] }); running.push(p); p.stdout.once("data", ok); p.on("exit", c => no(new Error("the server stopped: " + c))); });
   const post = (call, body, headers = { "x-board": "1" }) => new Promise((ok, no) => { const q = http.request({ port, host: "127.0.0.1", method: "POST", path: "/api/" + call, headers: { host: "localhost:" + port, ...headers } }, r => { r.resume(); r.on("end", () => ok(r.statusCode)); }); q.on("error", no); q.end(JSON.stringify(body)); });
-  return { age, page: path.join(t, "board/index.html"), put, get, calls, cli, run, port, post, stop: () => running.forEach(p => p.kill()) };
+  return { age, root: d, page: path.join(t, "board/index.html"), put, get, calls, cli, run, port, post, stop: () => running.forEach(p => p.kill()) };
 }
 const wait = ms => new Promise(r => setTimeout(r, ms));
 async function until(f, ms = 6000) { for (const t = Date.now(); Date.now() - t < ms; await wait(100)) if (f()) return; assert.fail("never happened: " + f); }
@@ -120,6 +120,13 @@ const CHECKS = {
     assert.equal(await b.post("start", { jobs: [job("x")] }, {}), 403); assert.equal(await b.post("start", { jobs: [job("x")] }, { "x-board": "1", host: "evil.example" }), 403);
     await wait(400); assert.equal(b.calls().length, 0);
   },
+  async onlyThePlayersPhone(b) {
+    const me = { host: "pc.tail1.ts.net", "x-forwarded-for": "100.64.0.2", "tailscale-user-login": "me@x" }, go = h => b.post("doc", { path: "cards/x", fields: { note: "a" } }, { "x-board": "1", ...h });
+    await b.run(); assert.equal(await go(me), 403);
+    fs.mkdirSync(path.join(b.root, "build"), { recursive: true }); fs.writeFileSync(path.join(b.root, "build/board-phone.json"), JSON.stringify({ host: "pc.tail1.ts.net", login: "me@x" }));
+    assert.equal(await go(me), 200); assert.equal(await go({ ...me, "tailscale-user-login": "you@x" }), 403); assert.equal(await go({ host: me.host }), 403);
+    assert.equal(await go({ host: me.host, "x-forwarded-for": "1.2.3.4" }), 403); assert.equal(await go({ "x-forwarded-for": "1.2.3.4" }), 403);
+  },
   async bothWritersKeepTheirFields(b) {
     b.put("cards/x", { state: "working" }); await b.run(); b.cli("merge", "cards/x", "reply=Half way", "step=2", 'options=["A","B"]'); await b.post("doc", { path: "cards/x", fields: { note: "mine" } });
     const c = b.get("cards/x"); assert.equal(c.reply, "Half way"); assert.equal(c.note, "mine"); assert.equal(c.step, 2); assert.deepEqual(c.options, ["A", "B"]); assert.ok(c.upd);
@@ -140,7 +147,8 @@ const BREAKS = [
   ["noticesASilentEnd", "server", "if (ended(c) && ", 'if (!its(c) && '], ["noticesASilentEnd", "server", "< 1800000", "< 0"],
   ["knowsTheShortId", "server", "a.sessionId === sid || a.id === sid", "a.sessionId === sid"], ["survivesAnError", "server", "answer(req, res).catch(", "answer(req, res).then("],
   ["keepsAScriptsResult", "server", "store.patched(d, { state: s.state, tail })", "undefined"], ["keepsAScriptsResult", "server", 'store.patch(db, r.path, { state: "lost" })', "0"],
-  ["onlyItsOwnPage", "server", 'if (req.headers["x-board"] !== "1")', "if (0)"], ["onlyItsOwnPage", "server", "if (!HOSTS.includes(req.headers.host))", "if (0)"],
+  ["onlyItsOwnPage", "server", 'if (req.headers["x-board"] !== "1")', "if (0)"], ["onlyItsOwnPage", "server", "if (!allowed(req.headers))", "if (0)"],
+  ["onlyThePlayersPhone", "server", ' && h["tailscale-user-login"] === own.login', ""], ["onlyThePlayersPhone", "server", 'if (!h["x-forwarded-for"] && ', "if ("],
   ["bothWritersKeepTheirFields", "server", "store.patch(db, path, fields); return {};", "store.update(db, path, () => fields); return {};"], ["bothWritersKeepTheirFields", "store", 'if ("done" in fields)', "if (0)"],
 ];
 let failed = 0;

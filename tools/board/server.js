@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Usage: node tools/board/server.js [port]     default 8766; tools\Open-Board.ps1 starts it and opens the page
-// The Mod bug board on this PC only: serves index.html, keeps its documents in SQLite (store.js), and starts and answers the
+// The Mod bug board on this PC only: serves index.html (to the player's own phone too, allowed() below), keeps its documents in SQLite (store.js), and starts and answers the
 // Claude Code sessions that do the jobs, through mod-bench's code. It uses no tokens itself.
 "use strict";
 const http = require("node:http"), fs = require("node:fs"), os = require("node:os"), path = require("node:path");
@@ -220,7 +220,7 @@ const FILES = { "/": ["index.html", "text/html"], "/client.js": ["client.js", "t
 async function answer(req, res) {
   const end = (code, body, type = "application/json") => { res.writeHead(code, { "content-type": type + "; charset=utf-8", "cache-control": "no-store", "x-frame-options": "SAMEORIGIN" }); res.end(body); };
   // Another site's page must not reach this one: its name isn't this PC's, and it can't send the header without asking.
-  if (!HOSTS.includes(req.headers.host)) return end(403, "{}");
+  if (!allowed(req.headers)) return end(403, "{}");
   if (req.method === "GET" && req.url === "/events") {
     res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store" });
     tell();
@@ -245,6 +245,13 @@ async function answer(req, res) {
 const server = http.createServer((req, res) => answer(req, res).catch(e => { console.error(e.stack); if (!res.headersSent) res.writeHead(500); res.end(); }));
 const safe = f => () => { try { f(); } catch (e) { console.error(e.stack); } };
 const HOSTS = ["localhost", "127.0.0.1"].map(h => h + ":" + PORT);
+// The player's phone comes through Tailscale's proxy on this PC, which names the signed-in person and drops that header from outside.
+// Open-Board.ps1 -Phone writes the one address and login that count. Anything else that was forwarded is refused, a public (Funnel) visit too.
+function allowed(h) {
+  if (!h["x-forwarded-for"] && !h["tailscale-user-login"]) return HOSTS.includes(h.host);
+  let own; try { own = JSON.parse(fs.readFileSync(path.join(root, "build", "board-phone.json"), "utf8")); } catch { return false; }
+  return !!own.host && !!own.login && h.host === own.host && h["tailscale-user-login"] === own.login;
+}
 
 // After a merge the code on disk is newer: once nothing runs, a fresh server takes over. The open page connects again by itself.
 const CODE = [__filename, ...Object.keys(require.cache)], stamp = () => CODE.map(f => fs.statSync(f, { throwIfNoEntry: false })?.mtimeMs).join(), loaded = stamp();

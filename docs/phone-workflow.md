@@ -4,7 +4,7 @@ How tasks are started, followed and answered on the Mod bug board, and the loop 
 
 ## The board (on this PC since 2026-12-25)
 
-`tools\Open-Board.ps1` opens the Mod bug board at http://localhost:8766 and starts its server when none runs. Only this PC can open it. It
+`tools\Open-Board.ps1` opens the Mod bug board at http://localhost:8766 and starts its server when none runs. Your phone can too, once set up (below). It
 replaces the claude.ai page, whose database only Claude could write and which needed the mod-bench extension to start anything.
 The sections below this one that mention a phone or the dispatch chat describe that older setup.
 
@@ -30,6 +30,11 @@ pass on by itself: "Just tell Claude" under Add a task, feedback on a section, a
 approved script, starts a worker with a card of its own, or writes to the running session, and its outcome shows under the message.
 Its rules are in `tools/board/watcher.md`. The job ends with its session, and after 30 days: ask Claude to start the watcher again. While none has looked
 for 20 minutes, the board says so, and feedback starts a session as before.
+
+**From the phone:** `tools\Open-Board.ps1 -Phone`, once, with Tailscale installed and signed in on the PC and the phone. It has Tailscale pass
+`https://<this PC>.<network>.ts.net` on to the board and prints that address. The server still listens on this PC only, and takes forwarded calls just for
+that address and your own Tailscale login (`build\board-phone.json`). The PC must be on and awake. Never use Tailscale Funnel or ngrok for it: those are public.
+Undo: `tailscale serve reset`, and delete that file.
 
 A press on the board counts as the player's word to that session, also for a merge (`approve`). Only a Nexus change still needs a yes in the
 session itself. Other web pages can't press anything: the server takes calls only from its own page.
