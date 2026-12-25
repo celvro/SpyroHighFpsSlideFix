@@ -1,0 +1,19 @@
+{
+  "comment": "Signatures of known framerate issues for tools/Compare-MirrorWindow.ps1 (docs/findings/mirror-watcher.md). The first entry that matches wins: every tag in 'tags', none in 'not', and one of 'measures'. Only issues of Spyro's own movement can be told from a pad trace; other characters' and objects' issues never match. 'regression' names the entry in tools/regressions.json.",
+  "issues": [
+    { "id": "charge-wall-stall", "title": "charge stalls at a wall or step edge", "doc": "docs/findings/charge-wall-stall.md", "switch": "FIX_STEP_UP, FIX_WALL_SLIDE", "regression": "step-up", "status": "fix ships on",
+      "when": { "tags": ["charge", "ground", "hit"], "not": [], "measures": ["speed", "position"] } },
+    { "id": "charge-turn", "title": "charge turn slip", "doc": "docs/findings/charge-turn-camera.md", "switch": "FIX_CHARGE_TURN_SLIP", "regression": "charge-turn", "status": "fix ships on",
+      "when": { "tags": ["charge", "ground", "turn"], "not": ["hit"], "measures": ["heading", "position"] } },
+    { "id": "walk-off-turn", "title": "walking off from rest turns differently", "doc": "docs/findings/sliding-walking.md", "switch": "FIX_WALK_OFF_TURN", "regression": "walk-off-turn", "status": "fix ships on",
+      "when": { "tags": ["ground", "start-from-rest"], "not": ["charge", "hit"], "measures": ["heading"] } },
+    { "id": "walking-acceleration", "title": "slow or stuck start on a light stick", "doc": "docs/findings/sliding-walking.md", "switch": "FIX_WALKING_ACCELERATION", "regression": "walking-acceleration", "status": "fix ships on",
+      "when": { "tags": ["ground", "start-from-rest", "light-stick"], "not": ["charge", "hit"], "measures": ["speed", "position"] } },
+    { "id": "braking", "title": "stop distance after letting go of the stick", "doc": "docs/findings/braking.md", "switch": "FIX_BRAKING, FIX_STICK_RELEASE", "regression": "braking-30fps", "status": "fix ships on",
+      "when": { "tags": ["ground", "stop"], "not": ["charge", "hit", "jump"], "measures": ["speed", "position"] } },
+    { "id": "jump-height", "title": "jump rise or release rounding", "doc": "docs/findings/jump-glide.md", "switch": "", "regression": "jump-height", "status": "fix ships on; short hops may land one step apart",
+      "when": { "tags": ["air", "jump"], "not": ["hit"], "measures": ["height"] } },
+    { "id": "glide", "title": "glide start or distance", "doc": "docs/findings/jump-glide.md", "switch": "FIX_GLIDE_START, FIX_GLIDE_DISTANCE", "regression": "glide", "status": "fix ships on",
+      "when": { "tags": ["glide"], "not": ["hit"], "measures": ["mode", "height", "position", "speed"] } }
+  ]
+}
