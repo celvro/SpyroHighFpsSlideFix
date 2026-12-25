@@ -140,7 +140,7 @@ public static class InputGuard
             FreeConsole();
             IntPtr h = AttachConsole(pid) ? GetConsoleWindow() : IntPtr.Zero;
             FreeConsole();
-            IntPtr top = h == IntPtr.Zero ? h : GetAncestor(h, 3);   // GA_ROOTOWNER
+            IntPtr top = GetAncestor(h, 3);   // GA_ROOTOWNER
             var c = new StringBuilder(64); GetClassName(top, c, 64);
             bool minimized = c.ToString() != "PseudoConsoleWindow" && IsWindowVisible(top) && IsIconic(top);
             if (!minimized && h != IntPtr.Zero) { ShowWindowAsync(h, 7); if (top != h) ShowWindowAsync(top, 7); }

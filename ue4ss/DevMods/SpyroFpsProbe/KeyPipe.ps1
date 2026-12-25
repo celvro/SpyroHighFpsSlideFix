@@ -106,7 +106,7 @@ for ($try = 0; -not $pipe; $try++) {
 $seen = Get-Date
 while ($true) {
     $wait = $pipe.BeginWaitForConnection($null, $null)
-    while (-not $wait.AsyncWaitHandle.WaitOne(2000)) {
+    while (-not $wait.AsyncWaitHandle.WaitOne(10000)) {
         if (Get-Game) { $seen = Get-Date } elseif (((Get-Date) - $seen).TotalSeconds -gt 90) { exit 0 }
     }
     try {
