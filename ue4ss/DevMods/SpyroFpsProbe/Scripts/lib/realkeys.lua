@@ -6,6 +6,7 @@ local realkeys = {}
 
 realkeys.SPACE = 32 -- Jump, UI_Confirm and SkipCutscene (DefaultInput.ini)
 realkeys.ENTER = 13 -- UI_Confirm only
+realkeys.LMB = 1 -- for press()
 
 local SCRIPT = paths.modDir .. "\\KeyPipe.ps1"
 local READY = paths.modDir .. "\\keypipe.ready"
@@ -15,7 +16,7 @@ local COMMAND = 'powershell -NoProfile -NonInteractive -WindowStyle Minimized -E
 function realkeys.pipeName(kind)
     return "\\\\.\\pipe\\" .. kind .. "_" .. paths.modDir:gsub("[^%w]+", "_"):lower()
 end
-local SERVER = realkeys.pipeName("spyrokeys") -- started hidden by tools/Restart-Game.ps1
+local SERVER = realkeys.pipeName("spyroinput") -- started hidden by tools/Restart-Game.ps1
 
 local pipe = nil
 local isReady = false
@@ -69,7 +70,11 @@ end
 function realkeys.down(vk) return send("d " .. vk) end
 function realkeys.up(vk) return send("u " .. vk) end
 function realkeys.tap(vk) return send("t " .. vk) end
-function realkeys.mouse(isDown) return send(isDown and "md" or "mu") end -- the left button
+-- Down or up; vk realkeys.LMB is the left mouse button.
+function realkeys.press(vk, isDown)
+    if vk == realkeys.LMB then return send(isDown and "md" or "mu") end
+    return send((isDown and "d " or "u ") .. vk)
+end
 function realkeys.focus() return send("f") end -- the game window to the front
 function realkeys.startPad() return send("pad") end -- PadPipe.exe, listening on pipeName("spyropad")
 

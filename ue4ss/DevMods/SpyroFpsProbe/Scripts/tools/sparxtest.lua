@@ -14,7 +14,7 @@ local sparx = {}
 
 -- { seconds, label, keys = {...} } in turn. Sparx reads native input axes, not lib/input.lua's events: real posted keys,
 -- which need the window focused.
-local VK = { W = 0x57, A = 0x41, S = 0x53, D = 0x44, SHIFT = 0xA0, SPACE = 0x20, F = 0x46, E = 0x45, Q = 0x51, X = 0x58 }
+local VK = { W = 0x57, A = 0x41, S = 0x53, D = 0x44, SHIFT = 0xA0, SPACE = 0x20, F = 0x46, E = 0x45, Q = 0x51, X = 0x58, MOUSE = realkeys.LMB }
 local HOLD, COAST = 0.8, 0.6
 local SCRIPT = {
     { 1.0, "idle" },
@@ -67,19 +67,14 @@ local SCRIPTS = { full = SCRIPT, fire = FIRE_SCRIPT, special = SPECIAL_SCRIPT }
 
 local down = {} -- key name -> true while the game was told it is down
 
-local function sendKey(name, isDown)
-    if name == "MOUSE" then realkeys.mouse(isDown)
-    elseif isDown then realkeys.down(VK[name]) else realkeys.up(VK[name]) end
-end
-
 local function setKeys(wanted)
     local want = {}
     for _, k in ipairs(wanted or {}) do want[k] = true end
     for k in pairs(down) do
-        if not want[k] then sendKey(k, false); down[k] = nil end
+        if not want[k] then realkeys.press(VK[k], false); down[k] = nil end
     end
     for k in pairs(want) do
-        if not down[k] then sendKey(k, true); down[k] = true end
+        if not down[k] then realkeys.press(VK[k], true); down[k] = true end
     end
 end
 

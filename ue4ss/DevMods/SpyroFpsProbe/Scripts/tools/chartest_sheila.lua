@@ -9,7 +9,7 @@ local UEHelpers = require("UEHelpers")
 
 local M = {}
 
-local VK = { W = 0x57, A = 0x41, S = 0x53, D = 0x44, SPACE = 0x20, F = 0x46, SHIFT = 0xA0 } -- 0xA0 Left Shift: the generic 0x10 did nothing (Sparx's dash takes 0xA0)
+local VK = { W = 0x57, A = 0x41, S = 0x53, D = 0x44, SPACE = 0x20, F = 0x46, SHIFT = 0xA0, LMB = realkeys.LMB } -- 0xA0 Left Shift: the generic 0x10 did nothing (Sparx's dash takes 0xA0)
 local SETTLE = 1.2 -- seconds standing still before each move
 local SETTLE_AFTER_DEATH = 7 -- a respawn takes her input away for a few seconds
 
@@ -45,8 +45,7 @@ local MOVES = {
 }
 
 local function press(key, isDown)
-    if key == "LMB" then realkeys.mouse(isDown)
-    elseif isDown then realkeys.down(VK[key]) else realkeys.up(VK[key]) end
+    realkeys.press(VK[key], isDown)
 end
 
 local run = nil -- the run in progress

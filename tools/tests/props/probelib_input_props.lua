@@ -133,7 +133,7 @@ H.property {
         P.setup(w)
         local real, lines = w.env.io.open, {}
         w.env.io.open = function(path, mode)
-            if path ~= "\\\\.\\pipe\\spyrokeys_" .. w.require("lib.paths").modDir:gsub("[^%w]+", "_"):lower() then return real(path, mode) end
+            if path ~= "\\\\.\\pipe\\spyroinput_" .. w.require("lib.paths").modDir:gsub("[^%w]+", "_"):lower() then return real(path, mode) end
             return { write = function(self, ...) lines[#lines + 1] = table.concat({ ... }) return self end,
                 flush = function(self) return self end, close = function() end }
         end
@@ -142,6 +142,8 @@ H.property {
         assert(realkeys.start() and not realkeys.ready(), "ready before the helper found the window")
         w.files[".\\keypipe.ready"] = "1 2"
         assert(realkeys.ready() and realkeys.tap(realkeys.ENTER) and lines[1] == "t 13\n", "the key did not reach the helper")
+        realkeys.press(realkeys.LMB, true); realkeys.press(65, false)
+        assert(lines[2] == "md\n" and lines[3] == "u 65\n", "pressed " .. tostring(lines[2]) .. tostring(lines[3]))
         for front, text in pairs { [true] = "1 2 1", [false] = "1 2 0" } do
             w.files[".\\keypipe.ready"] = text
             assert(realkeys.focused() == front, "in front: " .. tostring(realkeys.focused()) .. " for " .. text)
@@ -149,7 +151,7 @@ H.property {
         w.files[".\\keypipe.ready"] = ""
         assert(realkeys.focused() == nil, "an answer while the file is being written")
     end,
-    breaks = { { file = KEYS, old = 'front and front == "1"', new = 'front ~= nil' }, { file = KEYS, old = 'pipe = io.open(SERVER, "r+")', new = "" } },
+    breaks = { { file = KEYS, old = "if vk == realkeys.LMB then", new = "if false then" }, { file = KEYS, old = 'front and front == "1"', new = 'front ~= nil' }, { file = KEYS, old = 'pipe = io.open(SERVER, "r+")', new = "" } },
 }
 
 H.property {

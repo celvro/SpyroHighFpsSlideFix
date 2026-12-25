@@ -425,10 +425,12 @@ Property 'a game waiting frozen is off the screen, and back on it only when show
 Property 'the hidden key helper listens under the name lib/realkeys.lua connects to' -Script 'ue4ss\DevMods\SpyroFpsProbe\KeyPipe.ps1' -Functions 'Get-PipeName' -Cases 1 -Check {
         foreach ($s in '\', '/') {
             $n = Get-PipeName ('C:', 'Games (x86)', 'Spyro-1', 'SpyroFpsProbe' -join $s)
-            if ($n -cne 'spyrokeys_c_games_x86_spyro_1_spyrofpsprobe') { throw $n }
+            if ($n -cne 'spyroinput_c_games_x86_spyro_1_spyrofpsprobe') { throw $n }
             if ((Get-PipeName 'C:\a' 'spyropad') -cne 'spyropad_c_a') { throw 'the pad helper needs a name of its own' }
+            $lua = Get-Content -Raw (Join-Path $PSScriptRoot '..\..\..\ue4ss\DevMods\SpyroFpsProbe\Scripts\lib\realkeys.lua')
+            if ($lua -notmatch 'SERVER = realkeys\.pipeName\("(\w+)"\)' -or -not (Get-PipeName 'C:\a').StartsWith($Matches[1] + '_')) { throw 'realkeys.lua connects to another kind' }
         }
-    } -Breaks @(@{ Old = '.ToLowerInvariant()'; New = '' }, @{ Old = "`$kind + '_'"; New = "'spyrokeys_'" }, @{ Old = '[^A-Za-z0-9]+'; New = '[^A-Za-z0-9]' })
+    } -Breaks @(@{ Old = '.ToLowerInvariant()'; New = '' }, @{ Old = "`$kind + '_'"; New = "'spyroinput_'" }, @{ Old = '[^A-Za-z0-9]+'; New = '[^A-Za-z0-9]' })
 
 Property 'a game copy gets every file a take is replayed with, and none of its runs' -Script 'tools\New-GameCopy.ps1' -Functions 'Test-ProbeSeed' -Cases 1 -Check {
         foreach ($k in 'inputs.csv', 'ref.csv', 'ref_actors.csv', 'npcmoves.csv', 'hockey.csv', 'level.txt', 'events.txt', 'chests.txt', 'state.txt') {

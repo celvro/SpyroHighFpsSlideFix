@@ -31,7 +31,7 @@ local SCHEDULE = {
     { 24.5, 26.5, { "SHIFT" } },            -- hold FaceL 2 s
     { 26.5, 29.0, {} },                     -- rockets fly out
 }
-local VK = { W = 87, D = 68, SPACE = 32, SHIFT = 16 } -- LMB is the mouse
+local VK = { W = 87, D = 68, SPACE = 32, SHIFT = 16, LMB = realkeys.LMB }
 local KEY_ORDER = { "W", "D", "SPACE", "SHIFT", "LMB" }
 local LENGTH = 29.0
 
@@ -83,14 +83,11 @@ local function setKeys(want)
     for _, k in ipairs(KEY_ORDER) do
         local on = want[k] == true
         if (B.down[k] == true) ~= on then
-            if k == "LMB" then realkeys.mouse(on)
-            elseif on then realkeys.down(VK[k]) else realkeys.up(VK[k]) end
+            realkeys.press(VK[k], on)
             B.down[k] = on
         end
     end
 end
-
-realkeys.start()
 
 local function stepAt(t)
     for _, s in ipairs(schedule) do

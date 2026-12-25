@@ -1,4 +1,4 @@
--- Usage (docs/pad-replay.md): pad-record start [arm=1] [std=1], pad-record stop, pad-replay <id>, pad-abort, pad-takes [level].
+-- Usage (docs/pad-replay.md): pad-record start [arm=1] [std=1], pad-record stop, pad-replay <id>, pad-abort.
 -- Records the pad every frame, whoever is played and whatever is up, and replays it through a virtual pad (tools/PadPipe).
 -- pad_<level>_<stamp>.csv: per segment "# seg,<n>,<level>,<char>,<anchor>,<x>,<y>,<z>,<yaw>,<ctrlPitch>,<ctrlYaw>,<state>,<cut>,<gems>",
 -- then rows t,lx,ly,rx,ry,lt,rt,buttons (raw stick -1..1, XInput bits). pad_<id>_ref.csv and _run<cap>_<stamp>.csv are traces.
@@ -1004,19 +1004,5 @@ cmd.register("pad-abort", function()
     finishPlay("aborted", true)
     return "ok", "aborted"
 end, { help = "pad-abort - stop a pad playback" })
-
-cmd.register("pad-takes", function(_, args)
-    local level = args[1] or ""
-    local out = {}
-    local p = io.popen(string.format('dir /b /o:d "%s\\pad_%s*.csv" 2>nul', paths.modDir, level))
-    if p then
-        for name in p:lines() do
-            local id = name:match("^pad_([%w]+_%d+_%d+)%.csv$")
-            if id then out[#out + 1] = id end
-        end
-        p:close()
-    end
-    return "ok", #out > 0 and table.concat(out, " ") or "none"
-end, { help = "pad-takes [level] - pad session ids, oldest first" })
 
 return padtake

@@ -86,8 +86,9 @@ function Get-Game {
         Where-Object { try { $_.Path -ieq $exe } catch { $false } } | Select-Object -First 1
 }
 
-# lib/realkeys.lua makes the same names from the same folder.
-function Get-PipeName([string] $folder, [string] $kind = 'spyrokeys') { $kind + '_' + ($folder -replace '[^A-Za-z0-9]+', '_').ToLowerInvariant() }
+# lib/realkeys.lua makes the same names from the same folder. A new command needs a new kind: an older checkout's helper
+# may still listen on the last one, and ignores what it does not know.
+function Get-PipeName([string] $folder, [string] $kind = 'spyroinput') { $kind + '_' + ($folder -replace '[^A-Za-z0-9]+', '_').ToLowerInvariant() }
 
 # Its input is closed at once: a PadPipe.exe built before it knew the pipe then ends instead of keeping its pad.
 function Start-Pad {
@@ -146,11 +147,12 @@ for ($try = 0; -not $pipe; $try++) {
     catch { if ($try -ge 100) { exit 3 }; Start-Sleep -Seconds 1 }
 }
 $version = (Get-Item $PSCommandPath).LastWriteTimeUtc
+function Test-Replaced { (Get-Item $PSCommandPath).LastWriteTimeUtc -ne $version }
 $seen = Get-Date
-while ((Get-Item $PSCommandPath).LastWriteTimeUtc -eq $version) {
+while (-not (Test-Replaced)) {
     $wait = $pipe.BeginWaitForConnection($null, $null)
     while (-not $wait.AsyncWaitHandle.WaitOne(10000)) {
-        if ((Get-Item $PSCommandPath).LastWriteTimeUtc -ne $version) { exit 0 }
+        if (Test-Replaced) { exit 0 }
         if (Get-Game) { $seen = Get-Date } elseif (((Get-Date) - $seen).TotalSeconds -gt 90) { exit 0 }
     }
     try {
