@@ -381,7 +381,7 @@ Property 'the board''s coverage counts only covered entries and joins each level
             [pscustomobject]@{ Level = 'LS102'; Kind = 'spyro'; Key = 'hop'; Status = 'open' } +
             [pscustomobject]@{ Level = 'LS101'; Kind = 'spyro'; Key = 'walk'; Status = 'partial' }
         $rows = @([pscustomobject]@{ level = 'LS102'; kind = 'enemy'; label = 'CES1015_Ram'; status = $c.kill; how = 'kill run' })
-        $got = Get-BoardLevels $entities @{ LS101 = 'Artisans Home'; LS102 = 'Stone Hill' } $rows | ConvertTo-Json -Depth 5 -Compress
+        $got = Get-BoardLevels $entities ('measured', 'open', 'fixed', 'explained') @{ LS101 = 'Artisans Home'; LS102 = 'Stone Hill' } $rows | ConvertTo-Json -Depth 5 -Compress
         $covered = @($c.enemies | Where-Object { $_ -in 'measured', 'open', 'fixed', 'explained' }).Count
         $open = 1 + @($c.enemies | Where-Object { $_ -eq 'open' }).Count
         $mark = @{ 'both' = 'b'; '30 only' = '3'; 'high only' = 'h'; 'none' = 'n' }[$c.kill]
@@ -390,7 +390,7 @@ Property 'the board''s coverage counts only covered entries and joins each level
             ',"t":' + ($n + 1) + ',"o":' + $open + ',"ab":{"hop":"o"},"k":{"enemy":[' + "$covered,$n" + ']},"r":[{"k":"e","n":"Ram","s":"' + $mark + '","h":"kill run"}]}}'
         if ($got -ne $want) { throw "got $got, want $want" }
     } -Breaks @(
-        @{ Old = "-notin 'never', 'partial'"; New = "-ne 'never'" }
+        @{ Old = '-in $coveredStatuses'; New = "-ne 'never'" }
         @{ Old = "'high only' = 'h'"; New = "'high only' = 'b'" }
         @{ Old = '$defeats[$g.Name]) {'; New = '$rows) {' })
 

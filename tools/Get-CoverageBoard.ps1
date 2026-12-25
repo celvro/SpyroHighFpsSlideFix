@@ -15,17 +15,18 @@
 #>
 . "$PSScriptRoot\Config.ps1"
 
-# Entities (level, kind, key, status), level names and defeat rows to the board's levels, in order.
-function Get-BoardLevels($entities, $names, $rows) {
-    $move = @{ measured = 'c'; fixed = 'c'; explained = 'c'; open = 'o'; partial = 'p'; never = 'n' }
+# Entities (level, kind, key, status), the statuses that count as covered, level names and defeat rows to the board's
+# levels, in order.
+function Get-BoardLevels($entities, $coveredStatuses, $names, $rows) {
+    $move = @{ open = 'o'; partial = 'p'; never = 'n' }   # any other is covered
     $status = @{ 'both' = 'b'; '30 only' = '3'; 'high only' = 'h'; 'none' = 'n' }
     $defeats = @{}
     foreach ($g in $rows | Group-Object level) { $defeats[$g.Name] = $g.Group }
     $levels = [ordered]@{}
     foreach ($g in $entities | Group-Object Level | Sort-Object Name) {
-        $covered = @($g.Group | Where-Object { $_.Status -notin 'never', 'partial' })
+        $covered = @($g.Group | Where-Object { $_.Status -in $coveredStatuses })
         $moves = [ordered]@{}
-        foreach ($e in $g.Group | Where-Object Kind -eq 'spyro') { $moves[$e.Key] = $move[$e.Status] }
+        foreach ($e in $g.Group | Where-Object Kind -eq 'spyro') { $moves[$e.Key] = if ($move[$e.Status]) { $move[$e.Status] } else { 'c' } }
         $kinds = [ordered]@{}
         foreach ($k in $g.Group | Where-Object Kind -ne 'spyro' | Group-Object Kind) {
             $kinds[$k.Name] = @(@($covered | Where-Object Kind -eq $k.Name).Count, $k.Count)
@@ -50,11 +51,10 @@ try {
 } finally { Remove-Job $job -Force }
 $defeats = Get-Content -LiteralPath (Join-Path $dir 'defeats.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 
-$levels = Get-BoardLevels @($coverage.Entities.Values) $coverage.LevelNames $defeats.rows
-$sum = { param($key) ($levels.Values | ForEach-Object { $_[$key] } | Measure-Object -Sum).Sum }
+$levels = Get-BoardLevels @($coverage.Entities.Values) $coverage.Covered $coverage.LevelNames $defeats.rows
 $board = [ordered]@{
     at = (Get-Date).ToString('o'); highCap = $defeats.highCap
-    entries = [ordered]@{ covered = (& $sum 'c'); total = (& $sum 't') }
+    entries = [ordered]@{ covered = $coverage.CoveredCount; total = $coverage.Entities.Count }
     complete = [ordered]@{ done = $coverage.LevelsComplete; total = $levels.Count }
     defeats = $defeats.counts; levels = $levels
 }
