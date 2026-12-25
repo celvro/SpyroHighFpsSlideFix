@@ -70,6 +70,8 @@ last time the player moved 2 units or the camera turned 2 degrees, a level was l
 busy (the animation test does). After `-IdleSeconds` (15) with none of that, it says so in its log and to the waiting
 `Request-GameTest.ps1` (`IDLE: ...`, also `idle.txt` in the test's done folder); after `-IdleStopSeconds` (60) it
 stops the test with status `idle`, and the result records the longest idle stretch (`idleSeconds`, `idleLast`).
+Only the time since the test's script started counts: a test loaded ahead waited frozen before that, which stopped
+12 of the 22 Spyro 2 kill runs of 2026-12-23 seconds after their thaw.
 
 A test that stands still on purpose (frame-time and CPU measurements) first sends the probe
 `wait <seconds> <reason>`; `Measure-FrameTime.ps1` does it itself. A probe that stops writing (loading, frozen, hung)

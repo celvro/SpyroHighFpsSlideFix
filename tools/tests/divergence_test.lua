@@ -155,5 +155,11 @@ local longRef = trace(1 / 30, 10, falling(4, 2))
 fd, ffirst = run(longRef, trace(1 / 320, 10, falling(4, 2)))
 check(ffirst == nil, "a 2 s fall both had parts: " .. divergence.describe(ffirst))
 
+-- A run trimmed to start at 10 s: a character that died at 8 s in the recording is not asked to die again.
+d = divergence.new(ref)
+d.actors = { Goat = { name = "Goat", class = "Goat_C", alive = true, deadAt = 8 } }
+divergence.skipBefore(d, 10)
+check(divergence.stepActors(d, 12, { Goat = { present = true } }) == nil, "a death before a trimmed run's start counts as parting")
+
 if failures > 0 then print(failures .. " failure(s)") os.exit(1) end
 print("divergence_test: all checks passed")

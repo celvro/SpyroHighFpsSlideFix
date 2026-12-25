@@ -327,6 +327,9 @@ crashes in between, `skillpoints_held.txt` in the probe folder gives them back a
   `Global` record. Clearing only the saved one changes nothing in the game.
 - Test: `tools/tests/game/skillpoint_reset.ps1`, regressions `skill-point-s1`, `-s2`, `-s3` (LS102, LS204, LS320), only in a
   game copy. All 8 checks passed in each on 2026-12-23. It earns the point by the game's own call, not by playing for it.
+- **Another game's points blocked every take (2026-12-24).** A Spyro 2 replay whose game closed left a record in
+  `skillpoints_held.txt`, and all seven Lost Fleet recordings logged `NOT reset ... an earlier take's are not back yet`. Each game
+  and slot now has its own line and waits for its own game. Offline only.
 - Not covered: what a skill point counts on besides the flag (the skateboard's record time was not looked at).
 
 ## Opened levels: a take keeps what the player has opened (2026-12-24)

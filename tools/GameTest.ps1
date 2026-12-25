@@ -235,14 +235,28 @@ function Write-JsonAtomic([string] $path, $object) {
     }
 }
 
-# The idle check (docs/gametest.md): reads the probe's activity.txt, "<now> <last activity> <wait until> <what>".
-# Returns $null while something happens, the probe is not writing, or a wait was asked for; else the idle seconds and the last activity.
-function Get-IdleVerdict([string] $text, [long] $now, [int] $limit) {
+# Waits until every test has its result. Gives up when the queue is paused, or no coordinator ran for 5 minutes
+# (Update-AfterMerge.ps1 restarts it, which takes less).
+function Wait-GameTestResult([string[]] $ids) {
+    $gone = 0
+    while ($true) {
+        $left = @($ids | Where-Object { -not (Test-Path -LiteralPath (Get-GameTestPath "done\$_\result.json")) })
+        if (-not $left.Count) { return }
+        if (Test-Path (Get-GameTestPath 'pause')) { Write-Warning "the test queue is paused: $(Get-Content (Get-GameTestPath 'pause') -Raw)"; return }
+        $gone = if (Get-GameTestCoordinator) { 0 } else { $gone + 1 }
+        if ($gone -gt 20) { Write-Warning "no test coordinator runs; $($left.Count) test(s) have no result: $($left -join ', ')"; return }
+        Start-Sleep -Seconds 15
+    }
+}
+
+# The idle seconds and last activity from the probe's activity.txt ("<now> <last activity> <wait until> <what>", docs/gametest.md),
+# or $null when not idle. Time before $since, the script's start, never counts: a game loaded ahead was frozen then.
+function Get-IdleVerdict([string] $text, [long] $now, [int] $limit, [long] $since = 0) {
     if ($limit -le 0 -or $text -notmatch '^(\d+) (\d+) (\d+) ?(.*)') { return $null }
     $written, $last, $waitUntil, $what = [long]$Matches[1], [long]$Matches[2], [long]$Matches[3], $Matches[4].Trim()
     # A probe that stopped writing is loading, frozen or hung: the hang check covers that.
     if ($now - $written -gt 5) { return $null }
-    $idle = $written - [Math]::Max($last, $waitUntil)
+    $idle = $written - [Math]::Max([Math]::Max($last, $waitUntil), $since)
     if ($idle -lt $limit) { return $null }
     [pscustomobject]@{ seconds = $idle; what = $what }
 }

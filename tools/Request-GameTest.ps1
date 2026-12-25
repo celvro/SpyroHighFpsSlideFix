@@ -66,7 +66,7 @@
     List the coordinator state and the queue, and exit.
 
 .PARAMETER Result
-    Print the result of an earlier request id, and exit.
+    Print the result of an earlier request id, and exit (2 when it has none yet).
 
 .EXAMPLE
     .\tools\Request-GameTest.ps1 -Script tools\tests\game\check_glide.ps1 -Level LS204
@@ -116,7 +116,14 @@ function Show-NewOutput([string] $path, $seen) {
 
 function Show-Result([string] $id) {
     $dir = Join-Path (Get-GameTestPath 'done') $id
-    $res = Get-Content -LiteralPath (Join-Path $dir 'result.json') -Raw | ConvertFrom-Json
+    $resultFile = Join-Path $dir 'result.json'
+    if (-not (Test-Path -LiteralPath $resultFile)) {
+        $where = if (Test-Path -LiteralPath (Get-GameTestPath "running\$id.json")) { 'still running' }
+            elseif (Test-Path -LiteralPath (Get-GameTestPath "queue\$id.json")) { 'still queued' } else { 'not known' }
+        Write-Host "== test ${id}: no result, $where"
+        return 2
+    }
+    $res = Get-Content -LiteralPath $resultFile -Raw | ConvertFrom-Json
     $out = Join-Path $dir 'output.txt'
     # Write-Host: anything written to the output stream would become part of the return value.
     if (Test-Path $out) { Get-Content -LiteralPath $out | ForEach-Object { Write-Host $_ } }

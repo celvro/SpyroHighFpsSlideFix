@@ -21,8 +21,10 @@ local LEVELS = {
     LS332 = { 48, 49 }, LS333 = { 50 },
 }
 
-local held = nil  -- { game, slot, had = { [id] = bool }, earned = { [id] = true } } (earned: in a level left meanwhile)
-local due = nil   -- { keepNew, at }: to be given back
+-- The running take's: { game, slot, had = { [id] = bool }, earned = { [id] = true } } (earned: in a level left meanwhile)
+local held = nil
+local owed = {} -- the same plus keepNew, to be given back once their game and slot is the one loaded
+local retryAt = 0
 
 local function valid(o)
     if o == nil then return false end
@@ -83,31 +85,45 @@ local function names(t, on)
     return table.concat(out, " ")
 end
 
+-- A line per game and slot: only the points it had, so one with none has nothing to give back.
 local function writeHeld()
+    local lines = {}
+    local function add(h)
+        local keep = {}
+        for id, had in pairs(h.had) do keep[id] = had or (h.keepNew ~= false and h.earned[id]) end
+        local ids = names(keep, true)
+        if ids ~= "" then lines[#lines + 1] = string.format("%d %d %s\n", h.game, h.slot, ids) end
+    end
+    if held then add(held) end
+    for _, h in ipairs(owed) do add(h) end
+    if #lines == 0 then os.remove(HELD_FILE) return end
     local file = io.open(HELD_FILE, "w")
     if not file then error("could not write " .. HELD_FILE) end
-    local keep = {}
-    for id, had in pairs(held.had) do keep[id] = had or held.earned[id] end
-    file:write(string.format("%d %d %s\n", held.game, held.slot, names(keep, true)))
+    file:write(table.concat(lines))
     file:close()
 end
 
-local function giveBack()
-    local c = context(controller.get())
-    if not c or c.game ~= held.game or c.slot ~= held.slot then return false end
-    local want = {}
-    for id, had in pairs(held.had) do want[id] = had or (due.keepNew and (held.earned[id] or obtained(c, id))) or false end
-    setObtained(c, want)
-    os.remove(HELD_FILE)
-    log("skill points: put back as they were (earned: %s)", names(want, true) ~= "" and names(want, true) or "none")
-    held, due = nil, nil
-    return true
+local function giveBack(c)
+    for i, h in ipairs(owed) do
+        if h.game == c.game and h.slot == c.slot then
+            local want = {}
+            for id, had in pairs(h.had) do want[id] = had or (h.keepNew and (h.earned[id] or obtained(c, id))) or false end
+            setObtained(c, want)
+            table.remove(owed, i)
+            writeHeld()
+            log("skill points: put back as they were (earned: %s)", names(want, true) ~= "" and names(want, true) or "none")
+            return
+        end
+    end
 end
 
 local failed = false
 local function tryGiveBack()
-    due.at = os.clock() + RETRY
-    local ok, err = pcall(giveBack)
+    retryAt = os.clock() + RETRY
+    local ok, err = pcall(function()
+        local c = context(controller.get())
+        if c then giveBack(c) end
+    end)
     if not ok and not failed then
         failed = true
         log("skill points: NOT put back yet, still trying (also after a restart): %s", tostring(err))
@@ -121,11 +137,16 @@ local function readHeld()
     checkedFile = true
     local file = io.open(HELD_FILE, "r")
     if not file then return end
-    local game, slot, ids = (file:read("l") or ""):match("^(%d+) (%d+) ?(.*)$")
+    for line in file:lines() do
+        local game, slot, ids = line:match("^(%d+) (%d+) (%d.*)$")
+        if game then
+            local h = { game = tonumber(game), slot = tonumber(slot), had = {}, earned = {}, keepNew = true }
+            for id in ids:gmatch("%d+") do h.had[tonumber(id)] = true end
+            owed[#owed + 1] = h
+        end
+    end
     file:close()
-    if not game then return end
-    held, due = { game = tonumber(game), slot = tonumber(slot), had = {}, earned = {} }, { keepNew = true, at = 0 }
-    for id in ids:gmatch("%d+") do held.had[tonumber(id)] = true end
+    if #owed == 0 then os.remove(HELD_FILE) end
 end
 
 function skillpoints.ofLevel(level) return LEVELS[level] end
@@ -139,10 +160,9 @@ function skillpoints.hold(world, level)
     if not ids then return end
     local ok, err = pcall(function()
         readHeld()
-        if due then tryGiveBack() end
-        if due then error("an earlier take's are not back yet") end
         local c = context(world)
         if not c then error("no game state") end
+        giveBack(c)
         if held and (held.game ~= c.game or held.slot ~= c.slot) then error("another game's skill points are still held") end
         held = held or { game = c.game, slot = c.slot, had = {}, earned = {} }
         local want = {}
@@ -161,14 +181,15 @@ end
 
 -- keepNew: one earned meanwhile stays earned (a recording); a replay leaves everything as it was.
 function skillpoints.release(keepNew)
-    if not held or due then return end
-    due = { keepNew = keepNew, at = 0 }
+    if not held then return end
+    held.keepNew = keepNew or false
+    owed[#owed + 1], held = held, nil
     tryGiveBack()
 end
 
 function skillpoints.update()
     readHeld()
-    if due and os.clock() >= due.at then tryGiveBack() end
+    if not held and #owed > 0 and os.clock() >= retryAt then tryGiveBack() end
 end
 
 return skillpoints

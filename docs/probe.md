@@ -818,7 +818,8 @@ on a 272 ms frame is what added the stall check.
   posted to the game window (`lib/realkeys.lua`, helper `KeyPipe.ps1` in the probe folder, started
   once per session through `io.popen` and fed one line per key; the window is the process's
   `UnrealWindow`, not its `MainWindowHandle`, which is UE4SS's console). Space is Jump and UI_Confirm,
-  so a press the recording made into a text box closes it, with no text-box logic in the replay.
+  so a press the recording made into a text box closes it. That holds only for a press the take has: see
+  "Text boxes in a replay" below.
   - **Why not the widget:** calling the text box's own `OnMouseButtonDownFromGameInstance` from Lua
     (what `lib/dialogue.lua` did, once a missing out-param `Handled` was added) froze the game for good
     within a fraction of a second of the box opening, in four replays and once by hand. The game thread
@@ -841,6 +842,35 @@ on a 272 ms frame is what added the stall check.
     against readers). The button hooks used to be registered only while recording; the replay
     registers them too, and does not play until the key helper and the Jump hook are both ready
     (otherwise it falls back to the injected Jump and says so in `replay: playing (...)`).
+- **Text boxes in a replay (`lib/textbox.lua`, `lib/replaytalk.lua`, config `REPLAY_CLOSE_TALKS`, 2026-12-24).** While a
+  box is up the game is in UI-only input mode, so the button hooks never see the press that closes it and the take
+  has none: `LS204_20261223_050440` holds no press in any of its 9 boxes, and its replay stood in the first one.
+  - **What a press does** (`UI_Dialogue_C:HandleKeyDown`): the first skips the text to the end of its page, each further one
+    turns a page, and once all text is shown `question shown` is true and the next one sets `returned reply`,
+    on which the speaker closes the box.
+  - **The replay** presses a real Enter: from 1.5 s before the recorded closing press it skips and turns pages, and it presses
+    the closing one only with `question shown`, at the recorded time. It reads the box's properties every frame and
+    presses nothing with no box up, or in a box the recording did not have.
+  - **New takes** (`version,2` in the events file) note `press,<t>`, the closing press to the frame, and a box's exact start,
+    from a hook on the box's `Construct`.
+  - **Older takes** have box times up to a second late. The talk camera stands still until the closing press and then moves, so
+    the take's camera columns give the press to the frame (8 of the 9 boxes above; half a second before the box's end for
+    the other). Several boxes in a row were stored as one there: the later ones are closed as they come, so late.
+  - A box that pauses the game is still pressed through by `main.lua`, not at the recorded time.
+  - **Measured (2026-12-24, `LS204_20261223_050440`):**
+    - Off, the replay stands in the first box and is 100 units away at 8.3 s, at 30 and at 320. On, that box closes at 5.57 s
+      at both. The trace, the picture and the video all show it: `build/gametest/done/20261224_052343_141_*/talk_{30,320}_{off,on}`
+      (`.mp4`, `.sheet.jpg`; `tools/tests/game/talk_clip.ps1`).
+    - All 9 boxes close within a frame of the recorded press at both caps, **but not in one unbroken run**: boxes 3–9 come from
+      parts of the take (`talk_replay.ps1 -Segments 57-67,68.9-75,86.1-91,110-113,140.9-151,170-196`).
+    - Unbroken at 30: 25 units off at 15.0 s and out at 31.9 s in a fresh game (stalls of 50–400 ms); after a warm-up, within
+      ~0.1 unit until 42.2 s, where the recording's charge bounces off a wall and the run slides along it.
+    - Unbroken at 320 (5 runs): 5 units off at 1.5 s, after the first walk; 25 units at 15.0–20.3 s, mostly in a charge into a
+      wall; out at 22.8, 22.8, 23.7, 34.4 and 42.2 s. Box 2 closed on time in the two that got to it.
+    - Cap 320 reached 266–268 FPS in `mode replay actors=off` and 236–242 in `mode full`, with other programs under 1% CPU: that is
+      Colossus' own limit (`docs/findings/frame-rate-ceiling.md`).
+  - **Start a part at a moment Spyro stands still** (`from=`), at least half a second before the box opens. From a walking frame the run
+    was up to 75 units off at once, and from a frame after the press that opens the box, the box stays shut or opens only sometimes.
 - **The world tour's Continue (`lib/dialogue.lua`) is a real Enter key too (2026-11-19)**, through the
   same helper: Enter is UI_Confirm only, so a late press cannot make Spyro jump. It never touches the
   widgets (the old Blueprint calls had been failing on a missing out-param until 2026-11-18, and froze

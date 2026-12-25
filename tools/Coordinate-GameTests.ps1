@@ -386,7 +386,7 @@ function Invoke-Request($request) {
             }
             if ($game -and -not $DryRun -and -not $request.byHand) {
                 $text = try { [IO.File]::ReadAllText($activityFile) } catch { '' }
-                $v = Get-IdleVerdict $text ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds()) $IdleSeconds
+                $v = Get-IdleVerdict $text ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds()) $IdleSeconds ([DateTimeOffset]$scriptStarted).ToUnixTimeSeconds()
                 if ($v) {
                     if (-not $idle -or $v.seconds -gt $idle.seconds) {
                         if (-not $idle) {
