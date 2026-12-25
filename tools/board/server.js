@@ -6,7 +6,7 @@
 const http = require("node:http"), fs = require("node:fs"), os = require("node:os"), path = require("node:path");
 const { spawn } = require("node:child_process");
 globalThis.MOD_BENCH_LIBRARY = true;
-const bench = require("../mod-bench/server/index.js"), tasks = require("../tasks.js"), store = require("./store.js");
+const bench = require("../mod-bench/server/index.js"), tasks = require("../tasks.js"), store = require("./store.js"), { unreleased } = require("./releases.js");
 
 const PORT = +process.argv[2] || 8766, HERE = __dirname;
 // How many jobs work at once; the rest wait their turn.
@@ -161,10 +161,19 @@ function mergeOf(t, asked) {
   const { card } = mergeCard(t), wanted = Array.isArray(card?.approve) && card.approve.some(w => /^merge\b/i.test(w));
   return { merge: t.reviewed || wanted ? "ready" : "unreviewed", ...(card?.merging === t.tip && card.fail ? { fail: card.fail } : {}) };
 }
+// What waits for a release in each repo that is on this PC, looked at when the task list is.
+const releases = () => Object.entries(bench.REPOS).flatMap(([repo, dir]) => { try { const r = unreleased(dir); return r ? [{ repo, ...r }] : []; } catch (e) { console.error(e.stack); return []; } });
+let released = "";
+function tellReleases() {
+  const list = releases(), now = JSON.stringify(list);
+  if (now === released) return;
+  released = now;
+  for (const p of pages) send(p, "releases", list);
+}
 function tellTasks() {
   const mark = tasksMark(), old = mark !== listed || Date.now() - listedAt >= 60000;
   if (!pages.size || !old && toldAt === seen) return;
-  if (old) { listed = mark; listedAt = Date.now(); rows = readRows(); }
+  if (old) { listed = mark; listedAt = Date.now(); rows = readRows(); tellReleases(); }
   toldAt = seen;
   const list = withMerge(rows), now = JSON.stringify(list);
   if (now === told) return;
@@ -260,6 +269,7 @@ async function answer(req, res) {
     tell();
     send(res, "hello", { docs: store.since(db, 0).filter(d => d.data !== null), cli: CLI, trouble });
     send(res, "tasks", taskList());
+    send(res, "releases", releases());
     pages.add(res); req.on("close", () => pages.delete(res)); return;
   }
   const file = req.method === "GET" && FILES[req.url.split("?")[0]];
