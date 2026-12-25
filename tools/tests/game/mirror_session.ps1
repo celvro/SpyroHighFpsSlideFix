@@ -57,9 +57,9 @@ function Set-Front([string] $dir) {
     }
 }
 
-# A pad trace's frames: count, framerate (loading gaps between segments left out), and the input on the shared clock.
+# A pad trace's frames: count, framerate (loading gaps between segments left out), and the input on the shared clock (utc).
 function Read-Trace([string] $path) {
-    $rows = @(Import-Csv $path | Where-Object { $_.qpc })
+    $rows = @(Import-Csv $path | Where-Object { [double]$_.utc -gt 0 })
     $frames = 0; $seconds = 0.0
     foreach ($seg in ($rows | Group-Object seg)) {
         if ($seg.Count -lt 2) { continue }
@@ -70,17 +70,17 @@ function Read-Trace([string] $path) {
     [pscustomobject]@{ Rows = $rows; Count = $rows.Count; Pressed = $pressed
         Fps = $(if ($seconds -gt 0) { [math]::Round($frames / $seconds, 1) } else { 0 }) }
 }
-# How often the two games read the same input at the same instant, every 0.1 s of the shared clock.
+# How often the two games read the same input at the same instant, every 0.1 s of the shared clock (utc).
 function Compare-Input($one, $two) {
     $n = 0; $same = 0; $j = 0; $next = 0.0
     $other = $two.Rows
     foreach ($r in $one.Rows) {
-        $at = [double]$r.qpc
+        $at = [double]$r.utc
         if ($at -lt $next -or -not $other) { continue }
         $next = $at + 0.1
-        while ($j -lt $other.Count - 1 -and [double]$other[$j + 1].qpc -le $at) { $j++ }
+        while ($j -lt $other.Count - 1 -and [double]$other[$j + 1].utc -le $at) { $j++ }
         $o = $other[$j]
-        if ([math]::Abs([double]$o.qpc - $at) -gt 0.2) { continue }
+        if ([math]::Abs([double]$o.utc - $at) -gt 0.2) { continue }
         $n++
         if ([math]::Round([double]$r.lx) -eq [math]::Round([double]$o.lx) -and [math]::Round([double]$r.ly) -eq [math]::Round([double]$o.ly) -and $r.buttons -eq $o.buttons) { $same++ }
     }

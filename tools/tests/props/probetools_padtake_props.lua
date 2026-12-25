@@ -59,11 +59,7 @@ local function probe(w)
     w.stubs.UEHelpers = {
         GetGameplayStatics = function()
             return { GetPlayerControllerID = function() return p.listensTo or 0 end,
-                SetPlayerControllerID = function(_, _, id) p.listensTo = id end,
-                GetAccurateRealTime = function(_, _, seconds, partial)
-                    local t = 16777216 + w.clock
-                    seconds.Seconds, partial.PartialSeconds = math.floor(t), t - math.floor(t)
-                end }
+                SetPlayerControllerID = function(_, _, id) p.listensTo = id end }
         end,
     }
     p.padtake = w.require("tools.padtake")
@@ -500,25 +496,27 @@ H.property {
 H.property {
     name = "every trace row carries the machine-wide clock, so two games' traces can be laid side by side",
     world = "probe", cases = 5,
-    gen = function(r) return { fps = r:pick { 30, 320 }, lead = r:int(1, 90) } end,
+    gen = function(r) return { fps = r:pick { 30, 320 }, lead = r:float(1, 90) } end,
     check = function(w, c)
-        local p = probe(w)
+        local p, epoch = probe(w), 1600000000
+        -- the real system clock: whole seconds, moving on while it is polled
+        w.env.os.time = function() w.clock = w.clock + 0.001; return math.floor(epoch + w.clock) end
         w.clock = c.lead
         p.record({ "start" }, script(H.rng(1), c.fps, 40, function() return CENTRED end, 0))
         local rows, last = 0, nil
         for path, text in pairs(w.files) do
             if path:find("_ref.csv", 1, true) then
-                assert(text:find("^seg,[^\n]*,cut,qpc\n"), "no qpc column after the old ones")
+                assert(text:find("^seg,[^\n]*,cut,utc\n"), "no utc column after the old ones")
                 for line in text:gmatch("\n(%d[^\n]*)") do
-                    local qpc = tonumber(line:match("([^,]+)$"))
+                    local utc, wall = tonumber(line:match("([^,]+)$")), w.clock
                     rows = rows + 1
-                    if last then H.near(qpc - last, 1 / c.fps, 0.002, "clock step on row " .. rows) end
-                    assert(qpc > 16777216 + c.lead, "not the machine-wide clock: " .. tostring(qpc))
-                    last = qpc
+                    if last then H.near(utc - last, 1 / c.fps, 0.002, "clock step on row " .. rows) end
+                    H.near(utc, epoch + wall - (40 - rows) / c.fps, 0.01, "system time on row " .. rows)
+                    last = utc
                 end
             end
         end
         assert(rows >= 30, "only " .. rows .. " trace rows")
     end,
-    breaks = { { file = PAD, old = "cuts, sharedClock(pawn)))", new = "cuts, os.clock()))" } },
+    breaks = { { file = PAD, old = "return utcOffset and utcOffset + os.clock() or -1", new = "return os.clock()" } },
 }
