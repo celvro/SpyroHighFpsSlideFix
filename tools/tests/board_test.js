@@ -21,16 +21,16 @@ async function board(src, agents) {
   fs.mkdirSync(path.join(d, ".git"), { recursive: true });
   at("tools/board/server.js", src.server); at("tools/board/store.js", src.store); at("tools/board/index.html", "page"); at("tools/board/client.js", "x");
   at("tools/tasks.js", read("tasks.js")); at("tools/mod-bench/server/index.js", read("mod-bench/server/index.js"));
-  at("claude.js", CLAUDE); at("agents.json", JSON.stringify(agents || [])); at("calls.jsonl", "");
+  at("tools/Test-Rules.ps1", "'all fine'"); at("claude.js", CLAUDE); at("agents.json", JSON.stringify(agents || [])); at("calls.jsonl", "");
   for (const a of agents || []) at(".claude/projects/p/" + a.sessionId + ".jsonl", JSON.stringify({ cwd: d }) + "\n");
   const env = { ...process.env, SPYRO_TASKS_DB: path.join(d, "t.db"), CLAUDE_PATH: path.join(d, "claude.js"), SPYRO_DIR: d, USERPROFILE: d, HOME: d };
   const cli = (...a) => execFileSync(process.execPath, [path.join(t, "board/store.js"), ...a], { env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
   const put = (p, v) => { at("doc.json", JSON.stringify(v)); cli("set", p, path.join(d, "doc.json")); };
   const get = p => JSON.parse(cli("get", p)), calls = () => fs.readFileSync(path.join(d, "calls.jsonl"), "utf8").split("\n").filter(Boolean).map(JSON.parse);
   const running = [];
-  const run = (port_ = port) => new Promise((ok, no) => { const p = spawn(process.execPath, [path.join(t, "board/server.js"), String(port_)], { env, stdio: ["ignore", "pipe", "inherit"] }); running.push(p); p.stdout.once("data", ok); p.on("exit", c => no(new Error("the server stopped: " + c))); });
+  const run = (port_ = port) => new Promise((ok, no) => { const p = spawn(process.execPath, [path.join(t, "board/server.js"), String(port_)], { env, stdio: ["ignore", "pipe", "ignore"] }); running.push(p); p.stdout.once("data", ok); p.on("exit", c => no(new Error("the server stopped: " + c))); });
   const post = (call, body, headers = { "x-board": "1" }) => new Promise((ok, no) => { const q = http.request({ port, host: "127.0.0.1", method: "POST", path: "/api/" + call, headers: { host: "localhost:" + port, ...headers } }, r => { r.resume(); r.on("end", () => ok(r.statusCode)); }); q.on("error", no); q.end(JSON.stringify(body)); });
-  return { put, get, calls, cli, run, port, post, stop: () => running.forEach(p => p.kill()) };
+  return { page: path.join(t, "board/index.html"), put, get, calls, cli, run, port, post, stop: () => running.forEach(p => p.kill()) };
 }
 const wait = ms => new Promise(r => setTimeout(r, ms));
 async function until(f, ms = 6000) { for (const t = Date.now(); Date.now() - t < ms; await wait(100)) if (f()) return; assert.fail("never happened: " + f); }
@@ -71,7 +71,28 @@ const CHECKS = {
     b.put("cards/x", asked); await b.run(); await b.post("send", { id: "x", message: "Red" }); await until(() => b.get("cards/x").fail);
     assert.equal(b.calls().length, 0); assert.match(b.get("cards/x").fail, /open in the Claude app.*Red/); assert.equal(b.get("cards/x").state, "needs");
   },
+  async noticesASilentEnd(b) {
+    b.put("cards/x", { state: "working", session: "aaaaaaaa-1", upd: "2026-01-01T00:00:00Z" }); b.put("cards/y", { state: "working", session: "aaaaaaaa-1", upd: new Date(Date.now() - 600000).toISOString() });
+    await b.run(); await until(() => b.get("cards/x").state === "needs"); assert.equal(b.get("cards/y").state, "working");
+  },
+  async feedbackStartsASession(b) {
+    await b.run(); assert.equal(await b.post("feedback", { message: "- Jobs: bigger" }), 200); assert.match(b.calls()[0].at(-1), /- Jobs: bigger[\s\S]*merge parts\/<section>/);
+  },
+  async survivesAnError(b) {
+    await b.run(); fs.rmSync(b.page); await new Promise(ok => http.get({ port: b.port, host: "127.0.0.1", path: "/", headers: { host: "localhost:" + b.port } }, r => { r.resume(); r.on("end", ok); }).on("error", ok));
+    assert.equal(await b.post("doc", { path: "cards/x", fields: { note: "a" } }), 200);
+  },
+  async knowsTheShortId(b) {
+    b.put("cards/x", { ...asked, session: "aaaaaaaa" }); await b.run(); await b.post("send", { id: "x", message: "Red" }); await until(() => b.calls().length === 2);
+    assert.equal(b.calls()[1][2], "aaaaaaaa-1");
+  },
   async noticesADeadSession(b) { b.put("cards/x", { state: "working", session: "aaaaaaaa-1" }); await b.run(); await until(() => b.get("cards/x").state === "needs"); },
+  async keepsAScriptsResult(b) {
+    b.put("runs/old", { state: "working" }); await b.run(); assert.equal(b.get("runs/old").state, "lost");
+    assert.equal(await b.post("run", { title: "Rules", action: "spyro-rules", card: "x" }), 200); assert.equal(await b.post("run", { title: "No", action: "rm" }), 400);
+    const mine = () => b.cli("list", "runs").trim().split("\n").map(JSON.parse).find(r => r.data.card === "x").data;
+    await until(() => mine().state === "done", 15000); assert.match(mine().tail, /all fine/);
+  },
   async onlyItsOwnPage(b) {
     b.put("cards/x", go); await b.run();
     assert.equal(await b.post("start", { jobs: [job("x")] }, {}), 403); assert.equal(await b.post("start", { jobs: [job("x")] }, { "x-board": "1", host: "evil.example" }), 403);
@@ -83,14 +104,17 @@ const CHECKS = {
     assert.throws(() => b.cli("merge", "cards/x", "done=1")); assert.throws(() => b.cli("merge", "cards/x", "state=go")); assert.throws(() => b.cli("get", "tasks"));
   },
 };
-const AGENTS = { answersItsSession: [agent()], waitsForTheTurn: [agent({ status: "busy" })], leavesTheAppsSession: [agent({ kind: "interactive" })], noticesADeadSession: [agent({ pid: undefined, status: undefined, state: "failed" })] };
+const AGENTS = { answersItsSession: [agent()], knowsTheShortId: [agent()], noticesASilentEnd: [agent()], waitsForTheTurn: [agent({ status: "busy" })], leavesTheAppsSession: [agent({ kind: "interactive" })], noticesADeadSession: [agent({ pid: undefined, status: undefined, state: "failed" })] };
 const BREAKS = [
   ["twoServersStartItOnce", "server", 'd?.state === "go" && d.start ?', "d ?"], ["startsOnce", "server", 'd?.state === "go" && d.prompt && !d.start ?', "d ?"],
   ["threeAtOnce", "server", "go.slice(0, Math.max(0, ", "go.slice(0, 9 + Math.max(0, "],
   ["saysWhyNotStarted", "server", 'state: "go", fail: "Not started. "', 'state: "sent", fail: "Not started. "'],
   ["answersItsSession", "server", 'if (a.status !== "idle") return true;', "return true;"], ["answersItsSession", "server", 'if (a?.pid) await bench.claude(["stop"', 'if (0) await bench.claude(["stop"'],
   ["waitsForTheTurn", "server", 'if (a.status !== "idle") return true;', ""], ["leavesTheAppsSession", "server", 'if (a && a.kind !== "background")', "if (0)"],
-  ["noticesADeadSession", "server", "/^(failed|stopped)$/", "/^(stopped)$/"],
+  ["noticesADeadSession", "server", "if (ended(c) && ", "if (0 && "],
+  ["noticesASilentEnd", "server", "if (ended(c) && ", 'if (!its(c) && '], ["noticesASilentEnd", "server", "< 1800000", "< 0"],
+  ["knowsTheShortId", "server", "a.sessionId === sid || a.id === sid", "a.sessionId === sid"], ["survivesAnError", "server", "answer(req, res).catch(", "answer(req, res).then("],
+  ["keepsAScriptsResult", "server", "store.patched(d, { state: s.state, tail })", "undefined"], ["keepsAScriptsResult", "server", 'store.patch(db, r.path, { state: "lost" })', "0"],
   ["onlyItsOwnPage", "server", 'if (req.headers["x-board"] !== "1")', "if (0)"], ["onlyItsOwnPage", "server", "if (!HOSTS.includes(req.headers.host))", "if (0)"],
   ["bothWritersKeepTheirFields", "server", "store.patch(db, path, fields); return {};", "store.update(db, path, () => fields); return {};"], ["bothWritersKeepTheirFields", "store", 'if ("done" in fields)', "if (0)"],
 ];

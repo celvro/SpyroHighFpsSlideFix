@@ -196,7 +196,7 @@ function hook(db, e, env) {
   return "";
 }
 
-module.exports = { command, hook, open, mainRoot, etaIn, left };
+module.exports = { command, hook, open, mainRoot, fail, etaIn, left };
 if (require.main === module) {
   const isHook = process.argv[2] === "hook";
   try {

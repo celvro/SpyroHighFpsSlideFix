@@ -2,7 +2,7 @@
 "use strict";
 const Board = (() => {
   const docs = new Map(), subs = [];
-  const board = { cli: "", ontrouble() {} };
+  const board = { cli: "", ontrouble() {}, ontasks() {} };
   async function post(call, body) {
     let r;
     try { r = await fetch("/api/" + call, { method: "POST", headers: { "x-board": "1" }, body: JSON.stringify(body) }); }
@@ -38,6 +38,7 @@ const Board = (() => {
     for (const d of list) d.data === null ? docs.delete(d.path) : docs.set(d.path, d.data);
     for (const c of new Set(list.map(d => d.path.split("/")[0]))) notify(c);
   });
+  es.addEventListener("tasks", e => board.ontasks(JSON.parse(e.data)));
   es.addEventListener("trouble", e => board.ontrouble(JSON.parse(e.data)));
   es.onerror = () => board.ontrouble("The board isn't running. Start it with tools\\Open-Board.ps1.");
   return board;

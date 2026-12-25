@@ -18,6 +18,8 @@ const CLI = `node "${(fs.existsSync(main) ? main : path.join(HERE, "store.js")).
 // A server started from a Claude session must not pass that session's identity on to the ones it starts.
 for (const k of ["CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_CHILD_SESSION", "CLAUDE_CODE_HOST_SESSION_ID", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_EFFORT"]) delete process.env[k];
 
+// Windows can't remove a folder that a running program was started in.
+process.chdir(root);
 const db = store.open(), pages = new Set();
 let seen = store.since(db, 0).at(-1)?.version || 0, trouble = "";
 const send = (res, event, data) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
@@ -30,24 +32,20 @@ function tell() {
 }
 const setTrouble = t => { if (t !== trouble) { trouble = t; for (const p of pages) send(p, "trouble", t); } };
 
-async function agents() {
-  const r = await bench.claude(["agents", "--json", "--all"], { timeout: 45000 });
-  if (r.code) throw new Error("Claude Code couldn't list its sessions: " + (r.err || r.out).trim().slice(0, 300));
-  return JSON.parse(r.out.slice(r.out.indexOf("[")));
-}
 // "backgrounded · df45301c · name": the short id is the start of the session's own id.
 async function sessionId(text) {
   const id = /backgrounded · (\w+)/.exec(text)?.[1];
-  return id && ((await agents()).find(a => a.id === id)?.sessionId || id);
+  return id && ((await bench.listAgents()).find(a => a.id === id)?.sessionId || id);
 }
 function sessionFolder(id) {
   const all = path.join(os.homedir(), ".claude", "projects");
   for (const d of fs.readdirSync(all)) {
     const f = path.join(all, d, id + ".jsonl");
     if (!fs.existsSync(f)) continue;
-    const cwd = /"cwd":("(?:[^"\\]|\\.)*")/.exec(fs.readFileSync(f, "utf8"));
-    const dir = cwd && JSON.parse(cwd[1]);
-    return dir && fs.existsSync(dir) ? dir : null;
+    // The folder is in the first lines; a long session's log can pass 100 MB.
+    const buf = Buffer.alloc(1 << 20), fd = fs.openSync(f, "r"), n = fs.readSync(fd, buf, 0, buf.length, 0); fs.closeSync(fd);
+    const cwd = /"cwd":("(?:[^"\\]|\\.)*")/.exec(buf.toString("utf8", 0, n));
+    return cwd && JSON.parse(cwd[1]);
   }
   return null;
 }
@@ -62,8 +60,14 @@ function sessionOf(id, card) {
 function inWork(card, a) {
   if (!a?.pid) return false;
   if (a.status !== "idle") return true;
-  return card.state === "working" && db.prepare("SELECT status FROM tasks WHERE session = ? ORDER BY n DESC LIMIT 1").get(a.sessionId)?.status === "working";
+  if (card.state !== "working") return false;
+  const row = db.prepare("SELECT status FROM tasks WHERE session = ? ORDER BY n DESC LIMIT 1").get(a.sessionId);
+  // Only this repo's sessions have a row. Another one may be waiting for a run, so it gets half an hour since its last report.
+  return row ? row.status === "working" : Date.now() - Date.parse(card.upd) < 1800000;
 }
+
+// A session noted before it was listed is known by its short id.
+const listedAs = (all, sid) => all.find(a => a.sessionId === sid || a.id === sid);
 
 const RUN = ["repo", "name", "model", "effort", "agent"];
 const pickRun = r => Object.fromEntries(RUN.filter(k => typeof r?.[k] === "string" && r[k]).map(k => [k, r[k]]));
@@ -89,7 +93,7 @@ async function start(c) {
 }
 
 async function deliver(c, all) {
-  const card = c.data, mail = card.inbox, text = mail.map(m => m.text).join("\n\n"), sid = sessionOf(id(c), card), a = sid && all.find(x => x.sessionId === sid);
+  const card = c.data, mail = card.inbox, text = mail.map(m => m.text).join("\n\n"), known = sessionOf(id(c), card), a = known && listedAs(all, known), sid = a?.sessionId || known;
   // Passing a message on stops the session first, so it waits for the end of its work.
   if (a?.kind === "background" && inWork(card, a)) return;
   const settle = fields => store.update(db, c.path, d => { const left = (d.inbox || []).filter(m => !mail.some(x => x.at === m.at)); return store.patched(d, { inbox: left.length ? left : null, ...fields }); });
@@ -100,7 +104,7 @@ async function deliver(c, all) {
   settle({ state: "working", upd: now(), ask: null, options: null, approve: null, fail: null });
   tell();
   try {
-    const cwd = sid && sessionFolder(sid), said = `My message on the Mod bug board, about card ${id(c)}: ${text}`;
+    const at = sid && (a?.cwd || sessionFolder(sid)), cwd = at && fs.existsSync(at) ? at : null, said = `My message on the Mod bug board, about card ${id(c)}: ${text}`;
     let session;
     if (cwd) {
       // A session that still runs would only be copied.
@@ -115,7 +119,30 @@ async function deliver(c, all) {
   tell();
 }
 
-let busy = false, again = false, looked = 0;
+// Runs of the scripts, kept as runs/<id> so an open page shows them and a finished one stays.
+let noted = {};
+function noteScripts() {
+  for (const s of bench.scripts()) {
+    const tail = s.tail.trim(), key = s.state + tail;
+    if (noted[s.id] === key) continue;
+    noted[s.id] = key;
+    store.update(db, "runs/" + s.id, d => d ? store.patched(d, { state: s.state, tail }) : undefined);
+  }
+}
+// The task list, for the open pages: worked out again after a change, and once a minute because a merge changes no row.
+let listed = "", listedAt = 0;
+const taskList = () => JSON.parse(tasks.command(db, ["list", "--json"], {}));
+function tellTasks() {
+  const mark = tasksMark();
+  if (!pages.size || mark === listed && Date.now() - listedAt < 60000) return;
+  listed = mark; listedAt = Date.now();
+  const rows = taskList();
+  for (const p of pages) send(p, "tasks", rows);
+}
+
+let busy = false, again = false, looked = 0, before = "";
+// Moves with every hook of every session, so also when one ends its turn.
+const tasksMark = () => { const r = db.prepare("SELECT COUNT(*) AS n, MAX(updated) AS t FROM tasks").get(); return r.n + " " + r.t; };
 // Everything the board does by itself: start approved jobs, pass messages on, and notice a session that died.
 async function work(asked) {
   if (busy) { again ||= asked; return; }
@@ -123,19 +150,25 @@ async function work(asked) {
   try {
     const cards = store.list(db, "cards"), go = cards.filter(c => c.data.state === "go" && c.data.start).sort((a, b) => a.data.start.localeCompare(b.data.start));
     const mail = cards.filter(c => c.data.inbox?.length), live = cards.filter(c => c.data.state === "working" && c.data.session);
-    if (!go.length && !mail.length && !(live.length && Date.now() - looked > 60000)) return;
-    const all = await agents(); looked = Date.now();
-    const its = c => all.find(a => a.sessionId === c.data.session), state = c => its(c)?.state;
-    for (const c of live) if (/^(failed|stopped)$/.test(state(c)) && !c.data.inbox?.length)
-      store.update(db, c.path, d => d.state === "working" && d.session === c.data.session ? store.patched(d, { state: "needs", fail: `Its session ${state(c)} before it reported back. Send a message to carry on.` }) : undefined);
+    if (!go.length && !mail.length && !live.length) return;
+    // Asking Claude Code starts a process, so without a press or a session's own news once a minute is enough.
+    const mark = tasksMark();
+    if (!asked && mark === before && Date.now() - looked < 60000) return;
+    before = mark;
+    const all = await bench.listAgents(); looked = Date.now();
+    const its = c => listedAs(all, c.data.session);
+    // A session that just started, or just reported, may not show as busy yet.
+    const ended = c => !inWork(c.data, its(c)) && !(Date.now() - Date.parse(c.data.upd) < 120000);
+    for (const c of live) if (ended(c) && !c.data.inbox?.length)
+      store.update(db, c.path, d => d.state === "working" && d.session === c.data.session && d.upd === c.data.upd ? store.patched(d, { state: "needs", fail: "Its session ended without reporting back. Send a message to carry on." }) : undefined);
     for (const c of mail) await deliver(c, all);
     for (const c of go.slice(0, Math.max(0, LIMIT - live.filter(c => inWork(c.data, its(c))).length))) await start(c);
     setTrouble("");
   } catch (e) { setTrouble(e.message); }
-  finally { busy = false; tell(); if (again) { again = false; setImmediate(work, true); } }
+  finally { busy = false; safe(tell)(); if (again) { again = false; setImmediate(work, true); } }
 }
 
-const text = (v, max) => typeof v === "string" && v.trim() && v.length <= max ? v.trim() : (() => { const e = new Error(`Needs a text of up to ${max} characters.`); e.expected = true; throw e; })();
+const text = (v, max) => typeof v === "string" && v.trim() && v.length <= max ? v.trim() : tasks.fail(`Needs a text of up to ${max} characters.`);
 const API = {
   // The page sends only the fields it changed, so a session's report in the meantime stays.
   doc: ({ path, fields, remove }) => { if (remove) store.update(db, path, () => null); else store.patch(db, path, fields); return {}; },
@@ -148,27 +181,29 @@ const API = {
     store.update(db, "cards/" + id, d => store.patched(d, { inbox: [...(d?.inbox || []), m], msgAt: m.at, fail: null, options: null, approve: null, ...(d?.run ? {} : { run: pickRun(run) }), ...(d?.prompt || !prompt ? {} : { prompt }), ...(d?.state === "working" ? {} : { state: "answered" }) }));
     work(true); return {};
   },
-  feedback: async ({ message }) => bench.TOOLS.start_task.run({ repo: "spyro", name: "Board feedback", model: "sonnet", effort: "medium", prompt: text(message, 8000) + `
+  feedback: async ({ message }) => bench.TOOLS.start_task.run({ repo: "spyro", name: "Board feedback", model: "sonnet", effort: "medium", prompt: text(message, 10000) + `
 
 This is my feedback on sections of my Mod bug board, a page on this PC: tools/board/index.html in the SpyroFpsFixes repo. Make each change on a branch, in a worktree, and check it in a browser. For each section, say in one or two plain sentences what you did or need to know: ${CLI} merge parts/<section> reply="..." (the section's name in lower case, with - for spaces). Don't merge or push.` }),
-  tool: async ({ name, args = {} }) => {
-    if (name === "list_tasks") return { tasks: JSON.parse(tasks.command(db, ["list", "--json"], {})) };
-    if (name === "set_task") return { task: tasks.command(db, ["set", /^T-\d+$/.test(args.id) ? args.id : "", "--status", String(args.status)], {}) };
-    if (name === "list_scripts") return { runs: bench.scripts() };
-    if (!Object.hasOwn(bench.TOOLS, name)) throw new Error("Unknown tool");
-    return bench.TOOLS[name].run(args);
+  // The script's own id names the document, so a stop needs nothing else.
+  run: async ({ title, action, argument, card }) => {
+    const { id } = await bench.TOOLS.run_script.run({ action, ...(argument ? { argument } : {}) });
+    store.update(db, "runs/" + id, () => ({ title: String(title), action, argument: argument || "", ...(card ? { card } : {}), at: Date.now(), state: "working", tail: "" }));
+    return {};
   },
+  stop: ({ id }) => bench.TOOLS.stop_run.run({ id }),
+  task: ({ id, status }) => { tasks.command(db, ["set", /^T-\d+$/.test(id) ? id : "", "--status", String(status)], {}); tellTasks(); return {}; },
 };
 
 const FILES = { "/": ["index.html", "text/html"], "/client.js": ["client.js", "text/javascript"] };
-const server = http.createServer(async (req, res) => {
+async function answer(req, res) {
   const end = (code, body, type = "application/json") => { res.writeHead(code, { "content-type": type + "; charset=utf-8", "cache-control": "no-store", "x-frame-options": "SAMEORIGIN" }); res.end(body); };
   // Another site's page must not reach this one: its name isn't this PC's, and it can't send the header without asking.
   if (!HOSTS.includes(req.headers.host)) return end(403, "{}");
   if (req.method === "GET" && req.url === "/events") {
     res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store" });
     tell();
-    send(res, "hello", { docs: store.since(db, 0).filter(d => d.data !== null), cli: CLI, trouble, limit: LIMIT });
+    send(res, "hello", { docs: store.since(db, 0).filter(d => d.data !== null), cli: CLI, trouble });
+    send(res, "tasks", taskList());
     pages.add(res); req.on("close", () => pages.delete(res)); return;
   }
   const file = req.method === "GET" && FILES[req.url.split("?")[0]];
@@ -176,19 +211,30 @@ const server = http.createServer(async (req, res) => {
   const call = req.method === "POST" && /^\/api\/(\w+)$/.exec(req.url)?.[1];
   if (!call || !Object.hasOwn(API, call)) return end(404, "{}");
   if (req.headers["x-board"] !== "1") return end(403, "{}");
+  calls++;
   try {
     let body = ""; req.setEncoding("utf8");
     for await (const d of req) { body += d; if (body.length > 1e6) return end(413, "{}"); }
     const out = await API[call](JSON.parse(body)); tell(); end(200, JSON.stringify(out));
   } catch (e) { if (!e.expected) console.error(e.stack); end(400, JSON.stringify({ message: e.message })); }
-});
+  finally { calls--; }
+}
+// An error in one request or one round must not end the server, which also follows the running scripts.
+const server = http.createServer((req, res) => answer(req, res).catch(e => { console.error(e.stack); if (!res.headersSent) res.writeHead(500); res.end(); }));
+const safe = f => () => { try { f(); } catch (e) { console.error(e.stack); } };
 const HOSTS = ["localhost", "127.0.0.1"].map(h => h + ":" + PORT);
 
 // After a merge the code on disk is newer: once nothing runs, a fresh server takes over. The open page connects again by itself.
 const CODE = [__filename, ...Object.keys(require.cache)], stamp = () => CODE.map(f => fs.statSync(f, { throwIfNoEntry: false })?.mtimeMs).join(), loaded = stamp();
+let changed = loaded, calls = 0;
 function renew() {
-  if (busy || stamp() === loaded || bench.scripts().some(s => s.state === "working")) return;
-  spawn(process.execPath, [__filename, String(PORT)], { detached: true, stdio: "ignore", windowsHide: true }).unref();
+  // A merge writes its files one by one, so they must have stayed the same for a round.
+  const last = changed; changed = stamp();
+  if (busy || calls || changed === loaded || changed !== last || bench.scripts().some(s => s.state === "working")) return;
+  // A worktree's server moves to the main checkout once the worktree is gone.
+  const next = [__filename, path.join(root, "tools", "board", "server.js")].find(f => fs.existsSync(f));
+  if (!next) return;
+  spawn(process.execPath, [next, String(PORT)], { detached: true, stdio: "ignore", windowsHide: true }).unref();
   process.exit();
 }
 
@@ -202,7 +248,8 @@ const listen = () => server.listen(PORT, "127.0.0.1");
 server.on("listening", () => {
   // A job claimed by a server that then stopped may or may not run.
   for (const c of store.list(db, "cards")) if (c.data.state === "sent") store.update(db, c.path, d => store.patched(d, { state: "go", fail: "The board stopped while starting this. Check that no session has it before you start it again." }));
+  for (const r of store.list(db, "runs")) if (/^(working|starting)$/.test(r.data.state)) store.patch(db, r.path, { state: "lost" });
   console.log("Mod bug board: http://localhost:" + PORT);
-  setInterval(tell, 700); setInterval(work, 15000); setInterval(renew, 5000); work();
+  setInterval(safe(() => { noteScripts(); tell(); tellTasks(); }), 700); setInterval(work, 15000); setInterval(safe(renew), 5000); work();
 });
 listen();

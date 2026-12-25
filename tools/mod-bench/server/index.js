@@ -78,11 +78,13 @@ const repoDir = r => { const d = own(REPOS, r); if (!d) fail("Unknown repo. Use 
 const scripts = new Map(); let seq = 0;
 const inside = cwd => { const n = s => path.resolve(s).toLowerCase(); return Object.values(REPOS).some(d => n(cwd || "/") === n(d) || n(cwd || "/").startsWith(n(d) + path.sep)); };
 
-async function sessions() {
+async function listAgents() {
   const r = await claude(["agents", "--json", "--all"], { timeout: 45000 });
   if (r.code) fail("Claude Code couldn't list its tasks: " + (r.err || r.out).trim().slice(0, 400));
-  let a; try { a = JSON.parse(r.out.slice(r.out.indexOf("["))); } catch { fail("Claude Code's task list couldn't be read. It may need an update."); }
-  return a.filter(s => s.kind === "background" && s.id && inside(s.cwd)).map(s => ({
+  try { return JSON.parse(r.out.slice(r.out.indexOf("["))); } catch { fail("Claude Code's task list couldn't be read. It may need an update."); }
+}
+async function sessions() {
+  return (await listAgents()).filter(s => s.kind === "background" && s.id && inside(s.cwd)).map(s => ({
     id: String(s.id), kind: "task", name: s.name || "", state: s.state || "working", waitingFor: s.waitingFor || "", startedAt: s.startedAt || 0 }));
 }
 const scriptRow = s => ({ id: s.id, kind: "script", name: s.name, state: s.state, waitingFor: "", startedAt: s.startedAt, tail: s.out.slice(-1500) });
@@ -174,7 +176,7 @@ async function handle(m) {
   send({ id, error: { code: -32601, message: "Method not found" } });
 }
 // tools/board/server.js uses the same code without the extension.
-module.exports = { TOOLS, REPOS, agents, claude, scripts: () => [...scripts.values()].map(scriptRow) };
+module.exports = { TOOLS, REPOS, agents, listAgents, claude, scripts: () => [...scripts.values()].map(scriptRow) };
 let buf = "";
 if (!globalThis.MOD_BENCH_LIBRARY) {
 process.stdin.setEncoding("utf8");

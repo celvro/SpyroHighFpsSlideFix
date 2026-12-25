@@ -9,7 +9,7 @@
 "use strict";
 const fs = require("node:fs"), tasks = require("../tasks.js");
 
-const fail = m => { const e = new Error(m); e.expected = true; throw e; };
+const { fail } = tasks;
 const PATH = /^(board|cards|parts|tasks|measures|runs|joblog)\/[\w.-]{1,300}$/;
 const check = p => PATH.test(p || "") ? p : fail("A path looks like cards/speedway. Collections: board, cards, parts, tasks, measures, runs, joblog.");
 const object = v => v && typeof v === "object" && !Array.isArray(v) ? v : fail("That isn't a JSON object.");
@@ -82,7 +82,7 @@ function command(db, [cmd, path, ...rest]) {
   fail("Commands: get, list, merge, set, delete, load. See the top of tools/board/store.js.");
 }
 
-module.exports = { open, since, get, list, update, patch, patched, report, command };
+module.exports = { open, since, list, update, patch, patched };
 if (require.main === module) {
   try { console.log(command(open(), process.argv.slice(2))); }
   catch (e) { console.error(e.expected ? "board: " + e.message : e.stack); process.exitCode = 1; }

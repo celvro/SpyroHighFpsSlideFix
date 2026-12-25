@@ -12,7 +12,8 @@
 param([switch] $NoBrowser, [int] $Port = 8766)
 
 $url = "http://localhost:$Port"
-function Test-Board { try { (Invoke-WebRequest "$url/client.js" -UseBasicParsing -TimeoutSec 2).StatusCode -eq 200 } catch { $false } }
+# By address: Windows tries localhost over IPv6 first, which takes 2 seconds.
+function Test-Board { try { (Invoke-WebRequest "http://127.0.0.1:$Port/client.js" -UseBasicParsing -TimeoutSec 2).StatusCode -eq 200 } catch { $false } }
 if (-not (Test-Board)) {
     Start-Process node -ArgumentList "`"$PSScriptRoot\board\server.js`" $Port" -WindowStyle Hidden
     $until = (Get-Date).AddSeconds(10)

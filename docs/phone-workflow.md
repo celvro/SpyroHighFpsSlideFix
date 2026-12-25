@@ -23,7 +23,7 @@ A job, from press to result:
 4. An answer or a note goes into that same session as the player's next message: the server waits for the end of its turn, and of any background
    run of its own, then stops it and resumes it with the message. A session that is gone is replaced by a new one with the job, the last report
    and the message. One that is open in the Claude app can't take it: the card then says so and keeps the text.
-5. `done` is the player's. A session that failed or was stopped before it reported puts its card back to `needs`.
+5. `done` is the player's. When a session ends without reporting, the server puts its card back to `needs`.
 
 A press on the board counts as the player's word to that session, also for a merge (`approve`). Only a Nexus change still needs a yes in the
 session itself. Other web pages can't press anything: the server takes calls only from its own page.
