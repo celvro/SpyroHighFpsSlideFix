@@ -32,11 +32,7 @@ local function search(st, skip)
     st.list = list
 end
 
-function nearby.sample(st, utc, pawn, origin)
-    if not st then return end
-    local now = os.clock()
-    if now < st.at then return end
-    st.at = now + EVERY
+local function write(st, utc, pawn, origin, now)
     local address = pawn:GetAddress()
     if now >= st.searchAt or address ~= st.pawn then
         st.searchAt, st.pawn = now + REFRESH, address
@@ -57,6 +53,19 @@ function nearby.sample(st, utc, pawn, origin)
         end
     end
     if now >= (st.flushAt or 0) then st.flushAt = now + 1; st.file:flush() end
+end
+
+-- An error here ends the samples, not the pad recording that calls it.
+function nearby.sample(st, utc, pawn, origin)
+    if not st or st.failed then return end
+    local now = os.clock()
+    if now < st.at then return end
+    st.at = now + EVERY
+    local ok, err = pcall(write, st, utc, pawn, origin, now)
+    if not ok then
+        st.failed = true
+        log("nearby: stopped: %s", tostring(err))
+    end
 end
 
 function nearby.close(st)

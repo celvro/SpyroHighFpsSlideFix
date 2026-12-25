@@ -14,32 +14,77 @@ param([string] $A, [string] $B, [double] $At = [double]::NaN, [double] $Seconds 
     [string] $Known = "$PSScriptRoot\mirror-known.json", [string] $Report, [switch] $PassThru)
 $ErrorActionPreference = 'Stop'
 
-function Get-MirrorLines([string] $path) {
-    # The game holds a live trace open for writing.
+# The whole lines of a text: what follows the last line break is a row the game has not finished writing.
+function Split-MirrorLines([string] $text) {
+    $lines = $text -split "`r?`n"
+    if ($lines.Count -lt 2) { return }
+    $lines[0..($lines.Count - 2)]
+}
+
+# The lines of a trace; the game holds a live one open for writing. With $since (a time on its utc column) only the
+# header and the rows from then on at the least, read from the end: a fast game's trace grows by megabytes a minute.
+function Get-MirrorLines([string] $path, [double] $since = [double]::NaN, [int] $tail = 4MB) {
     $s = New-Object IO.FileStream($path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
-    try { (New-Object IO.StreamReader($s)).ReadToEnd() -split "`r?`n" } finally { $s.Dispose() }
+    try {
+        $reader = New-Object IO.StreamReader($s)
+        if ([double]::IsNaN($since)) { return Split-MirrorLines $reader.ReadToEnd() }
+        $header = $reader.ReadLine()
+        $utc = [array]::IndexOf(@($header -split ','), 'utc')
+        for ($size = [long]$tail; $utc -ge 0 -and $size -lt $s.Length; $size *= 2) {
+            $null = $s.Seek(-$size, [IO.SeekOrigin]::End); $reader.DiscardBufferedData()
+            # The first line is the rest of a row cut in two.
+            $lines = @(Split-MirrorLines $reader.ReadToEnd())
+            $first = 0.0
+            if ($lines.Count -gt 2 -and [double]::TryParse(($lines[1] -split ',')[$utc], [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref] $first) -and $first -ge 0 -and $first -le $since) {
+                return @($header) + $lines[1..($lines.Count - 1)]
+            }
+        }
+        $null = $s.Seek(0, [IO.SeekOrigin]::Begin); $reader.DiscardBufferedData()
+        return Split-MirrorLines $reader.ReadToEnd()
+    } finally { $s.Dispose() }
+}
+
+# A trace's columns by name and the one its rows are timed by: utc when a row has it calibrated (Shared), else the
+# game's own clock.
+function Get-MirrorClock($lines) {
+    $col = @{}; $names = $lines[0] -split ','
+    for ($i = 0; $i -lt $names.Count; $i++) { $col[$names[$i].Trim()] = $i }
+    $shared = $col.ContainsKey('utc') -and [bool]($lines | Where-Object { $_ -match '^\d.*,\d{6,}\.\d+$' } | Select-Object -First 1)
+    $time = if ($shared) { $col['utc'] } elseif ($col.ContainsKey('wall')) { $col['wall'] } else { $col['t'] }
+    return @{ Col = $col; Count = $names.Count; Time = $time; Shared = $shared }
+}
+
+# The utc of a trace's first calibrated row, $null when it has none.
+function Get-MirrorOrigin([string] $path) {
+    $s = New-Object IO.FileStream($path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
+    try {
+        $reader = New-Object IO.StreamReader($s)
+        $utc = [array]::IndexOf(@($reader.ReadLine() -split ','), 'utc')
+        $t = 0.0
+        while ($utc -ge 0 -and $null -ne ($line = $reader.ReadLine())) {
+            if ([double]::TryParse(($line -split ',')[$utc], [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref] $t) -and $t -ge 0) { return $t }
+        }
+    } finally { $s.Dispose() }
 }
 
 # Rows as hashtables: T (the shared clock, else the game's own monotonic one), position, speed, mode, pad.
-function Read-MirrorTrace([string] $path) {
-    $lines = @(Get-MirrorLines $path)
-    $col = @{}; $names = $lines[0] -split ','
-    for ($i = 0; $i -lt $names.Count; $i++) { $col[$names[$i].Trim()] = $i }
-    $shared = @('utc' | Where-Object { $col.ContainsKey($_) })[0]
-    if ($shared -and -not ($lines | Where-Object { $_ -match '^\d.*,\d{6,}\.\d+$' } | Select-Object -First 1)) { $shared = $null }
-    $time = if ($shared) { $col[$shared] } elseif ($col.ContainsKey('wall')) { $col['wall'] } else { $col['t'] }
+# $since: as Get-MirrorLines.
+function Read-MirrorTrace([string] $path, [double] $since = [double]::NaN) {
+    $lines = @(Get-MirrorLines $path $since)
+    $clock = Get-MirrorClock $lines
+    $col = $clock.Col
     $rows = New-Object Collections.Generic.List[object]
     $inv = [Globalization.CultureInfo]::InvariantCulture
     for ($n = 1; $n -lt $lines.Count; $n++) {
         $v = $lines[$n] -split ','
-        if ($v.Count -ne $names.Count) { continue } # the last line of a live trace may be half written
-        $r = @{ T = [double]::Parse($v[$time], $inv) }
-        if ($shared -and $r.T -lt 0) { continue } # before the clock was calibrated
+        if ($v.Count -ne $clock.Count) { continue }
+        $r = @{ T = [double]::Parse($v[$clock.Time], $inv) }
+        if ($clock.Shared -and $r.T -lt 0) { continue } # before the clock was calibrated
         foreach ($k in 'x', 'y', 'z', 'yaw', 'vz', 'speed', 'lx', 'ly', 'rx', 'ry') { $r[$k] = [double]::Parse($v[$col[$k]], $inv) }
         $r.mode = [int]$v[$col['mode']]; $r.buttons = [int]$v[$col['buttons']]
         $rows.Add($r)
     }
-    return @{ Rows = $rows.ToArray(); Shared = [bool]$shared }
+    return @{ Rows = $rows.ToArray(); Shared = $clock.Shared }
 }
 
 # A stick as 0 (centred) or one of 8 directions, plus 8 when pushed fully.
@@ -167,14 +212,28 @@ function Test-Hit($rows, [double] $from, [double] $to) {
 
 function Get-Angle([double] $d) { [Math]::Abs((($d + 540) % 360) - 180) }
 
+# Mode 5 is a glide when he went into it from a fall with the jump button: surface swimming and flight levels are
+# mode 5 too.
+function Test-Glide($rows, [double] $t) {
+    $i = Find-Row $rows $t
+    if ($rows[$i].mode -ne 5) { return $false }
+    while ($i -gt 0 -and $rows[$i].mode -eq 5) { $i-- }
+    if ($rows[$i].mode -ne 3) { return $false }
+    $from = $rows[$i + 1].T
+    for ($j = $i + 1; $j -ge 0 -and $rows[$j].T -ge $from - 0.15; $j--) { if ($rows[$j].buttons -band 0x1000) { return $true } }
+    return $false
+}
+
 # What was going on where they parted: tags, what differs, and one line naming it.
 function Get-MirrorEvent($ra, $rb, $found, [double] $fpsA, [double] $fpsB) {
     $t = $found.T
     $p = Get-RowAt $ra $t; $q = Get-RowAt $rb $t
     $before = @(Get-Span $ra ($t - 0.5) 0.5)
     $tags = New-Object Collections.Generic.List[string]
-    $mode = if ($p.mode -eq 5 -or $q.mode -eq 5) { 'glide' } elseif ($p.mode -eq 4 -or $q.mode -eq 4) { 'swim' }
-        elseif ($p.mode -eq 3 -or $q.mode -eq 3) { 'air' } else { 'ground' }
+    # Any other mode (climbing, scripted) gets no tag a known issue asks for.
+    $mode = if ((Test-Glide $ra $t) -or (Test-Glide $rb $t)) { 'glide' } elseif ($p.mode -eq 5 -or $q.mode -eq 5) { 'fly' }
+        elseif ($p.mode -eq 4 -or $q.mode -eq 4) { 'swim' } elseif ($p.mode -eq 3 -or $q.mode -eq 3) { 'air' }
+        elseif ($p.mode -eq 1 -or $q.mode -eq 1) { 'ground' } else { 'other' }
     $tags.Add($mode)
     $stick = [Math]::Sqrt($p.lx * $p.lx + $p.ly * $p.ly)
     if ($p.buttons -band 0x4000) { $tags.Add('charge') }
@@ -207,9 +266,13 @@ function Get-MirrorEvent($ra, $rb, $found, [double] $fpsA, [double] $fpsB) {
     if ($dz -gt 6) { $measures.Add('height') }
     if ($yaw -gt 10) { $measures.Add('heading') }
 
+    # The last input change before the parting.
     $change = $null
-    foreach ($e in (Get-InputEdges $ra)) { if ($e.T -le $t + 0.02) { $change = $e.T } }
+    for ($i = Find-Row $ra ($t + 0.02); $i -gt 0; $i--) {
+        if ((Get-InputKey $ra[$i]) -ne (Get-InputKey $ra[$i - 1])) { $change = $ra[$i].T; break }
+    }
     $words = @{ ground = 'on the ground'; air = 'in the air'; glide = 'gliding'; swim = 'swimming'; charge = 'charging'
+        fly = 'flying or swimming at the surface'; other = 'in another movement mode'
         'start-from-rest' = 'start from rest'; stop = 'stick released'; turn = 'turning'; 'after-landing' = 'after landing'
         'after-release' = 'after a stick release'; 'hit-A' = "the $fpsA FPS game hit something"; 'hit-B' = "the $fpsB FPS game hit something" }
     $what = @($tags | Where-Object { $words.ContainsKey($_) } | ForEach-Object { $words[$_] }) -join ', '
@@ -268,25 +331,28 @@ function Get-Contact($nearA, $nearB, [double] $tA, [double] $tB, $point, [double
         $closest = @($da, $db | Where-Object { $_ -ge 0 } | Sort-Object)[0]
         if ($closest -gt $reach) { continue }
         $apart = if ($p -and $q) { & $distance $p $q } else { -1 }
-        [pscustomobject]@{ Name = $name; Class = $(if ($p) { $p.class } else { $q.class }); DistA = $da; DistB = $db; Apart = $apart; Closest = $closest
-            A = $p; B = $q }
+        [pscustomobject]@{ Name = $name; Class = $(if ($p) { $p.class } else { $q.class }); DistA = $da; DistB = $db; Apart = $apart; Closest = $closest }
     }
     return , @($all | Sort-Object Closest)
 }
 
-# The nearest character the two games had in different places.
-function Get-PartedCharacter($contact, [double] $tolerance = 30) {
-    @($contact | Where-Object { $_.Apart -lt 0 -or $_.Apart -gt $tolerance })[0]
+# The nearest character the two games had in different places, if it was close enough to the contact to be what he
+# hit: one that wanders at random is elsewhere in two live games anyway.
+function Get-PartedCharacter($contact, [double] $tolerance = 30, [double] $touch = 120) {
+    @($contact | Where-Object { $_.Closest -le $touch -and ($_.Apart -lt 0 -or $_.Apart -gt $tolerance) })[0]
 }
 
 # verdict: noise (no parting), known, unknown, world parted (something he hit was elsewhere), or unusable (no alignment, or the pads got different input).
 function Compare-Mirror([string] $pathA, [string] $pathB, [double] $at, [double] $seconds, [double] $notBefore, $issues) {
-    $a = Read-MirrorTrace $pathA; $b = Read-MirrorTrace $pathB
+    # A time on the shared clock says how far back the rows are needed (the event looks 1.5 s before the window).
+    $since = if ($at -gt 1e8) { $at - $seconds - 3 } else { [double]::NaN }
+    $a = Read-MirrorTrace $pathA $since; $b = Read-MirrorTrace $pathB $since
     $ra = $a.Rows; $rb = $b.Rows
     if ($ra.Count -lt 2 -or $rb.Count -lt 2) { return @{ Verdict = 'unusable'; Why = 'a trace has no rows' } }
     $shared = $a.Shared -and $b.Shared -and $ra[0].T -lt $rb[-1].T -and $rb[0].T -lt $ra[-1].T
     # Times are given on the shared clock (Unix seconds) or as seconds into A, and reported as the latter.
     $origin = $ra[0].T
+    if ($a.Shared -and -not [double]::IsNaN($since)) { $origin = Get-MirrorOrigin $pathA }
     if ($at -gt 1e8) { $at -= $origin }
     if ($notBefore -gt 1e8) { $notBefore -= $origin }
     $end = if ([double]::IsNaN($at)) { $ra[-1].T } else { [Math]::Min($origin + $at, $ra[-1].T) }
@@ -301,6 +367,7 @@ function Compare-Mirror([string] $pathA, [string] $pathB, [double] $at, [double]
         $rb = @(foreach ($r in $rb) { $c = $r.Clone(); $c.T = $r.T - $o.Offset; $c })
     }
     $end = [Math]::Min($end, $rb[-1].T); $start = [Math]::Max($start, $rb[0].T)
+    if ($start -ge $end) { $result.Verdict = 'unusable'; $result.Why = 'the window is empty: the sync came too soon after the one before, or the traces do not reach it'; return $result }
     $result.FpsA = Get-Fps $ra $start $end; $result.FpsB = Get-Fps $rb $start $end
     $found = Find-MirrorParting $ra $rb $start $end
     if (-not $found) { $result.Verdict = 'noise'; return $result }
@@ -345,7 +412,7 @@ function Format-MirrorReport($r) {
     if ($r.Tags -contains 'hit') {
         ''
         if ($null -eq $r.Contact) { 'Characters: no positions were recorded, so what he hit is not known.' }
-        elseif (-not @($r.Contact).Count) { 'Characters: none near the contact point in either game: geometry or a prop.' }
+        elseif (-not @($r.Contact).Count) { 'Characters: none recorded near the contact point in either game: geometry or a prop, unless the positions stopped being written.' }
         else {
             '| character near the contact | from it in A | from it in B | apart between A and B |'
             '|---|---|---|---|'
