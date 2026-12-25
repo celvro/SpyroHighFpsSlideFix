@@ -13,6 +13,7 @@
     Offline, about half a minute. The board shows it once a session writes the file to measures/coverage in its
     database (docs\phone-workflow.md).
 #>
+$ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\Config.ps1"
 
 # Entities (level, kind, key, status), the statuses that count as covered, level names and defeat rows to the board's
