@@ -74,13 +74,14 @@ public static class InputGuard
     }
 
     // Every game window above other windows (on) or back among them, without taking focus.
-    static void Topmost(HashSet<uint> pids, bool on)
+    // Without waiting for the window (0x4000): a frozen game never answers, and would hold the guard until it runs again.
+    public static void Topmost(HashSet<uint> pids, bool on)
     {
         EnumWindows((h, l) => {
             uint pid; GetWindowThreadProcessId(h, out pid);
             if (!pids.Contains(pid)) return true;
             var c = new StringBuilder(64); GetClassName(h, c, 64);
-            if (c.ToString() == "UnrealWindow") SetWindowPos(h, new IntPtr(on ? -1 : -2), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010);
+            if (c.ToString() == "UnrealWindow") SetWindowPos(h, new IntPtr(on ? -1 : -2), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 | 0x4000);
             return true;
         }, IntPtr.Zero);
     }
