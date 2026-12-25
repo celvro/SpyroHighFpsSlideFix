@@ -43,6 +43,8 @@ function M.files(w)
         clock = function() return w.clock end,
         date = function() return "20000101_000000" end,
         remove = function(path) w.files[path] = nil end,
+        -- ticks at once, so a clock calibration costs the model no time
+        time = function() w.ticks = (w.ticks or 0) + 1; return 1600000000 + w.ticks end,
         getenv = function() return nil end,
     }, { __index = os })
     w.stubs["lib.log"] = function(text, ...) w.logs[#w.logs + 1] = string.format(text, ...) end

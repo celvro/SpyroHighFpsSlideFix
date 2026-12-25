@@ -14,6 +14,7 @@ Investigation logs live in `docs/`; each fix module in `ue4ss/Mods/HighFpsSlidin
 - `docs/native-port.md`: where CPU time goes; a C++ port would not show in FPS
 - `docs/findings/multiplayer-spike.md`: several players in one game, no-go
 - `docs/pad-replay.md`: pad session replay for every character
+- `docs/mirror-play.md`: play at 30 while a 320 copy gets the same pad
 - `docs/findings/replay-world-state.md`: what a level replay restores besides input (opened level, power-ups, random AI)
 - `docs/findings/onplayerready-handlers.md`: handlers a replay's sublevel reload skips
 - `docs/pad-standard.md`: rounds pad input before the game sees it

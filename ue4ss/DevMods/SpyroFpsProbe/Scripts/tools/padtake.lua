@@ -124,8 +124,22 @@ local function isReady(pawn)
     return pending == 0
 end
 
--- Columns: cpitch/cyaw control rotation; campitch/camyaw the camera manager's; wall os.clock; cut cutscenes so far
-local TRACE_HEADER = "seg,t,x,y,z,yaw,vx,vy,vz,speed,mode,lx,ly,rx,ry,lt,rt,buttons,cpitch,cyaw,campitch,camyaw,wall,state,cut\n"
+-- Columns: cpitch/cyaw control rotation; campitch/camyaw the camera manager's; wall os.clock; cut cutscenes so far; utc
+-- the machine-wide Unix time in seconds (the same in every game copy, for comparing two traces), -1 until
+-- a pad-record command has calibrated it.
+local TRACE_HEADER = "seg,t,x,y,z,yaw,vx,vy,vz,speed,mode,lx,ly,rx,ry,lt,rt,buttons,cpitch,cyaw,campitch,camyaw,wall,state,cut,utc\n"
+-- os.time() is whole seconds: waiting out one tick (under a second, once) gives its offset from os.clock().
+local utcOffset = nil
+local function calibrateClock()
+    if utcOffset then return end
+    local was, now = os.time(), nil
+    for _ = 1, 1e8 do
+        now = os.time()
+        if now ~= was then utcOffset = now - os.clock(); return end
+    end
+end
+local function sharedClock() return utcOffset and utcOffset + os.clock() or -1 end
+
 local function traceRow(f, seg, t, pawn, o, lx, ly, rx, ry, lt, rt, bits, pc)
     local ok, err = pcall(function()
         local loc, vel = pawn:K2_GetActorLocation(), pawn.CharacterMovement.Velocity
@@ -135,10 +149,10 @@ local function traceRow(f, seg, t, pawn, o, lx, ly, rx, ry, lt, rt, bits, pc)
             local cam = pc.PlayerCameraManager
             if cam and cam:IsValid() then local kr = cam:GetCameraRotation(); kp, ky = kr.Pitch, kr.Yaw end
         end)
-        f:write(string.format("%d,%.4f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%s,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%d,%.3f,%.3f,%.3f,%.3f,%.4f,%s,%d\n",
+        f:write(string.format("%d,%.4f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%s,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%d,%.3f,%.3f,%.3f,%.3f,%.4f,%s,%d,%.4f\n",
             seg, t, loc.X - o.X, loc.Y - o.Y, loc.Z, pawn:K2_GetActorRotation().Yaw, vel.X, vel.Y, vel.Z,
             math.sqrt(vel.X * vel.X + vel.Y * vel.Y), tostring(pawn.CharacterMovement.MovementMode),
-            lx, ly, rx, ry, lt, rt, bits, cp, cy, kp, ky, os.clock(), tostring(gamestate.current(pawn)), cuts))
+            lx, ly, rx, ry, lt, rt, bits, cp, cy, kp, ky, os.clock(), tostring(gamestate.current(pawn)), cuts, sharedClock()))
     end)
     return ok, err
 end
@@ -248,6 +262,9 @@ local function updateRecord(pc)
     rec.file:write(string.format("%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%d\n", t, lx, ly, rx, ry, lt, rt, bits))
     traceRow(rec.trace, rec.seg, t, pawn, origin, lx, ly, rx, ry, lt, rt, bits, pc)
     rec.frames = rec.frames + 1
+    -- a game closed mid-recording keeps all but the last second
+    local now = os.clock()
+    if now >= (rec.flushAt or 0) then rec.flushAt = now + 1; rec.file:flush(); rec.trace:flush() end
     if rec.std then updateStandard(pc, pawn, state, os.clock(), lx, ly, rx, ry, lt, rt) end
 end
 
@@ -926,6 +943,7 @@ cmd.register("pad-record", function(ctx, args)
         return "ok", homeOwned and "Home records pad sessions" or "Home records level takes"
     elseif want == "start" then
         if rec then return "ok", "already recording " .. rec.id end
+        calibrateClock()
         local s, err = startRecord(ctx.pawn, args.std == "1", args.arm)
         if not s then return "error", err end
         return "ok", "recording " .. rec.id .. (args.arm and " (from the next level arrival)" or "")

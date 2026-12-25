@@ -492,3 +492,31 @@ H.property {
     end,
     breaks = { { file = PAD, old = "    recordflag.set(nil)\n", new = "" } },
 }
+
+H.property {
+    name = "every trace row carries the machine-wide clock, so two games' traces can be laid side by side",
+    world = "probe", cases = 5,
+    gen = function(r) return { fps = r:pick { 30, 320 }, lead = r:float(1, 90) } end,
+    check = function(w, c)
+        local p, epoch = probe(w), 1600000000
+        -- the real system clock: whole seconds, moving on while it is polled
+        w.env.os.time = function() w.clock = w.clock + 0.001; return math.floor(epoch + w.clock) end
+        w.clock = c.lead
+        p.record({ "start" }, script(H.rng(1), c.fps, 40, function() return CENTRED end, 0))
+        local rows, last = 0, nil
+        for path, text in pairs(w.files) do
+            if path:find("_ref.csv", 1, true) then
+                assert(text:find("^seg,[^\n]*,cut,utc\n"), "no utc column after the old ones")
+                for line in text:gmatch("\n(%d[^\n]*)") do
+                    local utc, wall = tonumber(line:match("([^,]+)$")), w.clock
+                    rows = rows + 1
+                    if last then H.near(utc - last, 1 / c.fps, 0.002, "clock step on row " .. rows) end
+                    H.near(utc, epoch + wall - (40 - rows) / c.fps, 0.01, "system time on row " .. rows)
+                    last = utc
+                end
+            end
+        end
+        assert(rows >= 30, "only " .. rows .. " trace rows")
+    end,
+    breaks = { { file = PAD, old = "return utcOffset and utcOffset + os.clock() or -1", new = "return os.clock()" } },
+}
