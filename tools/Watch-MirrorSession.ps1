@@ -60,43 +60,59 @@ function Get-SyncEvents($lines) {
 
 # The header and the rows of a live or finished trace between two times of its own clock.
 function Get-TraceSlice([string] $path, [double] $from, [double] $to) {
-    $lines = @(Get-MirrorLines $path)
-    $names = $lines[0] -split ','
-    $time = 'utc', 'wall', 't' | Where-Object { $names -contains $_ } | Select-Object -First 1
-    $i = [array]::IndexOf($names, $time)
+    $lines = @(Get-MirrorLines $path $from)
+    $clock = Get-MirrorClock $lines
     $lines[0]
-    foreach ($l in $lines) {
-        $v = $l -split ','
-        if ($v.Count -ne $names.Count -or $v[0] -eq 'seg') { continue }
-        $t = [double]::Parse($v[$i], [Globalization.CultureInfo]::InvariantCulture)
-        if ($t -ge $from -and $t -le $to) { $l }
+    for ($n = 1; $n -lt $lines.Count; $n++) {
+        $v = $lines[$n] -split ','
+        if ($v.Count -ne $clock.Count) { continue }
+        $t = [double]::Parse($v[$clock.Time], [Globalization.CultureInfo]::InvariantCulture)
+        if ($t -ge $from -and $t -le $to) { $lines[$n] }
     }
 }
 
-# The recorded inputs name the character: <trace>_inputs.csv in a finished session, pad_<take>.csv beside a live
-# trace; else the game is asked at replay time.
-function Get-CharacterName([string] $trace) {
+# The utc of a live trace's last whole row, -1 when it has none.
+function Get-TraceEnd([string] $path) {
+    $s = New-Object IO.FileStream($path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
+    try {
+        $reader = New-Object IO.StreamReader($s)
+        $names = @($reader.ReadLine() -split ',')
+        $utc = [array]::IndexOf($names, 'utc')
+        $null = $s.Seek(-[Math]::Min([long]4096, $s.Length), [IO.SeekOrigin]::End); $reader.DiscardBufferedData()
+        $end = -1.0
+        foreach ($l in Split-MirrorLines $reader.ReadToEnd()) {
+            $v = $l -split ','; $t = 0.0
+            if ($utc -ge 0 -and $v.Count -eq $names.Count -and [double]::TryParse($v[$utc], [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref] $t)) { $end = $t }
+        }
+        return $end
+    } finally { $s.Dispose() }
+}
+
+# The level and character of a trace's segment, from the recorded inputs: <trace>_inputs.csv in a finished session,
+# pad_<take>.csv beside a live trace. $null when they do not say.
+function Get-Segment([string] $trace, [string] $seg) {
     foreach ($inputs in ($trace -replace '\.csv$', '_inputs.csv'), ($trace -replace '_ref\.csv$', '.csv')) {
         if ($inputs -eq $trace -or -not (Test-Path -LiteralPath $inputs)) { continue }
-        foreach ($l in Get-MirrorLines $inputs) { if ($l -match '^# seg,\d+,[^,]+,([^,]+),') { return $Matches[1] } }
+        foreach ($l in Get-MirrorLines $inputs) { if ($l -match "^# seg,$seg,([^,]+),([^,]+),") { return @{ Level = $Matches[1]; Char = $Matches[2] } } }
     }
-    return '__CHAR__'
 }
 
-# The reference trace's window as a pad take (docs/pad-replay.md): it starts at the last rest before the window,
-# since a replay can put Spyro on a spot but not give him a speed.
+# The reference trace's window as a pad take (docs/pad-replay.md), from the last rest before it: a replay cannot give
+# Spyro a speed. $level and $char only stand in when the recorded inputs do not name the window's segment.
 function Write-PadTake([string] $trace, [double] $from, [double] $to, [string] $level, [string] $char, [string] $dir, [string] $id) {
     $lines = @(Get-TraceSlice $trace ($from - 15) $to)
-    $names = $lines[0] -split ','
-    $col = @{}; for ($i = 0; $i -lt $names.Count; $i++) { $col[$names[$i]] = $i }
-    $time = 'utc', 'wall', 't' | Where-Object { $col.ContainsKey($_) } | Select-Object -First 1
+    $clock = Get-MirrorClock $lines
+    $col = $clock.Col
     $inv = [Globalization.CultureInfo]::InvariantCulture
     $rows = @(for ($n = 1; $n -lt $lines.Count; $n++) { , ($lines[$n] -split ',') })
     if (-not $rows.Count) { return $null }
     $seg = $rows[-1][$col['seg']]
+    $named = Get-Segment $trace $seg
+    if ($named) { $level = $named.Level; $char = $named.Char }
+    if (-not $level) { return $null }
     $rows = @($rows | Where-Object { $_[$col['seg']] -eq $seg })
     $start = 0; $rest = $false
-    for ($n = 0; $n -lt $rows.Count -and [double]::Parse($rows[$n][$col[$time]], $inv) -le $from + 0.5; $n++) {
+    for ($n = 0; $n -lt $rows.Count -and [double]::Parse($rows[$n][$clock.Time], $inv) -le $from + 0.5; $n++) {
         $r = $rows[$n]
         if ([double]$r[$col['speed']] -lt 1 -and [double]$r[$col['lx']] -eq 0 -and [double]$r[$col['ly']] -eq 0 -and $r[$col['mode']] -eq '1' -and $r[$col['buttons']] -eq '0') { $start = $n; $rest = $true }
     }
@@ -117,7 +133,7 @@ function Write-PadTake([string] $trace, [double] $from, [double] $to, [string] $
     }
     [IO.File]::WriteAllLines((Join-Path $dir "pad_$id.csv"), $pad)
     [IO.File]::WriteAllLines((Join-Path $dir "pad_${id}_ref.csv"), $ref)
-    return @{ Id = $id; FromRest = $rest; Length = ([double]::Parse($rows[-1][$col['t']], $inv) - $t0) }
+    return @{ Id = $id; Level = $level; FromRest = $rest; Length = ([double]::Parse($rows[-1][$col['t']], $inv) - $t0) }
 }
 
 function Get-FixSwitches {
@@ -129,15 +145,15 @@ function Get-FixSwitches {
 function Write-CaseTests($r, [string] $dir, [string] $name, $info, [string] $pathA) {
     $level = if ($Level) { $Level } elseif ($info.level) { $info.level } else { $null }
     $cap = if ($info.capB) { [int]$info.capB } else { 320 }
-    $take = $null
-    if ($level) { $take = Write-PadTake $pathA ($r.Origin + $r.Start) ($r.Origin + $r.End) $level (Get-CharacterName $pathA) $dir "mirror_$name" }
+    $take = Write-PadTake $pathA ($r.Origin + $r.Start) ($r.Origin + $r.End) $level '__CHAR__' $dir "mirror_$name"
     if ($take) {
+        $level = $take.Level
         $off = @(Get-FixSwitches)
         $tests = @(foreach ($c in 30, $cap) {
                 @{ cap = $c; fixes = 'on'; fixOff = @() }
                 @{ cap = $c; fixes = 'off'; fixOff = $off }
             })
-        @{ take = $take.Id; level = $level; fromRest = $take.FromRest; seconds = [Math]::Round($take.Length, 1); clip = ($r.Tags -contains 'hit'); tests = $tests } |
+        @{ take = $take.Id; level = $level; seconds = [Math]::Round($take.Length, 1); clip = ($r.Tags -contains 'hit'); tests = $tests } |
             ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $dir 'tests.json') -Encoding UTF8
     }
     $queued = if ($take) {
@@ -210,7 +226,7 @@ function Wait-Trace([double] $time) {
     $info = Get-SessionInfo
     $paths = @((Resolve-Trace $TraceA $info.traceA 'A_cap*.csv'), (Resolve-Trace $TraceB $info.traceB 'B_cap*.csv'))
     for ($i = 0; $i -lt 30 -and $paths[0] -and $paths[1]; $i++) {
-        $late = @($paths | Where-Object { @(Get-TraceSlice $_ $time ([double]::MaxValue)).Count -lt 2 })
+        $late = @($paths | Where-Object { (Get-TraceEnd $_) -lt $time })
         if (-not $late.Count) { return }
         Start-Sleep -Milliseconds 500
     }
@@ -230,7 +246,7 @@ try {
         $info = Get-SessionInfo
         $over = $Once -or (Test-Path (Join-Path $Session 'watch.stop')) -or $null -ne $info.inputSamples
         $syncs = @()
-        if (Test-Path -LiteralPath $SyncFile) { $syncs = Get-SyncEvents @(Get-MirrorLines $SyncFile) }
+        if (Test-Path -LiteralPath $SyncFile) { $syncs = Get-SyncEvents @(Get-Content -LiteralPath $SyncFile) }
         for ($n = 0; $n -lt $syncs.Count; $n++) {
             $name = 'case_{0:D2}' -f ($n + 1)
             if (Test-Path (Join-Path $casesDir "$name\verdict.json")) { continue }

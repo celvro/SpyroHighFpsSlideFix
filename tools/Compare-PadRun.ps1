@@ -45,7 +45,7 @@ function At($rows, [double] $t) {
 function Gap($a, $b) { [Math]::Sqrt(($a[1] - $b[1]) * ($a[1] - $b[1]) + ($a[2] - $b[2]) * ($a[2] - $b[2]) + ($a[3] - $b[3]) * ($a[3] - $b[3])) }
 
 $ref = Read-Trace (Join-Path $Dir "pad_${Id}_ref.csv")
-if (-not $Run) { $Run = @((Get-ChildItem $Dir -Filter "pad_${Id}_run*.csv" | Sort-Object LastWriteTime | Select-Object -Last 1).FullName) }
+if (-not $Run) { $Run = @((Get-ChildItem $Dir -Filter "pad_${Id}_run*.csv" | Where-Object Name -notlike '*_near.csv' | Sort-Object LastWriteTime | Select-Object -Last 1).FullName) }
 foreach ($r in $Run) {
     $path = if (Test-Path $r) { $r } else { Join-Path $Dir $r }
     $played = Read-Trace $path

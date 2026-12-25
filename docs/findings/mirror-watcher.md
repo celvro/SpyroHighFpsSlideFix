@@ -21,7 +21,11 @@ offline, with no AI until a case is unknown.
 - `cases\case_NN\`: the two trace windows, `report.md`, `verdict.json`; `cases.md` lists them. An unknown case also gets
   `brief.md` (for a debugger session; the watcher starts none) and a pad take plus `tests.json`: replays at 30 and the
   copy's cap with every `FIX_*` on and off, queued by `Queue-MirrorCases.ps1` after play. The take starts at the last
-  rest before the window, because a replay cannot give Spyro a speed.
+  rest before the window, because a replay cannot give Spyro a speed. Its level and character are those of the
+  window's segment in the recorded inputs (`# seg` line), so a case played after a portal is replayed in that level;
+  `-Level` and `session.json` only stand in when the inputs do not say.
+- A live trace is read from its end (the rows the window needs), and what follows its last line break is left out:
+  the game writes in blocks that end in the middle of a row.
 - `tools/Compare-MirrorWindow.ps1 -A <trace> -B <trace>` is the comparison alone.
 
 ## Alignment and noise model
@@ -40,12 +44,19 @@ which stays quiet at every window end.
 Verdicts: `noise`, `known`, `world parted`, `unknown`, `unusable` (no alignment, or the games read different input).
 `tools/mirror-known.json` holds the known signatures; only Spyro's own movement can be told from a pad trace.
 
+Movement mode 5 is tagged `glide` only when Spyro went into it out of a fall with the jump button down; otherwise it is
+`fly` (surface swimming and flight levels are mode 5 too, `docs/findings/jump-glide.md`), and a mode other than walking,
+falling, swimming or flying is `other`. Neither matches a known issue, so those partings come out `unknown`. From the
+code and the docs only: the glide rule has not been checked against a trace of a swim or a flight level.
+
 ## Hits: what Spyro bumped into
 
 - The launcher and the replays record with `near=1`: `lib/nearby.lua` writes every character within 800 units, ten times
   a second, to `..._near.csv`. The live cost to the fast game's framerate is unmeasured.
-- A `hit` case lists the characters near the contact point in both games. One that was over 30 units apart makes the
-  verdict `world parted`, with `npc.md` (the `npc-accel-check` question) instead of a debugger brief.
+- A `hit` case lists the characters within 250 units of the contact point in both games. One within 120 units of it
+  that was over 30 units apart makes the verdict `world parted`, with `npc.md` (the `npc-accel-check` question) instead
+  of a debugger brief. The 120 is a guess at touching distance (the ram below was 56 away): a character that wanders
+  at random is elsewhere in two live games anyway, and must not turn a wall hit into an NPC question.
 - A hit case's queued replays with every fix on are filmed: `clips\side_by_side.mp4` and its `.sheet.jpg`, linked from
   `report.md`.
 
