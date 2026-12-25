@@ -18,6 +18,7 @@ Investigation logs live in `docs/`; each fix module in `ue4ss/Mods/HighFpsSlidin
 - `docs/findings/replay-world-state.md`: what a level replay restores besides input (opened level, power-ups, random AI)
 - `docs/findings/onplayerready-handlers.md`: handlers a replay's sublevel reload skips
 - `docs/pad-standard.md`: rounds pad input before the game sees it
+- `docs/findings/mirror-sync.md`: mirror play's sync button (Insert, L3+R3): what the fast game takes over, what it can't
 - `docs/findings/mirror-watcher.md`: judging mirror-play syncs offline (30 FPS and a fast copy on one pad)
 - `docs/restart-loop.md`: faster test restarts, `settle`, replay trims
 - `docs/video.md`: clips, side by side, contact sheets
