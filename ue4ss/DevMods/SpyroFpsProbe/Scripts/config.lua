@@ -48,8 +48,11 @@ return {
     -- Chests the take broke come back whole (lib/chestreset.lua).
     REPLAY_CHEST_RESET = true,
 
-    -- Home resets the level as a replay's start does before it records.
-    REPLAY_RESET_BEFORE_RECORD = true,
+    -- Save what the player has opened with a take and give it to its replays (lib/levelstate.lua).
+    REPLAY_LEVEL_STATE = true,
+
+    -- Home puts the level back to its start before it records: "arenas" (only boss arenas), true (always) or false (never).
+    REPLAY_RESET_BEFORE_RECORD = "arenas",
 
     -- Restore the take's spirit-particle count, which lights Spyro 2's power-up gates (lib/replaystate.lua).
     REPLAY_WORLD_STATE = true,

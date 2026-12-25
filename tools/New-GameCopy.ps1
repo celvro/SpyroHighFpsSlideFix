@@ -180,7 +180,7 @@ $seeded = 0
 if (Test-Path -LiteralPath $srcProbe) {
     foreach ($f in Get-ChildItem -LiteralPath $srcProbe -File | Where-Object {
             $_.Name -in 'routes.txt', 'replay_takes.txt', 'resume.txt' -or
-            $_.Name -match '^replay_LS\d+_\d{8}_\d{6}_(inputs|ref|ref_actors)\.csv$' }) {
+            $_.Name -match '^replay_LS\d+_\d{8}_\d{6}_((inputs|ref|ref_actors)\.csv|level\.txt)$' }) {
         Copy-Item -LiteralPath $f.FullName (Join-Path $dstProbe $f.Name) -Force
         $seeded++
     }

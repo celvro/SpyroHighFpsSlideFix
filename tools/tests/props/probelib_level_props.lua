@@ -166,6 +166,15 @@ H.property {
             end
             for _, s in ipairs(c.chests) do assert(seen[s], "a chest is gone") end
         end
+        -- A chest a replay stood in for, broken again by the player, is broken for the next take.
+        local respawned = 0
+        for _, o in ipairs(w.actors.BP_TreasureChest_BASE_C) do
+            if o.quat then respawned = respawned + 1 o:K2_DestroyActor() end
+        end
+        reset.noteBroken("T2", "LS224")
+        local listed, known = 0, reset.read("T1")
+        for chest in pairs((reset.read("T2"))) do if not known[chest] then listed = listed + 1 end end
+        assert(listed == respawned, respawned .. " respawned chests were broken, " .. listed .. " listed")
         reset.update("LS209")
         for _, o in ipairs(w.actors.BP_TreasureChest_BASE_C) do assert(not o.quat, "a spawned chest stands in the next level") end
         P.untouched(w)
@@ -173,6 +182,7 @@ H.property {
     breaks = {
         { file = CHESTS, old = "local ALWAYS_SPAWN = 1", new = "local ALWAYS_SPAWN = 2" },
         { file = CHESTS, old = "if brokenAtStart[c.name] then", new = "if false then" },
+        { file = CHESTS, old = "for _, s in ipairs(spawned) do", new = "for _, s in ipairs({}) do" },
         { file = CHESTS, old = "if suffix and RELOADED[suffix:lower()] then", new = "if suffix then" },
         { file = CHESTS, old = "pcall(function() entry.actor:K2_DestroyActor() end)", new = "" },
         { file = CHESTS, old = "Z = cr * cp * sy - sr * sp * cy", new = "Z = cr * cp * sy + sr * sp * cy" },

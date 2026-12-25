@@ -356,7 +356,7 @@ Fundamental:
 Edge cases:
 
 1. `spyro-fps-bug-hunt`: when scripted tries at two caps don't show a player's report, stop and ask for a hand take.
-2. `level-replay`: on a new save or during a story scene, record with `REPLAY_RESET_BEFORE_RECORD` off, or use
+2. `level-replay`: (now the default) on a new save or during a story scene, record with `REPLAY_RESET_BEFORE_RECORD` off, or use
    `tools/Watch-HandTakes.ps1`, which the skill doesn't mention.
 3. `level-replay`: before a take or replay of an egg race or quest, reset its eggs (`egg-reset`).
 4. `level-replay`: launch through Steam when the player uses a controller.

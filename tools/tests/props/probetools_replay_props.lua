@@ -458,7 +458,7 @@ H.property {
         assert((p.removed or false) == not c.fresh, "removed: " .. tostring(p.removed))
     end,
     breaks = {
-        { file = REPLAY, old = "respawnAndLog(level, broken, hadFile, pawn)\n        end\n        if run and run.phase == \"reload\" then run.phase = \"place\" end\n    end) then\n        log(\"replay: no sublevels to reload; only",
+        { file = REPLAY, old = "respawnAndLog(level, broken, hadFile, pawn)\n        end\n        if run and not fresh then restoreOpened(run, pawn, level, \"after the reload\") end\n        if run and run.phase == \"reload\" then run.phase = \"place\" end\n    end) then\n        log(\"replay: no sublevels to reload; only",
           new = "respawnAndLog(level, broken, hadFile, pawn)\n        end\n        if fresh then actorstart.removeAndLog(run.start, pawn, level) end\n        if run and run.phase == \"reload\" then run.phase = \"place\" end\n    end) then\n        log(\"replay: no sublevels to reload; only" },
     },
 }

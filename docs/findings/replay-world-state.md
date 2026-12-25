@@ -331,3 +331,74 @@ crashes in between, `skillpoints_held.txt` in the probe folder gives them back a
   `skillpoints_held.txt`, and all seven Lost Fleet recordings logged `NOT reset ... an earlier take's are not back yet`. Each game
   and slot now has its own line and waits for its own game. Offline only.
 - Not covered: what a skill point counts on besides the flag (the skateboard's record time was not looked at).
+
+## Opened levels: a take keeps what the player has opened (2026-12-24)
+
+**The report (Colossus, LS204, 2026-12-23).** Home and every replay reloaded the gameplay sublevels, which stopped the
+moving pillar, the whirlwind at the end and the ghost around the Professor, so a recording could not start partway.
+
+**What the game saves, and what it does not** (bytecode):
+- `SM_LS204_HeadPillar_Blueprint` (the moving pillar): Brother Curtis' `Spyro_IGC_DoEvent3_242` sends it `MissionAlert`, and it
+  loops for good (2.5 s move, 2 s wait). It has no save functions, so no record can bring it back.
+- `204_WhirlwindTrigger` saves a permanent Collected flag. Its reload restores the flag, but only its `PlayerReady` passes it on
+  to `BP_Whirlwind_990`, and a reload never sends that.
+- The ghost is an actor of its own, `BP_CNS2016_EvilSpirit_506`: it starts to orbit when Spyro enters its `TriggerVolume`
+  (`State_OrbitProfessor`, `Orbit`). That is why the Professor's Blueprint shows nothing.
+- Over the common mechanics and all levels, 303 Blueprints name `MissionAlert` (the call that opens things) and 219 of them never
+  name `restoreObjectSaveData` (text search of the assets, so a count of names, not of proven gaps).
+
+**The two ways compared.**
+- *A, the save records*: cannot work alone, since the pillar has none.
+- *B, no reset at all*: right for the recording. A replay still has to reset, because the take itself, or a game restart, has
+  changed the level since.
+- **Built: B for the recording and a saved state for the replay** (`lib/levelstate.lua`, config `REPLAY_LEVEL_STATE`).
+  `REPLAY_RESET_BEFORE_RECORD` is now `"arenas"`: only boss arenas still reset first, because their replays re-enter by travel.
+
+**How it works.**
+- Home reads every placed actor of the reloaded sublevels (373 in Colossus, 0.07 s) three frames before the take starts: place,
+  visibility, collision, simple Blueprint variables, references to actors, components, timelines and the state machine's state.
+  They go in `replay_<take>_level.txt`.
+- A replay reloads as before, then sets only what differs from the fresh level, and removes placed actors the take did not have.
+  It does so after the reload and again half a second before the start.
+- A pause between two moves is a latent delay, which cannot be read. So the recording also notes every timeline start, stop and jump of its first
+  10 s, and a replay holds the opened actors' timelines to those (0.1 s tolerance) until their own loop has taken over.
+  An actor that is as the fresh level has it, such as a door the player opens during the take, is never held.
+- **Killed enemies and broken chests** stay as the take found them: `actorstart` removes the characters that were dead or gone,
+  `chestreset` leaves the listed chests broken and respawns the ones broken since.
+- **After a game restart** nothing else is needed: the opened level comes from the take's file, not from the game's memory.
+- Takes without the file replay as they did.
+
+**Measured** (`tools/tests/game/opened_level.ps1`; takes, CSVs, clips and sheets in `build\opened`). Colossus with the pillar,
+whirlwind and ghost set going, a 12 s take recorded at 30 FPS, replayed in a game started afresh:
+
+| Replay | FPS | Pillar moves | Off the recording | Whirlwind | Ghost |
+|---|---|---|---|---|---|
+| recording | 30 | 270 | | on | orbits, visible |
+| 30, saved level off | 29.9 | 0 | 270 | off | not orbiting |
+| 30, on | 28.3 | 270 | 5.8 | on | orbits, visible |
+| 320, off | 255.9 | 0 | 270 | off | not orbiting |
+| 320, on | 262.2 | 270 | 10.8 | on | orbits, visible |
+
+Take `LS204_20261224_065559`, in the main game alone. The pillar covers at most 3.6 units a frame at 30 FPS, so 10.8 is 0.1 s: the tolerance the timelines are held to. 320 is out
+of reach here: Colossus tops out near 252 FPS on the render thread (`frame-rate-ceiling.md`). The same in one game without a
+restart. Sheets: `opened_LS204_20261224_065559_pillar_{off,on}{30,320}.sheet.jpg`. The whirlwind's
+own pair is `whirlwind_off_on.png` (take `LS204_20261224_070953`, 245 and 244 FPS). The ghost is out of view in every clip, so it is
+proven by its `Orbit` and hidden flags only. The regression entry is `opened-level`.
+
+**Not covered:** a reference to an actor of a sublevel that is not reloaded (one here, the exit portal's transporter), arrays and maps in Blueprints, Spyro 3's quest boards, movement by `InterpToMovement` or level sequences,
+actors spawned at runtime, and a delay longer than 10 s. A trimmed replay (`from=`) starts with the level as at the take's start.
+
+**Properties of a reloaded class.** The installed UE4SS remembers each Blueprint property by class address and name and never
+forgets it (`FPropertyCacheKey` in `UStruct::FindProperty`, fixed upstream in `c3dcec8`). A reload frees the classes and reuses
+their addresses, so the next `actor[name]` could read a freed property: the first replay with a saved level crashed the game that
+way, past any `pcall`. Functions are found through the same cache, so `actor:PlayerReady()` on a spawned cutscene actor is as exposed: keeping only
+the classes of placed actors still crashed one replay in a dozen. `levelstate` therefore adds each class of the reloaded sublevels to the asset manager's `ObjectReferenceList` before it reads a value,
+and before a replay's reload (`levelreset.lua`): such a class is not freed and kept its address over two reloads, while the ones left out moved every time. Level script
+actors are left out (names only), since their class is part of the level.
+
+**The log line "failed on ..."** after a reset: `lib/playerready.lua` remembered by class address whether an actor is a dialogue
+or a cutscene. A reload frees those classes and the engine gives their addresses to others, so a goat or a goalie was taken for a
+cutscene and had no `GameStateChange` to call: a different set each time. Those failures did nothing. The opposite error mattered:
+a real dialogue at the address of, say, a goat was skipped without a word, which would leave its NPC silent, and is the likely
+cause of Zephyr's dialogue restart failing now and then (`docs/regressions.md`, not re-measured). It now forgets the classes
+before each pass.

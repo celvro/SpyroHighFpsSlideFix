@@ -12,7 +12,7 @@ local ALWAYS_SPAWN = 1
 -- Keep in step with tools/quicksave.lua's RELOAD_SUFFIXES.
 local RELOADED = { design = true, enemy = true, loot = true, cinematics = true }
 
-local spawned = {} -- { actor, level } for each chest spawned since the last reset
+local spawned = {} -- { actor, level, name (of the chest it stands in for) } for each chest spawned since the last reset
 
 local function valid(object)
     if object == nil then return false end
@@ -56,6 +56,12 @@ function chestreset.noteBroken(takeId, level)
     for _, c in ipairs(chestsIn(level)) do
         if stateName(c.actor) == DEATH then
             file:write(c.name, "\n")
+            broken = broken + 1
+        end
+    end
+    for _, s in ipairs(spawned) do
+        if s.level == level and (not valid(s.actor) or stateName(s.actor) == DEATH) then
+            file:write(s.name, "\n")
             broken = broken + 1
         end
     end
@@ -126,7 +132,7 @@ function chestreset.respawnAndLog(level, brokenAtStart, hadFile, pawn)
             else
                 local ok, fresh = pcall(respawnOne, pawn, c.actor)
                 if ok then
-                    spawned[#spawned + 1] = { actor = fresh, level = level }
+                    spawned[#spawned + 1] = { actor = fresh, level = level, name = c.name }
                     done = done + 1
                 else
                     failed = failed + 1
