@@ -275,9 +275,8 @@ second pass (`-Suffix r2`) over LS216, LS223 and LS225.
   also measure under 320 standing still (`frame-rate-ceiling.md`); no new measurement was made here. Single
   stops at 178 (LS201) and 48 (LS206) are unexplained.
 - **12 runs of the first pass never started their stops**: a preloaded copy that waits frozen more than about 55 s
-  is stopped as idle seconds after it thaws. Queued one at a time, all 12 passed. Until the coordinator is fixed,
-  queue exclusive kill runs one at a time.
-- `Queue-KillRuns.ps1 -Wait` throws: `Request-GameTest.ps1 -Result` does not wait for an unfinished test.
+  was stopped as idle seconds after it thawed. Queued one at a time, all 12 passed. Fixed 2026-12-24: only time
+  since the script started counts (`gametest.md`), and `Queue-KillRuns.ps1 -Wait`, which threw, waits for the results.
 - LS223 part 2/2 crashed once in UE4SS (`FFieldClassVariant::GetFName`, a property read from Lua) right after
   "putting enemies back"; the rerun passed.
 
