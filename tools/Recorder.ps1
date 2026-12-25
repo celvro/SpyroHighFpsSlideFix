@@ -90,10 +90,18 @@ function Export-ClipSpan([string] $raw, [string] $out, [double] $from, [double] 
     if ($LASTEXITCODE -ne 0) { throw "ffmpeg failed ($LASTEXITCODE) writing $out from $raw" }
 }
 
-# One picture of the game window.
-function Save-GameShot([string] $out) {
+# One picture of the game window. A window that draws nothing gives no frame, so ffmpeg is not waited for long.
+function Save-GameShot([string] $out, [int] $timeoutMs = 5000) {
     $window = Find-GameWindow
     if (-not $window) { throw "no game window found for $GameDir" }
-    $said = & (Find-Ffmpeg) -hide_banner -loglevel error -y -filter_complex "gfxcapture=hwnd=${window}:capture_cursor=0:width=-2:height=-2,hwdownload,format=bgra[v]" -map '[v]' -frames:v 1 -q:v 3 $out
-    if ($LASTEXITCODE -ne 0) { throw "ffmpeg failed ($LASTEXITCODE) taking a picture $said" }
+    $log = "$out.log"
+    $p = Start-Process (Find-Ffmpeg) -PassThru -WindowStyle Hidden -RedirectStandardError $log -ArgumentList (
+        "-hide_banner -loglevel error -y -filter_complex `"gfxcapture=hwnd=${window}:capture_cursor=0:width=-2:height=-2,hwdownload,format=bgra[v]`" -map [v] -frames:v 1 -q:v 3 `"$out`"")
+    $null = $p.Handle
+    $done = $p.WaitForExit($timeoutMs)
+    if (-not $done) { $p.Kill(); $null = $p.WaitForExit(5000) }
+    $said = "$(Get-Content -LiteralPath $log -TotalCount 3 -ErrorAction SilentlyContinue)"
+    Remove-Item -LiteralPath $log -ErrorAction SilentlyContinue
+    if (-not $done) { throw "no picture within $($timeoutMs / 1000) s: the game window draws nothing" }
+    if ($p.ExitCode -ne 0) { throw "ffmpeg failed ($($p.ExitCode)) taking a picture: $said" }
 }

@@ -96,6 +96,11 @@ function Resolve-ClipPath([string] $path, [string] $default) {
 
 function New-RawPath { Join-Path $rawDir ("clip_{0}_{1}.mkv" -f (Get-Date -Format 'yyyyMMdd_HHmmss'), $PID) }
 
+# A game that closes ends its recording: what was filmed until then is still the clip.
+function Stop-ClipRecorder($rec) {
+    try { Stop-Recorder $rec } catch { Write-Warning "$_"; return "$_" }
+}
+
 function Write-Clip($rec, [string] $outPath, [double] $from, [double] $to) {
     $outPath = [IO.Path]::ChangeExtension($outPath, '.mp4')
     Export-ClipSpan $rec.raw $outPath $from $to $ClipHeight $ClipFps $Crf
@@ -186,10 +191,10 @@ if ($Stop) {
     $rec = Get-Content -LiteralPath $stateFile -Raw | ConvertFrom-Json
     $to = Get-RecorderSeconds $rec
     Remove-Item -LiteralPath $stateFile
-    Stop-Recorder $rec
+    $note = Stop-ClipRecorder $rec
     $clip = Write-Clip $rec $rec.out $rec.started $to
     Write-Meta $clip.path ([ordered]@{ kind = 'manual'; label = $rec.label; started = $rec.recorded
-        stopped = (Get-Date).ToString('o'); recorder = $rec.recorder; bytes = $clip.bytes })
+        stopped = (Get-Date).ToString('o'); recorder = $rec.recorder; note = $note; bytes = $clip.bytes })
     Write-Output "clip: $($clip.path)"
     exit 0
 }
@@ -209,10 +214,11 @@ if ($Baseline) {
 $rec = Start-Recorder (New-RawPath) $Fps
 $run = $null
 try { $run = Invoke-MarkedReplay $rec }
-finally { $stopped = Get-RecorderSeconds $rec; Stop-Recorder $rec }
+finally { $stopped = Get-RecorderSeconds $rec; $note = Stop-ClipRecorder $rec }
 if (-not $run.ok) { Write-Warning "the replay did not complete: $($run.answer)" }
 
 $meta.recorder = $rec.recorder
+if ($note) { $meta.note = $note }
 $meta.fps = $run.fps
 $meta.frameMs = $run.frameMs
 $meta.trace = $run.marks.start.trace
