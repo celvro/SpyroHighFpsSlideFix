@@ -291,7 +291,9 @@ Method: the two scripts behind "Cost by kind of fix" (step matched to a fix by w
 was written after 12-20), rerun, then grouped by found-by. Scripts and output are in `build/method-cost/` of the main
 checkout (not in git). The rerun reproduces that section's per-fix costs.
 
-To make it measurable: record how each bug was found, and the cost of runs that found nothing, when the job happens.
+To make it measurable: board jobs about a bug now record `found` in their job log, dead ends included
+(`docs/phone-workflow.md`). Next time, group the job log by it: total `cost` of a method's jobs, those with result "matches
+30 FPS" or "not solved" too, over its bugs with result "solved". Jobs from before 2026-12-24 have no `found`.
 
 ## How well the project skills work (2026-12-22)
 

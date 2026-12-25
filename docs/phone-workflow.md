@@ -52,9 +52,27 @@ Its database:
 | `parts/<section>` | feedback: `vote`, `note`, `last` (the text last sent; queueing clears `vote` and `note`), `told`, `sent`, `reply` | the page; Claude writes `reply` |
 | `board/queue` | `items`: messages waiting for "Send all queued", each `k` (section, or `task:<id>`), `t` as sent, `n` the note | the page |
 | `board/chat` | `url` of the dispatch chat, for the page's links; a new dispatch chat writes its own | the dispatch chat |
-| `joblog/<session>` | one finished job: `job`, `model`, `effort`, `steps`, `cost`, `price` (from `tools\Get-JobCost.ps1`), `result` (solved, partly, not solved), `tries` (attempts that failed), `back` (times the player sent it back), `at` | the job's session when it finishes; "Do the model picks fit?" reads it, for changes after about 20 jobs |
+| `joblog/<session>` | one finished job: `job`, `model`, `effort`, `steps`, `cost`, `price` (from `tools\Get-JobCost.ps1`), `result` (solved, partly, not solved, or matches 30 FPS when the suspected bug is not one), `found` (jobs about a bug only, below), `tries` (attempts that failed), `back` (times the player sent it back), `at` | the job's session when it finishes; "Do the model picks fit?" reads it, for changes after about 20 jobs |
 | `measures/<key>` | a measurement of the skills, tests or sessions: `value`, `detail`, `at`, `past` (earlier values) | sessions started by its Measure button |
 | `measures/level-fps` | the framerate graph in the level map: the content of `build\coverage\level-fps.json` (`at`, `target`, `levels`), written by `tools\Get-LevelFps.ps1` | a session, after high-cap tests: `set` the whole document |
+
+`found` in the job log is how the job's bug was first noticed, not how it was fixed, so a bug a player reported and the
+test room confirmed is `report`. `Get-JobCost.ps1 -Found <word>` checks the word and prints it with the cost:
+
+| `found` | The bug was first noticed by | Letter in docs/process-review.md |
+|---|---|---|
+| `user` | the player, while playing | U |
+| `report` | someone else's report: Nexus, or passed on by the player | R |
+| `probe` | a probe measurement during other work | P |
+| `replay` | a level replay | LR |
+| `test room` | a character or animation test room | CT |
+| `scanner` | an offline scanner (steps, events, native timers) | SS |
+| `predictor` | the stall predictor | SP |
+| `tour` | a world tour | T |
+
+A job about a bug writes it whatever the result, because the cost of a method includes its dead ends: a report that
+matches 30 FPS is `report` with that result, and a search that turned up nothing names the method it searched with.
+Follow-up jobs on the same bug keep its word. Other jobs (docs, tools, coverage, pages) leave `found` out.
 
 What the dispatch chat does with a comment:
 

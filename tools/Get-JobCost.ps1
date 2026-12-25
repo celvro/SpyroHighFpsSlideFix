@@ -6,13 +6,17 @@
     Prints one JSON line. cost is in millions of input-token equivalents, weighted as docs\process-review.md does (cache
     write 1.25, cache read 0.1, output 5), helpers included. price follows the API prices of each
     model, in millions of Opus input tokens, so jobs on different models compare. Board jobs save it to joblog\<session> (docs\phone-workflow.md).
-    Offline, seconds.
+    Offline, seconds. A job about a bug passes -Found: how the bug was first noticed (docs\process-review.md, "Found by"),
+    or how it was looked for when there was none.
 
 .EXAMPLE
     tools\Get-JobCost.ps1
     The session this runs in; -Session <id> for another one.
+.EXAMPLE
+    tools\Get-JobCost.ps1 -Found 'test room'
+    A wrong word lists the ones it takes.
 #>
-param([string] $Session = $env:CLAUDE_CODE_SESSION_ID, [string] $Projects = (Join-Path $env:USERPROFILE '.claude\projects'))
+param([string] $Session = $env:CLAUDE_CODE_SESSION_ID, [string] $Projects = (Join-Path $env:USERPROFILE '.claude\projects'), [string] $Found)
 $ErrorActionPreference = 'Stop'
 
 # Log lines to one total. A reply is logged once per part, each with the usage so far: its last line counts.
@@ -42,10 +46,23 @@ function Measure-JobCost($lines) {
     [pscustomobject]@{ model = [string]$main.Key; effort = $effort; steps = $replies.Count; cost = [math]::Round($cost, 2); price = [math]::Round($price, 2) }
 }
 
+# One spelling per method, so the job log can be grouped by it.
+function Get-FoundBy([string] $found) {
+    $methods = 'user', 'report', 'probe', 'replay', 'test room', 'scanner', 'predictor', 'tour'
+    if (-not $found) {
+        Write-Warning "If this job was about a bug, also if it found none, run this again with -Found <$($methods -join '|')>."
+        return
+    }
+    if ($methods -notcontains $found) { throw "-Found is one of: $($methods -join ', '). Not: $found" }
+    $found.ToLowerInvariant()
+}
+
 if (-not $Session) { throw 'No session id: pass -Session <id>.' }
 if ($Session -notmatch '^[\w-]+$') { throw "Not a session id: $Session" }
 $logs = @(Get-ChildItem "$Projects\*\$Session.jsonl") + @(Get-ChildItem "$Projects\*\$Session\subagents\*.jsonl" -Recurse -ErrorAction SilentlyContinue)
 if (-not $logs) { throw "No log for session $Session in $Projects" }
 $total = Measure-JobCost ($logs | ForEach-Object { [IO.File]::ReadAllLines($_.FullName) })
 $total | Add-Member session $Session
+$by = Get-FoundBy $Found
+if ($by) { $total | Add-Member found $by }
 $total | ConvertTo-Json -Compress
