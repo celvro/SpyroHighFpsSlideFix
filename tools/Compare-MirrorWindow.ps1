@@ -187,7 +187,8 @@ function Get-MirrorEvent($ra, $rb, $found, [double] $fpsA, [double] $fpsB) {
     $long = @(Get-Span $ra ($t - 0.75) 0.75)
     for ($i = 1; $i -lt $long.Count; $i++) { if ($long[$i - 1].mode -eq 3 -and $long[$i].mode -eq 1) { $tags.Add('after-landing'); break } }
     if ((Get-Angle ((Get-RowAt $ra ($t + 0.3)).yaw - (Get-RowAt $ra ($t - 0.3)).yaw)) -gt 15) { $tags.Add('turn') }
-    $hitA = Test-Hit $ra ($t - 0.15) ($t + 0.15); $hitB = Test-Hit $rb ($t - 0.15) ($t + 0.15)
+    # A glancing hit shows as a difference only a moment later.
+    $hitA = Test-Hit $ra ($t - 0.25) ($t + 0.15); $hitB = Test-Hit $rb ($t - 0.25) ($t + 0.15)
     if ($hitA -or $hitB) { $tags.Add('hit') }
     if ($hitA -xor $hitB) { $tags.Add($(if ($hitA) { 'hit-A' } else { 'hit-B' })) }
 

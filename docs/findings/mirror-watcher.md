@@ -49,6 +49,11 @@ higher, is stopped by something at y 1671.8, z 414.9: its fall speed drops from 
 sliding in -x) for about 0.2 s, while the 30 FPS game passes the same spot at z 414 and keeps falling. It lands 0.3 s
 later and stays behind.
 
+**Replayed** (the case's take, 2026-12-24, `cases\case_01\runs\`): 30 FPS passes, 320 (271 reached) is stopped at the same
+spot with every fix on, and 320 (258) with every `FIX_*` off hits there too, about 3.5 units earlier. Takeoff at 320 is
+about 6 units behind and lower than at 30, and passes y 1672.9 1.3 units higher. One 30 and one 320 run each way: repeat,
+and try a second fast cap, before calling it a bug.
+
 From the traces alone it matches no known issue: `sliding-walking.md` is walking only, and `jump-glide.md` is rise,
 release and glide (landing on ledge edges is listed there as untested). Whether it is a framerate bug or a 1-unit
 knife edge on a lip is open: the slow rebuild from zero resembles the zero-displacement frames of
