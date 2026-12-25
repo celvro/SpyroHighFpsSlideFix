@@ -429,4 +429,13 @@ Property 'the hidden key helper listens under the name lib/realkeys.lua connects
         }
     } -Breaks @(@{ Old = '.ToLowerInvariant()'; New = '' }, @{ Old = '[^A-Za-z0-9]+'; New = '[^A-Za-z0-9]' })
 
+Property 'a game copy gets every file a take is replayed with, and none of its runs' -Script 'tools\New-GameCopy.ps1' -Functions 'Test-ProbeSeed' -Cases 1 -Check {
+        foreach ($k in 'inputs.csv', 'ref.csv', 'ref_actors.csv', 'npcmoves.csv', 'hockey.csv', 'level.txt', 'events.txt', 'chests.txt', 'state.txt') {
+            if (-not (Test-ProbeSeed "replay_LS204_20261223_050440_$k")) { throw "$k stays behind" }
+        }
+        foreach ($k in 'run30_20261224_045446.csv', 'run320_20261224_045446_actors.csv', 'compare.txt') {
+            if (Test-ProbeSeed "replay_LS204_20261223_050440_$k") { throw "$k is copied" }
+        }
+    } -Breaks @(@{ Old = '(?!run|compare)\w+\.(csv|txt)'; New = '((inputs|ref|ref_actors)\.csv|level\.txt)' }, @{ Old = '(?!run|compare)'; New = '' })
+
 Complete-Properties

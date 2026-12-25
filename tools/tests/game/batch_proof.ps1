@@ -7,6 +7,8 @@ param(
     [string] $MainCopy = 'h',
     [string[]] $Copies = @('e', 'f'),
     [string[]] $Takes = @('LS204_20261223_050440', 'LS204_20261223_050440'),
+    # The take's first 12 s: a text box that only the key helper can close, then a walk.
+    [string] $Trim = 'to=12',
     [switch] $Baseline
 )
 $ErrorActionPreference = 'Stop'
@@ -37,7 +39,7 @@ foreach ($take in $Takes) {
     $i++
     $id = '{0:D2}_exclusive' -f $i
     [ordered]@{ id = $id; worker = 'batch-proof'; checkout = $RepoRoot; script = (Join-Path $PSScriptRoot 'highcap_replay.ps1')
-        arguments = @('-Take', $take, '-Repeat', '1'); level = ($take -split '_')[0]; timeout = 300; exclusive = $true; highCap = $false; created = (Get-Date -Format o)
+        arguments = @('-Take', $take, '-Repeat', '1', '-Trim', $Trim); level = ($take -split '_')[0]; timeout = 300; exclusive = $true; highCap = $false; created = (Get-Date -Format o)
     } | ConvertTo-Json | Set-Content (Join-Path "$dir\queue" "$id.json") -Encoding ascii
     Start-Sleep -Milliseconds 50   # keeps the created order
 }
