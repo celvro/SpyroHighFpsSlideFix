@@ -86,7 +86,13 @@ end of a long run, PC only. `tools/tasks.js` keeps it in `build\tasks.db` (SQLit
 - **What the session writes**: the title, `--eta` before a long run, `--action` when the player must do something, and `done`.
 - **Merged** is worked out from git when the list is read: the branch's tip is in `main` but not on its first-parent line, so a
   fast-forward merge shows nothing. A branch without commits of its own shows nothing either.
-- **On the board**: the Task list tab reads it every 15 seconds and can mark a task done.
+- **On the board**, the Task list tab: **Needs you** (waiting for the player, or ready to check), **In progress**, **Not merged** and **Finished**.
+  A finished task has a checkmark: pressed is read (`read` in the table), and a task a session finished by itself stays new until then. One
+  that waits for the player has **Answer** when its card has a question, and any unfinished task has
+  Close, for one that isn't needed any more (a session can start it again, the page can't).
+- **Merge** shows on an unmerged branch once its tip has the review stamp, or its session asks for the merge on its card, and nobody works on
+  it. The press only sends a message to the session with the branch, through its card (`merging` holds the commit) or a `merge-t-12` card
+  made for it. The session does the merge, without a push. If the branch has moved since the page showed it, the press is refused.
 
 Why SQLite: a hook writes it without Claude, in about 0.13 s and with no tokens (its one-time instructions to the session are about 200), and
 the board, the sessions and the scripts share one file. A JSON file would lose rows when several sessions write at once; the test has 12 do so.
