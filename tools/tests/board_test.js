@@ -172,6 +172,11 @@ const CHECKS = {
     const tip = b.branch(false, "--card", "x"); b.put("cards/x", { ...asked, approve: ["merge"] }); b.task("", "add", "Imported", "--card", "x", "--branch", "work", "--status", "waiting");
     await b.run(); assert.equal(await b.post("merge", { id: "T-2", tip }), 200); assert.ok(b.get("cards/x").merging);
   },
+  async replyReachesATaskWithoutACard(b) {
+    b.branch(false); b.task("", "add", "Imported"); await b.run(); assert.equal(await b.post("reply", { id: "T-2", message: "hi" }), 400); assert.equal(await b.post("reply", { id: "T-1", message: " " }), 400);
+    assert.equal(await b.post("reply", { id: "T-1", message: "Try the yeti" }), 200); await until(() => b.calls().length === 2);
+    const said = b.calls()[1]; assert.equal(said[2], "aaaaaaaa-1"); assert.match(said[3], /Try the yeti[\s\S]*cards\/reply-t-1 state=review/); assert.ok(b.get("tasks/reply-t-1").t); assert.equal(b.get("cards/merge-t-1"), null);
+  },
   async mergeSkipsAnothersCard(b) {
     const tip = b.branch(true, "--card", "x"); b.put("cards/x", { ...asked, session: "bbbbbbbb-1" }); await b.run();
     assert.equal(await b.post("merge", { id: "T-1", tip }), 200); await until(() => b.calls().length === 2); assert.equal(b.calls()[1][2], "aaaaaaaa-1"); assert.ok(!b.get("cards/x").inbox);
@@ -195,7 +200,7 @@ const CHECKS = {
     assert.throws(() => b.cli("merge", "cards/x", "done=1")); assert.throws(() => b.cli("merge", "cards/x", "state=go")); assert.throws(() => b.cli("get", "tasks"));
   },
 };
-const AGENTS = { reviewsComeBeforeTheMerge: [agent()], oneMergePerBranch: [agent()], mergeAsksTheSession: [agent()], mergeOnItsOwnCard: [agent()], mergeWithoutASession: [agent()], mergeSkipsAnothersCard: [agent()], answersItsSession: [agent()], knowsTheShortId: [agent()], noticesASilentEnd: [agent()], waitsForTheTurn: [agent({ status: "busy" })], leavesTheAppsSession: [agent({ kind: "interactive" })], appSessionGoesToTheWatcher: [agent({ kind: "interactive" })], noticesADeadSession: [agent({ pid: undefined, status: undefined, state: "failed" })] };
+const AGENTS = { replyReachesATaskWithoutACard: [agent()], reviewsComeBeforeTheMerge: [agent()], oneMergePerBranch: [agent()], mergeAsksTheSession: [agent()], mergeOnItsOwnCard: [agent()], mergeWithoutASession: [agent()], mergeSkipsAnothersCard: [agent()], answersItsSession: [agent()], knowsTheShortId: [agent()], noticesASilentEnd: [agent()], waitsForTheTurn: [agent({ status: "busy" })], leavesTheAppsSession: [agent({ kind: "interactive" })], appSessionGoesToTheWatcher: [agent({ kind: "interactive" })], noticesADeadSession: [agent({ pid: undefined, status: undefined, state: "failed" })] };
 const BREAKS = [
   ["givesAMessageOnce", "store", 'waits = d => d?.state === "new"', 'waits = d => d?.state !== "done"'], ["wakesForAMessage", "store", "?.data.by !== by", "?.data.by === 0"], ["stopsWaitingWithItsSession", "store", "if (!alive(", "if (0 && !alive("], ["givesALostMessageAgain", "store", "> 1800000", "> 1e15"],
   ["onlyThePageWritesMail", "store", '/^mail(\\/|$)/.test(path || "") && ', "0 && "], ["appSessionGoesToTheWatcher", "server", "if (watched()) {\n", "if (0) {\n"], ["appSessionGoesToTheWatcher", "store", 'd?.state === "answered"', "0"],
@@ -211,7 +216,8 @@ const BREAKS = [
   ["keepsAScriptsResult", "server", "store.patched(d, { state: s.state, tail })", "undefined"], ["keepsAScriptsResult", "server", 'store.patch(db, r.path, { state: "lost" })', "0"],
   ["onlyItsOwnPage", "server", 'if (req.headers["x-board"] !== "1")', "if (0)"], ["onlyItsOwnPage", "server", "if (!allowed(req.headers))", "if (0)"],
   ["onlyThePlayersPhone", "server", ' && h["tailscale-user-login"] === own.login', ""], ["onlyThePlayersPhone", "server", 'if (!h["x-forwarded-for"] && ', "if ("],
-  ["mergeAsksTheSession", "server", " || t.tip !== tip", ""], ["mergeAsksTheSession", "server", "if (asked.has(t.tip))", "if (0)"], ["oneMergePerBranch", "server", "if (asked.has(t.tip))", "if (mergeCard(t).card?.merging === t.tip)"],
+  ["replyReachesATaskWithoutACard", "server", "session: t.session, run }) });\n    return API.send({ id: at, run, message: said", "run }) });\n    return API.send({ id: at, run, message: said"], ["replyReachesATaskWithoutACard", "server", "if (!t?.session) tasks.fail", "if (0) tasks.fail"],
+  ["mergeAsksTheSession", "server", " || t.tip !== tip", ""], ["mergeAsksTheSession", "server", "if (asked.has(t.tip))", "if (0)"], ["oneMergePerBranch", "server", "if (asked.has(t.tip))", "if (cardFor(t).card?.merging === t.tip)"],
   ["reviewsComeBeforeTheMerge", "server", '(t.reviewed ? "" :', '(1 ? "" :'], ["mergeAsksTheSession", "server", '(t.reviewed ? "" :', '(0 ? "" :'], ["noMergeDuringWork", "server", "if (!/^(waiting|review|done)$/.test(t.status))", "if (0)"],
   ["mergeOnItsOwnCard", "server", "t.reviewed || wanted", "t.reviewed"], ["mergeOnItsOwnCard", "server", "merging: tip, done: null", "merging: tip"], ["mergeSkipsAnothersCard", "server", "own && (!t.session || sessionOf(t.card, own) === t.session)", "own"], ["mergeWithoutASession", "server", "(!t.session || ", "("],
   ["listsWhatIsUnreleased", "releases", "if (level && level <= heading.length) break;", ""], ["listsWhatIsUnreleased", "releases", 'since, "--", ...ships', 'since'], ["listsWhatIsUnreleased", "releases", "key = raw + refs", "key = raw"], ["listsWhatIsUnreleased", "releases", 'since = tag + ".." + branch', 'since = tag + "..HEAD"'],

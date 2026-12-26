@@ -148,9 +148,9 @@ function withMerge(L) {
   return L.map(t => t.merged === false ? { ...t, ...mergeOf(t, asked) } : t);
 }
 const taskList = () => withMerge(readRows());
-// The card a merge is asked on: the task's own, unless another session than the one with the branch works on it; then one made for the merge.
-function mergeCard(t) {
-  const find = i => store.get(db, "cards/" + i)?.data, own = /^[\w.-]+$/.test(t.card) && find(t.card), at = "merge-" + t.id.toLowerCase();
+// The card a merge or a message goes through: the task's own, unless another session than the row's works on it; then one made for it.
+function cardFor(t, kind = "merge") {
+  const find = i => store.get(db, "cards/" + i)?.data, own = /^[\w.-]+$/.test(t.card) && find(t.card), at = kind + "-" + t.id.toLowerCase();
   return own && (!t.session || sessionOf(t.card, own) === t.session) ? { at: t.card, card: own } : { at, card: find(at) };
 }
 // merge: "ready" (reviewed, or its session asks for it), "asked", "unreviewed", or "" while its session works.
@@ -158,7 +158,7 @@ function mergeOf(t, asked) {
   if (path.relative(t.root, root)) return { merge: "" };
   if (asked.has(t.tip)) return { merge: "asked" };
   if (!/^(waiting|review|done)$/.test(t.status)) return { merge: "" };
-  const { card } = mergeCard(t), wanted = Array.isArray(card?.approve) && card.approve.some(w => /^merge\b/i.test(w));
+  const { card } = cardFor(t), wanted = Array.isArray(card?.approve) && card.approve.some(w => /^merge\b/i.test(w));
   return { merge: t.reviewed || wanted ? "ready" : "unreviewed", ...(card?.merging === t.tip && card.fail ? { fail: card.fail } : {}) };
 }
 // What waits for a release in each repo that is on this PC, looked at once a minute.
@@ -249,10 +249,19 @@ const API = {
   stop: ({ id }) => bench.TOOLS.stop_run.run({ id }),
   read: ({ id, read }) => { tasks.markRead(db, +String(id).slice(2), read === true); tellTasks(); return {}; },
   // Only asks: the branch's own session does the merge, with the press as the player's word for this one commit.
+  // A message to a task's session when the task has no card of its own.
+  reply: ({ id, message }) => {
+    const t = readRows().find(t => t.id === id), said = text(message, 3000);
+    if (!t?.session) tasks.fail("This task has no session to write to.");
+    const { at, card } = cardFor(t, "reply"), repo = Object.keys(bench.REPOS).find(r => !path.relative(bench.REPOS[r], t.root)) || "spyro", run = { repo, name: t.title.slice(0, 60), model: "opus", effort: "medium" };
+    if (!card) store.update(db, "tasks/" + at, () => ({ g: repo === "spyro" ? "s" : "n", k: "tool", src: "Task list", t: t.title, w: "", p: "Go on with this task of the task list (" + t.id + ").", at: now() }));
+    store.patch(db, "cards/" + at, { done: null, ...(card ? {} : { act: "Reply", session: t.session, run }) });
+    return API.send({ id: at, run, message: said + `\n\nReport on this card: ${CLI} merge cards/${at} state=review reply="<result>", or state=needs ask="<question>" reply="<all of it>" when you need me.` });
+  },
   merge: ({ id, tip }) => {
     const t = taskList().find(t => t.id === id);
     if (!/^(ready|unreviewed)$/.test(t?.merge) || t.tip !== tip) tasks.fail("Not asked: the branch has changed, or its merge is already on the way.");
-    const { at, card } = mergeCard(t), { session } = t, run = { repo: "spyro", name: "Merge " + t.id, model: "opus", effort: "medium" };
+    const { at, card } = cardFor(t), { session } = t, run = { repo: "spyro", name: "Merge " + t.id, model: "opus", effort: "medium" };
     if (!card) store.update(db, "tasks/" + at, () => ({ g: "s", k: "tool", src: "Task list", t: "Merge: " + t.title, w: "", p: `Merge the branch ${t.branch} into main.`, at: now() }));
     store.patch(db, "cards/" + at, { merging: tip, done: null, ...(card ? {} : { act: "Merge", session, run }) });
     return API.send({ id: at, run, message: `Merge the branch ${t.branch} into main, at commit ${tip.slice(0, 10)}. I pressed ${t.merge === "ready" ? "Merge" : "Review and merge"} on the task list (${t.id}): that is my yes for this merge only, not for a push. Follow the merge steps in CLAUDE.md. `
