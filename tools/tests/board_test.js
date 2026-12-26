@@ -4,7 +4,7 @@ const fs = require("node:fs"), os = require("node:os"), path = require("node:pat
 const { spawn, execFileSync } = require("node:child_process");
 const tools = path.join(__dirname, ".."), dir = fs.mkdtempSync(path.join(os.tmpdir(), "board_"));
 const read = f => fs.readFileSync(path.join(tools, f), "utf8");
-const SOURCE = { server: read("board/server.js"), store: read("board/store.js") };
+const SOURCE = { server: read("board/server.js"), store: read("board/store.js"), releases: read("board/releases.js") };
 // Keeps its sessions in agents.json and writes every call that changes something to calls.jsonl.
 const CLAUDE = `const fs = require("fs"), a = process.argv.slice(2), f = __dirname + "/agents.json", all = JSON.parse(fs.readFileSync(f, "utf8"));
 if (a[0] === "agents") return console.log(JSON.stringify(all));
@@ -19,7 +19,7 @@ let n = 0;
 async function board(src, agents) {
   const d = path.join(dir, "b" + ++n), t = path.join(d, "tools"), port = 20000 + Math.floor(Math.random() * 30000), at = (f, x) => { fs.mkdirSync(path.dirname(path.join(d, f)), { recursive: true }); fs.writeFileSync(path.join(d, f), x); };
   fs.mkdirSync(path.join(d, ".git"), { recursive: true });
-  at("tools/board/server.js", src.server); at("tools/board/store.js", src.store); at("tools/board/index.html", "page"); at("tools/board/client.js", "x");
+  at("tools/board/server.js", src.server); at("tools/board/store.js", src.store); at("tools/board/releases.js", src.releases); at("tools/board/index.html", "page"); at("tools/board/client.js", "x");
   at("tools/tasks.js", read("tasks.js")); at("tools/mod-bench/server/index.js", read("mod-bench/server/index.js"));
   at("tools/Test-Rules.ps1", "'all fine'"); at("claude.js", CLAUDE); at("agents.json", JSON.stringify(agents || [])); at("calls.jsonl", "");
   for (const a of agents || []) at(".claude/projects/p/" + a.sessionId + ".jsonl", JSON.stringify({ cwd: d }) + "\n");
@@ -39,7 +39,7 @@ async function board(src, agents) {
     const tip = git("rev-parse", "HEAD"); at(".git/review-stamps/" + (stamped ? tip : "x") + ".txt", "simplify\ncode-review\n");
     task("aaaaaaaa-1", "start", "Yeti", ...more); task("aaaaaaaa-1", "set", "--status", "review"); return tip;
   };
-  return { git, task, branch, age, wait: waiting, root: d, page: path.join(t, "board/index.html"), put, get, calls, cli, run, port, post, stop: () => running.forEach(p => p.kill()) };
+  return { at, git, task, branch, age, wait: waiting, root: d, page: path.join(t, "board/index.html"), put, get, calls, cli, run, port, post, stop: () => running.forEach(p => p.kill()) };
 }
 const wait = ms => new Promise(r => setTimeout(r, ms));
 async function until(f, ms = 6000) { for (const t = Date.now(); Date.now() - t < ms; await wait(100)) if (f()) return; assert.fail("never happened: " + f); }
@@ -147,7 +147,7 @@ const CHECKS = {
     assert.equal(await b.post("merge", { id: "T-1", tip: "0".repeat(40) }), 400);
     const both = await Promise.all([b.post("merge", { id: "T-1", tip }), b.post("merge", { id: "T-1", tip })]); assert.deepEqual(both.sort(), [200, 400]);
     await until(() => b.calls().length === 2); const [stop, go] = b.calls(); assert.deepEqual(stop, ["stop", "aaaaaaaa"]); assert.equal(go[2], "aaaaaaaa-1");
-    assert.match(go[3], new RegExp("Merge the branch work into main, at commit " + tip.slice(0, 10) + "[\\s\\S]*not for a push"));
+    assert.match(go[3], new RegExp("Merge the branch work into main, at commit " + tip.slice(0, 10) + "[\\s\\S]*not for a push")); assert.doesNotMatch(go[3], /both reviews/);
     assert.equal(b.git("rev-parse", "main"), main); assert.ok(b.get("tasks/merge-t-1").t); await until(() => b.get("cards/merge-t-1").state === "working");
     assert.equal(await b.post("merge", { id: "T-1", tip }), 400);
   },
@@ -155,8 +155,9 @@ const CHECKS = {
     const tip = b.branch(true); b.task("aaaaaaaa-1", "start", "Yeti again"); b.task("aaaaaaaa-1", "set", "--status", "review"); await b.run();
     assert.equal(await b.post("merge", { id: "T-1", tip }), 200); assert.equal(await b.post("merge", { id: "T-2", tip }), 400);
   },
-  async noMergeBeforeReviews(b) {
-    const tip = b.branch(false); await b.run(); assert.equal(await b.post("merge", { id: "T-1", tip }), 400); await wait(400); assert.equal(b.calls().length, 0);
+  async reviewsComeBeforeTheMerge(b) {
+    const tip = b.branch(false); await b.run(); assert.equal(await b.post("merge", { id: "T-1", tip }), 200); await until(() => b.calls().length === 2);
+    assert.match(b.calls()[1][3], /pressed Review and merge[\s\S]*run both reviews and the tests first/);
   },
   async noMergeDuringWork(b) {
     const tip = b.branch(true); b.task("aaaaaaaa-1", "set", "--status", "working"); await b.run(); assert.equal(await b.post("merge", { id: "T-1", tip }), 400);
@@ -165,7 +166,7 @@ const CHECKS = {
     // Its session asks for the merge on the card, so the reviews are its matter.
     const tip = b.branch(false, "--card", "x"); b.put("cards/x", { ...asked, done: true, approve: ["merge"] }); await b.run();
     assert.equal(await b.post("merge", { id: "T-1", tip }), 200); await until(() => b.calls().length === 2);
-    const c = b.get("cards/x"); assert.ok(!c.done && !c.approve); assert.equal(b.get("cards/merge-t-1"), null);
+    const c = b.get("cards/x"); assert.ok(!c.done && !c.approve); assert.match(b.calls()[1][3], /I pressed Merge on/); assert.equal(b.get("cards/merge-t-1"), null);
   },
   async mergeWithoutASession(b) {
     const tip = b.branch(false, "--card", "x"); b.put("cards/x", { ...asked, approve: ["merge"] }); b.task("", "add", "Imported", "--card", "x", "--branch", "work", "--status", "waiting");
@@ -175,13 +176,26 @@ const CHECKS = {
     const tip = b.branch(true, "--card", "x"); b.put("cards/x", { ...asked, session: "bbbbbbbb-1" }); await b.run();
     assert.equal(await b.post("merge", { id: "T-1", tip }), 200); await until(() => b.calls().length === 2); assert.equal(b.calls()[1][2], "aaaaaaaa-1"); assert.ok(!b.get("cards/x").inbox);
   },
+  async listsWhatIsUnreleased(b) {
+    const save = (f, x, m) => { b.at(f, x); b.git("add", f); b.git("commit", "-q", "-m", m); }, config = x => b.at(".claude/nexus.json", JSON.stringify(x));
+    const { unreleased } = require(path.join(path.dirname(b.page), "releases.js")), now = () => unreleased(b.root);
+    assert.equal(now(), null); b.git("init", "-q", "-b", "main"); config({ changelog: null, ships: ["mod"] }); save("mod/a.lua", "1", "Old fix"); assert.equal(now(), null);
+    b.git("tag", "v1.0"); assert.deepEqual([now().version, now().items], ["1.0", []]);
+    save("mod/readme.txt", "x", "Readme"); save("tools/x.js", "1", "A tool"); assert.deepEqual([now().items, now().texts], [["Readme"], true]);
+    save("mod/a.lua", "2", "New fix"); assert.deepEqual([now().items, now().texts], [["New fix", "Readme"], false]);
+    b.git("checkout", "-q", "-b", "other"); save("mod/a.lua", "3", "Not merged"); config({ changelog: null, ships: ["mod"], notes: [] }); assert.equal(now().items.length, 2);
+    b.git("checkout", "-q", "main"); config({ changelog: { path: "README.md", heading: "###", unreleased: "Unreleased" } });
+    save("README.md", "## Changes\n\n### Unreleased\n\n- One\n  goes **on**\n* Two\n\n### 1.0\n\n- Old\n", "Changelog"); assert.deepEqual(now().items, ["One goes on", "Two"]);
+    await b.run(); const sent = await new Promise(ok => http.get({ port: b.port, host: "127.0.0.1", path: "/events", headers: { host: "localhost:" + b.port } }, r => { let s = ""; r.on("data", x => { s += x; const m = /event: releases\ndata: (.*)\n/.exec(s); if (m) { r.destroy(); ok(JSON.parse(m[1])); } }); }));
+    assert.deepEqual(sent.map(x => [x.repo, x.items.length]), [["spyro", 2]]);
+  },
   async bothWritersKeepTheirFields(b) {
     b.put("cards/x", { state: "working" }); await b.run(); b.cli("merge", "cards/x", "reply=Half way", "step=2", 'options=["A","B"]'); await b.post("doc", { path: "cards/x", fields: { note: "mine" } });
     const c = b.get("cards/x"); assert.equal(c.reply, "Half way"); assert.equal(c.note, "mine"); assert.equal(c.step, 2); assert.deepEqual(c.options, ["A", "B"]); assert.ok(c.upd);
     assert.throws(() => b.cli("merge", "cards/x", "done=1")); assert.throws(() => b.cli("merge", "cards/x", "state=go")); assert.throws(() => b.cli("get", "tasks"));
   },
 };
-const AGENTS = { oneMergePerBranch: [agent()], mergeAsksTheSession: [agent()], mergeOnItsOwnCard: [agent()], mergeWithoutASession: [agent()], mergeSkipsAnothersCard: [agent()], answersItsSession: [agent()], knowsTheShortId: [agent()], noticesASilentEnd: [agent()], waitsForTheTurn: [agent({ status: "busy" })], leavesTheAppsSession: [agent({ kind: "interactive" })], appSessionGoesToTheWatcher: [agent({ kind: "interactive" })], noticesADeadSession: [agent({ pid: undefined, status: undefined, state: "failed" })] };
+const AGENTS = { reviewsComeBeforeTheMerge: [agent()], oneMergePerBranch: [agent()], mergeAsksTheSession: [agent()], mergeOnItsOwnCard: [agent()], mergeWithoutASession: [agent()], mergeSkipsAnothersCard: [agent()], answersItsSession: [agent()], knowsTheShortId: [agent()], noticesASilentEnd: [agent()], waitsForTheTurn: [agent({ status: "busy" })], leavesTheAppsSession: [agent({ kind: "interactive" })], appSessionGoesToTheWatcher: [agent({ kind: "interactive" })], noticesADeadSession: [agent({ pid: undefined, status: undefined, state: "failed" })] };
 const BREAKS = [
   ["givesAMessageOnce", "store", 'waits = d => d?.state === "new"', 'waits = d => d?.state !== "done"'], ["wakesForAMessage", "store", "?.data.by !== by", "?.data.by === 0"], ["stopsWaitingWithItsSession", "store", "if (!alive(", "if (0 && !alive("], ["givesALostMessageAgain", "store", "> 1800000", "> 1e15"],
   ["onlyThePageWritesMail", "store", '/^mail(\\/|$)/.test(path || "") && ', "0 && "], ["appSessionGoesToTheWatcher", "server", "if (watched()) {\n", "if (0) {\n"], ["appSessionGoesToTheWatcher", "store", 'd?.state === "answered"', "0"],
@@ -198,8 +212,9 @@ const BREAKS = [
   ["onlyItsOwnPage", "server", 'if (req.headers["x-board"] !== "1")', "if (0)"], ["onlyItsOwnPage", "server", "if (!allowed(req.headers))", "if (0)"],
   ["onlyThePlayersPhone", "server", ' && h["tailscale-user-login"] === own.login', ""], ["onlyThePlayersPhone", "server", 'if (!h["x-forwarded-for"] && ', "if ("],
   ["mergeAsksTheSession", "server", " || t.tip !== tip", ""], ["mergeAsksTheSession", "server", "if (asked.has(t.tip))", "if (0)"], ["oneMergePerBranch", "server", "if (asked.has(t.tip))", "if (mergeCard(t).card?.merging === t.tip)"],
-  ["noMergeBeforeReviews", "server", 't.reviewed || wanted ? "ready" : "unreviewed"', '"ready"'], ["noMergeDuringWork", "server", "if (!/^(waiting|review|done)$/.test(t.status))", "if (0)"],
+  ["reviewsComeBeforeTheMerge", "server", '(t.reviewed ? "" :', '(1 ? "" :'], ["mergeAsksTheSession", "server", '(t.reviewed ? "" :', '(0 ? "" :'], ["noMergeDuringWork", "server", "if (!/^(waiting|review|done)$/.test(t.status))", "if (0)"],
   ["mergeOnItsOwnCard", "server", "t.reviewed || wanted", "t.reviewed"], ["mergeOnItsOwnCard", "server", "merging: tip, done: null", "merging: tip"], ["mergeSkipsAnothersCard", "server", "own && (!t.session || sessionOf(t.card, own) === t.session)", "own"], ["mergeWithoutASession", "server", "(!t.session || ", "("],
+  ["listsWhatIsUnreleased", "releases", "if (level && level <= heading.length) break;", ""], ["listsWhatIsUnreleased", "releases", 'since, "--", ...ships', 'since'], ["listsWhatIsUnreleased", "releases", "key = raw + refs", "key = raw"], ["listsWhatIsUnreleased", "releases", 'since = tag + ".." + branch', 'since = tag + "..HEAD"'],
   ["bothWritersKeepTheirFields", "server", "store.patch(db, path, fields); return {};", "store.update(db, path, () => fields); return {};"], ["bothWritersKeepTheirFields", "store", 'if ("done" in fields)', "if (0)"],
 ];
 let failed = 0;

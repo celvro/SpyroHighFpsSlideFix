@@ -3,6 +3,7 @@
     { "path": "ue4ss/Mods/HighFpsSlidingAndJumpFix/Scripts/main.lua", "pattern": "^local VERSION = \"([^\"]+)\"" }
   ],
   "changelog": null,
+  "ships": ["ue4ss/Mods/HighFpsSlidingAndJumpFix"],
   "targets": {
     "HighFpsGameplayFixes": {
       "gameDomain": "spyroreignitedtrilogy",

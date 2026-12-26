@@ -6,7 +6,7 @@
 const http = require("node:http"), fs = require("node:fs"), os = require("node:os"), path = require("node:path");
 const { spawn } = require("node:child_process");
 globalThis.MOD_BENCH_LIBRARY = true;
-const bench = require("../mod-bench/server/index.js"), tasks = require("../tasks.js"), store = require("./store.js");
+const bench = require("../mod-bench/server/index.js"), tasks = require("../tasks.js"), store = require("./store.js"), { unreleased } = require("./releases.js");
 
 const PORT = +process.argv[2] || 8766, HERE = __dirname;
 // How many jobs work at once; the rest wait their turn.
@@ -161,6 +161,17 @@ function mergeOf(t, asked) {
   const { card } = mergeCard(t), wanted = Array.isArray(card?.approve) && card.approve.some(w => /^merge\b/i.test(w));
   return { merge: t.reviewed || wanted ? "ready" : "unreviewed", ...(card?.merging === t.tip && card.fail ? { fail: card.fail } : {}) };
 }
+// What waits for a release in each repo that is on this PC, looked at once a minute.
+const releases = () => Object.entries(bench.REPOS).flatMap(([repo, dir]) => { try { const r = unreleased(dir); return r ? [{ repo, ...r }] : []; } catch (e) { console.error(e.stack); return []; } });
+let released = "", releasedAt = 0;
+function tellReleases() {
+  if (!pages.size || Date.now() - releasedAt < 60000) return;
+  releasedAt = Date.now();
+  const list = releases(), now = JSON.stringify(list);
+  if (now === released) return;
+  released = now;
+  for (const p of pages) send(p, "releases", list);
+}
 function tellTasks() {
   const mark = tasksMark(), old = mark !== listed || Date.now() - listedAt >= 60000;
   if (!pages.size || !old && toldAt === seen) return;
@@ -240,11 +251,12 @@ const API = {
   // Only asks: the branch's own session does the merge, with the press as the player's word for this one commit.
   merge: ({ id, tip }) => {
     const t = taskList().find(t => t.id === id);
-    if (t?.merge !== "ready" || t.tip !== tip) tasks.fail("Not asked: the branch has changed, or its merge is already on the way.");
+    if (!/^(ready|unreviewed)$/.test(t?.merge) || t.tip !== tip) tasks.fail("Not asked: the branch has changed, or its merge is already on the way.");
     const { at, card } = mergeCard(t), { session } = t, run = { repo: "spyro", name: "Merge " + t.id, model: "opus", effort: "medium" };
     if (!card) store.update(db, "tasks/" + at, () => ({ g: "s", k: "tool", src: "Task list", t: "Merge: " + t.title, w: "", p: `Merge the branch ${t.branch} into main.`, at: now() }));
     store.patch(db, "cards/" + at, { merging: tip, done: null, ...(card ? {} : { act: "Merge", session, run }) });
-    return API.send({ id: at, run, message: `Merge the branch ${t.branch} into main, at commit ${tip.slice(0, 10)}. I pressed Merge on the task list (${t.id}): that is my yes for this merge only, not for a push. Follow the merge steps in CLAUDE.md, with both reviews first if that commit has no review stamp. `
+    return API.send({ id: at, run, message: `Merge the branch ${t.branch} into main, at commit ${tip.slice(0, 10)}. I pressed ${t.merge === "ready" ? "Merge" : "Review and merge"} on the task list (${t.id}): that is my yes for this merge only, not for a push. Follow the merge steps in CLAUDE.md. `
+      + (t.reviewed ? "" : "This commit has no review stamp, so run both reviews and the tests first, apply what they find, stamp the new tip and merge that. Ask me before merging if a review changes what the branch does, or if its work isn't finished. ")
       + `If the branch has moved on for another reason, or you need a decision, don't merge and ask me on the card: ${CLI} merge cards/${at} state=needs ask="<question>" reply="<all of it>". When it is merged: state=review reply="<result>".` });
   },
 };
@@ -259,6 +271,7 @@ async function answer(req, res) {
     tell();
     send(res, "hello", { docs: store.since(db, 0).filter(d => d.data !== null), cli: CLI, trouble });
     send(res, "tasks", taskList());
+    send(res, "releases", releases());
     pages.add(res); req.on("close", () => pages.delete(res)); return;
   }
   const file = req.method === "GET" && FILES[req.url.split("?")[0]];
@@ -312,6 +325,6 @@ server.on("listening", () => {
   for (const c of store.list(db, "cards")) if (c.data.state === "sent") store.update(db, c.path, d => store.patched(d, { state: "go", fail: "The board stopped while starting this. Check that no session has it before you start it again." }));
   for (const r of store.list(db, "runs")) if (/^(working|starting)$/.test(r.data.state)) store.patch(db, r.path, { state: "lost" });
   console.log("Mod bug board: http://localhost:" + PORT);
-  setInterval(safe(() => { noteScripts(); tell(); tellTasks(); }), 700); setInterval(work, 15000); setInterval(safe(renew), 5000); work();
+  setInterval(safe(() => { noteScripts(); tell(); tellTasks(); tellReleases(); }), 700); setInterval(work, 15000); setInterval(safe(renew), 5000); work();
 });
 listen();
