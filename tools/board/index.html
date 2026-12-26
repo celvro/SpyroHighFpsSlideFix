@@ -615,7 +615,7 @@ $("#covat").textContent=`From your coverage and defeat reports of ${new Date(c.a
 $("#covbig").innerHTML=[[N(c.entries.covered)+" of "+N(c.entries.total),"level entries measured"],...[["enemy","enemies defeated"],["boss","bosses defeated"],["minigame","minigames finished"]].map(([k,s])=>[of(k),s+" at both caps",half(k)])].map(([a,b,more])=>`<p><b>${a}</b>${b}${more?`<small class="mut" style="display:block">${more}</small>`:""}</p>`).join("");
 $("#bars").innerHTML=[["Enemies","enemy"],["Fodder","fodder"],["Bosses","boss"],["Minigames","minigame"]].map(([n,k])=>{const v=CP.map(p=>D[k][p]),t=v.reduce((a,b)=>a+b)||1;return`<div class="bar"><span>${n}</span><i>${v.map((x,i)=>x?`<s class="c${[3,2,1,0][i]}" style="width:${x/t*100}%" title="${["Both","30 only","High only","Neither"][i]}: ${x}">${x/t>.12?(x/t>.3?["Both ","30 only ","","Neither "][i]:"")+x:""}</s>`:"").join("")}</i></div>`}).join("");}
 // after each load of measures: redraw only when the reports changed
-function covLoad(){const c=covLive()||COV0;if(c.at===COV.at)return fpsBox();COV=c;LV=c.lv;covCards(c);list();if(!LV.some(l=>l.id===sel))sel=LV[0].id;covShow();maps()}
+function covLoad(){const c=covLive()||COV0;if(c.at===COV.at)return fpsBox();COV=c;LV=c.lv;covCards(c);if(!document.activeElement?.closest?.("#list textarea"))list();if(!LV.some(l=>l.id===sel))sel=LV[0].id;covShow();maps()}
 // measures/level-fps, written from tools/Get-LevelFps.ps1: the framerate high-cap tests reached, per level and day
 const fday=x=>new Date(x+"T00:00:00Z").toLocaleDateString([],{month:"short",day:"numeric",timeZone:"UTC"}),ntest=n=>n+(n===1?" test":" tests");
 let fat=-1;const fro=new ResizeObserver(()=>fpsDraw());
