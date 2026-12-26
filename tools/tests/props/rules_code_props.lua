@@ -174,11 +174,11 @@ forbid {
 }
 
 forbid {
-    name = "a helper the game starts with io.popen minimizes the blank terminal window that opens for it",
-    files = isLua,
-    patterns = { "powershell %-NoProfile %-NonInteractive %-ExecutionPolicy" },
-    bad = { "io.popen('powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File x.ps1', 'w')" },
-    good = { "io.popen('powershell -NoProfile -NonInteractive -WindowStyle Minimized -ExecutionPolicy Bypass -File x.ps1', 'w')" },
+    name = "the game starts no program itself, as each opens a terminal window: lib/realkeys.lua's hidden helper does",
+    files = function(path) return (isLua(path) or path:find("^tools/tests/game/.*%.lua$")) and not path:find("lib/realkeys.lua", 1, true) end,
+    patterns = { "io%.popen", "os%.execute" },
+    bad = { "io.popen('powershell -File x.ps1', 'w')", "pcall(io.popen, command, 'w')" },
+    good = { "realkeys.startPad()" },
 }
 
 forbid {

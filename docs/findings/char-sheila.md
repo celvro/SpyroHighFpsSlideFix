@@ -57,7 +57,7 @@ That is not verified in the native code. The difference is 5 units on a 117 jump
 
 ### Kick
 
-The kick is `m_melee`'s one attack (`Kick`: `m_timeMax` = 0.05, 0.2, 0.25, 0.15 s, `m_moveScalar` 0.65, `m_allowAir`). It is on both FaceL and FaceR, so Left Shift (VK 0xA0, as Sparx's dash uses: the generic VK_SHIFT 0x10 did nothing) and the left mouse button both kick. The mouse goes through Sparx's helper `tools/tests/game/sparx_keys.ps1` (WM_LBUTTONDOWN at the window centre). Standing, nothing this tool reads changes, since her moves play no montage the probe can see. So she kicks while walking (W from rest, the kick pressed at 0.5 s, moves `walkkick2` and `walkkicklmb2`): for as long as the kick lasts her speed is held at 0.65 × 315 = 204.75.
+The kick is `m_melee`'s one attack (`Kick`: `m_timeMax` = 0.05, 0.2, 0.25, 0.15 s, `m_moveScalar` 0.65, `m_allowAir`). It is on both FaceL and FaceR, so Left Shift (VK 0xA0, as Sparx's dash uses: the generic VK_SHIFT 0x10 did nothing) and the left mouse button both kick. The mouse goes through `lib/realkeys.lua` (WM_LBUTTONDOWN at the window centre). Standing, nothing this tool reads changes, since her moves play no montage the probe can see. So she kicks while walking (W from rest, the kick pressed at 0.5 s, moves `walkkick2` and `walkkicklmb2`): for as long as the kick lasts her speed is held at 0.65 × 315 = 204.75.
 
 | Kick while walking (3 each, run `20261214_080038_699`: 320 at 318–320 FPS, then 30; vsync off; `mode replay actors=off`) | 30 FPS | 320 FPS |
 |---|---:|---:|

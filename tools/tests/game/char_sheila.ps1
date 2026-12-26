@@ -88,7 +88,6 @@ if ($Map) { Write-Host (Invoke-Eval "return require('tools.chartest_sheila').map
 # The probe's trackers cost framerate; only this tool's own loop is needed.
 Write-Host (Invoke-P 'mode replay actors=off')
 $onlyLua = if ($Only) { ", only = '$Only'" } else { '' }
-$mouse = (Resolve-Path (Join-Path $PSScriptRoot 'sparx_keys.ps1')).Path -replace '\\', '/'
 $csvs = @()
 foreach ($cap in ($Caps -split ',')) {
     Write-Host "== cap $cap"
@@ -96,7 +95,7 @@ foreach ($cap in ($Caps -split ',')) {
     Start-Sleep -Seconds 1
     if ($Clip) { & (Join-Path $root 'tools\Record-Clip.ps1') -Start -Out "sheila_cap$cap.mp4" -Label "Sheila cap $cap $ClipLabel" | Out-Host }
     Write-Host (Set-GameFocus)
-    $start = Invoke-Eval "return require('tools.chartest_sheila').start({ cap = $cap, passes = $Passes, yaw = $Yaw, dx = $Dx, dy = $Dy, dz = $Dz, mouse = '$mouse'$onlyLua })"
+    $start = Invoke-Eval "return require('tools.chartest_sheila').start({ cap = $cap, passes = $Passes, yaw = $Yaw, dx = $Dx, dy = $Dy, dz = $Dz$onlyLua })"
     Write-Host $start
     if ($start -notmatch 'started (.+\.csv)\s*$') { Write-Host 'FAIL: run did not start'; Invoke-P 'mode full' | Out-Null; exit 1 }
     $csv = $Matches[1]

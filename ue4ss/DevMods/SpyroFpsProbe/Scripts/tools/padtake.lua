@@ -1,4 +1,4 @@
--- Usage (docs/pad-replay.md): pad-record start [arm=1] [std=1], pad-record stop, pad-replay <id>, pad-abort, pad-takes [level].
+-- Usage (docs/pad-replay.md): pad-record start [arm=1] [std=1], pad-record stop, pad-replay <id>, pad-abort.
 -- Records the pad every frame, whoever is played and whatever is up, and replays it through a virtual pad (tools/PadPipe).
 -- pad_<level>_<stamp>.csv: per segment "# seg,<n>,<level>,<char>,<anchor>,<x>,<y>,<z>,<yaw>,<ctrlPitch>,<ctrlYaw>,<state>,<cut>,<gems>",
 -- then rows t,lx,ly,rx,ry,lt,rt,buttons (raw stick -1..1, XInput bits). pad_<id>_ref.csv and _run<cap>_<stamp>.csv are traces.
@@ -12,6 +12,7 @@ local gamestate = require("lib.gamestate")
 local skillpoints = require("lib.skillpoints")
 local recordflag = require("lib.recordflag")
 local nearby = require("lib.nearby")
+local realkeys = require("lib.realkeys")
 local UEHelpers = require("UEHelpers")
 
 local padtake = {}
@@ -19,6 +20,7 @@ local padtake = {}
 local DEAD_ZONE = 0.25
 local HELPER = paths.modDir .. "\\PadPipe\\PadPipe.exe"
 local READY = paths.modDir .. "\\padpipe.ready"
+local SERVER = realkeys.pipeName("spyropad")
 local HELD = READY .. ".held" -- the helper's "<times> <seconds>" it held a press back: another window was in front
 local SESSION_GO = paths.modDir .. "\\padsession.go"
 local REPLAY_GO = paths.modDir .. "\\padreplay.go"
@@ -273,34 +275,36 @@ end
 
 -- ---------------------------------------------------------------- the helper
 
-local pipe, helperReady = nil, false
+local pipe = nil
+local asked = nil -- os.clock() when the key helper was told to start this one, until it answers
 local padIndex = 0 -- the virtual pad's XInput number: with several game copies running, each has its own
 local pressUntil = nil -- a pad-press experiment holds the pad until then
 
 local function helperStart()
-    if pipe then return true end
+    if pipe or (asked and os.clock() - asked < HELPER_WAIT) then return true end
     local f = io.open(HELPER, "rb")
     if not f then return false, "no helper at " .. HELPER .. " (dotnet build tools/PadPipe, Install-UE4SS -Probe)" end
     f:close()
     os.remove(READY)
     os.remove(HELD)
-    helperReady = false
-    local ok, handle = pcall(io.popen, string.format('""%s" "%s""', HELPER, READY), "w")
-    if not ok or not handle then return false, "could not start the helper: " .. tostring(handle) end
-    pipe = handle
+    -- Through the key helper: anything started from here opens a terminal window.
+    if not (realkeys.start() and realkeys.startPad()) then return false, "the key helper could not start the pad helper; try again" end
+    asked = os.clock()
     log("padtake: pad helper started")
     return true
 end
 
 local function helperIsReady()
-    if not pipe then return false end
-    if helperReady then return true end
-    local f = io.open(READY, "r")
+    if pipe then return true end
+    local f = asked and io.open(READY, "r")
     if not f then return false end
     local text = f:read("a") or ""
     f:close()
+    if text == "" then return false end -- still being written
+    asked = nil
     if text:match("^error") then return false, text end
-    helperReady = true
+    pipe = io.open(SERVER, "r+")
+    if not pipe then return false, "the pad helper does not listen: rebuild it (dotnet build tools/PadPipe -c Release -o build/PadPipe)" end
     log("padtake: pad helper ready (%s)", (text:gsub("%s+$", "")))
     padIndex = tonumber(text:match("index (%d+)")) or 0
     return true
@@ -312,7 +316,7 @@ local function send(line)
     if not ok then
         log("padtake: pad helper is gone")
         pcall(function() pipe:close() end)
-        pipe, helperReady = nil, false
+        pipe = nil
     end
     return ok
 end
@@ -435,9 +439,9 @@ local function finishPlay(why, failed)
     play.done, play.failed, play.why = true, failed, why
     skillpoints.release(false)
     -- Left in, the virtual pad stays pad 1 and the one of "PadPipe std" comes up as pad 2, unheard.
-    if send("q") then pcall(function() pipe:close() end) end
-    pipe, helperReady = nil, false
-    -- Read once the helper has ended: it writes the file until then.
+    -- The read returns once the helper has unplugged the pad and ended: it writes HELD until then.
+    if send("q") then pcall(function() pipe:read("a"); pipe:close() end) end
+    pipe, asked = nil, nil
     local f = io.open(HELD, "r")
     if f then
         local times, seconds = (f:read("a") or ""):match("(%d+) ([%d.]+)")
@@ -1000,19 +1004,5 @@ cmd.register("pad-abort", function()
     finishPlay("aborted", true)
     return "ok", "aborted"
 end, { help = "pad-abort - stop a pad playback" })
-
-cmd.register("pad-takes", function(_, args)
-    local level = args[1] or ""
-    local out = {}
-    local p = io.popen(string.format('dir /b /o:d "%s\\pad_%s*.csv" 2>nul', paths.modDir, level))
-    if p then
-        for name in p:lines() do
-            local id = name:match("^pad_([%w]+_%d+_%d+)%.csv$")
-            if id then out[#out + 1] = id end
-        end
-        p:close()
-    end
-    return "ok", #out > 0 and table.concat(out, " ") or "none"
-end, { help = "pad-takes [level] - pad session ids, oldest first" })
 
 return padtake

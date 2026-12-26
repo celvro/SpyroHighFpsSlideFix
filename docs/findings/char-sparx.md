@@ -18,9 +18,8 @@ in **LS309 Crawdad Farm**, the first one, on 2026-12-13, at cap 30 against cap 3
   It is not in `main.lua`. It registers the probe command `sparx info|home|powerup <Name>|run`. `run` puts Sparx
   back on the start spot, plays a fixed key script on game time and returns a summary. It also writes one CSV row
   per frame (position, speed, mesh yaw, projectiles alive and spawned) to `sparx_<label>_<cap>_<stamp>.csv`.
-- `tools/tests/game/sparx_keys.ps1`: the key helper `sparxtest.lua` starts with `io.popen`. It posts
-  `WM_KEYDOWN`/`WM_KEYUP` and left-mouse `WM_LBUTTONDOWN`/`UP` to this game copy's window, and brings the window to
-  the front first.
+- `lib/realkeys.lua` and its hidden helper `KeyPipe.ps1` post `WM_KEYDOWN`/`WM_KEYUP` and left-mouse
+  `WM_LBUTTONDOWN`/`UP` to this game copy's window, and bring the window to the front first.
 
 ### Why real keys
 
