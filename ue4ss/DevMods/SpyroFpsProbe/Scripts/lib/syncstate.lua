@@ -228,9 +228,7 @@ function syncstate.challenge(source, target)
     return shared > 0 and shared .. " spawned enemies" or nil
 end
 
--- The flight levels and speedways, all flown (as in tools/Get-Coverage.ps1).
-local RACES = {}
-for id in ("LS105 LS111 LS117 LS123 LS129 LS209 LS220 LS221 LS228 LS307 LS316 LS325 LS334"):gmatch("%S+") do RACES[id] = true end
+local RACES = require("lib.flightlevels")
 local FLYING = 5
 
 -- Why a race can't be synced, or nil. One that ended has taken the controls: put back in the air, Spyro would hang there.

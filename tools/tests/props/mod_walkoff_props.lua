@@ -143,14 +143,14 @@ H.property {
 H.property {
     name = "the walk-off fix adds nothing at 30 FPS or with the stick let go, so a stop brakes as without it",
     world = "mod", cases = 30,
-    gen = function(r) return { fps = r:pick { 25, 30, 60, 144, 320 }, seconds = r:float(0.3, 1) } end,
+    gen = function(r) return { fps = r:pick { 25, 30, 60, 144, 320 }, seconds = r:float(0.3, 1), rest = r:pick { 0, 0.06 } } end,
     check = function(w, c)
         local p, dt = newSpyro(w, 0), 1 / c.fps
         for _ = 1, math.ceil(c.seconds * c.fps) do p.frame(0.4, 0.8, dt) end
         if c.fps <= 30 then assert(p.added == 0, "added input at 30 FPS") else assert(p.added > 0, "never acted") end
-        p.frame(0, 0, dt)
+        p.frame(c.rest, c.rest, dt)
         local added = p.added
-        for _ = 1, math.ceil(0.5 * c.fps) do p.frame(0, 0, dt) end
+        for _ = 1, math.ceil(0.5 * c.fps) do p.frame(c.rest, c.rest, dt) end
         assert(p.added == added, "added input while he stops")
         H.near(M.speed(p.cmc), 0, 0, "speed after the stop")
     end,
@@ -218,7 +218,7 @@ H.property {
         assert(p.cmc.GroundFriction == 8, "friction left at " .. p.cmc.GroundFriction)
     end,
     breaks = {
-        { file = WALKOFF, old = "return dt / (TRAIL_TIME + dt)", new = "return blueprintFraction(dt)" },
+        { file = WALKOFF, old = "return util.referenceInterpSpeed(FAST_INTERP_SPEED, dt) * dt", new = "return blueprintFraction(dt)" },
         { file = WALKOFF, old = "        fix.runFrame = frame\n", new = "" },
         { file = "mod:fixes/charge.lua", old = "walkoff.runFrame == engine.frame - 1", new = "walkoff.runFrame > 0" },
     },

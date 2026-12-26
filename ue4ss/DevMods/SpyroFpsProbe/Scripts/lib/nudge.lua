@@ -1,5 +1,7 @@
 -- When a mirror copy's Spyro may be put quietly onto the source's: docs/findings/mirror-sync.md, "Drift".
 -- Only while both stand still: a run, jump or glide has to end where the framerate takes it, or no bug would show.
+local util = require("lib.util")
+
 local nudge = {}
 
 nudge.REST = 0.25    -- seconds both must have stood still, camera included
@@ -16,7 +18,7 @@ local WALKING = 1
 function nudge.new() return { source = {}, here = {}, tries = 0 } end
 
 local function apart(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2 + (a.z - b.z) ^ 2) end
-local function angle(a, b) return math.abs(((a or 0) - (b or 0) + 180) % 360 - 180) end
+local function angle(a, b) return math.abs(util.angleDiff(a or 0, b or 0)) end
 -- The tilt is left out: a sync cannot set it (lib/spyroplace.lua), so a difference would call for one again and again.
 local function look(a, b) return angle(a.camYaw, b.camYaw) end
 

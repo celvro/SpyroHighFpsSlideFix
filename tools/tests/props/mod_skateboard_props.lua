@@ -27,13 +27,11 @@ local function own(cmc)
     return cmc.SkateTuning.CrashFriction == FRICTION and cmc.SkateTuning.AirLevelInterp == LEVEL
 end
 
-local function float32(v) return (string.unpack("f", string.pack("f", v))) end
-
 -- The game's crash: ceil(dt * 60) substeps, each moves to a float32 position, takes the speed from that move, then
 -- CrashFriction off it; `gap` is the yaw left.
 local function wipeout(w, fix, dt, origin, seconds)
     local cmc = component()
-    local speed, y, gap, frames = 440, float32(origin), 90, math.floor(seconds / dt + 0.5)
+    local speed, y, gap, frames = 440, H.f32(origin), 90, math.floor(seconds / dt + 0.5)
     local function show() cmc.at, cmc.Velocity, cmc.crashing = M.vec(0, y), M.vec(0, speed), true end
     show()
     tick(w, fix, cmc, dt)
@@ -41,7 +39,7 @@ local function wipeout(w, fix, dt, origin, seconds)
         local n = math.ceil(dt * 59.999996)
         for _ = 1, n do
             local before = y
-            y = float32(y + speed * dt / n)
+            y = H.f32(y + speed * dt / n)
             speed = (y - before) * n / dt * (1 - cmc.SkateTuning.CrashFriction)
             gap = gap * (1 - cmc.SkateTuning.AirLevelInterp)
         end
@@ -50,7 +48,7 @@ local function wipeout(w, fix, dt, origin, seconds)
     end
     -- To exactly `seconds`: the frames end within half a frame of it.
     local rate = seconds / (frames * dt)
-    return 440 * (speed / 440) ^ rate, y - float32(origin), 90 * (gap / 90) ^ rate
+    return 440 * (speed / 440) ^ rate, y - H.f32(origin), 90 * (gap / 90) ^ rate
 end
 
 H.property {
@@ -76,7 +74,7 @@ H.property {
         { file = FIX, old = "tuning[field] = scaled(tuned.own[field], ctx.dt)", new = "tuning[field] = tuned.own[field]" },
         { file = FIX, old = "tuning[FRICTION] = wholeStepFriction(tuned.own[FRICTION], ctx)", new = "" },
         { file = FIX, old = "REFERENCE_STEPS * dt / steps", new = "REFERENCE_STEPS * dt" },
-        { file = FIX, old = 'local FIELDS = { "CrashFriction", "AirLevelInterp" }', new = 'local FIELDS = { "CrashFriction" }' },
+        { file = FIX, old = 'local FIELDS = { FRICTION, "AirLevelInterp" }', new = 'local FIELDS = { FRICTION }' },
     },
 }
 

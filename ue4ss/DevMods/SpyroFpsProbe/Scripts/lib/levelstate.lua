@@ -4,6 +4,7 @@
 local log = require("lib.log")
 local paths = require("lib.paths")
 local playerready = require("lib.playerready")
+local util = require("lib.util")
 
 local levelstate = {}
 
@@ -217,7 +218,7 @@ end
 
 -- ---------------------------------------------------------------- setting
 
-local function sameAngle(a, b) return near((a - b + 180) % 360, 180, 0.05) end -- -180 and 180 are one facing
+local function sameAngle(a, b) return near(util.angleDiff(a, b), 0, 0.05) end -- -180 and 180 are one facing
 
 local function differs(key, a, b)
     if a == b then return false end

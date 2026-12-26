@@ -287,7 +287,7 @@ H.property {
         H.near(camera.m_ctrInterp, c.next, 1e-6, "the game's own speed at 30 FPS")
     end,
     breaks = {
-        { file = CAMERA, old = "component.m_ctrInterp = referenceInterpSpeed(camera.base, ctx.dt)", new = "component.m_ctrInterp = camera.base" },
+        { file = CAMERA, old = "component.m_ctrInterp = util.referenceInterpSpeed(camera.base, ctx.dt)", new = "component.m_ctrInterp = camera.base" },
         { file = CAMERA, old = "if camera and current ~= camera.written then", new = "if false then" },
         { file = CAMERA, old = "if component:IsTransitioning() then", new = "if false then" },
     },

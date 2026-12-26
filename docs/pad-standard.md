@@ -39,7 +39,7 @@ Eight exact directions because the game picks a slow start's direction from the 
 **Those whole 1/30 s need a 1 ms timer.** Windows 11 ignores `timeBeginPeriod` in a process without a visible window,
 so the filter, started hidden by a mirror session, woke 64 times a second and let go of the stick up to 15 ms late.
 `tools/PadPipe/Timer.cs` tells Windows not to (`SetProcessInformation`, `PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION`).
-Measured on the running filter (2026-12-25): 64 wakes/s before, 520 after. A short hidden run (`PadPipe sleeptest`) does not show
+Measured on the running filter (2026-12-25): 64 wakes/s before, 520 after. A short hidden run does not show
 the slow timer, so the property checks the setting. What it did to short steps: `docs/findings/mirror-sync.md`.
 
 A replay's virtual pad asks a running filter to quit, since two pads would both drive the game. During a recording (`recording.flag`)

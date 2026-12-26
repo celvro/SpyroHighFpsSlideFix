@@ -1,5 +1,5 @@
-# Two spare game copies driven side by side: dot-sourced by mirror_sync.ps1 and camera_turn.ps1.
-# The caller has dot-sourced Config.ps1 and set $probe, $Level and $saved (the SPYRO_GAME_DIR to go back to).
+# Two spare game copies driven side by side: dot-sourced by the mirror_*.ps1 scripts and camera_turn.ps1.
+# Needs Config.ps1 and $probe; Start-Copy and Wait-InLevel also $Level and $saved (the SPYRO_GAME_DIR to go back to).
 
 function Say([string] $t) { Write-Output ("[{0:HH:mm:ss}] {1}" -f (Get-Date), $t) }
 function Invoke-In([string] $dir, [string] $command, [int] $timeout = 30) {

@@ -129,6 +129,11 @@ try {
     $times = @((Read-Events 'export')[-1], (Read-Events 'import-start')[-1] | ForEach-Object { if ($_ -match "`tutc=(\d+\.\d+)`t") { [double] $Matches[1] } })
     $gap = if ($times.Count -eq 2) { [Math]::Round($times[1] - $times[0], 3) } else { 999 }
     Check 'sharedClock' ($gap -ge 0 -and $gap -lt 1.5) "the target started $gap s after the source's export, on the shared clock"
+    # Until there are more finished imports than $n.
+    function Wait-Import([int] $n) {
+        $until = (Get-Date).AddSeconds(20)
+        while ((Get-Date) -lt $until -and (Read-Events 'import-done').Count -le $n) { Start-Sleep -Milliseconds 200 }
+    }
     if ($Level -eq 'LS201') {
         # Both games read the one virtual pad; only the source acts on L2.
         $spyro = "(function() local s = require('lib.spyroplace').read(pawn, pc, cmc, {x=0,y=0}) return string.format('mode=%d jumping=%s swimming=%s z=%.0f', s.mode, tostring(s.jumping), tostring(s.swimming), s.z) end)()"
@@ -138,13 +143,11 @@ try {
             $n = (Read-Events 'import-done').Count
             Say "${name}: source $(Eval-In $a $spyro) | target $(Eval-In $b $spyro)"
             Say "pad: $((Invoke-In $a 'pad-press 0 lt=1 hold=0.2' 20).Text)"
-            $until = (Get-Date).AddSeconds(20)
-            while ((Get-Date) -lt $until -and (Read-Events 'import-done').Count -le $n) { Start-Sleep -Milliseconds 300 }
+            Wait-Import $n
             Check "${name}Pad" ((Read-Events 'import-done').Count -eq $n + 1) 'one press of L2 made one import'
             Start-Sleep -Seconds 2
-            $s, $t = (Eval-In $a $spyro), (Eval-In $b $spyro)
+            $script:s, $script:t = (Eval-In $a $spyro), (Eval-In $b $spyro)
             Say "$name after 2 s: source $s | target $t"
-            , @($s, $t)
         }
         Start-VirtualPad $a
         # Drift: both run by the one pad, stop, and the target is put onto the source; a large gap is only reported.
@@ -183,19 +186,19 @@ try {
         Check 'targetSwims' ((Eval-In $b $spyro) -match 'swimming=1') 'the target is in the water before the sync'
         # The control: the movement mode only copied, as before spyroplace let him land.
         $null = Eval-In $b "(function() require('lib.spyroplace').landing = false return 'off' end)()"
-        $r = @(Sync-ByPad 'control'); $r | Where-Object { $_ -is [string] }; $s, $t = $r[-1]
+        Sync-ByPad 'control'
         Check 'controlFalls' ("$t" -match 'mode=1 jumping=1') "without the landing he stands there falling: $t"
         # A sync of that stuck Spyro frees him.
         $null = Eval-In $b "(function() require('lib.spyroplace').landing = true return 'on' end)()"
-        $r = @(Sync-ByPad 'freed'); $r | Where-Object { $_ -is [string] }; $s, $t = $r[-1]
+        Sync-ByPad 'freed'
         Check 'freed' ("$t" -match 'mode=1 jumping=0 swimming=0') "the next sync ends the fall: $t"
         $null = Invoke-In $b $water
         Start-Sleep -Seconds 4
-        $r = @(Sync-ByPad 'outOfWater'); $r | Where-Object { $_ -is [string] }; $s, $t = $r[-1]
+        Sync-ByPad 'outOfWater'
         Check 'outOfWater' ("$t" -match 'mode=1 jumping=0 swimming=0') "the target stands on land: $t"
         $null = Invoke-In $a $water; $null = Invoke-In $b $land
         Start-Sleep -Seconds 4
-        $r = @(Sync-ByPad 'intoWater'); $r | Where-Object { $_ -is [string] }; $s, $t = $r[-1]
+        Sync-ByPad 'intoWater'
         Check 'intoWater' ("$s" -match 'mode=5 .*swimming=1' -and "$t" -match 'mode=5 jumping=0 swimming=1') "the target swims as the source does: $t against $s"
 
     }
@@ -206,8 +209,7 @@ try {
         function Sync-ByKey([int] $presses = 1) {
             $n = (Read-Events 'import-done').Count
             for ($i = 0; $i -lt $presses; $i++) { $null = Invoke-In $a "key $key" 20 }
-            $until = (Get-Date).AddSeconds(20)
-            while ((Get-Date) -lt $until -and (Read-Events 'import-done').Count -le $n) { Start-Sleep -Milliseconds 200 }
+            Wait-Import $n
             Start-Sleep -Seconds 2
         }
         Say "board: $(Eval-In $a $board)"

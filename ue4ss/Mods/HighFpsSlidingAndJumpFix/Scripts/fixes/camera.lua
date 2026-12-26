@@ -22,15 +22,6 @@ local switchFix = {
     enabled = config.FIX_CAMERA_CENTERING_SWITCH or config.FIX_STUCK_CAMERA,
 }
 
--- The FInterpTo speed that trails a moving target by the 30 FPS lag at this dt.
-local function referenceInterpSpeed(speed, dt)
-    if speed <= 0 then return speed end
-    local refDt = util.REFERENCE_DT
-    local refStep = math.min(speed * refDt, 1)
-    local ratio = (1 - refStep) / refStep * refDt / dt -- (1 - f) / f that gives the 30 FPS lag
-    return 1 / ((1 + ratio) * dt)
-end
-
 -- Runs before each world tick, so m_ctrInterp written here applies to the next frame's camera update.
 function centeringFix.update(ctx)
     local component = spyro.followCamera(ctx.pawn)
@@ -55,7 +46,7 @@ function centeringFix.update(ctx)
         camera = { base = current }
         interps[address] = camera
     end
-    component.m_ctrInterp = referenceInterpSpeed(camera.base, ctx.dt)
+    component.m_ctrInterp = util.referenceInterpSpeed(camera.base, ctx.dt)
     camera.written = component.m_ctrInterp -- read back: the property stores a float
 end
 

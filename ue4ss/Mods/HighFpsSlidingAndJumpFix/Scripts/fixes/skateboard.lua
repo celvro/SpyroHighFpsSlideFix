@@ -7,11 +7,11 @@ local util = require("lib.util")
 
 local fix = { name = "skateboard wipeout fix", enabled = config.FIX_SKATEBOARD_CRASH }
 
-local MOVE_CUSTOM, CUSTOM_SKATEBOARD = 6, 4
+local CUSTOM_SKATEBOARD = 4
 local SUBSTEP_FPS = 59.999996 -- the game skates in ceil(dt * this) equal steps
 local REFERENCE_STEPS = 90    -- of them a second at 30 FPS: three a frame, whose dt is a hair over 1/30
-local FIELDS = { "CrashFriction", "AirLevelInterp" }
 local FRICTION = "CrashFriction"
+local FIELDS = { FRICTION, "AirLevelInterp" }
 
 local tuned = nil -- the component whose tuning is scaled, with the game's own values
 local owed = 0    -- seconds of a wipeout whose friction the game has not taken off yet
@@ -48,7 +48,7 @@ end
 
 function fix.update(ctx)
     local cmc = ctx.cmc
-    if ctx.mode ~= MOVE_CUSTOM or cmc.CustomMovementMode ~= CUSTOM_SKATEBOARD or not util.aboveReferenceFps(ctx.dt) then
+    if ctx.mode ~= util.MOVE_CUSTOM or cmc.CustomMovementMode ~= CUSTOM_SKATEBOARD or not util.aboveReferenceFps(ctx.dt) then
         if tuned then restore() end
         return
     end

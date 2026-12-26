@@ -3,7 +3,7 @@
 //   p <lx> <ly> <rx> <ry> <lt> <rt> <buttons>   sticks -1..1, triggers 0..1, buttons as XInput wButtons bits
 //   f   bring a Spyro window to the front and keep one there      q   quit (also on end of input)
 // The pad is centred while any other window is in front (FocusGuard.cs). "<ready file>.held" then says "<times> <seconds>".
-// Other modes: "PadPipe std" (StandardPad.cs), "PadPipe selftest", "PadPipe sleeptest" (Timer.cs).
+// Other modes: "PadPipe std" (StandardPad.cs), "PadPipe selftest".
 using Nefarius.ViGEm.Client;
 using Nefarius.ViGEm.Client.Targets;
 using Nefarius.ViGEm.Client.Targets.Xbox360;
@@ -11,7 +11,6 @@ using System.Globalization;
 using System.IO.Pipes;
 
 if (args.Length > 0 && args[0] == "selftest") return FilterTest.Run();
-if (args.Length > 2 && args[0] == "sleeptest") return Timer1Ms.Test(args[1], int.Parse(args[2]), args.Contains("slow"));
 Timer1Ms.Start();
 var std = args.Length > 0 && args[0] == "std";
 if (!std) Focus.MinimizeConsole();

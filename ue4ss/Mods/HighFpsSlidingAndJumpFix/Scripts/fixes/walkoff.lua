@@ -61,8 +61,7 @@ local function referenceFraction(dt)
     return 1 - (1 - FAST_INTERP_SPEED * REFERENCE_DT) ^ (dt / REFERENCE_DT)
 end
 -- The share that trails a steadily turning stick by as much as at 30 FPS: while he runs the camera, and so the stick, turns.
-local TRAIL_TIME = 1 / FAST_INTERP_SPEED - REFERENCE_DT
-local function trailFraction(dt) return dt / (TRAIL_TIME + dt) end
+local function trailFraction(dt) return util.referenceInterpSpeed(FAST_INTERP_SPEED, dt) * dt end
 
 -- The fast branch: his yaw turned toward the stick's world yaw by `fraction` of the gap, at length |stick|.
 local function fastVector(x, y, ctrlYaw, actorYaw, fraction)
@@ -134,7 +133,7 @@ local function swapInput(component, pawn, x, y, tookFast, wantFast, share)
         wx, wy = slowVector(x, y, angles.ctrlYaw)
     end
     INPUT.X, INPUT.Y = wx - tx, wy - ty
-    pawn:AddMovementInput(INPUT, 1, false)
+    if INPUT.X * INPUT.X + INPUT.Y * INPUT.Y > 1e-10 then pawn:AddMovementInput(INPUT, 1, false) end
     -- The turn anims follow the held choice too.
     if tookFast ~= wantFast then pawn:INotifyForwardVectorMovement(wantFast) end
 end

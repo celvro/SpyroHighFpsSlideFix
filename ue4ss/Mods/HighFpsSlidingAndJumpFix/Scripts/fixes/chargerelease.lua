@@ -88,13 +88,8 @@ function fix.update(ctx)
     end
 end
 
-function fix.reset()
-    if charge then handBack() end
-end
-
-function fix.disable()
-    handBack()
-end
+fix.reset = handBack
+fix.disable = handBack
 
 if fix.enabled then lookup.watch("/Script/Engine.BlueprintGeneratedClass", CLASS, hook) end
 

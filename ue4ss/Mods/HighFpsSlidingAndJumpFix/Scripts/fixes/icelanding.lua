@@ -5,7 +5,6 @@ local util = require("lib.util")
 
 local fix = { name = "ice landing fix", enabled = config.FIX_ICE_LANDING }
 
-local CHARGE_AIR_SPEED = 350    -- MaxWalkSpeed is 358 in an airborne charge, 185 in a jump
 local CHARGE_GROUND_SPEED = 458.5
 
 local airCharge = false -- he was charging through the air in the frame before
@@ -13,7 +12,7 @@ local airCharge = false -- he was charging through the air in the frame before
 function fix.update(ctx)
     local cmc = ctx.cmc
     local was = airCharge
-    airCharge = ctx.mode == util.MOVE_FALLING and cmc.MaxWalkSpeed >= CHARGE_AIR_SPEED
+    airCharge = ctx.mode == util.MOVE_FALLING and cmc.MaxWalkSpeed >= util.CHARGE_MIN_WALK_SPEED
     if not was or ctx.mode ~= util.MOVE_WALKING or cmc.GroundFriction ~= 0 or not util.aboveReferenceFps(ctx.dt) then return end
 
     local v = ctx.vel

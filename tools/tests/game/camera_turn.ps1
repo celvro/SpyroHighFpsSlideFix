@@ -78,8 +78,7 @@ try {
             }
             $diffs = @(); $slowSum = 0.0; $fastSum = 0.0; $fps = @(); $sank = @(0.0, 0.0)
             for ($n = 0; $n -lt $Rounds * 4; $n++) {
-                $chain = $hold -eq 'chain'
-                $length = if ($chain) { 0.0 } else { [double]::Parse($hold, $inv) + 0.011 * $n }
+                $length = [double]::Parse($hold, $inv) + 0.011 * $n
                 $stick = ('lx=1 ly=0', 'lx=-1 ly=0', 'lx=0.7071 ly=0.7071', 'lx=-0.7071 ly=0.7071')[$n % 4]
                 foreach ($d in $a, $b) {
                     $null = Invoke-In $d "teleport $Spot yaw=0 rel"
@@ -87,16 +86,7 @@ try {
                 }
                 Start-Sleep -Milliseconds 700
                 $a0, $b0 = (Read-Turn $a), (Read-Turn $b)
-                if ($chain) {
-                    $side = ('', '-')[$n % 2]
-                    $stick = "chain, ${side}right"
-                    foreach ($k in 1..3) {
-                        $null = Invoke-In $a "pad-press 0 lx=${side}1 ly=0 hold=2" 10
-                        Start-Sleep -Milliseconds (150 + 17 * $n)
-                        $null = Invoke-In $a "pad-press 0 lx=${side}0.7071 ly=0.7071 hold=$(if ($k -eq 3) { 0.2 } else { 2 })" 10
-                        Start-Sleep -Milliseconds 200
-                    }
-                } else { $null = Invoke-In $a ("pad-press 0 $stick hold={0}" -f $length.ToString($inv)) 10 }
+                $null = Invoke-In $a ("pad-press 0 $stick hold={0}" -f $length.ToString($inv)) 10
                 Start-Sleep -Milliseconds ([int](1000 * $length) + 1300)
                 $a1, $b1 = (Read-Turn $a), (Read-Turn $b)
                 $pa, $pb = (Read-Tilt $a).Pitch, (Read-Tilt $b).Pitch

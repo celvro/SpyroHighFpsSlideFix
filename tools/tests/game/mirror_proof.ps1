@@ -16,14 +16,7 @@ $a = $GameDir
 $b = Join-Path $copyRoot $Copy
 $outDir = New-ResultFolder 'mirror' ("{0}_cap{1}" -f (Get-Date -Format yyyyMMdd_HHmmss), $Cap)
 
-function Say([string] $t) { Write-Output ("[{0:HH:mm:ss}] {1}" -f (Get-Date), $t) }
-function Invoke-In([string] $dir, [string] $command, [int] $timeout = 30) {
-    $old = $env:SPYRO_GAME_DIR
-    $env:SPYRO_GAME_DIR = $dir
-    try { $text = (@(& $probe -Command $command -Timeout $timeout -Quiet 2>&1 | ForEach-Object { "$_" }) -join ' ').Trim() }
-    finally { $env:SPYRO_GAME_DIR = $old }
-    return [pscustomobject]@{ Ok = ($LASTEXITCODE -eq 0); Text = $text }
-}
+. "$PSScriptRoot\TwoCopies.ps1"
 function Get-ProbeDir([string] $dir) { Join-Path $dir 'Falcon\Binaries\Win64\ue4ss\Mods\SpyroFpsProbe' }
 
 # The trace of a pad take, from its first row with the stick pushed: t (s since then), x, y, z, lx, ly, buttons.

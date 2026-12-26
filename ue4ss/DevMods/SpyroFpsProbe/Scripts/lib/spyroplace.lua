@@ -1,5 +1,6 @@
 -- Spyro as a state another game can take over, and putting him into it: docs/findings/mirror-sync.md.
 local invuln = require("lib.invuln")
+local util = require("lib.util")
 
 local spyroplace = { landing = true } -- false: the mode is only copied, for the game test's control round
 
@@ -61,8 +62,7 @@ local function turnSp3(pawn, yaw)
         end
         declared = true
     end
-    local off = math.deg(sp3.SyncYawNow) - pawn:K2_GetActorRotation().Yaw
-    if not (math.abs((off + 180) % 360 - 180) <= OWN_FACING) then return end
+    if not (math.abs(util.angleDiff(math.deg(sp3.SyncYawNow), pawn:K2_GetActorRotation().Yaw)) <= OWN_FACING) then return end
     local facing = math.rad(yaw)
     sp3.SyncYawTarget, sp3.SyncYawNow, sp3.SyncYawError, sp3.SyncYawRate = facing, facing, 0, 0
 end

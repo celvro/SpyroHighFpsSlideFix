@@ -47,6 +47,7 @@ local FOLLOW_EVERY = 0.25
 local GEM_ITEM = 1            -- EInventoryType::EIT_Treasure
 local DEATH_WAIT = 12         -- seconds a check waits for a character that was told to die
 local DEATH_POLL = 0.5
+local LEVEL_EVERY = 0.5       -- seconds between looks for the level while no import runs
 local POLL_EVERY = 0.1        -- seconds between a target's looks for a request, and between a source's notes on Spyro
 local PAD_BUTTON = "Gamepad_LeftTrigger" -- L2, the game's own camera centering
 local GAME = paths.modDir:match("([^/\\]+)[/\\]Falcon[/\\]Binaries") or "game"
@@ -102,6 +103,17 @@ end
 local function levelOrigin(pawn)
     local level, o = levels.current(pawn)
     return level, o and { x = o.X, y = o.Y, z = o.Z } or nil
+end
+
+-- The same for reads many times a second: finding the level visits every sublevel.
+local soon = { address = nil, at = 0 }
+local function levelOriginSoon(pawn)
+    local now, address = os.clock(), pawn:GetAddress()
+    if address ~= soon.address or now >= soon.at then
+        soon.address, soon.at = address, now + LEVEL_EVERY
+        soon.level, soon.origin = levelOrigin(pawn)
+    end
+    return soon.level, soon.origin
 end
 
 local function gameState(pawn) return UEHelpers.GetGameplayStatics():GetGameState(pawn) end
@@ -410,16 +422,22 @@ local function setChests(pawn, source, level, live, notes)
     return broken
 end
 
+-- What the source last noted of its Spyro, if that was in this level; nil also while it is being written.
+local function readNote(dir, level)
+    local file = io.open(spyroPath(dir), "r")
+    if not file then return end
+    local st = syncstate.read(file:lines())
+    file:close()
+    return st and st.level == level and st.spyro.x and st or nil
+end
+
 -- In mirror play: where the source's Spyro is now, if it said so within the last half second. now: read it at once.
 local function followSource(j, now)
     if not j.dir or not now and os.clock() - lastFollowed < POLL_EVERY then return end
     lastFollowed = os.clock()
-    local file = io.open(spyroPath(j.dir), "r")
-    if not file then return end -- being written: the last one read stands
-    local st = syncstate.read(file:lines())
-    file:close()
-    if st and st.level == j.source.level and st.spyro.x and math.abs(utc() - (st.gameClock or 0)) < SPYRO_FRESH then
-        j.source.spyro, j.followed, j.noted = st.spyro, true, st.gameClock
+    local st = readNote(j.dir, j.source.level) -- without one, the last one read stands
+    if st and math.abs(utc() - (st.gameClock or 0)) < SPYRO_FRESH then
+        j.source.spyro, j.noted = st.spyro, st.gameClock
         return true
     end
 end
@@ -472,7 +490,7 @@ local function restartQuests()
     log("sync: quest script %s", ok and "asked to start again" or ("NOT restarted: " .. tostring(err)))
 end
 
--- "1/3": the level's quest actors with a running script, of all.
+-- The level's quest actors with a running script, and all of them.
 local function quests()
     local active, all = 0, 0
     for _, actor in ipairs(FindAllOf("QuestLevelActor") or {}) do
@@ -482,11 +500,12 @@ local function quests()
             if actor:IsActive() then active = active + 1 end
         end)
     end
-    return active .. "/" .. all
+    return active, all
 end
 
 -- Only a quest's start comes back after a reload, not how far the player got in it.
-local function questsRun() return not quests():find("^0/") end
+local function questsRun() return quests() > 0 end
+local function questText() return string.format("%d/%d", quests()) end
 
 -- A press while an import runs: the newest file takes its place, also under a reload that is under way.
 local function startImport(pawn, pc, cmc, path, reload)
@@ -501,17 +520,19 @@ local function startImport(pawn, pc, cmc, path, reload)
     local here = snapshot(pawn, pc, cmc)
     local over = syncstate.raceOver(source, here)
     if over then return nil, over end
-    local j = { path = path, source = source, started = os.clock(), phase = "apply", pass = 1, wait = 0, dying = old and old.dying or {} }
     if old then
-        j.points = old.points
         finish(old, "replaced", "by " .. fileOf(path))
         if old.phase == "reload" then
             -- Its callback moves `old` on: that table carries the new import from here.
-            old.path, old.source, old.status, old.text, old.noted, old.followed = path, source, nil, nil, nil, nil
+            old.path, old.source, old.status, old.text, old.noted = path, source, nil, nil, nil
             event(path, "import-start", level, "reload=true, already under way")
             job = old
             return old
         end
+    end
+    local j = { path = path, source = source, started = os.clock(), phase = "apply", pass = 1, wait = 0, dying = old and old.dying or {} }
+    if old then
+        j.points = old.points
     else
         taken = {}
         pcall(function() j.points = skillpoints.note(pawn, level) end)
@@ -561,7 +582,7 @@ local function conclude(j, pawn, pc, cmc)
     for i, c in ipairs(categories) do if c.name == "characters" then categories[i] = j.characters end end
     local text, bad = syncstate.summary(categories)
     finish(j, "done", string.format("%.1f s%s, %d categor%s differ: %s; quests %s", os.clock() - j.started,
-        j.reloaded and " with a reload" or "", bad, bad == 1 and "y" or "ies", text, quests()))
+        j.reloaded and " with a reload" or "", bad, bad == 1 and "y" or "ies", text, questText()))
 end
 
 local function updateImport(pawn, pc, cmc, r)
@@ -611,7 +632,7 @@ local function updateImport(pawn, pc, cmc, r)
     j.wait = j.wait - dt
     followSource(j)
     -- With a source that says where it is, Spyro was let go after the second pass: holding him would leave him behind.
-    if not j.free and not j.followed then pcall(setSpyro, j, pawn, pc, cmc, dt) end
+    if not j.free and not j.noted then pcall(setSpyro, j, pawn, pc, cmc, dt) end
     if j.wait > 0 then return end
     if os.clock() - j.applied < DEATH_WAIT and stillDying(j, pawn) > 0 then
         j.free, j.wait = true, DEATH_POLL
@@ -629,7 +650,7 @@ local function tellSpyro(pawn, pc, cmc)
     local now = os.clock()
     if now - lastTold < POLL_EVERY then return end
     lastTold = now
-    local level, origin = levelOrigin(pawn)
+    local level, origin = levelOriginSoon(pawn)
     if not (level and origin) then return end
     local st = syncstate.new(level)
     st.spyro, st.gameClock = spyroplace.read(pawn, pc, cmc, origin), utc()
@@ -665,17 +686,16 @@ end
 
 -- Between syncs: this Spyro stands where the source's does, once both stand.
 local function settleDrift(pawn, pc, cmc, dt)
-    local file = io.open(spyroPath(mirror.dir), "r")
-    if not file then return end -- being written
-    local st = syncstate.read(file:lines())
-    file:close()
-    local level, origin = levelOrigin(pawn)
-    if not (st and st.spyro.x and origin) or st.level ~= level then return end
+    local level, origin = levelOriginSoon(pawn)
+    local st = origin and readNote(mirror.dir, level)
+    if not st then return end
     local here = spyroplace.read(pawn, pc, cmc, origin)
     local what, gap, facing, camera = nudge.step(mirror.drift, st.spyro, st.gameClock, here, utc())
     if not what then return end
     event(spyroPath(mirror.dir), what, level, string.format("%.1f units, facing %.1f, camera %.1f", gap, facing, camera))
-    if what == "nudge" then spyroplace.place(pawn, pc, cmc, st.spyro, origin, dt) end
+    if what ~= "nudge" then return end
+    level, origin = levelOrigin(pawn)
+    if origin and level == st.level then spyroplace.place(pawn, pc, cmc, st.spyro, origin, dt) end
 end
 
 local function padPressed(pc)
@@ -697,7 +717,7 @@ function sync.describe(pawn, pc, cmc)
     for _, id in ipairs(RECORD_ITEMS) do if (st.levelItems[id] or 0) ~= 0 then items[#items + 1] = id .. ":" .. st.levelItems[id] end end
     for _, id in ipairs(PARAM_ITEMS) do items[#items + 1] = id .. "=" .. tostring(st.items[id]) end
     return string.format("%s gems=%d chests=%d/%d broken alive=%d/%d lying=%d spirit=%s health=%s quests=%s items=%s at=%.0f,%.0f,%.0f",
-        st.level, loot, broken, chests, alive, chars, #st.spawned, tostring(st.spirit), tostring(st.spyro.health), quests(),
+        st.level, loot, broken, chests, alive, chars, #st.spawned, tostring(st.spirit), tostring(st.spyro.health), questText(),
         table.concat(items, ","), st.spyro.x, st.spyro.y, st.spyro.z)
 end
 

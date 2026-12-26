@@ -118,12 +118,12 @@ function SKATE.crashing()
     return skating(cmc) and cmc:IsSkateboardCrashing() == true
 end
 
-local function start(what, lift, roll, velocity)
+local function start(what, lift)
     if run and not run.done then return "busy" end
     if SKATE.crashing() then return "wiped out" end
     local pawn, home = controller.get().Pawn, SKATE.spot
-    pawn:K2_SetActorLocationAndRotation({ X = home.X, Y = home.Y, Z = home.Z + lift }, { Pitch = 0, Yaw = 0, Roll = roll }, false, {}, true)
-    pawn.CharacterMovement.Velocity = velocity
+    pawn:K2_SetActorLocationAndRotation({ X = home.X, Y = home.Y, Z = home.Z + lift }, { Pitch = 0, Yaw = 0, Roll = 0 }, false, {}, true)
+    pawn.CharacterMovement.Velocity = { X = 0, Y = 0, Z = -1 }
     local this = { what = what, t = 0, frames = 0, rows = {}, done = false }
     run = this
     LoopInGameThreadAfterFrames(1, function()
@@ -135,9 +135,9 @@ local function start(what, lift, roll, velocity)
     return "started"
 end
 
-function SKATE.crash() return start("crash", LIFT, 0, { X = 0, Y = 0, Z = -1 }) end
+function SKATE.crash() return start("crash", LIFT) end
 
-function SKATE.tip() return start("tip", TIP_LIFT, 0, { X = 0, Y = 0, Z = -1 }) end
+function SKATE.tip() return start("tip", TIP_LIFT) end
 
 -- decay: how fast the speed, or the tilt, is lost per second (ln). slide, stop: the distance and time between FROM and TO.
 function SKATE.report()

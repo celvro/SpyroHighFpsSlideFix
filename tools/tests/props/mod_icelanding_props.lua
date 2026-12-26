@@ -50,7 +50,7 @@ H.property {
     breaks = {
         { file = FIX, old = "cmc.GroundFriction ~= 0 or", new = "" },
         { file = FIX, old = "airCharge = ctx.mode == util.MOVE_FALLING and", new = "airCharge =" },
-        { file = FIX, old = "and cmc.MaxWalkSpeed >= CHARGE_AIR_SPEED", new = "" },
+        { file = FIX, old = "and cmc.MaxWalkSpeed >= util.CHARGE_MIN_WALK_SPEED", new = "" },
         { file = FIX, old = "function fix.reset() airCharge = false end", new = "function fix.reset() end" },
     },
 }
