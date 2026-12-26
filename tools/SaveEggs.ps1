@@ -4,6 +4,7 @@
 if (-not ('SaveEggs' -as [type])) {
     Add-Type -TypeDefinition @'
 using System.Collections.Generic;
+using System.IO;
 using System.Text;
 using System.Text.RegularExpressions;
 public static class SaveEggs {
@@ -11,10 +12,10 @@ public static class SaveEggs {
         @"/(?<level>LS\d{3})_\w*/Maps/|EInventoryType::EIT_(?<item>\w+)\0|collected\0.{4}BoolProperty\0.{8}(?<got>.)|paramName\0.{4}StrProperty\0.{13}(?<name>[ -~]+)\0",
         RegexOptions.Singleline | RegexOptions.CultureInvariant);
     // "LS317 Monique" or "LS325 flight" -> in how many save slots it is won.
-    public static Dictionary<string, int> Read(byte[] bytes) {
+    public static Dictionary<string, int> Read(string path) {
         var won = new Dictionary<string, int>();
         string level = "", item = ""; bool got = false; int rewards = 0, seen = 0;
-        foreach (Match m in Token.Matches(Encoding.GetEncoding(28591).GetString(bytes))) {
+        foreach (Match m in Token.Matches(Encoding.GetEncoding(28591).GetString(File.ReadAllBytes(path)))) {
             if (m.Groups["level"].Success) { level = m.Groups["level"].Value; item = ""; rewards = seen = 0; }
             else if (m.Groups["item"].Success) { item = m.Groups["item"].Value; got = false; }
             else if (m.Groups["got"].Success) {
@@ -33,16 +34,17 @@ public static class SaveEggs {
 '@
 }
 
-# Boss (its class id) or minigame (its name in Get-DefeatMatrix.ps1) -> the eggs it gives, all of them needed.
+# Row key of Get-DefeatMatrix.ps1 (a boss's class id, a minigame's name) -> the eggs it gives. All must be new:
+# an egg from before was won in the other game, at another framerate.
 $EggWins = @(
-    @{ Level = 'LS303'; Minigame = 'Sun seed spirits'; Eggs = @('LuLu') }
-    @{ Level = 'LS308'; Boss = 'CBS3002'; Eggs = @('Grayson') }
-    @{ Level = 'LS309'; Boss = 'CBS3007'; Eggs = @('Nora') }
-    @{ Level = 'LS311'; Minigame = 'Egg thief supercharge'; Eggs = @('Betty', 'Scout') }
-    @{ Level = 'LS313'; Boss = 'CBS3004'; Eggs = @('Herbi') }
-    @{ Level = 'LS317'; Boss = 'CBS3005'; Eggs = @('Monique') }
-    @{ Level = 'LS320'; Minigame = 'Skateboard race vs Rhynocs'; Eggs = @('Oliver', 'Aiden') }
-    @{ Level = 'LS326'; Boss = 'CBS3003'; Eggs = @('James') }
+    @{ Row = 'LS303|minigame|Sun seed spirits'; Eggs = @('LuLu') }
+    @{ Row = 'LS308|boss|CBS3002'; Eggs = @('Grayson') }
+    @{ Row = 'LS309|boss|CBS3007'; Eggs = @('Nora') }
+    @{ Row = 'LS311|minigame|Egg thief supercharge'; Eggs = @('Betty', 'Scout') }
+    @{ Row = 'LS313|boss|CBS3004'; Eggs = @('Herbi') }
+    @{ Row = 'LS317|boss|CBS3005'; Eggs = @('Monique') }
+    @{ Row = 'LS320|minigame|Skateboard race vs Rhynocs'; Eggs = @('Oliver', 'Aiden') }
+    @{ Row = 'LS326|boss|CBS3003'; Eggs = @('James') }
 )
 
 # What $after has won that $before had not (both from [SaveEggs]::Read): Rows, each a matrix row key and its proof, and
@@ -52,11 +54,10 @@ function Compare-SaveEggs($before, $after) {
     $named = @{}
     $rows = @(
         foreach ($w in $EggWins) {
-            $keys = @($w.Eggs | ForEach-Object { "$($w.Level) $_" })
+            $keys = @($w.Eggs | ForEach-Object { "$($w.Row.Substring(0, 5)) $_" })
             foreach ($k in $keys) { $named[$k] = $true }
-            if (@($keys | Where-Object { -not $after[$_] }).Count -or -not @($keys | Where-Object { $_ -in $new }).Count) { continue }
-            $kind = if ($w.Boss) { "boss|$($w.Boss)" } else { "minigame|$($w.Minigame)" }
-            @{ Row = "$($w.Level)|$kind"; Proof = "egg $($w.Eggs -join ', ')" }
+            if (@($keys | Where-Object { $_ -notin $new }).Count) { continue }
+            @{ Row = $w.Row; Proof = "egg $($w.Eggs -join ', ')" }
         }
         foreach ($k in $new) {
             if ($k -notmatch '^(LS(\d)\d\d) flight$') { continue }

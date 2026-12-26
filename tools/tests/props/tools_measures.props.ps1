@@ -394,19 +394,19 @@ Property 'the board''s coverage counts only covered entries and joins each level
         @{ Old = "'high only' = 'h'"; New = "'high only' = 'b'" }
         @{ Old = '$defeats[$g.Name]) {'; New = '$rows) {' })
 
-Property 'a mirror game wins a row only with all its eggs, one of them new' -Script 'tools\SaveEggs.ps1' -Functions 'Compare-SaveEggs' `
-    -Setup { $EggWins = @(@{ Level = 'LS311'; Minigame = 'Thieves'; Eggs = @('Betty', 'Scout') }) } -Gen { param($r) @{ had = @($r.Next(2), $r.Next(2)); got = @($r.Next(2), $r.Next(2)) } } -Check {
+Property 'a mirror game wins a row only with all its eggs new' -Script 'tools\SaveEggs.ps1' -Functions 'Compare-SaveEggs' `
+    -Setup { $EggWins = @(@{ Row = 'LS311|minigame|Thieves'; Eggs = @('Betty', 'Scout') }) } -Gen { param($r) @{ had = @($r.Next(2), $r.Next(2)); got = @($r.Next(2), $r.Next(2)) } } -Check {
         param($c)
         $before = @{}; $after = @{}; $i = 0
         foreach ($k in 'LS311 Betty', 'LS311 Scout') { $before[$k] = $c.had[$i]; $after[$k] = [math]::Max($c.had[$i], $c.got[$i]); $i++ }
         $after['LS311 Other'] = 1
         $won = Compare-SaveEggs $before $after
-        $want = [int] ($after['LS311 Betty'] -and $after['LS311 Scout'] -and -not ($c.had[0] -and $c.had[1]))
+        $want = [int] ($after['LS311 Betty'] -gt $c.had[0] -and $after['LS311 Scout'] -gt $c.had[1])
         if ($won.Rows.Count -ne $want) { throw "$($won.Rows.Count) row(s), want $want" }
         if ("$($won.Unknown)" -ne 'LS311 Other') { throw "unknown: $($won.Unknown)" }
     } -Breaks @(
-        @{ Old = '@($keys | Where-Object { -not $after[$_] }).Count -or '; New = '' }
-        @{ Old = ' -or -not @($keys | Where-Object { $_ -in $new }).Count'; New = '' })
+        @{ Old = '$_ -notin $new'; New = '-not $after[$_]' }
+        @{ Old = '$after[$_] -gt [int]$before[$_]'; New = '$after[$_]' })
 
 Property 'the history line of a test keeps its verdict, fixes off and the fastest run per level and cap' -Script 'tools\TestRuns.ps1' `
     -Functions 'Read-ReachedFps', 'Get-RunLine' -Gen { param($r) @{ slow = $r.Next(200, 250); fast = $r.Next(251, 320) } } -Check {

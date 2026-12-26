@@ -320,8 +320,9 @@ try {
         Save-Progress $SaveGamesDir 'A_end.sav'
         Save-Progress $copySaves 'B_end.sav'
         if (-not $Unattended) {
-            try { & (Join-Path $RepoRoot 'tools\Get-CoverageBoard.ps1') -Store | ForEach-Object { Say "coverage: $_" } }
-            catch { Say "coverage not refreshed: $_" }
+            # On its own, so the test slot is free at once.
+            Start-Process powershell.exe -WindowStyle Hidden -RedirectStandardOutput (Join-Path $out 'coverage.log') -RedirectStandardError (Join-Path $out 'coverage.err.log') `
+                -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$(Join-Path $RepoRoot 'tools\Get-CoverageBoard.ps1')`"", '-Store'
         }
     }
 }

@@ -505,7 +505,7 @@ $inputs['replay defeats'] = $replayDefeats
 
 # Mirror play: each game's save at the end against the one both started from. A session's level names come with its eggs.
 . "$PSScriptRoot\SaveEggs.ps1"
-$mirrorSessions = 0; $mirrorDefeats = 0
+$mirrorDefeats = 0
 $unknownEggs = New-Object 'System.Collections.Generic.List[string]'
 $seenMirror = @{}
 foreach ($bd in $BuildDirs) {
@@ -513,15 +513,14 @@ foreach ($bd in $BuildDirs) {
         $start = Join-Path $info.DirectoryName 'start.sav'
         if ($seenMirror[$info.Directory.Name] -or -not (Test-File $start)) { continue }
         $seenMirror[$info.Directory.Name] = $true
-        $mirrorSessions++
         $session = Get-Content -LiteralPath $info.FullName -Raw | ConvertFrom-Json
-        $before = [SaveEggs]::Read([IO.File]::ReadAllBytes($start))
+        $before = [SaveEggs]::Read($start)
         foreach ($g in @(@{ file = 'A_end.sav'; cap = $session.capA }, @{ file = 'B_end.sav'; cap = $session.capB })) {
             $end = Join-Path $info.DirectoryName $g.file
             if (-not (Test-File $end)) { continue }
-            $won = Compare-SaveEggs $before ([SaveEggs]::Read([IO.File]::ReadAllBytes($end)))
+            $won = Compare-SaveEggs $before ([SaveEggs]::Read($end))
             foreach ($w in $won.Rows) {
-                if (-not $rows[$w.Row]) { continue }
+                if (-not $rows[$w.Row]) { Write-Warning "tools\SaveEggs.ps1: no row $($w.Row)"; continue }
                 $mirrorDefeats++
                 Add-Defeat $rows[$w.Row] ([int]$g.cap) "mirror $($info.Directory.Name) $($w.Proof)"
             }
@@ -529,7 +528,7 @@ foreach ($bd in $BuildDirs) {
         }
     }
 }
-$inputs['mirror sessions with saves'] = $mirrorSessions
+$inputs['mirror sessions with saves'] = $seenMirror.Count
 $inputs['mirror defeats'] = $mirrorDefeats
 
 $manualCount = 0
