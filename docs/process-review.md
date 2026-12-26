@@ -496,3 +496,34 @@ are upper bounds, since other work ran in them.
 - Method: every document in the board database's `joblog`. The kind is the board's own default pick for the job id (`pickOf` in the page), not stored in the log. Price is in millions of Opus input tokens (`tools/Get-JobCost.ps1`).
 - The rows that were not solved were all "partly"; none was sent back (`back` 0 on all 15). One (`lost-fleet`, b) logged 3 failed tries.
 - Limits: each kind ran on one model only, so the log cannot yet say whether another model would do as well or cheaper, even past 20 jobs. That needs the same kind of job on two models. The jobs span about a day, several are follow-ups of one another, and a price is read before the job's last steps.
+
+## Fixes that lasted (2026-12-25)
+
+**20 of 25 shipped fixes needed no correction in their first 14 days; 5 did.** Read it as at most 20: a reopening nobody
+looked for does not show. 17 fixes first shipped in 1.7.0 (2026-12-19) are younger than 14 days and left out.
+
+| First shipped | Fixes | Corrected within 14 days |
+|---|---|---|
+| 1.0.0, 09-13 | sliding, jump height | sliding: stuck from standstill (757f408, 09-16), scripted walks undone (c70718b, 09-17) |
+| 1.1.0, 09-14 | speeding up, charge turn, mouse steering, charge camera, charge dust, druids | speeding up (same `walking.lua` standstill gap, 09-16); druids: lookup hitches (d44fedf, 09-15) |
+| 1.2.0, ~09-15 (no tag) | fire dragons | the same hitches (09-15) |
+| 1.3.0, 09-16 | camera lock, flame breath | flame: hiding the emitter replaced by scaling it (75695dd, 09-17) |
+| 1.4.0, 09-17 | freed dragon walk-in | none |
+| 1.5.0, 09-18 | glide distance, glide start, walls, balloon camera, Buzz, Sheila | none |
+| 1.6.0, 11-19 | lizard, Tub, rams, Gulp, barrels, lasers, NaN animation | none |
+
+- 1.0.0-1.5.0: 5 of 18 corrected. 1.6.0: 0 of 7, but no commit touched the repository from 11-20 to 12-11, so nobody
+  was working on them in that window.
+- Corrections seen later than 14 days, not counted: camera centering compounding (470d3e6, 12-16), the quest walk retry
+  (682cca3, 12-14), the NaN animation fix switching itself off after a reload (3b5d26e, 12-16), the stuck camera reported
+  again (10-10, held up in an A/B).
+- Nothing was reopened by a player report: neither bug report on an old-enough version (10-03, 1.5.0; 12-12, up to
+  1.6.0) is about a shipped fix coming back. The inbox only starts 12-13; earlier relayed reports show only through
+  commits and findings docs.
+
+Method: a fix is a player-facing README entry (the mod's switch), shipped on the date of the first release tag that
+lists it (1.2.0 from `frame-spikes.md`). Corrected means a later commit repaired its module's behaviour or speed, or
+replaced its approach, within 14 days of that date, or its findings doc or `docs/reports/inbox.md` reopened the bug.
+Allocation-only cleanups, renames, new fixes for other bugs (the wall stall, 5 days after `walking.lua`) and new features
+do not count. Sources: `git log` of `ue4ss/Mods`, the README diffs between tags, `docs/findings/`, the inbox. Judged by
+one reader.
