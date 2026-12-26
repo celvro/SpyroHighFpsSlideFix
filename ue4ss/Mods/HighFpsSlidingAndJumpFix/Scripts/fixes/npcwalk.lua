@@ -202,10 +202,10 @@ end
 -- realDt: the frame's undilated length.
 local function correct(e, realDt)
     local actor = e.actor
+    if not util.aboveReferenceFps(realDt) then return rest(e, RISK_RECHECK) end
     -- Asked for every time: a kept one can be freed and its address reused (a sublevel reload), which IsValid can't see.
     local cmc = actor.CharacterMovement
     if not cmc:IsValid() then return rest(e, IDLE_RECHECK) end
-    if not util.aboveReferenceFps(realDt) then return rest(e, RISK_RECHECK) end
     local request, requestRead = nil, false
     if e.riskDt and not e.tracked and not e.stepping then updateRisk(e, cmc) end
     if e.riskDt and realDt >= e.riskDt and not e.stepping then
