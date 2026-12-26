@@ -318,6 +318,8 @@ offline only**):
 | `20261225_145558_704` | default | no reload, quests 1/4 in both, no skill point, Spyro stands; one enemy and the treasure count (13 against 8) stay different |
 | `20261225_145600_802` | reload forced | 0 categories differ, 216 level actors, quests 1/4, no skill point |
 
+LS302 (`20261225_201515_772`) leaves the same: the enemy only the target killed, its weapon and 2 treasure. `mirror_sync.ps1` accepts exactly that.
+
 Same session, judged by hand:
 
 - **Race, LS334**: both starts were ~240 units apart because the fast game's race began ~0.4 s earlier. In the second race the gap stayed

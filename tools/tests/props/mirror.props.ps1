@@ -337,6 +337,21 @@ Property 'a window with nothing in it is not called noise' -Script $compare `
     } `
     -Breaks @{ Old = 'if ($start -ge $end) {'; New = 'if ($false) {' }
 
+Property 'the sync test overlooks one enemy only the target killed, and nothing else' `
+    -Script 'tools\tests\game\mirror_sync.ps1' -Functions 'Hide-OwnKill' -Cases 30 `
+    -Gen { param($r) @{ fault = 'none', 'enemies', 'enemySide', 'item', 'actors', 'actorSide', 'gems' | Select-Object -Index $r.Next(7) } } `
+    -Check { param($c)
+        function Pick($fault, $then, $else) { if ($c.fault -eq $fault) { $then } else { $else } }
+        $text = "3 categories differ: spyro ok (8) | counters 1 of 11 differ (collected item $(Pick 'item' 2 1): 22 against 20)" +
+            " | gems $(Pick 'gems' '1 of 113 differ (G1 only in the source)' 'ok (113)')" +
+            " | enemies $(Pick 'enemies' 2 1) of 51 differ (E1 alive only in the $(Pick 'enemySide' 'target' 'source'))" +
+            " | level actors $(Pick 'actors' 2 1) of 171 differ (W1 only in the $(Pick 'actorSide' 'target' 'source')); quests 1/4"
+        $clean = (Hide-OwnKill $text) -notmatch ' of \d+ differ'
+        if ($clean -ne ($c.fault -eq 'none')) { throw "clean: $clean" }
+    } `
+    -Breaks @{ Old = 'enemies 1 of'; New = 'enemies \d+ of' }, @{ Old = 'collected item 1:'; New = 'collected item \d+:' },
+        @{ Old = 'alive only in the source'; New = 'alive only in the \w+' }
+
 Property 'a test starts only once its copy stands in the level it asked for, whatever a late resume or a refused trip did' `
     -Script 'tools\tests\game\TwoCopies.ps1' -Functions 'Wait-InLevel' -Cases 40 `
     -Gen { param($r) @{ first = 'LS313', 'LS201', 'LS204' | Get-Random -SetSeed $r.Next(); resume = $r.Next(0, 5); refuse = $r.Next(0, 3); never = $r.Next(8) -eq 0 } } `
