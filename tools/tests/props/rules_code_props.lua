@@ -355,3 +355,27 @@ H.rule {
     bad = { "  FIX_A = true,\n  FIX_B = true,", "  FIX_C = true," },
     good = { "  FIX_A = true," },
 }
+
+forbid {
+    name = "an offline test takes its folder from tools/tests/tempdir.lua: two runs at once delete each other's files in a fixed one",
+    files = function(path) return path:find("^tools/tests/[^/]+_test%.lua$") ~= nil end,
+    patterns = { "getenv%(\"TE?MP\"%)", "os%.tmpname" },
+    bad = { 'local tmp = os.getenv("TEMP") .. "\\\\cmdtest"' },
+    good = { 'local tmp = dofile(here .. "\\\\tools\\\\tests\\\\tempdir.lua")' },
+}
+
+H.rule {
+    name = "a temp path in a test has the process id or a random part in its name: two runs at once share a fixed one",
+    files = function(path) return path:find("^tools/tests/.*%.ps1$") ~= nil end,
+    find = function(text, report)
+        code(text, "#", function(n, line)
+            local temp = line:find("Join%-Path %$env:TEMP ") or line:find("Join%-Path %(%[IO%.Path%]::GetTempPath%(%)%) ")
+            if temp and not (line:find("$PID", temp, true) or line:find("NewGuid()", temp, true) or line:find("(Get-Random)", temp, true)) then
+                report(n, line:sub(1, 110))
+            end
+        end)
+    end,
+    bad = { '$dir = Join-Path $env:TEMP "saveref_$($c.id)"', "$d = Join-Path ([IO.Path]::GetTempPath()) 'x'" },
+    good = { '$dir = Join-Path $env:TEMP "x_$PID"', "$d = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid())",
+        "$d = Join-Path ([IO.Path]::GetTempPath()) ('x_{0}' -f (Get-Random))" },
+}

@@ -50,7 +50,8 @@ end
 package.preload["lib.frontend"] = function() return { open = function() return false end } end
 package.preload["lib.levels"] = function() return { current = function() return "LS227" end } end
 package.preload["lib.dump"] = function() return {} end
-package.preload["lib.paths"] = function() return { spots = os.getenv("TEMP") .. "\\travel_test_spots.txt" } end
+local tmp = dofile(here .. "\\tools\\tests\\tempdir.lua")
+package.preload["lib.paths"] = function() return { spots = tmp .. "\\spots.txt" } end
 package.preload["lib.util"] = function() return {} end
 
 local quicksave = require("tools.quicksave")
@@ -117,6 +118,5 @@ frames(15)
 check(#loads == 1 and scene.presses == 3, "the next line is pressed through before the load")
 check(spaces == 0, "no Space in any case")
 
-os.remove(os.getenv("TEMP") .. "\\travel_test_spots.txt")
 print(failures == 0 and "all passed" or (failures .. " failure(s)"))
 os.exit(failures == 0 and 0 or 1)

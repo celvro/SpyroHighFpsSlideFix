@@ -2,7 +2,7 @@
 local here = debug.getinfo(1, "S").source:match("^@(.*)[/\\]tools[/\\]tests[/\\]") or "."
 package.path = here .. "\\ue4ss\\DevMods\\SpyroFpsProbe\\Scripts\\?.lua;" .. package.path
 
-local dir = os.getenv("TEMP") or "."
+local dir = dofile(here .. "\\tools\\tests\\tempdir.lua")
 package.preload["lib.paths"] = function() return { modDir = dir } end
 local logLines = {}
 package.preload["lib.log"] = function()
@@ -118,8 +118,6 @@ FindAllOf = function() error("boom") end
 actorstart.removeAndLog(a, spyro, "LS213")
 check(logLines[#logLines]:find("failed") ~= nil, "an error is logged, not raised")
 
-os.remove(string.format("%s\\replay_TEST_A_ref_actors.csv", dir))
-os.remove(string.format("%s\\replay_TEST_OLD_ref_actors.csv", dir))
 if failures > 0 then
     print(string.format("%d failure(s)", failures))
     os.exit(1)

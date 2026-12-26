@@ -17,9 +17,7 @@ check(methods.flame and methods.charge and methods.powerup, "weakness.lua has fl
 check(real and real["BP_CES1015_Ram_C"] == "flame", "the Stone Hill ram is flamed")
 package.loaded["tools.worldtour.weakness"] = nil
 
-local tmp = os.getenv("TEMP") .. "\\killplantest"
-os.execute('mkdir "' .. tmp .. '" 2>nul')
-os.execute('del /q "' .. tmp .. '\\*" 2>nul')
+local tmp = dofile(here .. "\\tools\\tests\\tempdir.lua")
 local logged = {}
 package.preload["lib.log"] = function()
     return function(fmt, ...) logged[#logged + 1] = string.format(fmt, ...) end

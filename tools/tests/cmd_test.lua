@@ -2,9 +2,7 @@
 local here = debug.getinfo(1, "S").source:match("^@(.*)[/\\]tools[/\\]tests[/\\]") or "."
 package.path = here .. "\\ue4ss\\DevMods\\SpyroFpsProbe\\Scripts\\?.lua;" .. package.path
 
-local tmp = os.getenv("TEMP") .. "\\cmdtest"
-os.execute('mkdir "' .. tmp .. '" 2>nul')
-os.execute('del /q "' .. tmp .. '\\*" 2>nul')
+local tmp = dofile(here .. "\\tools\\tests\\tempdir.lua")
 
 local now = 0
 os.clock = function() return now end
@@ -318,6 +316,5 @@ write("@h1 help\n")
 frames(10)
 check(last("h1").text:match("replay%-record") and last("h1").text:match("eval"), "help lists the verbs")
 
-os.execute('rmdir /s /q "' .. tmp .. '" 2>nul')
 print(failures == 0 and "all passed" or (failures .. " failure(s)"))
 os.exit(failures == 0 and 0 or 1)

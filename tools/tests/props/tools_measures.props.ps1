@@ -192,9 +192,9 @@ Property 'a montage advances at the same rate however its samples fall on frames
     } -Breaks @{ Old = 'return $sum / $run.Steps.Count'; New = 'return @($run.Steps | Sort-Object)[[int]($run.Steps.Count / 2)]' }
 
 Property 'only a 30 FPS run that repeated its recording becomes the stored reference' -Script 'tools\Test-Regressions.ps1' -Functions 'Save-Reference' -Cases 4 `
-    -Gen { param($r) @{ pass = @($true, $null)[$r.Next(0, 2)]; id = $r.Next() } } -Check {
+    -Gen { param($r) @{ pass = @($true, $null)[$r.Next(0, 2)] } } -Check {
         param($c)
-        $dir = Join-Path $env:TEMP "saveref_$($c.id)"
+        $dir = Join-Path $env:TEMP "saveref_$([guid]::NewGuid())"
         New-Item -ItemType Directory -Force $dir | Out-Null
         try {
             'good' | Set-Content "$dir\stored.csv"; 'new' | Set-Content "$dir\run.csv"
