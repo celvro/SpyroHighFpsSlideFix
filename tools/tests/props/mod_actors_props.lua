@@ -230,7 +230,7 @@ H.property {
 }
 
 H.property {
-    name = "an NPC streamed back in still walks: its component is replaced after its first frames, and the old NPC lingers with no time passing",
+    name = "an NPC streamed back in still walks: its component is replaced after its first frames (a sublevel reload reuses the freed one's address), and the old NPC lingers with no time passing",
     world = "mod", cases = 30,
     gen = function(r) return { fps = highFps(r), lingering = r:int(1, 4) } end,
     check = function(w, c)
@@ -244,9 +244,10 @@ H.property {
         p.frame(dt)
         local copy = {}
         for k, v in pairs(first) do copy[k] = v end
-        first.MovementMode, p.body.CharacterMovement = 0, nil
-        p.body.CharacterMovement = setmetatable(copy, nil)
-        p.cmc = copy
+        -- The old wrapper now shows some other object: still valid, its properties not numbers.
+        for k, v in pairs(first) do if type(v) ~= "function" then first[k] = {} end end
+        first.valid = true
+        p.body.CharacterMovement, p.cmc = copy, copy
         local t = 0
         while M.speed(copy) < 90 do
             request(p.body, copy, 0, dt)
@@ -261,7 +262,7 @@ H.property {
         end
     end,
     breaks = {
-        { file = NPC, old = "if e.age >= CMC_SETTLE and cmc:IsValid()", new = "if cmc:IsValid()" },
+        { file = NPC, old = "local cmc = actor.CharacterMovement", new = "e.cmc = e.cmc or actor.CharacterMovement local cmc = e.cmc" },
         { file = NPC, old = "local shared = pc and pc:IsValid() and engine.worldDeltaSeconds(pc) or nil",
           new = "local _, any = next(entries) local shared = any and engine.worldDeltaSeconds(any.actor)" },
     },

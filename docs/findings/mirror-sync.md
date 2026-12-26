@@ -124,8 +124,7 @@ Spyro 3 NPC after an import with reload (only that a quest script runs again was
 
 - **The shipped mod's NPC walk fix turned itself off once after an import with reload** (Colossus, test
   `20261224_205517`): `fixes\npcwalk.lua:91: attempt to compare TrivialObject with number`, a kept movement
-  component at a reused address. Not seen again in six later runs. Until it is fixed, a mirror session's fast game
-  may lose that fix after a sync.
+  component at a reused address. Fixed 2026-12-25 (`npc-stalls.md`, "Sublevel reload").
 - The level replay's reload does not restart the quest script (`lib/playerready.lua`); takes recorded after a reset
   were recorded with it dead, so that change needs its own check.
 - Power-ups, and a kill that leaves the game's own record for enemies without a `Death` state.
