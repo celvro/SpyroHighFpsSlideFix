@@ -50,10 +50,16 @@ function replaytalk.plans(recorded, rows)
     return plans
 end
 
+-- A box with a press left comes first; a closed rough one only when no other is near (it may have been several in a row).
 local function planFor(plans, t)
+    local used = nil
     for _, p in ipairs(plans) do
-        if t >= p.from - NEAR and t <= p.to + NEAR and (p.rough or p.done < #p.closes) then return p end
+        if t >= p.from - NEAR and t <= p.to + NEAR then
+            if p.done < #p.closes then return p end
+            if p.rough then used = used or p end
+        end
     end
+    return used
 end
 
 -- Each played frame at take time t; box is lib/textbox.lua's. Returns true when it pressed.
@@ -63,7 +69,10 @@ function replaytalk.step(plans, t, dt, box)
         plans.serial, plans.replied, plans.shown, plans.pressedAt = box.serial, false, false, nil
         -- An older take's box may have been several in a row, and the run may be behind it: the rest are still its own.
         local more = before and before.rough and plans.closedAt and t - plans.closedAt <= NEAR
-        plans.now = more and before or planFor(plans, t)
+        -- ...unless another box's recorded start has come.
+        local pick = planFor(plans, t)
+        local other = pick and pick ~= before and pick.done < #pick.closes and t >= pick.from - ROUGH
+        plans.now = more and not other and before or pick
     end
     local p = plans.now
     if not p then return false end

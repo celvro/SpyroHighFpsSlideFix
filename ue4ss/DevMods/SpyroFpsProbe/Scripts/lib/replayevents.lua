@@ -77,6 +77,7 @@ function replayevents.frame(w, t, pawn)
         out[#out + 1] = add(w, "death", t)
     end
     w.dead = dead
+    w.lastT = t
     local box = textbox.frame(w.box, os.clock())
     if box.replied and w.repliedTo ~= box.serial then
         w.repliedTo = box.serial
@@ -106,7 +107,10 @@ end
 
 function replayevents.close(w)
     if not w then return end
-    if w.boxEnd then endBox(w) end
+    if w.boxAt then -- a box still up ends at the last frame
+        w.boxEnd = w.boxEnd or w.lastT
+        endBox(w)
+    end
     if w.file then w.file:close() end
 end
 

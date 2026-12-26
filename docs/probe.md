@@ -866,6 +866,7 @@ on a 272 ms frame is what added the stall check.
   - **Older takes** have box times up to a second late. The talk camera stands still until the closing press and then moves, so
     the take's camera columns give the press to the frame (8 of the 9 boxes above; half a second before the box's end for
     the other). Several boxes in a row were stored as one there: the later ones are closed as they come, so late.
+  - A list of answers gets the one selected by default: a take stores no arrow presses.
   - A box that pauses the game is still pressed through by `main.lua`, not at the recorded time.
   - **Measured (2026-12-24, `LS204_20261223_050440`):**
     - Off, the replay stands in the first box and is 100 units away at 8.3 s, at 30 and at 320. On, that box closes at 5.57 s
