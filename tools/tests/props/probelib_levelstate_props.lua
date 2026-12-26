@@ -76,9 +76,9 @@ local function world(origin)
         a[prop or "Timeline_0"] = t
         return t
     end
-    local ox, oy = origin.x, origin.y
+    local ox, oy, oz = origin.x, origin.y, origin.z or 0
     local pillar = actor("Pillar", class("Pillar_C", { { "Direction", "b" }, { "StartPos", "v" }, { "EndPos", "v" }, { "Offset", "v" }, { "Timeline_0", "o" } }),
-        { X = ox + 900, Y = oy - 700, Z = 50 })
+        { X = ox + 900, Y = oy - 700, Z = oz + 50 })
     pillar.Direction, pillar.Offset = false, { X = 0, Y = 0, Z = RISE }
     pillar.StartPos, pillar.EndPos = { X = 0, Y = 0, Z = 0 }, { X = 0, Y = 0, Z = 0 }
     function pillar:moved()
@@ -95,23 +95,23 @@ local function world(origin)
         self.EndPos = { X = self.loc.X, Y = self.loc.Y, Z = self.loc.Z + RISE }
         self.delay, self.Direction = PAUSE, true
     end
-    local door = actor("Door", class("Door_C", { { "Timeline_0", "o" } }), { X = ox, Y = oy + 40, Z = 0 })
-    function door:moved() self.loc.Z = self.Timeline_0.pos end
+    local door = actor("Door", class("Door_C", { { "Timeline_0", "o" } }), { X = ox, Y = oy + 40, Z = oz })
+    function door:moved() self.loc.Z = oz + self.Timeline_0.pos end
     timeline(door, function() end)
     -- Starts its first timeline again as soon as it ends; the second runs beside it, a while behind.
     local shuttle = actor("Shuttle", class("Shuttle_C", { { "Timeline_0", "o" }, { "Timeline_1", "o" }, { "Limit", "n" }, { "Target", "o" }, { "Far", "v" } }),
-        { X = ox + 100, Y = oy, Z = 0 })
-    shuttle.Limit, shuttle.Target, shuttle.Far = 0, door, { X = ox + 8000, Y = oy, Z = 50 }
-    function shuttle:moved() self.loc.Z = self.Timeline_0.pos * 100 end
+        { X = ox + 100, Y = oy, Z = oz })
+    shuttle.Limit, shuttle.Target, shuttle.Far = 0, door, { X = ox + 8000, Y = oy, Z = oz + 50 }
+    function shuttle:moved() self.loc.Z = oz + self.Timeline_0.pos * 100 end
     local again, beside
     again = timeline(shuttle, function() again.pos = 0 again:Play() end)
     beside = timeline(shuttle, function() beside.pos = 0 beside:Play() end, "Timeline_1")
-    function shuttle:alert() again:Play() self.Limit, self.Target, self.Far = 2147483647, nil, { X = ox + 7000, Y = oy, Z = 50 } end
+    function shuttle:alert() again:Play() self.Limit, self.Target, self.Far = 2147483647, nil, { X = ox + 7000, Y = oy, Z = oz + 50 } end
     lw.shuttle = shuttle
-    lw.twin = actor("Door", class("Twin_C", {}), { X = ox + 5000, Y = oy, Z = 7 }, "LS204_cinematics")
-    actor("Curtain", class("Curtain_C", {}), { X = ox, Y = oy, Z = 0 }, "LS204_cinematics")
-    lw.late = actor("Gem", class("Gem_C", {}), { X = ox, Y = oy, Z = 0 }, "LS204_loot")
-    lw.pillar, lw.door, lw.blocker = pillar, door, actor("Blocker", class("Blocker_C", {}), { X = ox, Y = oy, Z = 0 })
+    lw.twin = actor("Door", class("Twin_C", {}), { X = ox + 5000, Y = oy, Z = oz + 7 }, "LS204_cinematics")
+    actor("Curtain", class("Curtain_C", {}), { X = ox, Y = oy, Z = oz }, "LS204_cinematics")
+    lw.late = actor("Gem", class("Gem_C", {}), { X = ox, Y = oy, Z = oz }, "LS204_loot")
+    lw.pillar, lw.door, lw.blocker = pillar, door, actor("Blocker", class("Blocker_C", {}), { X = ox, Y = oy, Z = oz })
     function lw.step(dt)
         tl:step(dt)
         door.Timeline_0:step(dt)
@@ -160,12 +160,12 @@ H.property {
     world = "probe", cases = 40,
     gen = function(r)
         return { before = r:float(0.1, 12), fps = r:int(30, 330), recorded = r:pick { 0, 300000 }, replayed = r:pick { 300000, 600000 },
-            doorAt = r:float(1, 5), twinGone = r:bool() }
+            doorAt = r:float(1, 5), twinGone = r:bool(), up = r:pick { 0, 300000, -100000 } }
     end,
     check = function(w, c)
         setup(w)
         local levelstate = w.require("lib.levelstate")
-        local from, to = { x = c.recorded, y = -c.recorded }, { x = c.replayed, y = 0 }
+        local from, to = { x = c.recorded, y = -c.recorded, z = c.recorded > 0 and 300000 or 0 }, { x = c.replayed, y = 0, z = c.up }
         local opened = world(from)
         classPaths(opened)
         w.level = opened
@@ -183,7 +183,7 @@ H.property {
             t = i / FPS_REF
             if t >= c.doorAt and not opened.used then opened.used = true opened.door.Timeline_0:Play() end
             levelstate.sampleRecord(rec, t)
-            rows[#rows + 1] = { t = t, z = opened.pillar.loc.Z, a = opened.shuttle.Timeline_0.pos, b = opened.shuttle.Timeline_1.pos }
+            rows[#rows + 1] = { t = t, z = opened.pillar.loc.Z - from.z, a = opened.shuttle.Timeline_0.pos, b = opened.shuttle.Timeline_1.pos }
             opened.step(1 / FPS_REF)
         end
         levelstate.close(rec)
@@ -204,6 +204,7 @@ H.property {
         assert(not fresh.late.gone, "a sublevel that was not loaded when the take started was emptied")
         assert((fresh.twin.gone or false) == c.twinGone and not fresh.door.gone, "a namesake in another sublevel was confused")
         H.near(fresh.twin.loc.X - to.x, 5000, 0.1, "the namesake's place")
+        H.near(fresh.twin.loc.Z - to.z, 7, 0.1, "the namesake's height")
         assert(fresh.shuttle.Limit == 2147483647, "a large whole number came back as " .. tostring(fresh.shuttle.Limit))
         assert(fresh.shuttle.Target == nil, "a reference the opened actor had emptied is set")
         H.near(fresh.shuttle.Far.X - to.x, 7000, 0.1, "a far place")
@@ -211,7 +212,7 @@ H.property {
         local dt = 1 / c.fps
         for i = 0, math.floor(13 * c.fps) do
             levelstate.hold(take, i * dt)
-            H.near(fresh.pillar.loc.Z, between(rows, i * dt), 25, "pillar height at " .. i * dt)
+            H.near(fresh.pillar.loc.Z - to.z, between(rows, i * dt), 25, "pillar height at " .. i * dt)
             local row = rows[math.min(#rows, math.floor(i * dt * FPS_REF + 0.5) + 1)]
             assert(around(fresh.shuttle.Timeline_0.pos, row.a) < 0.3, "the one that starts itself again is off at " .. i * dt)
             assert(around(fresh.shuttle.Timeline_1.pos, row.b) < 0.3, "the timeline beside it is off at " .. i * dt)
@@ -224,6 +225,8 @@ H.property {
     breaks = {
         { file = FILE, old = "if playing ~= (tl.playing or false) or reversing ~= (tl.reversing or false) or jumped then", new = "if false then" },
         { file = FILE, old = "or jumped then", new = "then" },
+        { file = FILE, old = "Z = loc.Z - (origin.z or 0)", new = "Z = loc.Z" },
+        { file = FILE, old = "Z = c + (origin.z or 0)", new = "Z = c" },
         { file = FILE, old = "if key:sub(1, 2) ~= \"t:\" and", new = "if key ~= tl.key and" },
         { file = FILE, old = "return tostring(playerready.sublevelOf(actor)) .. \"/\" .. nameOf(actor)", new = "return \"LS204/\" .. nameOf(actor)" },
         { file = FILE, old = "not take.sublevels[name:match(\"^[^/]*\")]", new = "false" },

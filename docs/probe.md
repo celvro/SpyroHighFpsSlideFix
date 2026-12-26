@@ -368,7 +368,7 @@ rules), and answers in a file, so a script or a Claude session gets a result ins
 .\tools\Invoke-Probe.ps1 'eval pawn.CharacterMovement.MaxWalkSpeed'
 ```
 
-Mirror play's sync (`sync-export`, `sync-diff`, `sync-import`, `mirror role=...`, the Insert key and L3+R3) is in
+Mirror play's sync (`sync-export`, `sync-diff`, `sync-import`, `mirror role=...`, the Insert key and L2) is in
 `docs/findings/mirror-sync.md`.
 
 - **Protocol.** `cmd.txt` in the probe folder, one command per line: `[@id] verb [args]`, args as words or
@@ -468,9 +468,11 @@ on a 272 ms frame is what added the stall check.
 - **End** drives the take picker: pressed with nothing running it opens an on-screen list of the
   takes recorded for the current level, newest first; **Up/Down** move the selection; **End** again
   plays the selected take (the newest if unmoved). While a replay runs End aborts it. The overlay
-  shows `[REC]` while recording and `[PLAY]` (take, cap, phase, progress) while a replay runs, so the
-  state is visible in game. The arrows are game-bound too, so use them only with the picker open and
-  Spyro standing still. Every selection and status line is also logged, so the picker works from the
+  shows a red dot with the framerate and the level while recording, and `[PLAY]` (take, cap, phase, progress) while a replay runs, so the
+  state is visible in game. **F1** shows or hides the list of keys. While the picker is open the character's
+  `CustomTimeDilation` is 0.001, the speed 0 and the place held (the slowed time alone let the keys build up speed: 60 units in
+  2 s, and a run once it closed). Turning the input off did not work: `SetIgnoreMoveInput`, `DisableInput` and the hook
+  on `AddMovementInput` (scale 0, or throwing the input away) all left Spyro walking, and `DisableInput` left Sgt. Byrd stuck afterwards. Every selection and status line is also logged, so the picker works from the
   UE4SS console as well.
 - **The overlay is a UMG widget (tools/overlay.lua), not PrintString.** The game is a Shipping build,
   where KismetSystemLibrary:PrintString and the on-screen debug text are compiled out (a call there

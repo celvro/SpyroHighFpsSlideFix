@@ -53,7 +53,7 @@ A scripted pad (`PadPipe std --source`) stood in for the player, pad-only, throu
 - Both games stalled (about 10 frames over 50 ms, up to 0.6 s) as the scripted pad's program ended and unplugged the
   virtual pad. A hand session keeps the pad until the end. The reported framerate leaves such frames out and counts
   them (`hitchesA`/`hitchesB` in `session.json`).
-- The sync button (Insert, or both stick buttons) and what it takes over: `docs/findings/mirror-sync.md`.
+- The sync button (L2, or Insert) and what it takes over: `docs/findings/mirror-sync.md`.
 
 ## Live test with the PS5 pad (2026-12-24, 20:36, LS102, `build\mirror\20261224_203617`)
 

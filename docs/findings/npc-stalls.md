@@ -420,6 +420,12 @@ replay first), in `build\gametest\done\`, each with a `.sheet.jpg`: fixed at 30
 faces the house and the duck is small in the contact sheets: the numbers above are the proof, the clips only
 show the replay is the same run.
 
+## The same error a second time (Sunny Villa, 2026-12-25)
+
+Seen again in a mirror sync that reloads the sublevels ("Sublevel reload" has the cause and the fix). Also since then: a new character
+at a freed one's address removes the old entry even when another fix owns its class. Offline only: the property "an NPC
+freed by a level unload ..." (`mod_actors_props.lua`).
+
 ## The ram's lunge in mirror play: matches 30 FPS with the fix (2026-12-24)
 
 Mirror play reported `BP_CES1015_Ram_681` at 301 units/s top speed at 30 FPS and 181 at ~278 (fix on). The ram's

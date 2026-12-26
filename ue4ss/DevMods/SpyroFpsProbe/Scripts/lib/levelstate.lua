@@ -131,7 +131,7 @@ local function readActor(actor, origin)
     local out = {}
     local loc, root = actor:K2_GetActorLocation(), nil
     pcall(function() root = actor.RootComponent:GetAddress() end)
-    out["@loc"] = vector({ X = loc.X - origin.x, Y = loc.Y - origin.y, Z = loc.Z })
+    out["@loc"] = vector({ X = loc.X - origin.x, Y = loc.Y - origin.y, Z = loc.Z - (origin.z or 0) })
     out["@rot"] = rotator(actor:K2_GetActorRotation())
     out["@hidden"] = yes(actor.bHidden)
     out["@collision"] = yes(actor:GetActorEnableCollision())
@@ -147,7 +147,7 @@ local function readActor(actor, origin)
             elseif p.kind == "r" then out[key] = "r " .. rotator(v)
             elseif p.kind == "v" then
                 if levelstate.isPlace(v, loc, origin) then
-                    out[key] = "p " .. vector({ X = v.X - origin.x, Y = v.Y - origin.y, Z = v.Z })
+                    out[key] = "p " .. vector({ X = v.X - origin.x, Y = v.Y - origin.y, Z = v.Z - (origin.z or 0) })
                 else
                     out[key] = "v " .. vector(v)
                 end
@@ -217,6 +217,8 @@ end
 
 -- ---------------------------------------------------------------- setting
 
+local function sameAngle(a, b) return near((a - b + 180) % 360, 180, 0.05) end -- -180 and 180 are one facing
+
 local function differs(key, a, b)
     if a == b then return false end
     if a == nil or b == nil then return true end
@@ -225,6 +227,7 @@ local function differs(key, a, b)
     if place or (ka == kb and (ka == "v" or ka == "p" or ka == "r")) then
         local x, y, z = three(a)
         local u, v, w = three(b)
+        if key == "@rot" or ka == "r" or key:sub(1, 3) == "cr:" then return not (sameAngle(x, u) and sameAngle(y, v) and sameAngle(z, w)) end
         return not (near(x, u, 0.05) and near(y, v, 0.05) and near(z, w, 0.05))
     end
     return true
@@ -289,7 +292,7 @@ local function setKey(actor, key, text, origin, live)
         else
             local a, b, c = three(value)
             if how == "r" then actor[name] = { Pitch = a, Yaw = b, Roll = c }
-            elseif how == "p" then actor[name] = { X = a + origin.x, Y = b + origin.y, Z = c }
+            elseif how == "p" then actor[name] = { X = a + origin.x, Y = b + origin.y, Z = c + (origin.z or 0) }
             else actor[name] = { X = a, Y = b, Z = c } end
         end
         return
@@ -360,7 +363,7 @@ local function setActor(actor, want, now, take)
         pcall(function()
             local x, y, z = three(want["@loc"])
             local p, w, r = three(want["@rot"])
-            actor:K2_SetActorLocationAndRotation({ X = x + origin.x, Y = y + origin.y, Z = z },
+            actor:K2_SetActorLocationAndRotation({ X = x + origin.x, Y = y + origin.y, Z = z + (origin.z or 0) },
                 { Pitch = p, Yaw = w, Roll = r }, false, {}, true)
         end)
     end

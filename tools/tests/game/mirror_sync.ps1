@@ -1,14 +1,17 @@
 <#
 .SYNOPSIS
     Game test of the probe's cross-game sync (tools/sync.lua, docs/findings/mirror-sync.md). Queue it -Exclusive:
-      .\tools\Request-GameTest.ps1 -Script tools\tests\game\mirror_sync.ps1 -Arguments '-Level LS102' -Exclusive -Wait
+      .\tools\Request-GameTest.ps1 -Script tools\tests\game\mirror_sync.ps1 -Arguments '-Level','LS102' -Exclusive -Wait
     Starts two spare game copies (not coordinator slots: a test cannot start those) in -Level, the source at 30 FPS and
     the target at -Cap. Collects gems, breaks a chest, kills an enemy and moves Spyro in the source, and collects other
-    gems in the target. Then one sync, and each category is checked in the target.
+    gems in the target. Then one sync, and each category is checked in the target. In LS201 also a sync out of the
+    water and one into it, both by L2 on the virtual pad, then a run by both and the drift it leaves. In LS302 also syncs
+    onto and off the skateboard, with the lizard challenge's enemies if it runs, and presses in quick succession.
+    -Via LS312,LS331: the target travels there and back until its level lies at another height than the source's.
     REGRESSION lines: 1 is right, 0 wrong.
 #>
 param([string] $Level = 'LS102', [int] $Cap = 320, [string] $Source = 'g', [string] $Target = 'h', [int] $Gems = 4,
-    [string] $Reload = 'auto', [switch] $KeepOpen)
+    [string] $Reload = 'auto', [string[]] $Via = @(), [switch] $KeepOpen)
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\..\..\Config.ps1"
 . "$PSScriptRoot\..\..\GameTest.ps1"
@@ -19,53 +22,11 @@ $a = Join-Path $copyRoot $Source
 $b = Join-Path $copyRoot $Target
 $outDir = New-ResultFolder 'mirror' ("sync_{0}_{1}" -f $Level, (Get-Date -Format yyyyMMdd_HHmmss))
 
-function Say([string] $t) { Write-Output ("[{0:HH:mm:ss}] {1}" -f (Get-Date), $t) }
-function Invoke-In([string] $dir, [string] $command, [int] $timeout = 30) {
-    $old = $env:SPYRO_GAME_DIR
-    $env:SPYRO_GAME_DIR = $dir
-    try { $text = (@(& $probe -Command $command -Timeout $timeout -Quiet 2>&1 | ForEach-Object { "$_" }) -join ' ').Trim() }
-    finally { $env:SPYRO_GAME_DIR = $old }
-    return [pscustomobject]@{ Ok = ($LASTEXITCODE -eq 0); Text = $text }
-}
-function Eval-In([string] $dir, [string] $lua) {
-    $r = Invoke-In $dir "eval $lua" 25
-    if (-not $r.Ok) { throw "eval in $(Split-Path $dir -Leaf) failed: $($r.Text)" }
-    $r.Text
-}
+. "$PSScriptRoot\TwoCopies.ps1"
 $bad = 0
 function Check([string] $name, [bool] $ok, [string] $note) {
     if (-not $ok) { $script:bad++ }
     Write-Output ('REGRESSION {0} {1} {2} 1 {3} {4}' -f $Cap, $name, [int] $ok, $(if ($ok) { 'PASS' } else { 'FAIL' }), $note)
-}
-
-function Start-Copy([string] $dir, [string] $name) {
-    if (-not (Test-Path (Join-Path $dir 'gamecopy.json'))) { throw "no game copy $dir" }
-    & (Join-Path $RepoRoot 'tools\New-GameCopy.ps1') -Name $name -Refresh -Graphics keep 2>&1 |
-        Where-Object { "$_" -notmatch 'up to date|Deployed Lua' } | ForEach-Object { Say "  $_" }
-    $env:SPYRO_GAME_DIR = $dir
-    try { & (Join-Path $RepoRoot 'tools\Restart-Game.ps1') -Wait 0 2>&1 | ForEach-Object { Say "  [$name] $_" } }
-    finally { $env:SPYRO_GAME_DIR = $saved }
-}
-function Wait-InLevel([string] $dir, [string] $name) {
-    $deadline = (Get-Date).AddSeconds(240)
-    while ((Get-Date) -lt $deadline) {
-        Start-Sleep -Seconds 4
-        $s = Invoke-In $dir 'state' 5
-        if ($s.Ok -and $s.Text -match 'travelling=false swapping=false' -and $s.Text -match 'level=(LS\d+) ') {
-            $here = $Matches[1]
-            if ($here -ne $Level) {
-                if ($here.Substring(2, 1) -ne $Level.Substring(2, 1)) {
-                    Say "$name in $here, swapping to Spyro $($Level.Substring(2, 1))"
-                    $null = Invoke-In $dir "swap $($Level.Substring(2, 1))" 240
-                }
-                Say "$name travelling to $Level"
-                $null = Invoke-In $dir "travel $Level" 120
-            }
-            $null = Invoke-In $dir "settle level=$Level" 200
-            return
-        }
-    }
-    throw "copy $name never reached a level"
 }
 
 # The level in a line: gems left, chests, enemies, counters, quest scripts.
@@ -88,6 +49,22 @@ try {
     Start-Sleep -Seconds 2
     Say "source: $((Invoke-In $a 'state' 10).Text)"
     Say "target: $((Invoke-In $b 'state' 10).Text)"
+    $height = "(function() local _, o = require('lib.levels').current(pawn) return string.format('height=%.0f', o.Z) end)()"
+    if ($Via) {
+        $sourceAt = Eval-In $a $height
+        foreach ($stop in ($Via -split ",")) {
+            foreach ($level in $stop, $Level) {
+                $null = Invoke-In $b "travel $level" 90
+                $null = Invoke-In $b "settle level=$level" 90
+            }
+            $targetAt = Eval-In $b $height
+            Say "level height: source $sourceAt, target $targetAt after $stop"
+            if ($targetAt -ne $sourceAt) { break }
+        }
+        Check 'otherHeight' ($targetAt -ne $sourceAt) 'the two games have the level at different heights'
+    }
+    $points = "(function() local n = require('lib.skillpoints').note(pawn, '$Level') local t = {} for id, had in pairs(n and n.ids or {}) do t[#t + 1] = id .. '=' .. tostring(had) end table.sort(t) return 'points ' .. table.concat(t, ' ') end)()"
+    $pointsBefore = Eval-In $b $points
     Say "source before: $(Eval-In $a $summaryLua)"
     Say "target before: $(Eval-In $b $summaryLua)"
 
@@ -127,7 +104,11 @@ try {
     # Spyro 3: a level's NPCs talk and walk only while its quest script runs, and a sublevel reload ends it.
     $quests = $sourceNow, $targetNow | ForEach-Object { if ("$_" -match 'quests=(\d+/\d+)') { $Matches[1] } else { '?' } }
     Check 'quests' ($quests[0] -ne '?' -and $quests[0] -eq $quests[1]) "quest scripts running: source $($quests[0]), target $($quests[1])"
-    Say "target fps: $((Invoke-In $b 'state' 10).Text)"
+    $pointsAfter = Eval-In $b $points
+    Check 'skillPoints' ($pointsAfter -eq $pointsBefore) "target before: $pointsBefore; after: $pointsAfter"
+    $state = (Invoke-In $b 'state' 10).Text
+    Check 'stands' ($state -match 'mode=Walking') "target: $state"
+    Say "target fps: $state"
     $events = Join-Path $outDir 'sync_events.txt'
     function Read-Events([string] $kind) { if (Test-Path $events) { @(Get-Content $events | Where-Object { $_ -match "`t$kind`t" }) } else { @() } }
     Check 'events' ((Read-Events 'export').Count -eq 1 -and (Read-Events 'import-done').Count -eq 1) 'one export and one import-done line in sync_events.txt'
@@ -148,6 +129,110 @@ try {
     $times = @((Read-Events 'export')[-1], (Read-Events 'import-start')[-1] | ForEach-Object { if ($_ -match "`tutc=(\d+\.\d+)`t") { [double] $Matches[1] } })
     $gap = if ($times.Count -eq 2) { [Math]::Round($times[1] - $times[0], 3) } else { 999 }
     Check 'sharedClock' ($gap -ge 0 -and $gap -lt 1.5) "the target started $gap s after the source's export, on the shared clock"
+    if ($Level -eq 'LS201') {
+        # Both games read the one virtual pad; only the source acts on L2.
+        $spyro = "(function() local s = require('lib.spyroplace').read(pawn, pc, cmc, {x=0,y=0}) return string.format('mode=%d jumping=%s swimming=%s z=%.0f', s.mode, tostring(s.jumping), tostring(s.swimming), s.z) end)()"
+        $land = 'teleport -98.9 -3211.9 -170 rel'
+        $water = 'teleport 777 -2248 -200 rel'
+        function Sync-ByPad([string] $name) {
+            $n = (Read-Events 'import-done').Count
+            Say "${name}: source $(Eval-In $a $spyro) | target $(Eval-In $b $spyro)"
+            Say "pad: $((Invoke-In $a 'pad-press 0 lt=1 hold=0.2' 20).Text)"
+            $until = (Get-Date).AddSeconds(20)
+            while ((Get-Date) -lt $until -and (Read-Events 'import-done').Count -le $n) { Start-Sleep -Milliseconds 300 }
+            Check "${name}Pad" ((Read-Events 'import-done').Count -eq $n + 1) 'one press of L2 made one import'
+            Start-Sleep -Seconds 2
+            $s, $t = (Eval-In $a $spyro), (Eval-In $b $spyro)
+            Say "$name after 2 s: source $s | target $t"
+            , @($s, $t)
+        }
+        Start-VirtualPad $a
+        # Drift: both run by the one pad, stop, and the target is put onto the source; a large gap is only reported.
+        $place = "(function() local _, o = require('lib.levels').current(pawn) local s = require('lib.spyroplace').read(pawn, pc, cmc, {x=o.X,y=o.Y}) return string.format('%.2f %.2f %.2f %.2f %.2f', s.x, s.y, s.z, s.yaw, s.camYaw or 0) end)()"
+        function Read-Place([string] $dir) { , @([regex]::Matches((Eval-In $dir $place), '-?\d+\.\d+') | ForEach-Object { [double] $_.Value }) }
+        function Get-Gap { $p, $q = (Read-Place $a), (Read-Place $b); [Math]::Round([Math]::Sqrt([Math]::Pow($p[0] - $q[0], 2) + [Math]::Pow($p[1] - $q[1], 2) + [Math]::Pow($p[2] - $q[2], 2)), 2) }
+        # camera_turn.ps1's spot: the widest flat ground in the player's recordings.
+        foreach ($d in $a, $b) {
+            $null = Invoke-In $d 'teleport -1025 -2475 -6 yaw=0 rel'
+            $null = Eval-In $d '(function() pc:SetControlRotation({Pitch=0,Yaw=0,Roll=0}) pawn.FollowCamera:SetCameraYaw(0) return 1 end)()'
+        }
+        Start-Sleep -Seconds 3
+        $n = (Read-Events 'nudge').Count
+        # One short push: longer runs part them by more than drift (docs/findings/mirror-sync.md).
+        $null = Invoke-In $a 'pad-press 0 lx=1 hold=0.3' 10
+        Start-Sleep -Seconds 2
+        $gap = Get-Gap
+        $nudges = @(Read-Events 'nudge' | Select-Object -Skip $n | ForEach-Object { ($_ -split "`t")[-1] })
+        Say "drift: source $(Eval-In $a $spyro) | target $(Eval-In $b $spyro)"
+        Check 'driftOnLand' (((Eval-In $a $spyro), (Eval-In $b $spyro) -match 'mode=1 jumping=0').Count -eq 2) 'both ended the run standing on land'
+        Check 'driftNudged' ($nudges.Count -ge 1 -and $gap -lt 1) "$gap units apart after a run; nudges: $($nudges -join ' | ')"
+        $n = (Read-Events 'nudge').Count
+        Start-Sleep -Seconds 6
+        Check 'driftQuiet' ((Read-Events 'nudge').Count -eq $n) 'no further nudge while both stand'
+        # A nudge that tilts the target's camera sets off the next one.
+        $tilts = @($a, $b | ForEach-Object { [double] (Eval-In $_ "string.format('%.2f', (pc:GetControlRotation().Pitch + 180) % 360 - 180)") })
+        Check 'driftTilt' ([Math]::Abs($tilts[0] - $tilts[1]) -lt 1) "camera tilt: source $($tilts[0]), target $($tilts[1])"
+        $far = (Read-Events 'apart').Count
+        $null = Invoke-In $b $land
+        Start-Sleep -Seconds 3
+        $gap = Get-Gap
+        Check 'farLeft' ($gap -gt 1000 -and (Read-Events 'apart').Count -eq $far + 1) "$gap units apart: reported once, not moved"
+
+        $null = Invoke-In $a $land; $null = Invoke-In $b $water
+        Start-Sleep -Seconds 4
+        Check 'targetSwims' ((Eval-In $b $spyro) -match 'swimming=1') 'the target is in the water before the sync'
+        # The control: the movement mode only copied, as before spyroplace let him land.
+        $null = Eval-In $b "(function() require('lib.spyroplace').landing = false return 'off' end)()"
+        $r = @(Sync-ByPad 'control'); $r | Where-Object { $_ -is [string] }; $s, $t = $r[-1]
+        Check 'controlFalls' ("$t" -match 'mode=1 jumping=1') "without the landing he stands there falling: $t"
+        # A sync of that stuck Spyro frees him.
+        $null = Eval-In $b "(function() require('lib.spyroplace').landing = true return 'on' end)()"
+        $r = @(Sync-ByPad 'freed'); $r | Where-Object { $_ -is [string] }; $s, $t = $r[-1]
+        Check 'freed' ("$t" -match 'mode=1 jumping=0 swimming=0') "the next sync ends the fall: $t"
+        $null = Invoke-In $b $water
+        Start-Sleep -Seconds 4
+        $r = @(Sync-ByPad 'outOfWater'); $r | Where-Object { $_ -is [string] }; $s, $t = $r[-1]
+        Check 'outOfWater' ("$t" -match 'mode=1 jumping=0 swimming=0') "the target stands on land: $t"
+        $null = Invoke-In $a $water; $null = Invoke-In $b $land
+        Start-Sleep -Seconds 4
+        $r = @(Sync-ByPad 'intoWater'); $r | Where-Object { $_ -is [string] }; $s, $t = $r[-1]
+        Check 'intoWater' ("$s" -match 'mode=5 .*swimming=1' -and "$t" -match 'mode=5 jumping=0 swimming=1') "the target swims as the source does: $t against $s"
+
+    }
+    if ($Level -eq 'LS302') {
+        $skate = "(function() local s = require('lib.spyroplace').read(pawn, pc, cmc, {x=0,y=0}) return string.format('mode=%d/%d skating=%s', s.mode, s.custom, tostring(s.skating)) end)()"
+        $lizards = "(function() local n = 0 for _, c in ipairs(FindAllOf('Character') or {}) do if c:IsValid() and c:GetClass():GetFName():ToString():find('ScarletLizard') and not c:IsDead() then n = n + 1 end end return 'lizards=' .. n end)()"
+        $board = "(function() for _, v in ipairs(FindAllOf('BP_SkateboardTriggerVolume_C') or {}) do if v:IsValid() and not v:GetFName():ToString():find('^Default__') then pawn:K2_SetActorLocation(v:K2_GetActorLocation(), false, {}, true) v:ForceEnterTrigger(pawn) return 'on' end end return 'no volume' end)()"
+        function Sync-ByKey([int] $presses = 1) {
+            $n = (Read-Events 'import-done').Count
+            for ($i = 0; $i -lt $presses; $i++) { $null = Invoke-In $a "key $key" 20 }
+            $until = (Get-Date).AddSeconds(20)
+            while ((Get-Date) -lt $until -and (Read-Events 'import-done').Count -le $n) { Start-Sleep -Milliseconds 200 }
+            Start-Sleep -Seconds 2
+        }
+        Say "board: $(Eval-In $a $board)"
+        Start-Sleep -Seconds 3
+        $lizardsBefore = Eval-In $b $lizards
+        Say "skate: source $(Eval-In $a $skate) $(Eval-In $a $lizards) | target $(Eval-In $b $skate) $lizardsBefore"
+        Check 'sourceSkates' ((Eval-In $a $skate) -match 'mode=6/4 skating=1') 'the source is on the board'
+        $challenge = "$lizardsBefore" -match 'lizards=[1-9]' # only once Hunter's challenge has been started by hand
+        Sync-ByKey
+        $on = Eval-In $b $skate
+        Check 'skateOn' ("$on" -match 'mode=6/4 skating=1') "the target skates, by the game's own ability: $on"
+        Check 'skateNoReload' ((Read-Events 'import-start')[-1] -match 'reload=false') ((Read-Events 'import-start')[-1] -replace '^.*\t', '')
+        $lizardsAfter, $lizardsSource = (Eval-In $b $lizards), (Eval-In $a $lizards)
+        if (-not $challenge) { Say 'no challenge running: its lizards are not checked' }
+        else { Check 'lizardsStay' ("$lizardsAfter" -match 'lizards=[1-9]' -and "$lizardsAfter" -eq "$lizardsSource") "target $lizardsAfter, source $lizardsSource" }
+        $n = (Read-Events 'export').Count
+        Sync-ByKey 4
+        $file = { param($line) ($line -split "`t")[5] }
+        Check 'newestPress' ((Read-Events 'export').Count -eq $n + 4 -and (& $file (Read-Events 'import-done')[-1]) -eq (& $file (Read-Events 'export')[-1])) 'after four presses the last import is of the last one'
+        $null = Eval-In $a "(function() pawn:OnSetSkateboardState(FName('None')) return 1 end)()"
+        Start-Sleep -Seconds 2
+        Sync-ByKey
+        $s, $t = (Eval-In $a $skate), (Eval-In $b $skate)
+        Check 'skateOff' ("$s" -match 'skating=0' -and "$t" -eq "$s") "the target is off the board: $t against $s"
+    }
     foreach ($d in $a, $b) { $null = Invoke-In $d 'mirror off' 10 }
     Get-Content $events | ForEach-Object { Say "  event: $($_.Substring(0, [Math]::Min(400, $_.Length)))" }
     foreach ($d in $a, $b) {
@@ -162,9 +247,7 @@ try {
 } finally {
     $env:SPYRO_GAME_DIR = $saved
     if (-not $KeepOpen) {
-        foreach ($d in $started) {
-            foreach ($p in Get-GameProcesses -Dir $d) { $null = $p.CloseMainWindow(); if (-not $p.WaitForExit(20000)) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue } }
-        }
+        Stop-Copies $started
     }
 }
 if ($bad) { exit 1 }

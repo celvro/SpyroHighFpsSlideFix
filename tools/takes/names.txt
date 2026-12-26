@@ -43,3 +43,7 @@ magmacone-characters         LS217_20261213_035304  coverage evidence: character
 ls326-characters             LS326_20261213_183144  coverage evidence for the characters near its start; too short for anything else
 colossus-level-enemies       LS204_20261223_050440  hand-played at 30: beating the level and its enemies, 11 characters died; no ice skating or statues
 colossus-ice-skating         LS204_20261223_053714  hand-played at 30: two full ice skating matches, both orbs won (227 s)
+agent9-lab-race-scorch       LS333_20261225_142714  hand-played at 30 in mirror play: Agent 9's Lab, the LS334 race, Scorch beaten, into Spooky Swamp
+agent9-lab-race-scorch-fast  LS333_20261225_142715  the same pad at ~280 FPS: Agent 9's held jump too low; its own way after 14:31
+spooky-swamp-to-ls329        LS328_20261225_150712  hand-played at 30 in mirror play: Spooky Swamp by its portal, LS311 (ice at 15:23), LS322, LS329; 34 syncs
+spooky-swamp-to-ls329-fast   LS328_20261225_150713  the same pad at ~227 FPS: long charges ran on 0.26 s (charge-release.md)

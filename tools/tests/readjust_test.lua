@@ -65,6 +65,14 @@ fix.reset()
 q.SpyroReadjust.ReadjustTargetX = 6000
 check(pathMove(6000, 200, 100) > 0, "a new readjust target after a reset was not taken for a walk")
 
+fix.reset()
+q.SpyroReadjust.ReadjustTargetX = 7000
+check(pathMove(7000, 200, 1681) == 0, "a talk's walk-in that ended 1681 units from the quest target was walked on")
+
+fix.reset()
+q.SpyroReadjust.ReadjustTargetX = 1000
+check(pathMove(1000, 200, 100) == 0, "a path move away from the quest target was taken for the quest's walk")
+
 q.valid = false
 frames(2)
 newQuest()

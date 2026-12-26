@@ -436,3 +436,56 @@ H.property {
         { file = "mod:fixes/sparxshot.lua", old = "        restore(c, state)\n        return", new = "        return" },
     },
 }
+
+-- How far the walking camera turns in `time` s after he starts to walk across its view: the game's own steps.
+local function followTurn(w, fps, time, accel, speedUp, fixed)
+    local ctx, camera, fix = cameraCtx(w, { ActiveCamAcceleration = accel })
+    ctx.dt = 1 / fps
+    local level, turned, speed = 0, 0, 0
+    for i = 1, math.floor(time * fps + 0.5) do
+        ctx.vel = { X = speed, Y = 0, Z = 0 }
+        if fixed then fix.follow.update(ctx) end
+        speed = math.min(268, speedUp * i / fps)
+        level = math.min(speed, level + camera.ActiveCamAcceleration / fps)
+        turned = turned + 80 * math.max(0, math.min(1, level * 2 / 300 - 0.1)) / fps
+    end
+    return turned
+end
+
+H.property {
+    name = "the camera turns as far as at 30 FPS when Spyro starts to walk across its view",
+    world = "mod", cases = 60,
+    gen = function(r) return { fps = r:int(90, 400), frames = r:int(9, 40) } end,
+    check = function(w, c)
+        local at30 = followTurn(w, 30, c.frames / 30, 500, 1000, false)
+        H.near(followTurn(w, c.fps, c.frames / 30, 500, 1000, true), at30, 0.35, "degrees turned at " .. c.fps)
+    end,
+    breaks = {
+        { file = CAMERA, old = "local ahead = state.base * (util.REFERENCE_DT - dt) / 2", new = "local ahead = 0" },
+    },
+}
+
+H.property {
+    name = "at rest the camera levels out as fast as at 30 FPS, and gets the game's own speed back there",
+    world = "mod", cases = 60,
+    gen = function(r) return { fps = r:int(40, 500), speed = r:float(3, 15) } end,
+    check = function(w, c)
+        local ctx, camera, fix = cameraCtx(w, { m_centerIdleParams = { X = c.speed, Y = 1, Z = 180 } })
+        local function gapAfter(fps) -- one second; the spring starts from rest in every frame
+            local x = camera.m_centerIdleParams.X / fps
+            return ((1 + x) * math.exp(-x)) ^ fps
+        end
+        local at30 = gapAfter(30)
+        ctx.dt = 1 / c.fps
+        fix.level.update(ctx)
+        fix.level.update(ctx)
+        H.near(gapAfter(c.fps), at30, 0.002, "share of the tilt left after a second")
+        ctx.dt = 1 / 30
+        fix.level.update(ctx)
+        H.near(camera.m_centerIdleParams.X, c.speed, 1e-6, "the game's own speed at 30 FPS")
+    end,
+    breaks = {
+        { file = CAMERA, old = "params.X = referenceSpringSpeed(state.base, ctx.dt)", new = "params.X = state.base" },
+        { file = CAMERA, old = "if state then params.X = state.base end", new = "" },
+    },
+}

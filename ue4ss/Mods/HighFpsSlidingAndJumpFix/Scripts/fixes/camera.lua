@@ -1,5 +1,5 @@
--- Camera centering speed, centering switch and stuck charge camera (docs/findings/charge-turn-camera.md).
--- The stuck camera fix also acts at 30 FPS.
+-- Camera centering speed, centering switch and stuck charge camera (docs/findings/charge-turn-camera.md);
+-- its start behind a walk and leveling at rest (camera-follow.md). Only the stuck camera fix acts at 30 FPS too.
 
 local config = require("config")
 local log = require("lib.log")
@@ -118,4 +118,88 @@ function switchFix.disable(ctx)
     turns = {}
 end
 
-return { centering = centeringFix, switch = switchFix }
+-- The walking camera's speed limit grows with a level that climbs to Spyro's speed by ActiveCamAcceleration * dt,
+-- added before it is used: a longer frame is ahead by half its length.
+local followFix = { name = "camera follow start fix", enabled = config.FIX_CAMERA_FOLLOW_START }
+local follows = {} -- by component address: { base, written, plain = the level without the head start, level }
+
+function followFix.update(ctx)
+    local component = spyro.followCamera(ctx.pawn)
+    if not component then return end
+    local address, dt = component:GetAddress(), ctx.dt
+    local state, current = follows[address], component.ActiveCamAcceleration
+    if state and current ~= state.written then state = nil end
+    if not util.aboveReferenceFps(dt) then
+        if state then component.ActiveCamAcceleration = state.base end
+        follows[address] = nil
+        return
+    end
+    if not state then
+        state = { base = current, written = current, plain = 0, level = 0 }
+        follows[address] = state
+    end
+    local vel = ctx.vel
+    local speed = math.sqrt(vel.X * vel.X + vel.Y * vel.Y)
+    state.plain = math.min(speed, state.plain + state.base * dt)
+    state.level = math.min(speed, state.level + state.written * dt)
+    local ahead = state.base * (util.REFERENCE_DT - dt) / 2
+    component.ActiveCamAcceleration = (state.plain + state.base * dt + ahead - state.level) / dt
+    state.written = component.ActiveCamAcceleration -- read back: the property stores a float
+end
+
+function followFix.disable(ctx)
+    pcall(function()
+        local component = ctx.pawn.FollowCamera
+        local state = follows[component:GetAddress()]
+        if state and component.ActiveCamAcceleration == state.written then component.ActiveCamAcceleration = state.base end
+    end)
+    follows = {}
+end
+
+-- At rest the camera levels out by a spring whose speed the game sets back to 0 every frame, so a step is dt squared.
+local levelFix = { name = "camera leveling fix", enabled = config.FIX_CAMERA_LEVELING }
+local levels = {} -- by component address: { base, written } of m_centerIdleParams.X
+
+-- The share of the gap left after one step from rest, x = the spring's speed * dt.
+local function left(x) return (1 + x) * math.exp(-x) end
+
+-- The spring speed whose steps at this dt level as fast as `speed` does at 30 FPS.
+local function referenceSpringSpeed(speed, dt)
+    local x30 = speed * util.REFERENCE_DT
+    local target = left(x30) ^ (dt / util.REFERENCE_DT)
+    local x = x30 * math.sqrt(dt / util.REFERENCE_DT)
+    for _ = 1, 3 do x = x + (left(x) - target) / (x * math.exp(-x)) end
+    return x / dt
+end
+
+function levelFix.update(ctx)
+    local component = spyro.followCamera(ctx.pawn)
+    if not component then return end
+    local address = component:GetAddress()
+    local params = component.m_centerIdleParams
+    local state, current = levels[address], params.X
+    if state and current ~= state.written then state, levels[address] = nil, nil end
+    if not util.aboveReferenceFps(ctx.dt) then
+        if state then params.X = state.base end
+        levels[address] = nil
+        return
+    end
+    if not state then
+        if current <= 0 then return end
+        state = { base = current }
+        levels[address] = state
+    end
+    params.X = referenceSpringSpeed(state.base, ctx.dt)
+    state.written = params.X -- read back: the property stores a float
+end
+
+function levelFix.disable(ctx)
+    pcall(function()
+        local component = ctx.pawn.FollowCamera
+        local state = levels[component:GetAddress()]
+        if state and component.m_centerIdleParams.X == state.written then component.m_centerIdleParams.X = state.base end
+    end)
+    levels = {}
+end
+
+return { centering = centeringFix, switch = switchFix, follow = followFix, level = levelFix }

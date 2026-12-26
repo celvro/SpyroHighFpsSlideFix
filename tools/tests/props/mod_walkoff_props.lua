@@ -9,10 +9,10 @@ local function sign(v) return v > 0 and 1 or v < 0 and -1 or 0 end
 local function param(v) return { get = function() return v end } end
 
 -- Spyro on open ground: RequestGroundMovement's two branches, the stick's two events a frame, walking and turning.
-local function newSpyro(w, facing, withRelease)
-    M.mod(w)
+local function newSpyro(w, facing, withRelease, switches)
+    M.mod(w, switches)
     local walking, walkoff = w.require("fixes.walking"), w.require("fixes.walkoff")
-    local release = withRelease and w.require("fixes.stickrelease")
+    local release, charge = withRelease and w.require("fixes.stickrelease"), w.require("fixes.charge")
     local body, cmc = M.walker(w, M.SPYRO, M.FAR, "Spyro")
     local p = { yaw = facing, added = 0, cmc = cmc, camera = 0, body = body }
     local ix, iy = 0, 0
@@ -51,6 +51,7 @@ local function newSpyro(w, facing, withRelease)
         ctx.dt, ctx.mode, ctx.vel = dt, 1, cmc.Velocity
         walking.update(ctx)
         walkoff.update(ctx)
+        charge.update(ctx)
         if release then release.update(ctx) end
     end
     function p.frame(x, y, dt)
@@ -111,17 +112,17 @@ H.property {
     breaks = {
         { file = WALKOFF, old = "    if frame == s.windowFrame then s.held =", new = "    s.held = fast do local _ =" },
         { file = WALKOFF, old = "    if fast then return atStart >= threshold end", new = "    do return fast end" },
-        { file = WALKOFF, old = "fastVector(x, y, angles.ctrlYaw, angles.actorYaw, referenceFraction(dt))", new = "fastVector(x, y, angles.ctrlYaw, angles.actorYaw, blueprintFraction(dt))" },
+        { file = WALKOFF, old = "fast, s.held, referenceFraction)", new = "fast, s.held, blueprintFraction)" },
         { file = WALKOFF, old = "    s.on = util.aboveReferenceFps(ctx.dt)", new = "    s.on = false" },
     },
 }
 
 H.property {
-    name = "the walk-off fix leaves a run with the camera turning to the Blueprint, and acts again on a reversal",
+    name = "the walk-off fix alone leaves a run with the camera turning to the Blueprint, and acts again on a reversal",
     world = "mod", cases = 20,
     gen = function(r) return { fps = r:pick { 60, 144, 240, 320 }, rate = r:float(40, 120) * r:pick { -1, 1 } } end,
     check = function(w, c)
-        local p, dt = newSpyro(w, 0), 1 / c.fps
+        local p, dt = newSpyro(w, 0, false, { FIX_WALK_TURN = false }), 1 / c.fps
         local function run(y, seconds)
             for _ = 1, math.floor(seconds * c.fps) do
                 p.camera = p.camera + c.rate * dt
@@ -135,7 +136,7 @@ H.property {
         assert(run(-1, 0.5) > walkedOff, "left a reversal alone")
     end,
     breaks = {
-        { file = WALKOFF, old = " and s.clock - s.slowUntil <= SMOOTH_TURN_TIME then", new = " then" },
+        { file = WALKOFF, old = "    if s.clock - s.slowUntil <= SMOOTH_TURN_TIME then", new = "    if true then" },
         { file = WALKOFF, old = "    if not (fast and s.held) then s.slowUntil = s.clock end", new = "    if s.slowUntil == 0 then s.slowUntil = s.clock end" },
     },
 }
@@ -192,3 +193,33 @@ H.property {
     },
 }
 
+-- Runs on with the camera, and so the stick, turning: how far his facing and his path trail the stick once steady.
+local function runTrail(w, fps, rate)
+    local p, dt = newSpyro(w, 0), 1 / fps
+    for _ = 1, fps do p.frame(0, 1, dt) end
+    for _ = 1, 2 * fps do
+        p.camera = p.camera + rate * dt
+        p.frame(0, 1, dt)
+    end
+    local v = p.cmc.Velocity
+    return wrap(p.camera - p.yaw), wrap(p.camera - math.deg(math.atan(v.Y, v.X))), p, dt
+end
+
+H.property {
+    name = "a run trails a turning stick by as much as at 30 FPS, and its friction is back once the stick is let go",
+    world = "mod", cases = 30,
+    gen = function(r) return { fps = r:pick { 60, 144, 240, 320 }, rate = r:float(30, 80) * r:pick { -1, 1 } } end,
+    check = function(w, c)
+        local facing30, path30 = runTrail(H.world("mod"), 30, c.rate)
+        local facing, path, p, dt = runTrail(w, c.fps, c.rate)
+        H.near(facing, facing30, 0.3, "facing, degrees behind")
+        H.near(path, path30, 0.4, "path, degrees behind")
+        for _ = 1, 3 do p.frame(0, 0, dt) end
+        assert(p.cmc.GroundFriction == 8, "friction left at " .. p.cmc.GroundFriction)
+    end,
+    breaks = {
+        { file = WALKOFF, old = "return dt / (TRAIL_TIME + dt)", new = "return blueprintFraction(dt)" },
+        { file = WALKOFF, old = "        fix.runFrame = frame\n", new = "" },
+        { file = "mod:fixes/charge.lua", old = "walkoff.runFrame == engine.frame - 1", new = "walkoff.runFrame > 0" },
+    },
+}

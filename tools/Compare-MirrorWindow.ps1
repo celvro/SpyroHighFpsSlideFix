@@ -210,6 +210,30 @@ function Test-Hit($rows, [double] $from, [double] $to) {
     return $false
 }
 
+# Thrown back by an attack: from one row to the next at full speed into the air, without the jump button. The row's index, or -1.
+function Find-Knock($rows, [double] $from, [double] $to) {
+    for ($i = [Math]::Max(1, (Find-Row $rows $from)); $i -lt $rows.Count -and $rows[$i].T -le $to; $i++) {
+        $p = $rows[$i - 1]; $r = $rows[$i]
+        if ($r.mode -ne 3 -or $r.speed - $p.speed -lt 100 -or $r.speed -lt 300 -or $r.vz -lt 50 -or $r.T - $p.T -gt 0.1) { continue }
+        for ($j = $i; $j -gt 0 -and $rows[$j].T -ge $r.T - 0.2 -and -not ($rows[$j].buttons -band 0x1000); $j--) { }
+        if (-not ($rows[$j].buttons -band 0x1000)) { return $i }
+    }
+    return -1
+}
+
+# Who threw it: the nearest character he was thrown straight away from. $near: Read-Near's, of the game he was hit in.
+function Get-Thrower($near, $rows, [int] $i) {
+    $p = $rows[$i]; $q = Get-RowAt $rows ($p.T + 0.1)
+    $dx = $q.x - $p.x; $dy = $q.y - $p.y; $far = [Math]::Sqrt($dx * $dx + $dy * $dy)
+    if ($far -lt 5) { return }
+    @(foreach ($name in $near.Keys) {
+            $at = $near[$name] | Where-Object { [Math]::Abs($_.T - $p.T) -le 0.25 } | Sort-Object { [Math]::Abs($_.T - $p.T) } | Select-Object -First 1
+            if (-not $at) { continue }
+            $x = $p.x - $at.x; $y = $p.y - $at.y; $d = [Math]::Sqrt($x * $x + $y * $y)
+            if ($d -gt 1 -and ($x * $dx + $y * $dy) / ($d * $far) -gt 0.98) { [pscustomobject]@{ Name = $name; Class = $at.class; Distance = $d } }
+        }) | Sort-Object Distance | Select-Object -First 1
+}
+
 function Get-Angle([double] $d) { [Math]::Abs((($d + 540) % 360) - 180) }
 
 # Mode 5 is a glide when he went into it from a fall with the jump button: surface swimming and flight levels are
@@ -230,8 +254,8 @@ function Get-MirrorEvent($ra, $rb, $found, [double] $fpsA, [double] $fpsB) {
     $p = Get-RowAt $ra $t; $q = Get-RowAt $rb $t
     $before = @(Get-Span $ra ($t - 0.5) 0.5)
     $tags = New-Object Collections.Generic.List[string]
-    # Any other mode (climbing, scripted) gets no tag a known issue asks for.
-    $mode = if ((Test-Glide $ra $t) -or (Test-Glide $rb $t)) { 'glide' } elseif ($p.mode -eq 5 -or $q.mode -eq 5) { 'fly' }
+    # Mode 6 is custom: only the skateboard ability puts Spyro into it. Any other mode gets no tag a known issue asks for.
+    $mode = if ((Test-Glide $ra $t) -or (Test-Glide $rb $t)) { 'glide' } elseif ($p.mode -eq 6 -or $q.mode -eq 6) { 'skate' } elseif ($p.mode -eq 5 -or $q.mode -eq 5) { 'fly' }
         elseif ($p.mode -eq 4 -or $q.mode -eq 4) { 'swim' } elseif ($p.mode -eq 3 -or $q.mode -eq 3) { 'air' }
         elseif ($p.mode -eq 1 -or $q.mode -eq 1) { 'ground' } else { 'other' }
     $tags.Add($mode)
@@ -251,6 +275,9 @@ function Get-MirrorEvent($ra, $rb, $found, [double] $fpsA, [double] $fpsB) {
     $hitA = Test-Hit $ra ($t - 0.25) ($t + 0.15); $hitB = Test-Hit $rb ($t - 0.25) ($t + 0.15)
     if ($hitA -or $hitB) { $tags.Add('hit') }
     if ($hitA -xor $hitB) { $tags.Add($(if ($hitA) { 'hit-A' } else { 'hit-B' })) }
+    # Half a second: one that comes in both games, only later in the other, is the same attack.
+    $knockA = (Find-Knock $ra ($t - 0.5) ($t + 0.5)) -ge 0; $knockB = (Find-Knock $rb ($t - 0.5) ($t + 0.5)) -ge 0
+    if ($knockA -xor $knockB) { $tags.Add($(if ($knockA) { 'knock-A' } else { 'knock-B' })) }
 
     # The largest speed difference in the 0.4 s after the parting.
     $measures = New-Object Collections.Generic.List[string]
@@ -272,13 +299,17 @@ function Get-MirrorEvent($ra, $rb, $found, [double] $fpsA, [double] $fpsB) {
         if ((Get-InputKey $ra[$i]) -ne (Get-InputKey $ra[$i - 1])) { $change = $ra[$i].T; break }
     }
     $words = @{ ground = 'on the ground'; air = 'in the air'; glide = 'gliding'; swim = 'swimming'; charge = 'charging'
-        fly = 'flying or swimming at the surface'; other = 'in another movement mode'
+        fly = 'flying or swimming at the surface'; skate = 'skateboarding'; other = 'in another movement mode'
         'start-from-rest' = 'start from rest'; stop = 'stick released'; turn = 'turning'; 'after-landing' = 'after landing'
-        'after-release' = 'after a stick release'; 'hit-A' = "the $fpsA FPS game hit something"; 'hit-B' = "the $fpsB FPS game hit something" }
+        'after-release' = 'after a stick release'; 'hit-A' = "the $fpsA FPS game hit something"; 'hit-B' = "the $fpsB FPS game hit something"
+        'knock-A' = "knocked back in the $fpsA FPS game only"; 'knock-B' = "knocked back in the $fpsB FPS game only" }
     $what = @($tags | Where-Object { $words.ContainsKey($_) } | ForEach-Object { $words[$_] }) -join ', '
     $sig = '{0}: {1:F0} vs {2:F0} units/s' -f $what, $peak.a, $peak.b
     if ($null -ne $change) { $sig += ' at +{0:F1} s' -f [Math]::Max(0, $t - $change) }
-    return @{ Tags = $tags.ToArray(); Measures = $measures.ToArray(); Signature = $sig; A = $p; B = $q }
+    # What cases of one session are grouped by: the words that name a mechanic, not those that name a moment.
+    $cause = @($words[$mode]) + @(if ($tags -contains 'charge') { 'charging' }) + @(if ($tags -contains 'hit') { 'hit something' })
+    if ($knockA -xor $knockB) { $cause = @('knocked back in one game only') }
+    return @{ Tags = $tags.ToArray(); Measures = $measures.ToArray(); Signature = $sig; Cause = $cause -join ', '; A = $p; B = $q }
 }
 
 # The first entry of the table whose every condition the event meets.
@@ -376,18 +407,26 @@ function Compare-Mirror([string] $pathA, [string] $pathB, [double] $at, [double]
         $result.Verdict = 'unusable'; $result.Why = 'the two games read different input ({0:P0} of samples)' -f $found.InputsOff; return $result
     }
     $e = Get-MirrorEvent $ra $rb $found $result.FpsA $result.FpsB
-    $result.Signature = $e.Signature; $result.Tags = $e.Tags; $result.Measures = $e.Measures
+    $result.Signature = $e.Signature; $result.Cause = $e.Cause; $result.Tags = $e.Tags; $result.Measures = $e.Measures
     $result.Gap = $found.Gap; $result.Allowed = $found.Allowed; $result.RowA = $e.A; $result.RowB = $e.B
-    $known = Get-KnownIssue $issues $e.Tags $e.Measures
+    $knock = @($e.Tags | Where-Object { $_ -like 'knock-*' })[0]
+    $known = if (-not $knock) { Get-KnownIssue $issues $e.Tags $e.Measures }
     $result.Verdict = if ($known) { 'known' } else { 'unknown' }
     $result.Known = $known
-    if ($e.Tags -contains 'hit') {
+    if ($knock) {
+        $rows = if ($knock -eq 'knock-A') { $ra } else { $rb }
+        # The positions are on the game's own clock.
+        $near = Read-Near $(if ($knock -eq 'knock-A') { $pathA } else { $pathB })
+        if ($knock -eq 'knock-B' -and $near -and $result.Offset) { foreach ($n in @($near.Values)) { foreach ($s in $n) { $s.T -= $result.Offset } } }
+        if ($near) { $result.Character = Get-Thrower $near $rows (Find-Knock $rows ($found.T - 0.5) ($found.T + 0.5)) }
+        if ($result.Character) { $result.Verdict = 'world parted'; $result.Cause += " by $($result.Character.Class)" }
+    } elseif ($e.Tags -contains 'hit') {
         $nearA = Read-Near $pathA; $nearB = Read-Near $pathB
         if ($null -ne $nearA -and $null -ne $nearB) {
             $point = if ($e.Tags -contains 'hit-A') { $e.A } else { $e.B }
             $result.Contact = Get-Contact $nearA $nearB $found.T ($found.T + $result.Offset) $point
             $result.Character = Get-PartedCharacter $result.Contact
-            if ($result.Character) { $result.Verdict = 'world parted'; $result.Known = $null }
+            if ($result.Character) { $result.Verdict = 'world parted'; $result.Known = $null; $result.Cause = "ran into $($result.Character.Class)" }
         }
     }
     return $result
@@ -399,6 +438,7 @@ function Format-MirrorReport($r) {
     "- A: ``$($r.A)`` ($($r.FpsA) FPS); B: ``$($r.B)`` ($($r.FpsB) FPS)"
     if ($null -ne $r.Start) { "- Window: {0:F2}-{1:F2} s; aligned by {2} (offset {3:F3} s)" -f $r.Start, $r.End, $r.Aligned, $r.Offset }
     if ($r.Why) { "- $($r.Why)" }
+    if ($r.Apart) { "- $($r.Apart)" }
     if ($r.Verdict -eq 'noise') { '- The traces do not part beyond timing noise.' }
     if ($r.Signature) {
         "- **$($r.Signature)**"
@@ -409,7 +449,11 @@ function Format-MirrorReport($r) {
             '| {0} | {1:F2}, {2:F2} | {3} | {4} | {5:F0} | {6:F1} |' -f $s[0], $s[1].lx, $s[1].ly, $s[1].buttons, $s[1].mode, $s[1].speed, $s[1].z
         }
     }
-    if ($r.Tags -contains 'hit') {
+    if ($r.Tags -like 'knock-*') {
+        ''
+        if ($r.Character) { "He was thrown straight away from $($r.Character.Name) ($($r.Character.Class)), $('{0:F0}' -f $r.Character.Distance) units off." }
+        else { 'Who knocked him back is not known: no recorded character lies in the direction he was thrown from.' }
+    } elseif ($r.Tags -contains 'hit') {
         ''
         if ($null -eq $r.Contact) { 'Characters: no positions were recorded, so what he hit is not known.' }
         elseif (-not @($r.Contact).Count) { 'Characters: none recorded near the contact point in either game: geometry or a prop, unless the positions stopped being written.' }

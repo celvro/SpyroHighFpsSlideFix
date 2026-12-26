@@ -35,6 +35,37 @@ sealed class StandardFilter
         double _releaseAt(bool want, double now) { if (_released && _rel == null) _rel = now; return _rel ?? now; }
     }
 
+    // A stick's value lasts a whole number of 1/30 s, so a 30 FPS game and a fast one see the same push. From rest it goes out at once.
+    sealed class Hold
+    {
+        (double, double) _out; double _since = double.NegativeInfinity;
+        public (double, double) Step((double, double) want, double now)
+        {
+            double frames = (now - _since) / Frame;
+            if (want != _out && (_out == (0.0, 0.0) ? frames >= 1 - 1e-6 : frames >= _due(frames))) { _out = want; _since = now; _next = 0; }
+            else if (want == _out) _next = 0;
+            return _out;
+        }
+        double _next;
+        double _due(double frames) { if (_next == 0) _next = Math.Max(1, Math.Ceiling(frames - 1e-6)) - 1e-6; return _next; }
+    }
+
+    // A worn stick sensor reads anything for a few ms in the middle of a push. The middle value of the last ones ignores that.
+    sealed class Steady
+    {
+        const double Window = 0.036;
+        readonly Queue<(double At, double V)> _last = new();
+        public double Step(double v, double now)
+        {
+            _last.Enqueue((now, v));
+            while (now - _last.Peek().At > Window) _last.Dequeue();
+            var sorted = _last.Select(x => x.V).ToArray(); Array.Sort(sorted);
+            return sorted[sorted.Length / 2];
+        }
+    }
+
+    readonly Hold _left = new(), _right = new();
+    readonly Steady _steadyX = new(), _steadyY = new();
     readonly Press[] _buttons = Enumerable.Range(0, 16).Select(_ => new Press()).ToArray();
     readonly Press _lt = new(), _rt = new();
     bool _ltWant, _rtWant, _stick; double _stickSince; int _sector = -1; double _rx, _ry;
@@ -44,7 +75,7 @@ sealed class StandardFilter
     static double Level(double last, double v)
     {
         double a = Math.Abs(v), l = v * last > 0 ? Math.Abs(last) : 0;
-        double lo = l > 0 ? 0.25 : 0.35, hi = l == 1 ? 0.8 : 0.9;
+        double lo = l > 0 ? StickOff : StickOn, hi = l == 1 ? 0.8 : 0.9;
         return a < lo ? 0 : Math.Sign(v) * (a < hi ? 0.5 : 1);
     }
 
@@ -63,8 +94,10 @@ sealed class StandardFilter
             o.LX = _sector is 1 or 2 or 3 ? 1 : _sector is 5 or 6 or 7 ? -1 : 0;
             o.LY = _sector is 7 or 0 or 1 ? 1 : _sector is 3 or 4 or 5 ? -1 : 0;
         }
-        o.RX = _rx = Level(_rx, p.RX);
-        o.RY = _ry = Level(_ry, p.RY);
+        (o.LX, o.LY) = _left.Step((o.LX, o.LY), now);
+        _rx = Level(_rx, _steadyX.Step(p.RX, now));
+        _ry = Level(_ry, _steadyY.Step(p.RY, now));
+        (o.RX, o.RY) = _right.Step((_rx, _ry), now);
         o.LT = _lt.Step(_ltWant = Latch(_ltWant, p.LT, TriggerOn, TriggerOff), now) ? 1 : 0;
         o.RT = _rt.Step(_rtWant = Latch(_rtWant, p.RT, TriggerOn, TriggerOff), now) ? 1 : 0;
         for (int i = 0; i < 16; i++) if (_buttons[i].Step((p.Buttons & (1 << i)) != 0, now)) o.Buttons |= 1 << i;
@@ -110,6 +143,19 @@ static class FilterTest
         Check(lost == 0 && shortest >= 0.0995, $"shortest press out {shortest * 1000:0} ms, {lost} lost");
         Check(worstStep <= 0.0021, $"press lengths within {worstStep * 1000:0.0} ms of whole 1/30 s");
         Check(latest <= 0.036, $"a release comes at most {latest * 1000:0} ms late");
+        double off = 0; int seenPushes = 0;
+        for (int n = 0; n < 2000; n++)
+        {
+            double len = 0.02 + rnd.NextDouble() * 0.6; bool left = n % 2 == 0; var f = new StandardFilter(); double down = -1, up = -1;
+            for (int i = 0; i < 1000; i++)
+            {
+                double t = i * 0.001, v = t >= 0.1 && t < 0.1 + len ? 1 : 0; var o = f.Step(left ? new Pad { LX = v } : new Pad { RX = v }, t);
+                bool b = (left ? o.LX : o.RX) != 0; if (b && down < 0) down = t; if (!b && down >= 0 && up < 0) up = t;
+            }
+            if (down < 0 || up < 0) continue;
+            seenPushes++; double k = (up - down) * 30; off = Math.Max(off, Math.Abs(k - Math.Round(k)) / 30);
+        }
+        Check(seenPushes > 1900 && off <= 0.0021, $"stick pushes within {off * 1000:0.0} ms of whole 1/30 s ({seenPushes} pushes)");
         var g = new StandardFilter(); int edges = 0; bool was = false;
         for (int i = 0; i < 1000; i++)
         {
@@ -120,6 +166,18 @@ static class FilterTest
         var z = new StandardFilter(); bool quiet = true;
         for (int i = 0; i < 1000; i++) { var o = z.Step(new Pad { LX = rnd.NextDouble() * .3, RY = rnd.NextDouble() * .2, LT = .1 }, i * .004); quiet &= o.Equals(new Pad()); }
         Check(quiet, "stick drift and a resting finger give nothing");
+        var c = new StandardFilter(); bool still = true, turns = false;
+        for (int i = 0; i < 1000; i++) { var o = c.Step(new Pad { RX = rnd.NextDouble() * .96 - .48, RY = rnd.NextDouble() * .96 - .48 }, i * .004); still &= o.RX == 0 && o.RY == 0; }
+        for (int i = 1000; i < 1100; i++) turns |= c.Step(new Pad { RX = .55 }, i * .004).RX == .5;
+        Check(still && turns, "the right stick does nothing below half tilt, and turns the camera just past it");
+        var worn = new StandardFilter(); int swings = 0; double first = -1;
+        for (int i = 0; i < 3000; i++)
+        {
+            double t = i * .001, v = i < 500 ? 0 : i % 60 < 12 && i > 560 ? (i / 60 % 2 == 0 ? -1 : 0) : .7; double x = worn.Step(new Pad { RX = v }, t).RX;
+            if (x != 0 && first < 0) first = t - .5; if (first >= 0 && x != .5) swings++;
+        }
+        Check(swings == 0 && first is > 0 and < .03, $"12 ms jumps of a worn right stick don't reach the game ({swings} ms did), and a push comes {first * 1000:0} ms late");
+        Check(StandardPad.Ends(true, false) && !StandardPad.Ends(true, true) && !StandardPad.Ends(false, false), "another virtual pad ends the filter, but not during a recording");
         return bad == 0 ? 0 : 1;
     }
 }

@@ -920,3 +920,9 @@ choices and runs the divergence check every frame; which of these accounts for t
 While measuring this, two coordinator faults showed up and were fixed: a replay whose take stands still (this take
 watches the duck) was stopped as idle after 60 s, and a heartbeat read during its replace made a request start a
 second coordinator.
+
+## Our own test runs froze the game (2026-12-25)
+
+In mirror session `20261225_104706` the fast copy fell from ~270 to 72-94 FPS several times for 20-30 s, and the 30 FPS game froze for up to 0.8 s
+(11:09:10, 11:10:20, 11:11:10, 11:13:50, 11:16:50). Three of the five line up with a full `Test-Rules.ps1` run by a session (11:10:17, the commit hook at
+11:11:10, 11:16:50), which started ~70 programs at once; the other two were not traced. While a game runs it now starts 3 at a time at idle priority.

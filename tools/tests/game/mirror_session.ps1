@@ -177,7 +177,7 @@ try {
     }
     $at[1] = '{0:F3}' -f ([double]$at[1] - $offset[$a][0] + $offset[$b][0])
     $at[2] = '{0:F3}' -f ([double]$at[2] - $offset[$a][1] + $offset[$b][1])
-    $r = Invoke-In $b ("eval pawn.CharacterMovement:StopMovementImmediately() pawn:K2_TeleportTo({{X={0},Y={1},Z={2}}}, {{Pitch=0,Yaw={3},Roll=0}}) pc:SetControlRotation({{Pitch={4},Yaw={5},Roll=0}}) pawn.FollowCamera:SetCameraPitchYaw({4},{5})" -f $at[1], $at[2], $at[3], $at[4], $at[5], $at[6])
+    $r = Invoke-In $b ("eval pawn.CharacterMovement:StopMovementImmediately() pawn:K2_TeleportTo({{X={0},Y={1},Z={2}}}, {{Pitch=0,Yaw={3},Roll=0}}) pc:SetControlRotation({{Pitch={4},Yaw={5},Roll=0}}) pawn.FollowCamera:SetCameraYaw({5})" -f $at[1], $at[2], $at[3], $at[4], $at[5], $at[6])
     if (-not $r.Ok) { throw "could not place the copy's Spyro: $($r.Text)" }
     Start-Sleep -Milliseconds 1500
     $s = Invoke-In $b 'state'

@@ -153,6 +153,12 @@ the start now also needs vz <= 120 (+0.05). `tools/tests/byrdjump_test.lua` laun
 
 ## Open
 
+- **A jump press while falling gives a scattered climb speed at high FPS** (mirror play, LS315, 2026-12-25, one live pair,
+  jump ramp fix on). At 30 FPS the first climb speed follows the fall speed exactly: 0.5 v + 97.7, 51 of 52 presses within a
+  unit. At ~260 FPS the same presses scatter around that by 23.5 units/s (58 presses, -138 to +56). At 497.8 s a press at -175 gave
+  66 instead of 10: the 30 FPS Byrd touched the ground, the copy did not and stayed 20 to 30 units higher. The cause is not
+  known, and whether the mod's own fix takes part is not either: measure presses in a fall with it on and off, at two caps.
+
 - A clean 320 run with the start heading held, for the heading-dependent distances: stop forcing the actor yaw
   every frame (teleport once, turn the camera and control rotation only).
 - Until then the walk and flight distances that depend on the heading (table above) are provisional.

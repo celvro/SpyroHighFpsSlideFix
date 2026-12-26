@@ -102,6 +102,11 @@ QuestLevelActor changes, and a zero target (a fresh one whose readjust never ran
 the old code fails three of five cases, the new one passes all. The egg walk itself is not re-measured (it needs a
 save restored per run).
 
+A talk's walk-in was taken for one (mirror session `20261225_111922`, LS315 as Sgt. Byrd, 11:23:40, fast game only): "stopped 1681 units
+short … walking on", and he ran across the level without input until 8 requests were used up, 801 units off. The one real case
+stopped 95 units short, so the limit is now 500 units instead of 3000, and a walk counts only if it heads for the target. Offline test only
+(`tools/tests/readjust_test.lua`).
+
 ## Lost Fleet skateboard and Hunter (LS320)
 
 Report: "In the skateboard section of Lost Fleet, Spyro often wipes out on nothing. Also when talking to Hunter
@@ -233,7 +238,8 @@ checkpoint and lap from +0x518 and the two tags.
 | `lostfleet-races` | Oliver three times, Aiden, one solo run | 11 |
 
 - "Put back" is a position jump into the race's reset, read from the `_ref.csv`. None of the 20 came with a `skaterace crash`
-  line. **Unexplained:** either all were falls, or `IsSkateboardCrashing` does not see a crash. The gates crossed in a reset
+  line. **The logger was wrong**: it compared the movement mode with 4, which is the custom mode (corrected 2026-12-25), so
+  whether these were wipeouts is not known. The gates crossed in a reset
   were logged `ignored=1`, as predicted above.
 - The solo takes start outside the portal and have no text box, so a level replay should be able to play them. **Not replayed yet.**
 - `lostfleet-races` leaves the level at 26 s and comes back, so it cannot be replayed from its start, and its character trace

@@ -33,3 +33,55 @@ H.property {
         { file = "probe:tools/overlay.lua", old = "if #line <= width then out[#out + 1] = line goto next end", new = "" },
     },
 }
+
+H.property {
+    name = "a recording shows a red dot without the dark box; anything else the box without the dot; hidden shows neither",
+    world = "probe", cases = 60,
+    gen = function(r)
+        local steps = {}
+        for i = 1, r:int(2, 12) do steps[i] = r:pick { "rec", "text", "hide" } end
+        return { steps = steps }
+    end,
+    check = function(w, c)
+        w.stubs["lib.log"] = setmetatable({}, { __call = function() end })
+        local made = {}
+        local function object(class)
+            local o = { class = class, vis = 0 }
+            function o:IsValid() return true end
+            function o:SetVisibility(v) self.vis = v end
+            function o:SetText(t) self.text = t end
+            function o:SetBrushColor(b) self.dark = b.A end
+            function o:AddChildToCanvas() return object("slot") end
+            return setmetatable(o, { __index = function() return function() end end })
+        end
+        w.env.StaticFindObject = function(path) return object(path) end
+        w.env.StaticConstructObject = function(class)
+            local o = object(class.class)
+            made[#made + 1] = o
+            return o
+        end
+        w.env.FText, w.env.FName = function(s) return s end, function(s) return s end
+        local overlay = w.require("tools.overlay")
+        local pc = { GetWorld = function() return object("world") end }
+        for i, step in ipairs(c.steps) do
+            if step == "hide" then overlay.hide() else overlay.set(pc, step .. i, step == "rec") end
+            local widget, border, dot
+            for _, o in ipairs(made) do
+                if o.class == "/Script/UMG.UserWidget" then widget = o end
+                if o.class == "/Script/UMG.Border" then border = o end
+                if o.text == "\226\128\162" then dot = o end
+            end
+            if step == "hide" then
+                assert(not widget or widget.vis == 1, "still on screen")
+            else
+                assert(widget.vis ~= 1, "hidden")
+                assert((dot.vis ~= 1) == (step == "rec"), "dot wrong for " .. step)
+                assert((border.dark == 0) == (step == "rec"), "box wrong for " .. step)
+            end
+        end
+    end,
+    breaks = {
+        { file = "probe:tools/overlay.lua", old = "[true] = 0.0 } -- how", new = "[true] = 0.55 } -- how" },
+        { file = "probe:tools/overlay.lua", old = "    if not shownNow then\n        shownNow = true", new = "    if false then\n        shownNow = true" },
+    },
+}

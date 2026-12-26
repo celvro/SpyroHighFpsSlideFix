@@ -133,7 +133,7 @@ local function probe(w, config)
     w.stubs["lib.state"] = {}
     w.stubs["lib.anim"] = { state = function() return { montage = "", position = 0 } end }
     w.stubs["lib.invuln"] = { health = function() return p.health or 4 end }
-    w.stubs["lib.levels"] = { current = function() return LEVEL, p.origin end }
+    w.stubs["lib.levels"] = { current = function() return LEVEL, p.origin end, name = function() return "Town Square" end }
     w.stubs["lib.levelreset"] = M.any {
         reload = function(_, _, done) p.reloading = { left = 3, done = done } return true end,
         update = function()
@@ -489,4 +489,70 @@ H.property {
         assert(readAt and readAt < frame, "a file was read on the first played frame")
     end,
     breaks = { { file = REPLAY, old = "    local d = s.div\n    if not s.actors then", new = "    readFiles(s)\n    local d = s.div\n    if not s.actors then" } },
+}
+
+-- The probe with an overlay that keeps what it shows, and a character with a time of its own.
+local function watched(w)
+    local p = probe(w)
+    local seen = {}
+    w.stubs["tools.overlay"].set = function(_, text, recording) seen.text, seen.recording = text, recording end
+    w.stubs["tools.overlay"].hide = function() seen.text, seen.recording = nil, nil end
+    p.game.pawn.CustomTimeDilation = 1
+    function p.game.pawn:K2_SetActorLocation(at) self.pos = { X = at.X, Y = at.Y, Z = at.Z } end
+    if not p.game.pawn.K2_GetActorLocation then function p.game.pawn:K2_GetActorLocation() return self.pos end end
+    return p, seen
+end
+
+H.property {
+    name = "on screen: nothing while idle, the keys only with F1, a recording as its framerate and level alone",
+    world = "probe",
+    gen = function(r) return { rate = r:pick { 30, 60, 320 } } end,
+    check = function(w, c)
+        local p, seen = watched(w)
+        local function run(n) for _ = 1, n do p.frame(1 / c.rate) end end
+        run(3)
+        assert(seen.text == nil, "idle shows " .. tostring(seen.text))
+        p.replay.toggleKeys() run(1)
+        assert(seen.text and seen.text:find("Home", 1, true), "F1 shows no keys")
+        p.replay.toggleKeys() run(1)
+        assert(seen.text == nil, "F1 again leaves the keys up")
+        p.replay.requestRecord() run(c.rate + 10)
+        assert(seen.recording and seen.text == c.rate .. " FPS  Town Square", "recording shows " .. tostring(seen.text))
+    end,
+    breaks = {
+        { file = REPLAY, old = "    if keysShown then\n", new = "    if true then\n" },
+        { file = REPLAY, old = "recording and #lines == 1 and not keysShown", new = "false" },
+    },
+}
+
+H.property {
+    name = "the character stands still exactly while the take picker is open, however it closes",
+    world = "probe",
+    gen = function(r) return { frames = r:int(1, 5), close = r:pick { "End", "Home", "PgUp" }, again = r:bool() } end,
+    check = function(w, c)
+        local p, seen = watched(w)
+        writeTake(w, "LS102_1", 30, { { t = 0, y = 0 }, { t = 1 / 30, y = 0 } })
+        p.frame(1 / 30)
+        for _ = 1, c.again and 2 or 1 do
+            assert(p.game.pawn.CustomTimeDilation == 1, "held with the picker closed")
+            p.replay.requestReplay()
+            for _ = 1, c.frames do p.frame(1 / 30) assert(p.game.pawn.CustomTimeDilation < 0.01 and p.game.pawn.CustomTimeDilation > 0, "moves with the picker open") end
+            local x = p.game.pawn.pos.X -- the mod or the game moves the character all the same
+            p.game.pawn.pos.X, p.game.cmc.Velocity = x + 40, { X = 300, Y = 0, Z = 0 }
+            p.frame(1 / 30)
+            assert(p.game.pawn.pos.X == x and p.game.cmc.Velocity.X == 0, "carried off with the picker open")
+            p.replay.menuUp() p.frame(1 / 30) -- the cancel slot
+            if c.close == "End" then p.replay.requestReplay() elseif c.close == "Home" then p.replay.requestRecord() else p.replay.requestReset() end
+            p.frame(1 / 30)
+            assert(p.game.pawn.CustomTimeDilation == 1, "still held after " .. c.close)
+            if c.close ~= "End" then break end
+        end
+    end,
+    breaks = {
+        { file = REPLAY, old = "        holdStill(pawn, cmc)\n", new = "" },
+        { file = REPLAY, old = "            pawn:K2_SetActorLocation(stilled.at, false, {}, true)\n", new = "" },
+        { file = REPLAY, old = "        cmc.Velocity = { X = 0, Y = 0, Z = 0 }\n        local at", new = "        local at" },
+        { file = REPLAY, old = "then pawn.CustomTimeDilation = stilled.before end", new = "then end" },
+        { file = REPLAY, old = "        if kind == \"record\" then\n            menuOpen = false\n", new = "        if kind == \"record\" then\n" },
+    },
 }

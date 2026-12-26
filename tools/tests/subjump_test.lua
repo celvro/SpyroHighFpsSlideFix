@@ -17,8 +17,9 @@ local CHARACTERS = {
     { "Sheila", { heightMin = 53.5, hold = 62.25, x = 0.1, y = 0.175, g = 735, doubleVz = 286.9 } },
 }
 
+-- early: the native boost ends that many frames early, as on uneven frames.
 -- One jump, the button held for `hold` seconds; returns the apex. double: the native double jump at that time after the launch.
-local function run(c, fps, hold, useFix, noButton, double)
+local function run(c, fps, hold, useFix, noButton, double, early)
     fix.reset()
     local dt = 1 / fps
     local abil = { Name = name("Jump"), Enabled = true }
@@ -65,7 +66,7 @@ local function run(c, fps, hold, useFix, noButton, double)
         elseif frame then
             frame = frame + 1
             local start = vz
-            if frame >= first and frame < first + n and frame * dt < hold - 1e-9 and not doubled then start = start + boost end
+            if frame >= first and frame < first + n - (early or 0) and frame * dt < hold - 1e-9 and not doubled then start = start + boost end
             if double and not doubled and frame * dt >= double - 1e-9 then doubled = true start = c.doubleVz end
             vz = start - c.g * dt
             state.z = state.z + (start + vz) / 2 * dt
@@ -95,6 +96,8 @@ for _, entry in ipairs(CHARACTERS) do
             -- a rebound key must fall back to the native boost exactly, never lose the kicks
             if math.abs(rebound - native) > 1e-6 then failed = true line = line .. string.format(" REBOUND %.2f", rebound) end
             if math.abs(on - ref) > math.max(0.02 * ref, 0.5) then failed = true line = line .. " FAIL" end
+            local uneven = fps >= 240 and run(c, fps, case[2], true, nil, nil, 2) or ref
+            if math.abs(uneven - ref) > math.max(0.02 * ref, 0.5) then failed = true line = line .. string.format(" UNEVEN %.2f", uneven) end
         end
         print(line)
     end

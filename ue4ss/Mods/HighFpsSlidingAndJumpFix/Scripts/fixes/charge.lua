@@ -1,4 +1,4 @@
--- Charge turn slip and mouse charge steering (docs/findings/charge-turn-camera.md).
+-- Turn slip in a charge and in a run (camera-follow.md), and mouse charge steering (docs/findings/charge-turn-camera.md).
 
 local config = require("config")
 local engine = require("lib.engine")
@@ -6,6 +6,7 @@ local log = require("lib.log")
 local lookup = require("lib.lookup")
 local spyro = require("lib.spyro")
 local util = require("lib.util")
+local walkoff = require("fixes.walkoff")
 
 local REFERENCE_FPS = util.REFERENCE_FPS
 local MOVE_WALKING = util.MOVE_WALKING
@@ -18,7 +19,7 @@ local MOUSE_HISTORY = 64          -- mouse samples kept; must cover 1/30 s at th
 
 local fix = {
     name = "charge fixes",
-    enabled = config.FIX_CHARGE_TURN_SLIP or config.FIX_MOUSE_CHARGE_STEERING,
+    enabled = config.FIX_CHARGE_TURN_SLIP or config.FIX_MOUSE_CHARGE_STEERING or config.FIX_WALK_TURN,
 }
 
 local slip = nil -- { base, written }: GroundFriction without our override, and the value we wrote
@@ -40,14 +41,14 @@ local function referenceFriction(friction, accel, speed, dt)
     return (1 - keep * (1 + accel * dt / speed)) / dt
 end
 
-local function fixChargeTurnSlip(cmc, dt, vel, charging)
-    local speed = charging and math.sqrt(vel.X * vel.X + vel.Y * vel.Y) or 0
-    charging = charging and speed >= CHARGE_MIN_SPEED
-    if not charging and not slip then return end
+local function fixTurnSlip(cmc, dt, vel, turning)
+    local speed = turning and math.sqrt(vel.X * vel.X + vel.Y * vel.Y) or 0
+    turning = turning and speed >= CHARGE_MIN_SPEED
+    if not turning and not slip then return end
 
     -- Something else wrote GroundFriction (an effect changing the attribute): that is the new base.
     if slip and cmc.GroundFriction ~= slip.written then slip = nil end
-    if not charging then
+    if not turning then
         if slip then cmc.GroundFriction = slip.base end
         slip = nil
         return
@@ -140,8 +141,9 @@ function fix.update(ctx)
         end
         charging = ok and result
     end
-    if config.FIX_CHARGE_TURN_SLIP then
-        fixChargeTurnSlip(cmc, dt, ctx.vel, charging and mode == MOVE_WALKING)
+    local running = walkoff.runFrame == engine.frame - 1 and util.aboveReferenceFps(dt)
+    if config.FIX_CHARGE_TURN_SLIP or config.FIX_WALK_TURN then
+        fixTurnSlip(cmc, dt, ctx.vel, mode == MOVE_WALKING and (config.FIX_CHARGE_TURN_SLIP and charging or not charging and running))
     end
     mouse.active = config.FIX_MOUSE_CHARGE_STEERING and charging and usingMouseSteering()
 end

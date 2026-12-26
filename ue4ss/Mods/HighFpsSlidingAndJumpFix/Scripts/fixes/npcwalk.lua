@@ -371,9 +371,10 @@ local function resolve()
                 cls = { name = name, skip = fix.OWNED_ELSEWHERE[name], stints = 0 }
                 classes[name] = cls
             end
+            local address = actor:GetAddress()
+            entries[address] = nil -- a new character can have a freed one's address
             if not cls.skip then
-                entries[actor:GetAddress()] = { actor = actor, cls = cls, last = { X = 0, Y = 0, Z = 0 },
-                    blocked = 0, asked = 0, wait = 0 }
+                entries[address] = { actor = actor, cls = cls, last = { X = 0, Y = 0, Z = 0 }, blocked = 0, asked = 0, wait = 0 }
             end
         end
     end

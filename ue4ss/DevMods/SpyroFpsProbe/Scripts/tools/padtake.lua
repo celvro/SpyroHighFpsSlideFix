@@ -117,7 +117,7 @@ local function where(pc)
     if address ~= seen.address or now >= seen.at then
         seen.address, seen.at = address, now + LEVEL_EVERY
         local level, origin = levels.current(pawn)
-        seen.level, seen.origin = level, origin or { X = 0, Y = 0 }
+        seen.level, seen.origin = level, origin or { X = 0, Y = 0, Z = 0 }
     end
     return pawn, seen.level, seen.origin
 end
@@ -153,7 +153,7 @@ local function traceRow(f, seg, t, pawn, o, lx, ly, rx, ry, lt, rt, bits, pc)
             if cam and cam:IsValid() then local kr = cam:GetCameraRotation(); kp, ky = kr.Pitch, kr.Yaw end
         end)
         f:write(string.format("%d,%.4f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%s,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%d,%.3f,%.3f,%.3f,%.3f,%.4f,%s,%d,%.4f\n",
-            seg, t, loc.X - o.X, loc.Y - o.Y, loc.Z, pawn:K2_GetActorRotation().Yaw, vel.X, vel.Y, vel.Z,
+            seg, t, loc.X - o.X, loc.Y - o.Y, loc.Z - o.Z, pawn:K2_GetActorRotation().Yaw, vel.X, vel.Y, vel.Z,
             math.sqrt(vel.X * vel.X + vel.Y * vel.Y), tostring(pawn.CharacterMovement.MovementMode),
             lx, ly, rx, ry, lt, rt, bits, cp, cy, kp, ky, os.clock(), tostring(gamestate.current(pawn)), cuts, sharedClock()))
     end)
@@ -183,7 +183,7 @@ local function beginSegment(pc, pawn, level, origin, anchor, state)
     rec.segT0, rec.segLevel, rec.segAddress, rec.segState, rec.segCut = os.clock(), level, pawn:GetAddress(), state, cuts - (rec.cutBase or cuts)
     local loc, rot, ctrl = pawn:K2_GetActorLocation(), pawn:K2_GetActorRotation(), pc:GetControlRotation()
     rec.file:write(string.format("# seg,%d,%s,%s,%s,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%d,%d,%d\n", rec.seg, level, charName(pawn),
-        anchor, loc.X - origin.X, loc.Y - origin.Y, loc.Z, rot.Yaw, ctrl.Pitch, ctrl.Yaw, state or -1, rec.segCut, gemCount() or -1))
+        anchor, loc.X - origin.X, loc.Y - origin.Y, loc.Z - origin.Z, rot.Yaw, ctrl.Pitch, ctrl.Yaw, state or -1, rec.segCut, gemCount() or -1))
     log("padtake: segment %d of %s: %s as %s (%s, game state %s, cutscene %d)", rec.seg, rec.id, level, charName(pawn), anchor, tostring(state), rec.segCut)
 end
 
@@ -331,6 +331,12 @@ end
 
 local play = nil -- { id, segs, k, phase, t0, i, trace, sent, deadline, done, failed, why, tracePath }
 
+-- Older takes hold world heights; a level sits at a whole multiple of 100000, so the rest is the height in the level.
+local function heightInLevel(z)
+    if not z or math.abs(z) < 1e5 then return z end
+    return z - math.floor(z / 1e5 + 0.5) * 1e5
+end
+
 local function readSession(id)
     local f = io.open(string.format("%s\\pad_%s.csv", paths.modDir, id), "r")
     if not f then return nil, "no session pad_" .. id .. ".csv" end
@@ -341,7 +347,7 @@ local function readSession(id)
             local v = {}
             for x in rest:gmatch("[^,]+") do v[#v + 1] = tonumber(x) end
             seg = { n = tonumber(n), level = level, char = char, anchor = anchor,
-                x = v[1], y = v[2], z = v[3], yaw = v[4], ctrlPitch = v[5], ctrlYaw = v[6],
+                x = v[1], y = v[2], z = heightInLevel(v[3]), yaw = v[4], ctrlPitch = v[5], ctrlYaw = v[6],
                 state = (v[7] and v[7] >= 0) and v[7] or nil, cut = v[8], gems = (v[9] and v[9] >= 0) and v[9] or nil, rows = {} }
             segs[#segs + 1] = seg
         elseif seg and line:match("^%d") then
@@ -419,7 +425,7 @@ local function readCamera(id, segs)
             local s = bySeg[tonumber(v[1])]
             if s then
                 s.cam[#s.cam + 1] = { tonumber(v[2]), tonumber(v[cols.cpitch]), tonumber(v[cols.cyaw]) }
-                s.last = { x = tonumber(v[cols.x]), y = tonumber(v[cols.y]), z = tonumber(v[cols.z]), yaw = tonumber(v[cols.yaw]) }
+                s.last = { x = tonumber(v[cols.x]), y = tonumber(v[cols.y]), z = heightInLevel(tonumber(v[cols.z])), yaw = tonumber(v[cols.yaw]) }
                 s.track = s.track or {}
                 s.track[#s.track + 1] = { tonumber(v[2]), s.last.x, s.last.y, s.last.z, tonumber(v[cols.mode]), s.last.yaw,
                     tonumber(v[cols.lx]) == 0 and tonumber(v[cols.ly]) == 0 }
@@ -454,7 +460,7 @@ end
 local function place(pawn, pc, seg, origin)
     pcall(function() pawn.CharacterMovement:StopMovementImmediately() end)
     local ok, err = pcall(function()
-        pawn:K2_TeleportTo({ X = seg.x + origin.X, Y = seg.y + origin.Y, Z = seg.z }, { Pitch = 0, Yaw = seg.yaw, Roll = 0 })
+        pawn:K2_TeleportTo({ X = seg.x + origin.X, Y = seg.y + origin.Y, Z = seg.z + origin.Z }, { Pitch = 0, Yaw = seg.yaw, Roll = 0 })
     end)
     if not ok then return false, "teleport failed: " .. tostring(err) end
     setCamera(pawn, pc, seg)
@@ -652,7 +658,7 @@ local function updatePlay(pc, dt)
         if play.okSince and now - play.okSince >= PLAY_SETTLE and not play.skipUp then
             local loc = pawn:K2_GetActorLocation()
             local spot = play.resume and restSpot(seg, play.resume) or seg
-            local off = math.sqrt((loc.X - origin.X - spot.x) ^ 2 + (loc.Y - origin.Y - spot.y) ^ 2 + (loc.Z - spot.z) ^ 2)
+            local off = math.sqrt((loc.X - origin.X - spot.x) ^ 2 + (loc.Y - origin.Y - spot.y) ^ 2 + (loc.Z - origin.Z - spot.z) ^ 2)
             if play.snap and off > 1 then
                 send(NEUTRAL); play.sentHold = nil -- a held stick would walk him off the spot while it settles
                 local placed, why = place(pawn, pc, spot, origin)
@@ -700,11 +706,11 @@ local function updatePlay(pc, dt)
         play.restAt = play.restAt + 1
         if t < rest.to then
             local loc = pawn:K2_GetActorLocation()
-            local off = math.sqrt((loc.X - origin.X - rest.x) ^ 2 + (loc.Y - origin.Y - rest.y) ^ 2 + (loc.Z - rest.z) ^ 2)
+            local off = math.sqrt((loc.X - origin.X - rest.x) ^ 2 + (loc.Y - origin.Y - rest.y) ^ 2 + (loc.Z - origin.Z - rest.z) ^ 2)
             if off > 1 then
                 pcall(function() pawn.CharacterMovement:StopMovementImmediately() end)
                 pcall(function()
-                    pawn:K2_TeleportTo({ X = rest.x + origin.X, Y = rest.y + origin.Y, Z = rest.z }, { Pitch = 0, Yaw = rest.yaw, Roll = 0 })
+                    pawn:K2_TeleportTo({ X = rest.x + origin.X, Y = rest.y + origin.Y, Z = rest.z + origin.Z }, { Pitch = 0, Yaw = rest.yaw, Roll = 0 })
                 end)
             end
             log("padtake: segment %d: rest at %.1f s: %.1f units off%s", seg.n, rest.from, off, off > 1 and " (put back)" or "")
@@ -723,10 +729,10 @@ local function updatePlay(pc, dt)
         if okm and tonumber(mode) == 1 and r[5] == 1 then
             play.lastAnchor = t
             local loc = pawn:K2_GetActorLocation()
-            local off = math.sqrt((loc.X - origin.X - r[2]) ^ 2 + (loc.Y - origin.Y - r[3]) ^ 2 + (loc.Z - r[4]) ^ 2)
+            local off = math.sqrt((loc.X - origin.X - r[2]) ^ 2 + (loc.Y - origin.Y - r[3]) ^ 2 + (loc.Z - origin.Z - r[4]) ^ 2)
             if off > 0.5 and off <= ANCHOR_MAX then
                 local rot = pawn:K2_GetActorRotation()
-                pcall(function() pawn:K2_TeleportTo({ X = r[2] + origin.X, Y = r[3] + origin.Y, Z = r[4] }, rot) end)
+                pcall(function() pawn:K2_TeleportTo({ X = r[2] + origin.X, Y = r[3] + origin.Y, Z = r[4] + origin.Z }, rot) end)
                 play.anchors = (play.anchors or 0) + 1
                 play.anchorMax = math.max(play.anchorMax or 0, off)
                 play.anchorSum = (play.anchorSum or 0) + off
@@ -764,10 +770,10 @@ local function updatePlay(pc, dt)
         and t >= rows[#rows][1] - (LEAD_FRAMES + 1) * (dt or 0) then
         play.endPlaced = true
         local loc = pawn:K2_GetActorLocation()
-        local off = math.sqrt((loc.X - origin.X - seg.last.x) ^ 2 + (loc.Y - origin.Y - seg.last.y) ^ 2 + (loc.Z - seg.last.z) ^ 2)
+        local off = math.sqrt((loc.X - origin.X - seg.last.x) ^ 2 + (loc.Y - origin.Y - seg.last.y) ^ 2 + (loc.Z - origin.Z - seg.last.z) ^ 2)
         if off > 1 and off <= END_SNAP then
             pcall(function()
-                pawn:K2_TeleportTo({ X = seg.last.x + origin.X, Y = seg.last.y + origin.Y, Z = seg.last.z },
+                pawn:K2_TeleportTo({ X = seg.last.x + origin.X, Y = seg.last.y + origin.Y, Z = seg.last.z + origin.Z },
                     { Pitch = 0, Yaw = seg.last.yaw, Roll = 0 })
             end)
         end

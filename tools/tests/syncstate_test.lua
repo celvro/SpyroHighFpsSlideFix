@@ -22,7 +22,7 @@ end
 local function game()
     local st = syncstate.new("LS102")
     st.clock, st.gameClock = 1766600000, 12.5
-    st.spyro = { x = 100, y = -200, z = 50.25, pitch = 0, yaw = 90, roll = 0, vx = 300, vy = 0, vz = -10, mode = 1, custom = 0,
+    st.spyro = { x = 100, y = -200, z = 50.25, pitch = 0, yaw = 90, roll = 0, vx = 300, vy = 0, vz = -10, mode = 1, custom = 0, jumping = 0, swimming = 0, skating = 0,
                  ctrlPitch = -10, ctrlYaw = 95, camYaw = 95, health = 3, healthMax = 3 }
     st.items = { [19] = 3, [20] = 4, [37] = 0 }
     st.levelItems = { [1] = 250, [16] = 2, [29] = 0 }
@@ -32,6 +32,10 @@ local function game()
                     mode = 1, state = "State_Idle" },
         Gnorc_2 = { class = "BP_Gnorc_C", placed = true, dead = true, x = 0, y = 0, z = 0, yaw = 0, vx = 0, vy = 0, vz = 0,
                     mode = 0, state = "State_Death" },
+        Lizard_C_0 = { class = "Lizard_C", placed = false, dead = false, x = 5, y = 5, z = 0, yaw = 0, vx = 0, vy = 0, vz = 0,
+                       mode = 1, state = "FalconEnemyState_Idle" },
+        Lizard_C_1 = { class = "Lizard_C", placed = false, dead = true, x = 9, y = 5, z = 0, yaw = 0, vx = 0, vy = 0, vz = 0,
+                       mode = 1, state = "FalconEnemyState_Death" },
     }
     st.chests = { ["LS102_design/Chest_1"] = { class = "BP_Chest_C", state = "State_Idle" } }
     st.loot = { ["LS102_loot/Gem_1"] = "BP_Loot_Red_C", ["LS102_loot/Gem_2"] = "BP_Loot_Green_C" }
@@ -111,7 +115,13 @@ local cases = {
     { "spyro", function(b) b.spyro.mode = 3 end },
     { "spyro", function(b) b.spyro.yaw = -170 end },
     { "spyro", function(b) b.spyro.health = 1 end },
+    { "spyro", function(b) b.spyro.jumping = 1 end },
+    { "spyro", function(b) b.spyro.swimming = 1 end },
+    { "spyro", function(b) b.spyro.skating = 1 end },
     { "counters", function(b) b.items[19] = 2 end },
+    { "challenge", function(b) b.chars.Lizard_C_0.dead = true end },
+    { "challenge", function(b) b.chars.Lizard_C_0 = nil end },
+    { "challenge", function(b) b.chars.Lizard_C_1.dead = false end },
     { "counters", function(b) b.levelItems[1] = 249 end },
     { "spirit", function(b) b.spirit = 0 end },
     { "gems", function(b) b.loot["LS102_loot/Gem_2"] = nil end },
@@ -137,6 +147,10 @@ for i, case in ipairs(cases) do
     end
 end
 
+local found = { settings = { class = "FalconWorldSettings" }, door = { class = "BP_Door_C" } }
+syncstate.dropUnseen(found)
+check(not found.settings and found.door, "a sublevel's settings are no level state")
+
 -- 4. Within the tolerances two games are the same; a yaw across +-180 is a small turn.
 local b = game()
 b.spyro.x, b.spyro.yaw, b.spyro.vx = b.spyro.x + 3, 91, 310
@@ -147,6 +161,15 @@ local c, d = game(), game()
 c.spyro.yaw, d.spyro.yaw = 179.5, -179.5
 _, bad = syncstate.summary(syncstate.compare(c, d, changed))
 check(bad == 0, "179.5 and -179.5 degrees are one degree apart")
+
+-- A flight race that ended in one game only is not synced; one both are in, and a flight elsewhere, are.
+c, d = game(), game()
+c.level, d.level, c.spyro.mode, d.spyro.mode = "LS325", "LS325", 5, 3
+check(syncstate.raceOver(c, d) and syncstate.raceOver(d, c), "a race only one game is still in is refused")
+d.spyro.mode = 5
+check(not syncstate.raceOver(c, d), "a race both games are in is synced")
+c.level, d.level, d.spyro.mode = "LS315", "LS315", 3
+check(not syncstate.raceOver(c, d), "flying in an ordinary level is synced")
 
 -- 5. An actor of a sublevel the source had not loaded is not the target's extra.
 b = game()
@@ -187,6 +210,24 @@ a.actors["LS102_design/Door_1"].keys["cr:Prompt"] = "r 0 10 0"
 b.actors["LS102_design/Door_1"].keys["cr:Prompt"] = "r 0 80 0"
 text, bad = syncstate.summary(syncstate.compare(a, b, changed))
 check(bad == 0, "a billboard turned to the camera counts as a difference: " .. text)
+
+-- 9b. A cage that swings in both games is elsewhere in its swing; one that swings in only one of them differs.
+local function cage(st, timeline, pivot, open)
+    st.actors["LS102_design/Door_1"].keys = { ["t:Swing"] = timeline, ["cr:Pivot"] = pivot, ["v:Swing_Angle_1"] = "n " .. pivot:sub(1, 1),
+                                              ["v:Open"] = "b " .. open, ["t:Fast"] = "0.0000 0 0 1" }
+end
+a, b = game(), game()
+cage(a, "1.9511 1 0 1", "2.0 0.0 0.0", 0)
+cage(b, "0.6200 1 0 1", "7.0 0.0 0.0", 0)
+text, bad = syncstate.summary(syncstate.compare(a, b, changed))
+check(bad == 0, "a swinging cage counts as a difference: " .. text)
+cage(b, "0.6200 1 0 1", "7.0 0.0 0.0", 1)
+text, bad = syncstate.summary(syncstate.compare(a, b, changed))
+check(bad == 1 and text:find("Door_1: v:Open)", 1, true) ~= nil, "a swinging cage that is open in one game is not found: " .. text)
+cage(b, "0.6200 0 0 1", "7.0 0.0 0.0", 0)
+text, bad = syncstate.summary(syncstate.compare(a, b, changed))
+check(bad == 1, "a cage that swings in one game only is not found: " .. text)
+a = game()
 
 -- 10. The shared clock is the wall clock with a fraction.
 local now = syncstate.utc()

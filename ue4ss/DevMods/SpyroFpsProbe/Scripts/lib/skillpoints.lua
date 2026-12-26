@@ -154,6 +154,26 @@ function skillpoints.ofLevel(level) return LEVELS[level] end
 -- For tools/tests/game/skillpoint_reset.ps1.
 function skillpoints.set(world, id, on) setObtained(context(world), { [id] = on }) end
 
+-- What the level's points are now, for restore(): { game, slot, ids = { [id] = bool } }. nil for a level without any.
+function skillpoints.note(world, level)
+    local c = LEVELS[level or ""] and context(world)
+    if not c then return nil end
+    local ids = {}
+    for _, id in ipairs(LEVELS[level]) do ids[id] = obtained(c, id) end
+    return { game = c.game, slot = c.slot, ids = ids }
+end
+
+-- Takes away what was earned since note(). Returns the ids taken, or nil.
+function skillpoints.restore(world, noted)
+    local c = noted and context(world)
+    if not c or c.game ~= noted.game or c.slot ~= noted.slot then return nil end
+    local new = {}
+    for id, had in pairs(noted.ids) do if not had and obtained(c, id) then new[id] = false end end
+    if not next(new) then return nil end
+    setObtained(c, new)
+    return names(new, false)
+end
+
 -- Takes the level's skill points away until release(). A take across levels holds each level it enters.
 function skillpoints.hold(world, level)
     local ids = LEVELS[level or ""]

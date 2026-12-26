@@ -14,6 +14,8 @@ return {
     FIX_CAMERA_CENTERING = true,          -- false: the unfixed camera centering
     FIX_CAMERA_CENTERING_SWITCH = true,   -- false: the per-frame centering switch threshold
     FIX_STUCK_CAMERA = true,              -- false: the camera getting stuck while centering
+    FIX_CAMERA_FOLLOW_START = true,       -- false: the camera follows a walk's turns late at high FPS
+    FIX_CAMERA_LEVELING = true,           -- false: the camera levels out 10 times slower at 320 FPS while Spyro stands
     FIX_CHARGE_DUST = true,               -- false: the missing charge dust
     FIX_DRUID_ENERGIZE = true,            -- false: druids that stop energizing
     FIX_DRAGON_SEGMENTS = true,           -- false: the bunched-up fire dragons
@@ -36,6 +38,10 @@ return {
     FIX_PUSH_BLOCKS = true,               -- false: Bentley's push blocks moving several times slower at high FPS (Spyro 3)
     FIX_BYRD_JUMP_RAMP = true,            -- false: Sgt. Byrd's tap jump going about 25% higher at high FPS (Spyro 3)
     FIX_WALK_OFF_TURN = true, -- false: walking off from a standstill turns differently above 30 FPS
+    FIX_WALK_TURN = true, -- false: a run trails a turning stick more above 30 FPS, so a held diagonal turns the camera less
+    FIX_CHARGE_RELEASE = true, -- false: a tapped charge ends early above 30 FPS, so it carries less far
+    FIX_ICE_LANDING = true, -- false: a charge that lands on ice slides on slower at high FPS
+    FIX_SKATEBOARD_CRASH = true, -- false: a skateboard wipeout stops about 3.5 times sooner at high FPS (Spyro 3)
 
     PROFILE = false,                     -- log the fixes' per-frame cost to UE4SS.log
     PROFILE_INTERVAL = 10,                -- seconds between profile log lines

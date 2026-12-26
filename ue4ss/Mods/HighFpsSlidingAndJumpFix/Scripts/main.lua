@@ -41,12 +41,17 @@ local pawnFixes = {
     require("fixes.glide"),
     require("fixes.dust"),
     require("fixes.charge"),
+    require("fixes.chargerelease"),
     require("fixes.sp3gun"),
     require("fixes.sparxshot"),
     require("fixes.submelee"),
     require("fixes.byrdjump"),
+    require("fixes.skateboard"),
+    require("fixes.icelanding"),
     camera.centering,
     camera.switch,
+    camera.follow,
+    camera.level,
 }
 
 -- Filled in once per frame and passed to every fix; reused so a tick allocates nothing.

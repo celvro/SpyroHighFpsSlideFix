@@ -21,9 +21,16 @@ syncstate.VERSION = 1
 syncstate.TOLERANCE = { position = 5, yaw = 2, velocity = 30, character = 60, camera = 5 }
 
 local SPYRO_KEYS = { "x", "y", "z", "pitch", "yaw", "roll", "vx", "vy", "vz", "mode", "custom", "ctrlPitch", "ctrlYaw",
-                     "camYaw", "health", "healthMax" }
+                     "camYaw", "health", "healthMax", "jumping", "swimming", "skating" }
 local CHAR_NUMBERS = { "x", "y", "z", "yaw", "vx", "vy", "vz", "mode" }
 local LISTED = 6 -- names given per category
+
+-- A sublevel's settings object: nobody sees it, and its place depends on where the level was loaded.
+function syncstate.dropUnseen(found)
+    for id, e in pairs(found) do
+        if e.class == "FalconWorldSettings" then found[id] = nil end
+    end
+end
 
 function syncstate.new(level)
     return { level = level, spyro = {}, items = {}, levelItems = {}, chars = {}, chests = {}, loot = {}, spawned = {},
@@ -125,6 +132,17 @@ function syncstate.read(lines, levelLine)
     return st
 end
 
+-- Where the Spyro of a note `age` seconds old is by now: the source moves on between its notes.
+function syncstate.ahead(spyro, age)
+    if not spyro.x or age <= 0 then return spyro end
+    local out = {}
+    for key, value in pairs(spyro) do out[key] = value end
+    age = math.min(age, syncstate.AHEAD)
+    for axis, speed in pairs({ x = "vx", y = "vy", z = "vz" }) do out[axis] = spyro[axis] + (spyro[speed] or 0) * age end
+    return out
+end
+syncstate.AHEAD = 0.2 -- seconds; further on he has turned
+
 -- ---------------------------------------------------------------- comparing
 
 local function angle(a, b) return math.abs((a - b + 180) % 360 - 180) end
@@ -137,6 +155,22 @@ function syncstate.chestBroken(state) return state == syncstate.CHEST_DEATH or s
 -- Not the level's state: a Blueprint's copy of the frame time, and the billboards that turn to the camera.
 local NOT_STATE = { ["v:DeltaTime"] = true, ["v:DeltaSeconds"] = true, ["v:Delta Seconds"] = true,
                     ["cr:Prompt"] = true, ["cr:Icon"] = true }
+
+-- A timeline that plays in both games the same way moves on while an import runs, and what it moves with it.
+local function movesOn(want, now)
+    local running, any = {}, false
+    for key, text in pairs(want) do
+        local how = key:sub(1, 2) == "t:" and text:match("^%S+ (1 .*)$")
+        if how and now[key] and now[key]:match("^%S+ (.*)$") == how then running[key:sub(3)], any = true, true end
+    end
+    return function(key)
+        local kind = key:sub(1, 3)
+        if kind == "cl:" or kind == "cr:" then return any end
+        if kind:sub(1, 2) == "t:" then return running[key:sub(3)] == true end
+        for name in pairs(running) do if key:sub(1, #name + 3) == "v:" .. name .. "_" then return true end end
+        return false
+    end
+end
 
 local function category(name)
     return { name = name, total = 0, differing = 0, notes = {} }
@@ -157,6 +191,63 @@ local function alive(chars)
     local out = {}
     for name, c in pairs(chars) do if c.placed and not c.dead then out[name] = c end end
     return out
+end
+
+-- A challenge's own enemy (Sunny Villa's lizards): spawned, but in both games in the same order and so under the same name.
+local function spawnedEnemy(c) return not c.placed and (c.state or ""):find("^FalconEnemyState") ~= nil end
+syncstate.spawnedEnemy = spawnedEnemy
+
+-- What the source has and only a reload of the sublevels could bring back here. A collected gem stays collected, a dead
+-- enemy's body is nobody's loss, and a broken chest is replaced without a reload once its gems are gone.
+function syncstate.missing(source, target)
+    local gone = {}
+    for name, c in pairs(source.chars) do
+        local here = target.chars[name]
+        if c.placed and not c.dead and (not here or here.dead) then gone[#gone + 1] = name end
+    end
+    for name, e in pairs(source.actors) do
+        -- Without values: a character, a chest or a gem.
+        if e.keys and next(e.keys) and not target.actors[name] then gone[#gone + 1] = name end
+    end
+    for id, chest in pairs(target.chests) do
+        local there = source.chests[id]
+        if there and chest.state == syncstate.CHEST_OPEN and not syncstate.chestBroken(there.state) then gone[#gone + 1] = id end
+    end
+    table.sort(gone)
+    return gone
+end
+
+-- What a reload would end for good here, or nil: a challenge's enemies and quest are not started again by one.
+function syncstate.challenge(source, target)
+    if source.spyro.skating == 1 or target.spyro.skating == 1 then return "skateboarding" end
+    local shared = 0
+    for name, c in pairs(source.chars) do
+        local here = target.chars[name]
+        if here and here.class == c.class and spawnedEnemy(c) then shared = shared + 1 end
+    end
+    return shared > 0 and shared .. " spawned enemies" or nil
+end
+
+-- The flight levels and speedways, all flown (as in tools/Get-Coverage.ps1).
+local RACES = {}
+for id in ("LS105 LS111 LS117 LS123 LS129 LS209 LS220 LS221 LS228 LS307 LS316 LS325 LS334"):gmatch("%S+") do RACES[id] = true end
+local FLYING = 5
+
+-- Why a race can't be synced, or nil. One that ended has taken the controls: put back in the air, Spyro would hang there.
+function syncstate.raceOver(source, target)
+    if not RACES[source.level] or (source.spyro.mode == FLYING) == (target.spyro.mode == FLYING) then return nil end
+    return "only one of the games is still in the race: start it again in both"
+end
+
+-- Which of `gone` is worth a reload. tried: the names a reload was already run for; one that came back is taken off.
+function syncstate.worthReload(gone, tried)
+    local still, fresh = {}, {}
+    for _, name in ipairs(gone) do
+        still[name] = true
+        if not tried[name] then fresh[#fresh + 1] = name end
+    end
+    for name in pairs(tried) do if not still[name] then tried[name] = nil end end
+    return fresh
 end
 
 -- Where the living placed characters of both are, and in which state. By itself too: they walk on while an import waits.
@@ -187,7 +278,7 @@ function syncstate.compare(source, target, changed)
 
     local c = add(category("spyro"))
     local a, b = source.spyro, target.spyro
-    c.total = 6
+    c.total = 8
     if a.x and b.x then
         local gap = dist(a, b)
         if gap > tol.position then note(c, "position %.1f units apart", gap) end
@@ -196,6 +287,11 @@ function syncstate.compare(source, target, changed)
         if dv > tol.velocity then note(c, "velocity %.0f units/s apart", dv) end
         if a.mode ~= b.mode or (a.custom or 0) ~= (b.custom or 0) then
             note(c, "movement mode %s/%s against %s/%s", tostring(b.mode), tostring(b.custom), tostring(a.mode), tostring(a.custom))
+        end
+        for _, ability in ipairs({ "jumping", "swimming", "skating" }) do
+            if a[ability] and b[ability] and a[ability] ~= b[ability] then
+                note(c, "%s only in the %s", ability, b[ability] == 1 and "target" or "source")
+            end
         end
         if a.health and b.health and math.abs(a.health - b.health) > 0.5 then note(c, "health %g against %g", b.health, a.health) end
         if a.camYaw and b.camYaw and angle(a.camYaw, b.camYaw) > tol.camera then
@@ -238,6 +334,17 @@ function syncstate.compare(source, target, changed)
     for _, ch in pairs(source.chars) do if ch.placed then c.total = c.total + 1 end end
     onlyOne(la, lb, function(name, side) note(c, "%s alive only in the %s", name, side) end)
 
+    c = add(category("challenge")) -- the enemies it spawned
+    for _, name in ipairs(sortedKeys(source.chars)) do
+        local there, now = source.chars[name], target.chars[name]
+        if spawnedEnemy(there) then
+            c.total = c.total + 1
+            if there.dead then
+                if now and not now.dead then note(c, "%s alive only in the target", name) end
+            elseif not now or now.dead then note(c, "%s alive only in the source", name) end
+        end
+    end
+
     add(syncstate.compareCharacters(source.chars, target.chars))
 
     c = add(category("spawned loot"))
@@ -255,8 +362,10 @@ function syncstate.compare(source, target, changed)
             c.total = c.total + 1
             if not now then note(c, "%s only in the source", name)
             elseif now.keys then
-                local keys = {}
-                for _, key in ipairs(changed(want.keys, now.keys)) do if not NOT_STATE[key] then keys[#keys + 1] = key end end
+                local keys, moving = {}, movesOn(want.keys, now.keys)
+                for _, key in ipairs(changed(want.keys, now.keys)) do
+                    if not NOT_STATE[key] and not moving(key) then keys[#keys + 1] = key end
+                end
                 if #keys > 0 then
                     note(c, "%s: %s%s", name, table.concat(keys, " ", 1, math.min(#keys, 4)), #keys > 4 and " ..." or "")
                 end

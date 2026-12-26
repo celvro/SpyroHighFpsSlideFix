@@ -26,6 +26,14 @@ offline, with no AI until a case is unknown.
   `-Level` and `session.json` only stand in when the inputs do not say.
 - A live trace is read from its end (the rows the window needs), and what follows its last line break is left out:
   the game writes in blocks that end in the middle of a row.
+- Two more kinds of case, numbered in the order they are found:
+  - `sync`: an import that failed or left a difference. What only the copy has collected is left out, no sync takes that back
+    (`mirror-sync.md`). Nothing to replay.
+  - a stretch of 10 s without a sync in which the games stayed over 150 units apart: the window before it began, `apart` when
+    that window does not show why. One case per stretch.
+- `cases.md` begins with **Issues**: the open cases by cause (movement, charging, a hit, the character that parted, or what the sync
+  left), with the count and the case that replays best (from a rest, then the shortest take).
+- A press during an import is not judged: it only names a newer file.
 - `tools/Compare-MirrorWindow.ps1 -A <trace> -B <trace>` is the comparison alone.
 
 ## Alignment and noise model
@@ -41,12 +49,13 @@ changes coincide. They part when, for longer than a few frames:
 The last allowance comes from the 30-against-30 pair (`build\mirror\20261224_193845_cap30`, up to 35 units over 14 s),
 which stays quiet at every window end.
 
-Verdicts: `noise`, `known`, `world parted`, `unknown`, `unusable` (no alignment, or the games read different input).
+Verdicts: `noise`, `known`, `world parted`, `unknown`, `sync`, `apart`, `unusable` (no alignment, or the games read different input).
 `tools/mirror-known.json` holds the known signatures; only Spyro's own movement can be told from a pad trace.
 
 Movement mode 5 is tagged `glide` only when Spyro went into it out of a fall with the jump button down; otherwise it is
-`fly` (surface swimming and flight levels are mode 5 too, `docs/findings/jump-glide.md`), and a mode other than walking,
-falling, swimming or flying is `other`. Neither matches a known issue, so those partings come out `unknown`. From the
+`fly` (surface swimming and flight levels are mode 5 too, `docs/findings/jump-glide.md`). Mode 6 (custom) is `skate`: of the 49 cooked
+assets that set a movement mode only `GA_Spyro_Skateboard` sets it, to 6/4. Native code was not searched, and the trace has no
+column for the 4. Any other mode is `other`. None of these matches a known issue, so those partings come out `unknown`. From the
 code and the docs only: the glide rule has not been checked against a trace of a swim or a flight level.
 
 ## Hits: what Spyro bumped into
@@ -59,6 +68,30 @@ code and the docs only: the glide rule has not been checked against a trace of a
   at random is elsewhere in two live games anyway, and must not turn a wall hit into an NPC question.
 - A hit case's queued replays with every fix on are filmed: `clips\side_by_side.mp4` and its `.sheet.jpg`, linked from
   `report.md`.
+
+- A **knockback** in one game only is named: from one row to the next to 300 units/s or more in the air, rising, with no
+  jump button in the 0.2 s before. Sgt. Byrd's is always 360 units/s and 75 up, at 30 and at ~260 FPS alike. The nearest character
+  he was thrown straight away from (within 11 degrees) makes it `world parted`; it presumably threw something, which is not
+  recorded. A knockback in both games within half a second is not reported.
+- `Get-RowAt` does not interpolate: `[Math]::Max(0, <double>)` takes the integer overload, so it returns the nearer row. Correcting
+  it makes the comparison stricter (a bump half a second long became a parting), so the noise model has to be measured
+  again with it.
+
+## Checked on Sgt. Byrd: `20261225_111922` (LS315)
+
+| Case | What it was |
+|---|---|
+| 01, 11 | knocked back in one game only, thrown straight away from a `GardenerRhynoc` 371 and 258 units off |
+| 02, 12 | what followed 01 and 11: the copy stood elsewhere and bumped into something the other never reached |
+| 03 | a talk's walk-in that began one 30 FPS frame later in the 30 FPS game |
+| 04, 07, 10, 13 | the bird cages (`mirror-sync.md`); a later press that leaves the same difference is now the same case |
+| 08 | a flight whose height parted at one jump press in a fall (`char-byrd.md`, "Open"), then different bumps |
+
+## Checked on a session: `20261225_104706` (LS301, LS302)
+
+Judged again offline from its traces: 34 cases, 16 of them open, in 5 causes. Skateboarding 7 (3 of them stretches no sync
+had marked), an import that left level actors or chests different 7, a mid-air charge 1, a hit 1. It took 4 minutes for
+9 minutes of play, most of it the comparisons.
 
 ## The first unknown: a mid-air hit (`20261224_194156_cap320`, 30 against ~270 FPS)
 

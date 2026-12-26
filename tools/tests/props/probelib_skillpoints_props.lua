@@ -128,3 +128,18 @@ H.property {
         { file = FILE, old = "if not held and #owed > 0", new = "if false" },
     },
 }
+
+H.property {
+    name = "points earned since note() are taken away by restore(), those from before stay",
+    world = "probe", cases = 30, gen = gen,
+    check = function(w, c)
+        local g, sp = start(w, c)
+        local noted = sp.note(g.pc, LEVEL)
+        for i, id in ipairs(POINTS) do if c.again[i] then g.earn(id) end end
+        sp.restore(g.pc, noted)
+        for i, id in ipairs(POINTS) do assert(g.earned(id) == c.had[i] and g.saved(id) == c.had[i], "not as it was: " .. id) end
+        assert(g.earned(41) and g.saved(41), "another level's point is gone")
+        assert(sp.note(g.pc, "LS300") == nil and sp.restore(g.pc, nil) == nil, "a level without points")
+    end,
+    breaks = { { file = FILE, old = "if not had and obtained(c, id) then new[id] = false end", new = "" } },
+}
