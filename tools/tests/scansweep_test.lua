@@ -2,9 +2,7 @@
 local here = debug.getinfo(1, "S").source:match("^@(.*)[/\\]tools[/\\]tests[/\\]") or "."
 package.path = here .. "\\ue4ss\\DevMods\\SpyroFpsProbe\\Scripts\\?.lua;" .. package.path
 
-local tmp = os.getenv("TEMP") .. "\\sweeptest"
-os.execute('mkdir "' .. tmp .. '" 2>nul')
-os.execute('del /q "' .. tmp .. '\\*" 2>nul')
+local tmp = dofile(here .. "\\tools\\tests\\tempdir.lua")
 
 local world = {
     current = "LS104",

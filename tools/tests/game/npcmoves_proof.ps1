@@ -44,7 +44,7 @@ function Run([string] $label, [int] $cap, [bool] $feed) {
     $run = Get-NewRun $ProbeDir $take $since
     "run file: $($run.Name)"
     Get-Knocks $run.FullName
-    & (Join-Path $root 'Compare-ReplayActors.ps1') -Take $take -Class Cowlek -Run $run.FullName -Out (Join-Path $env:TEMP "npcproof_$label.txt") |
+    & (Join-Path $root 'Compare-ReplayActors.ps1') -Take $take -Class Cowlek -Run $run.FullName -Out (Join-Path $env:TEMP "npcproof_${label}_$PID.txt") |
         Where-Object { $_ -match 'Cowlek' }
 }
 

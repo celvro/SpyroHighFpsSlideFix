@@ -13,16 +13,21 @@ local function code(text, mark, each)
     end
 end
 
--- A rule that flags every line of code a pattern matches.
+local function matchesAny(line, patterns)
+    for _, p in ipairs(patterns or {}) do
+        if line:find(p) then return true end
+    end
+    return false
+end
+
+-- A rule that flags every line of code one of `patterns` matches and none of `unless` does.
 local function forbid(r)
     H.rule {
         name = r.name, files = r.files, bad = r.bad, good = r.good,
         find = function(text, report, path)
             if path and r.except and r.except[path] then return end
             code(text, r.mark or "%-%-", function(n, line)
-                for _, p in ipairs(r.patterns) do
-                    if line:find(p) and not (r.unless and line:find(r.unless)) then report(n, line:sub(1, 110)) return end
-                end
+                if matchesAny(line, r.patterns) and not matchesAny(line, r.unless) then report(n, line:sub(1, 110)) end
             end)
         end,
     }
@@ -354,4 +359,24 @@ H.rule {
     end,
     bad = { "  FIX_A = true,\n  FIX_B = true,", "  FIX_C = true," },
     good = { "  FIX_A = true," },
+}
+
+forbid {
+    name = "an offline test takes its folder from tools/tests/tempdir.lua: two runs at once delete each other's files in a fixed one",
+    files = function(path) return path:find("^tools/tests/[^/]+_test%.lua$") ~= nil end,
+    patterns = { "getenv%s*%(?%s*[\"']TE?MP[\"']", "os%.tmpname" },
+    bad = { 'local tmp = os.getenv("TEMP") .. "\\\\cmdtest"', "local tmp = os.getenv('TMP') .. '/x'" },
+    good = { 'local tmp = dofile(here .. "\\\\tools\\\\tests\\\\tempdir.lua")' },
+}
+
+forbid {
+    name = "a temp path in a test has the process id or a random part in its name: two runs at once share a fixed one",
+    files = function(path) return path:find("^tools/tests/.*%.ps1$") ~= nil end,
+    mark = "#",
+    patterns = { "Join%-Path .*%$env:TE?MP", "Join%-Path .*GetTempPath%(%)", "%$env:TE?MP[\\/]", "GetTempPath%(%)%)? *%+" },
+    unless = { "%$PID", "NewGuid%(%)", "%(Get%-Random%)" },
+    bad = { '$dir = Join-Path $env:TEMP "saveref_$($c.id)"', "$d = Join-Path ([IO.Path]::GetTempPath()) 'x'",
+        '$dir = "$env:TEMP\\x"', "$dir = Join-Path -Path $env:TMP -ChildPath 'x'", "$dir = [IO.Path]::GetTempPath() + 'x'" },
+    good = { '$dir = Join-Path $env:TEMP "x_$PID"', "$repo = $env:TEMP", "$d = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid())",
+        "$d = Join-Path ([IO.Path]::GetTempPath()) ('x_{0}' -f (Get-Random))" },
 }
