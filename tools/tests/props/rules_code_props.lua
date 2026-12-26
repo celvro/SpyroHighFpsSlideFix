@@ -364,8 +364,8 @@ H.rule {
 forbid {
     name = "an offline test takes its folder from tools/tests/tempdir.lua: two runs at once delete each other's files in a fixed one",
     files = function(path) return path:find("^tools/tests/[^/]+_test%.lua$") ~= nil end,
-    patterns = { "getenv%(\"TE?MP\"%)", "os%.tmpname" },
-    bad = { 'local tmp = os.getenv("TEMP") .. "\\\\cmdtest"' },
+    patterns = { "getenv%s*%(?%s*[\"']TE?MP[\"']", "os%.tmpname" },
+    bad = { 'local tmp = os.getenv("TEMP") .. "\\\\cmdtest"', "local tmp = os.getenv('TMP') .. '/x'" },
     good = { 'local tmp = dofile(here .. "\\\\tools\\\\tests\\\\tempdir.lua")' },
 }
 

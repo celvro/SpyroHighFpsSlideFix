@@ -9,7 +9,8 @@ end
 local function exists(dir) return (os.rename(dir, dir)) end
 
 -- Both runs draw the same number first.
-local draws, random = { 1, 1, 2 }, math.random
+local random, first = math.random, math.random(0, 0xffffffff)
+local draws = { first, first }
 math.random = function() return table.remove(draws, 1) or random(0, 0xffffffff) end
 local a, b = dofile(helper), dofile(helper)
 math.random = random
