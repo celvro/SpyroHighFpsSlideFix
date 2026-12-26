@@ -337,4 +337,31 @@ Property 'a window with nothing in it is not called noise' -Script $compare `
     } `
     -Breaks @{ Old = 'if ($start -ge $end) {'; New = 'if ($false) {' }
 
+Property 'a test starts only once its copy stands in the level it asked for, whatever a late resume or a refused trip did' `
+    -Script 'tools\tests\game\TwoCopies.ps1' -Functions 'Wait-InLevel' -Cases 40 `
+    -Gen { param($r) @{ first = 'LS313', 'LS201', 'LS204' | Get-Random -SetSeed $r.Next(); resume = $r.Next(0, 5); refuse = $r.Next(0, 3); never = $r.Next(8) -eq 0 } } `
+    -Check { param($c)
+        $script:Level = 'LS201'; $script:at = $c.first; $script:commands = 0; $script:clock = [datetime] '2026-01-01'; $script:refused = 0
+        function Say { }
+        function Start-Sleep { $script:clock = $script:clock.AddSeconds(4) }
+        function Get-Date { $script:clock }
+        function Invoke-In([string] $dir, [string] $command) {
+            $script:commands++
+            if ($script:commands -eq $c.resume) { $script:at = 'LS302' } # the level it resumes, late
+            $ok = $true
+            if ($command -match '^(swap|travel) (.+)') {
+                $script:clock = $script:clock.AddSeconds(10)
+                if ($c.never -or $script:refused -lt $c.refuse) { $script:refused++; $ok = $false }
+                elseif ($Matches[1] -eq 'swap') { $script:at = "LS$($Matches[2])04" } else { $script:at = $Matches[2] }
+            }
+            [pscustomobject]@{ Ok = $ok; Text = "level=$($script:at) travelling=false swapping=false " }
+        }
+        $gaveUp = $false
+        try { Wait-InLevel 'x' 'g' } catch { $gaveUp = $true }
+        if (-not $gaveUp -and $script:at -ne 'LS201') { throw "started in $($script:at)" }
+        if ($gaveUp -and -not $c.never) { throw 'gave up on a copy that could get there' }
+    } `
+    -Breaks @{ Old = 'if ((Invoke-In $dir ''state'' 5).Text -match "level=$Level ") { return }'; New = 'return' },
+        @{ Old = 'if ($here -eq $Level) {'; New = 'if ($true) {' }
+
 Complete-Properties

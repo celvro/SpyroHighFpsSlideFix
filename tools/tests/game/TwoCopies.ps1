@@ -25,26 +25,26 @@ function Start-Copy([string] $dir, [string] $name, [string[]] $off = @()) {
     try { & (Join-Path $RepoRoot 'tools\Restart-Game.ps1') -Wait 0 2>&1 | ForEach-Object { Say "  [$name] $_" } }
     finally { $env:SPYRO_GAME_DIR = $saved }
 }
+# A copy can still be on its own way to the level it resumes, which undoes a trip asked for before: look again after each.
 function Wait-InLevel([string] $dir, [string] $name) {
-    $deadline = (Get-Date).AddSeconds(240)
+    $deadline = (Get-Date).AddSeconds(480)
     while ((Get-Date) -lt $deadline) {
         Start-Sleep -Seconds 4
         $s = Invoke-In $dir 'state' 5
         if ($s.Ok -and $s.Text -match 'travelling=false swapping=false' -and $s.Text -match 'level=(LS\d+) ') {
             $here = $Matches[1]
-            if ($here -ne $Level) {
-                if ($here.Substring(2, 1) -ne $Level.Substring(2, 1)) {
-                    Say "$name in $here, swapping to Spyro $($Level.Substring(2, 1))"
-                    $null = Invoke-In $dir "swap $($Level.Substring(2, 1))" 240
-                }
-                Say "$name travelling to $Level"
-                $null = Invoke-In $dir "travel $Level" 120
+            if ($here -eq $Level) {
+                $null = Invoke-In $dir "settle level=$Level" 60
+                if ((Invoke-In $dir 'state' 5).Text -match "level=$Level ") { return }
+                continue
             }
-            $null = Invoke-In $dir "settle level=$Level" 200
-            return
+            $trip = if ($here.Substring(2, 1) -ne $Level.Substring(2, 1)) { "swap $($Level.Substring(2, 1))" } else { "travel $Level" }
+            Say "$name in $here, wanted $($Level): $trip"
+            $r = Invoke-In $dir $trip 120
+            if (-not $r.Ok) { Say "$name $trip failed: $($r.Text)" }
         }
     }
-    throw "copy $name never reached a level"
+    throw "copy $name never reached $Level"
 }
 
 # The probe's virtual pad, which every game reads, held by the copy in $dir.
