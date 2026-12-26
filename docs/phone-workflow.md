@@ -88,8 +88,8 @@ end of a long run, PC only. `tools/tasks.js` keeps it in `build\tasks.db` (SQLit
   fast-forward merge shows nothing. A branch without commits of its own shows nothing either.
 - **On the board**, the Task list tab: **Needs you** (waiting for the player, or ready to check), **In progress**, **Not merged** and **Finished**.
   A finished task has a checkmark: pressed is read (`read` in the table), and a task a session finished by itself stays new until then. One
-  that waits for the player has **Answer** when its card has a question, and any unfinished task has
-  Close, for one that isn't needed any more (a session can start it again, the page can't).
+  that needs the player shows its card's question or recommended steps with their buttons, and one without a card has **Reply**, which
+  writes to its session through a `reply-t-12` card. Any unfinished task has Close, for one that isn't needed any more (a session can start it again, the page can't).
 - **Result** opens the last report of a task's card in its row, with a link to the card while that is under Jobs.
 - **Review and merge** shows on an unmerged branch nobody works on that has no review stamp: its session runs both reviews first, and asks
   before the merge if they change what the branch does. **Merge** takes its place once its tip has the review stamp, or its session asks for the merge on its card, and nobody works on
