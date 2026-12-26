@@ -145,13 +145,25 @@ const readRows = () => JSON.parse(tasks.command(db, ["list", "--json"], {}));
 function withMerge(L) {
   // By commit: two tasks can share a branch, and a new session can have taken over the card.
   const asked = new Set(store.list(db, "cards").map(c => c.data).filter(c => c.merging && (c.inbox?.length || /^(answered|sent|working)$/.test(c.state))).map(c => c.merging));
-  return L.map(t => t.merged === false ? { ...t, ...mergeOf(t, asked) } : t);
+  return L.map(t => ({ ...t, at: rowCard(t), ...(t.merged === false ? mergeOf(t, asked) : {}) }));
 }
 const taskList = () => withMerge(readRows());
 // The card a merge or a message goes through: the task's own, unless another session than the row's works on it; then one made for it.
 function cardFor(t, kind = "merge") {
   const find = i => store.get(db, "cards/" + i)?.data, own = /^[\w.-]+$/.test(t.card) && find(t.card), at = kind + "-" + t.id.toLowerCase();
   return own && (!t.session || sessionOf(t.card, own) === t.session) ? { at: t.card, card: own } : { at, card: find(at) };
+}
+// The card to show with a row: its own while it is still that session's, or one made for it from the task list. One in use goes first.
+function rowCard(t) {
+  const n = t.id.toLowerCase(), L = [cardFor(t).at, "merge-" + n, "reply-" + n].map(at => ({ at, card: store.get(db, "cards/" + at)?.data })).filter(x => x.card);
+  return (L.find(x => !x.card.done) || L[0])?.at || "";
+}
+// The card for a press on a row, made with its task when there is none yet.
+function openCard(t, kind, { act, title, prompt, run, ...fields }) {
+  const { at, card } = cardFor(t, kind);
+  if (!card) store.update(db, "tasks/" + at, () => ({ g: run.repo === "spyro" ? "s" : "n", k: "tool", src: "Task list", t: title, w: "", p: prompt, at: now() }));
+  store.patch(db, "cards/" + at, { ...fields, done: null, ...(card ? {} : { act, session: t.session, run }) });
+  return at;
 }
 // merge: "ready" (reviewed, or its session asks for it), "asked", "unreviewed", or "" while its session works.
 function mergeOf(t, asked) {
@@ -223,8 +235,11 @@ const API = {
     const started = jobs.filter(j => store.update(db, "cards/" + j.id, d => d?.state === "go" && d.prompt && !d.start ? store.patched(d, { start: now(), run: pickRun(j.run), session: null, fail: null }) : undefined)).length;
     work(true); return { started };
   },
-  send: ({ id, run, prompt, message }) => {
-    const m = { at: now(), text: text(message, 4000) };
+  // pick: the press on an offered answer, which may have changed since the page drew it. It must never say yes to something else.
+  send: ({ id, run, prompt, message, pick }) => {
+    const m = { at: now(), text: text(message, 4000) }, c = store.get(db, "cards/" + id)?.data;
+    const offered = c?.state !== "needs" ? [] : [...(Array.isArray(c.approve) && c.approve.length ? c.approve : c.approve ? ["go"] : []), ...(Array.isArray(c.options) ? c.options : [])];
+    if (pick && !offered.some(x => String(x).trim() === m.text)) tasks.fail("The question has changed. Read it again.");
     store.update(db, "cards/" + id, d => store.patched(d, { inbox: [...(d?.inbox || []), m], msgAt: m.at, fail: null, options: null, approve: null, ...(d?.run ? {} : { run: pickRun(run) }), ...(d?.prompt || !prompt ? {} : { prompt }), ...(d?.state === "working" ? {} : { state: "answered" }) }));
     work(true); return {};
   },
@@ -248,22 +263,20 @@ const API = {
   },
   stop: ({ id }) => bench.TOOLS.stop_run.run({ id }),
   read: ({ id, read }) => { tasks.markRead(db, +String(id).slice(2), read === true); tellTasks(); return {}; },
-  // Only asks: the branch's own session does the merge, with the press as the player's word for this one commit.
   // A message to a task's session when the task has no card of its own.
   reply: ({ id, message }) => {
     const t = readRows().find(t => t.id === id), said = text(message, 3000);
     if (!t?.session) tasks.fail("This task has no session to write to.");
-    const { at, card } = cardFor(t, "reply"), repo = Object.keys(bench.REPOS).find(r => !path.relative(bench.REPOS[r], t.root)) || "spyro", run = { repo, name: t.title.slice(0, 60), model: "opus", effort: "medium" };
-    if (!card) store.update(db, "tasks/" + at, () => ({ g: repo === "spyro" ? "s" : "n", k: "tool", src: "Task list", t: t.title, w: "", p: "Go on with this task of the task list (" + t.id + ").", at: now() }));
-    store.patch(db, "cards/" + at, { done: null, ...(card ? {} : { act: "Reply", session: t.session, run }) });
+    const repo = Object.keys(bench.REPOS).find(r => !path.relative(bench.REPOS[r], t.root)) || "spyro", run = { repo, name: t.title.slice(0, 60), model: "opus", effort: "medium" };
+    const at = openCard(t, "reply", { act: "Reply", title: t.title, prompt: `Go on with this task of the task list (${t.id}).`, run });
     return API.send({ id: at, run, message: said + `\n\nReport on this card: ${CLI} merge cards/${at} state=review reply="<result>", or state=needs ask="<question>" reply="<all of it>" when you need me.` });
   },
+  // Only asks: the branch's own session does the merge, with the press as the player's word for this one commit.
   merge: ({ id, tip }) => {
     const t = taskList().find(t => t.id === id);
     if (!/^(ready|unreviewed)$/.test(t?.merge) || t.tip !== tip) tasks.fail("Not asked: the branch has changed, or its merge is already on the way.");
-    const { at, card } = cardFor(t), { session } = t, run = { repo: "spyro", name: "Merge " + t.id, model: "opus", effort: "medium" };
-    if (!card) store.update(db, "tasks/" + at, () => ({ g: "s", k: "tool", src: "Task list", t: "Merge: " + t.title, w: "", p: `Merge the branch ${t.branch} into main.`, at: now() }));
-    store.patch(db, "cards/" + at, { merging: tip, done: null, ...(card ? {} : { act: "Merge", session, run }) });
+    const run = { repo: "spyro", name: "Merge " + t.id, model: "opus", effort: "medium" };
+    const at = openCard(t, "merge", { act: "Merge", title: "Merge: " + t.title, prompt: `Merge the branch ${t.branch} into main.`, run, merging: tip });
     return API.send({ id: at, run, message: `Merge the branch ${t.branch} into main, at commit ${tip.slice(0, 10)}. I pressed ${t.merge === "ready" ? "Merge" : "Review and merge"} on the task list (${t.id}): that is my yes for this merge only, not for a push. Follow the merge steps in CLAUDE.md. `
       + (t.reviewed ? "" : "This commit has no review stamp, so run both reviews and the tests first, apply what they find, stamp the new tip and merge that. Ask me before merging if a review changes what the branch does, or if its work isn't finished. ")
       + `If the branch has moved on for another reason, or you need a decision, don't merge and ask me on the card: ${CLI} merge cards/${at} state=needs ask="<question>" reply="<all of it>". When it is merged: state=review reply="<result>".` });

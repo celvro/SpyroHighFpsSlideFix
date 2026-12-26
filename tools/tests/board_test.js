@@ -72,6 +72,17 @@ const CHECKS = {
     const [stop, go] = b.calls(); assert.deepEqual(stop, ["stop", "aaaaaaaa"]); assert.equal(go[2], "aaaaaaaa-1"); assert.match(go[3], /Red$/);
     await until(() => b.get("cards/x").state === "working"); assert.ok(!b.get("cards/x").inbox && !b.get("cards/x").options);
   },
+  async onlyTheOfferedAnswer(b) {
+    b.put("cards/x", { ...asked, approve: ["merge and push"] }); await b.run(); assert.equal(await b.post("send", { id: "x", message: "merge", pick: true }), 400);
+    b.put("cards/x", { ...asked, state: "working", approve: ["merge"] }); assert.equal(await b.post("send", { id: "x", message: "merge", pick: true }), 400);
+    b.put("cards/x", { ...asked, approve: ["merge"] }); assert.equal(await b.post("send", { id: "x", message: "merge", pick: true }), 200);
+  },
+  async rowShowsItsOwnCard(b) {
+    b.branch(false, "--card", "x"); b.put("cards/x", { ...asked, session: "bbbbbbbb-2", approve: ["merge"] }); await b.run();
+    const row = () => new Promise(ok => http.get({ port: b.port, host: "127.0.0.1", path: "/events", headers: { host: "localhost:" + b.port } }, r => { let s = ""; r.on("data", x => { s += x; const m = /event: tasks\ndata: (.*)\n/.exec(s); if (m) { r.destroy(); ok(JSON.parse(m[1])[0]); } }); }));
+    assert.equal((await row()).at, ""); b.put("cards/reply-t-1", { state: "review" }); assert.equal((await row()).at, "reply-t-1");
+    b.put("cards/x", { ...asked, session: "aaaaaaaa-1" }); assert.equal((await row()).at, "x"); b.put("cards/x", { ...asked, session: "aaaaaaaa-1", done: true }); assert.equal((await row()).at, "reply-t-1");
+  },
   async waitsForTheTurn(b) {
     b.put("cards/x", asked); await b.run(); await b.post("send", { id: "x", message: "Red" }); await wait(1200);
     assert.equal(b.calls().length, 0); assert.equal(b.get("cards/x").inbox[0].text, "Red");
@@ -216,10 +227,10 @@ const BREAKS = [
   ["keepsAScriptsResult", "server", "store.patched(d, { state: s.state, tail })", "undefined"], ["keepsAScriptsResult", "server", 'store.patch(db, r.path, { state: "lost" })', "0"],
   ["onlyItsOwnPage", "server", 'if (req.headers["x-board"] !== "1")', "if (0)"], ["onlyItsOwnPage", "server", "if (!allowed(req.headers))", "if (0)"],
   ["onlyThePlayersPhone", "server", ' && h["tailscale-user-login"] === own.login', ""], ["onlyThePlayersPhone", "server", 'if (!h["x-forwarded-for"] && ', "if ("],
-  ["replyReachesATaskWithoutACard", "server", "session: t.session, run }) });\n    return API.send({ id: at, run, message: said", "run }) });\n    return API.send({ id: at, run, message: said"], ["replyReachesATaskWithoutACard", "server", "if (!t?.session) tasks.fail", "if (0) tasks.fail"],
+  ["replyReachesATaskWithoutACard", "server", "{ act, session: t.session, run }", "{ act, run }"], ["onlyTheOfferedAnswer", "server", "if (pick && ", "if (0 && "], ["onlyTheOfferedAnswer", "server", 'c?.state !== "needs" ? [] :', ""], ["rowShowsItsOwnCard", "server", "sessionOf(t.card, own) === t.session", "true"], ["rowShowsItsOwnCard", "server", "L.find(x => !x.card.done) || ", ""], ["replyReachesATaskWithoutACard", "server", "if (!t?.session) tasks.fail", "if (0) tasks.fail"],
   ["mergeAsksTheSession", "server", " || t.tip !== tip", ""], ["mergeAsksTheSession", "server", "if (asked.has(t.tip))", "if (0)"], ["oneMergePerBranch", "server", "if (asked.has(t.tip))", "if (cardFor(t).card?.merging === t.tip)"],
   ["reviewsComeBeforeTheMerge", "server", '(t.reviewed ? "" :', '(1 ? "" :'], ["mergeAsksTheSession", "server", '(t.reviewed ? "" :', '(0 ? "" :'], ["noMergeDuringWork", "server", "if (!/^(waiting|review|done)$/.test(t.status))", "if (0)"],
-  ["mergeOnItsOwnCard", "server", "t.reviewed || wanted", "t.reviewed"], ["mergeOnItsOwnCard", "server", "merging: tip, done: null", "merging: tip"], ["mergeSkipsAnothersCard", "server", "own && (!t.session || sessionOf(t.card, own) === t.session)", "own"], ["mergeWithoutASession", "server", "(!t.session || ", "("],
+  ["mergeOnItsOwnCard", "server", "t.reviewed || wanted", "t.reviewed"], ["mergeOnItsOwnCard", "server", "...fields, done: null", "...fields"], ["mergeSkipsAnothersCard", "server", "own && (!t.session || sessionOf(t.card, own) === t.session)", "own"], ["mergeWithoutASession", "server", "(!t.session || ", "("],
   ["listsWhatIsUnreleased", "releases", "if (level && level <= heading.length) break;", ""], ["listsWhatIsUnreleased", "releases", 'since, "--", ...ships', 'since'], ["listsWhatIsUnreleased", "releases", "key = raw + refs", "key = raw"], ["listsWhatIsUnreleased", "releases", 'since = tag + ".." + branch', 'since = tag + "..HEAD"'],
   ["bothWritersKeepTheirFields", "server", "store.patch(db, path, fields); return {};", "store.update(db, path, () => fields); return {};"], ["bothWritersKeepTheirFields", "store", 'if ("done" in fields)', "if (0)"],
 ];
