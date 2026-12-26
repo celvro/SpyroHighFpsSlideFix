@@ -16,6 +16,7 @@
       tour     a world-tour stop whose target is seen in a living state and then in a death state during
                the same stop and pass
       replay   a "# death,..." line in a replay's *_actors.csv, within DefeatRadius of the player
+      mirror   what each game of a mirror-play session won between its first and last save (tools\SaveEggs.ps1)
       manual   tools\defeats-manual.json: a hand-checked entry with its take and cap
     "High" is a cap >= HighCap, or uncapped.
 
@@ -502,6 +503,34 @@ $inputs['replay actor traces'] = $replayFiles
 $inputs['  with the death log'] = $replayTraced
 $inputs['replay defeats'] = $replayDefeats
 
+# Mirror play: each game's save at the end against the one both started from. A session's level names come with its eggs.
+. "$PSScriptRoot\SaveEggs.ps1"
+$mirrorDefeats = 0
+$unknownEggs = New-Object 'System.Collections.Generic.List[string]'
+$seenMirror = @{}
+foreach ($bd in $BuildDirs) {
+    foreach ($info in @(Get-ChildItem (Join-Path $bd 'mirror\*\session.json') -ErrorAction SilentlyContinue)) {
+        $start = Join-Path $info.DirectoryName 'start.sav'
+        if ($seenMirror[$info.Directory.Name] -or -not (Test-File $start)) { continue }
+        $seenMirror[$info.Directory.Name] = $true
+        $session = Get-Content -LiteralPath $info.FullName -Raw | ConvertFrom-Json
+        $before = [SaveEggs]::Read($start)
+        foreach ($g in @(@{ file = 'A_end.sav'; cap = $session.capA }, @{ file = 'B_end.sav'; cap = $session.capB })) {
+            $end = Join-Path $info.DirectoryName $g.file
+            if (-not (Test-File $end)) { continue }
+            $won = Compare-SaveEggs $before ([SaveEggs]::Read($end))
+            foreach ($w in $won.Rows) {
+                if (-not $rows[$w.Row]) { Write-Warning "tools\SaveEggs.ps1: no row $($w.Row)"; continue }
+                $mirrorDefeats++
+                Add-Defeat $rows[$w.Row] ([int]$g.cap) "mirror $($info.Directory.Name) $($w.Proof)"
+            }
+            foreach ($u in $won.Unknown) { if (-not $unknownEggs.Contains($u)) { $unknownEggs.Add($u) } }
+        }
+    }
+}
+$inputs['mirror sessions with saves'] = $seenMirror.Count
+$inputs['mirror defeats'] = $mirrorDefeats
+
 $manualCount = 0
 if (Test-File $ManualFile) {
     $m = Get-Content -LiteralPath $ManualFile -Raw | ConvertFrom-Json
@@ -626,6 +655,7 @@ foreach ($c in $counts.Values) { W "| $($c.kind) | $($c.total) | $($c.both) | $(
 W ''
 W ('Inputs: ' + (($inputs.GetEnumerator() | ForEach-Object { "$($_.Key) $($_.Value)" }) -join ', '))
 if ($missingMinigames.Count) { W ''; W "Minigames whose game class was not found in the level maps (kept, from the list): $($missingMinigames -join '; ')" }
+if ($unknownEggs.Count) { W ''; W "Eggs won in mirror play that no row names (add them to tools\SaveEggs.ps1 if a boss or minigame gives them): $($unknownEggs -join ', ')" }
 W ''
 W '## Record next'
 W ''

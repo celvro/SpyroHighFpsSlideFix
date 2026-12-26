@@ -23,7 +23,7 @@ const LEVEL = /^LS[123]\d\d$/, NAME = /^[A-Za-z0-9-]{1,60}$/;
 // game is open. queues: only adds to the game test queue, whose coordinator owns the game and may be started by the script.
 const ACTIONS = {
   "spyro-rules": { repo: "spyro", title: "Check Spyro rules and offline tests", file: "tools/Test-Rules.ps1", args: [] },
-  "spyro-coverage": { repo: "spyro", title: "Refresh the coverage report", file: "tools/Get-Coverage.ps1", args: [] },
+  "spyro-coverage": { repo: "spyro", title: "Refresh the coverage report", file: "tools/Get-CoverageBoard.ps1", args: ["-Store"] },
   "spyro-defeats": { repo: "spyro", title: "Refresh the defeat matrix", file: "tools/Get-DefeatMatrix.ps1", args: [] },
   "spyro-queue": { repo: "spyro", title: "Show the game test queue", file: "tools/Request-GameTest.ps1", args: ["-Status"] },
   "spyro-triage": { repo: "spyro", title: "Triage a level offline", file: "tools/Triage-Offline.ps1", args: [], arg: { flag: "-Level", re: LEVEL, hint: "a level such as LS311" } },

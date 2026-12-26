@@ -1,4 +1,19 @@
 {
-  "about": "Hand-checked defeats and finished minigames for tools/Get-DefeatMatrix.ps1 (docs/defeat-matrix.md): an entry per recording that is known to end in the defeat or the finish, at its cap (0 = uncapped). Fields: level (LS###), minigame (its name in the script's table) or class (a Blueprint class, e.g. BP_CBS3002_Buzz2_C), cap, take (replay take id and run) or note.",
-  "entries": []
+  "about": "Hand-checked defeats and finished minigames for tools/Get-DefeatMatrix.ps1 (docs/defeat-matrix.md): an entry per recording that is known to end in the defeat or the finish, at its cap (0 = uncapped). Fields: level (LS###), minigame (its name in the script's table) or class (a Blueprint class, e.g. BP_CBS3002_Buzz2_C), cap, take (replay take id and run, or build\\mirror session) and note (the proof).",
+  "entries": [
+    {"level":"LS309","class":"BP_CBS3007_KingCrawdadTest_C","cap":30,"take":"mirror 20261225_123411","note":"egg Nora in the save"},
+    {"level":"LS309","class":"BP_CBS3007_KingCrawdadTest_C","cap":320,"take":"mirror 20261225_123411","note":"the copy's own egg scene at 13:57:05, a second before the 30 FPS game's"},
+    {"level":"LS317","class":"BP_CBS3005_Spike_C","cap":30,"take":"mirror 20261225_123411","note":"egg Monique in the save; the copy left without the egg scene"},
+    {"level":"LS326","class":"BP_CBS3003_Scorch_C","cap":30,"take":"mirror 20261225_142625","note":"egg James in the save; the copy lost every try"},
+    {"level":"LS313","class":"BP_CBS3004_SleepyHead_C","cap":30,"take":"mirror 20261225_150626","note":"egg scene in the boss room at 15:21:13, then back in the level; the copy had none"},
+    {"level":"LS311","minigame":"Egg thief supercharge","cap":30,"take":"mirror 20261225_150626","note":"both thieves' egg scenes, 15:26:16 and 15:27:11; the copy caught one"},
+    {"level":"LS316","minigame":"Time attack","cap":30,"take":"mirror 20261225_111922","note":"all 400 treasure in one flight, 11:29:22 to 11:30:47"},
+    {"level":"LS325","minigame":"Time attack","cap":30,"take":"mirror 20261225_123411","note":"all flight rewards in the save"},
+    {"level":"LS325","minigame":"Race the bumblebees","cap":30,"take":"mirror 20261225_123411","note":"all three eggs of the level in the save"},
+    {"level":"LS325","minigame":"Hunter's boat chase","cap":30,"take":"mirror 20261225_123411","note":"all three eggs of the level in the save"},
+    {"level":"LS334","minigame":"Time attack","cap":30,"take":"mirror 20261225_142625","note":"all flight rewards in the save"},
+    {"level":"LS320","minigame":"Skateboard race vs Rhynocs","cap":30,"take":"LS320_20261224_053204","note":"eggs Oliver and Aiden in the save"},
+    {"level":"LS204","minigame":"Hockey vs goalie","cap":30,"take":"LS204_20261223_053714","note":"both orbs won (tools/takes/names.txt)"},
+    {"level":"LS204","minigame":"Hockey one on one","cap":30,"take":"LS204_20261223_053714","note":"both orbs won (tools/takes/names.txt)"}
+  ]
 }

@@ -23,6 +23,13 @@ function Invoke-In([string] $dir, [string] $command, [int] $timeout = 30) {
 function Get-ProbeDir([string] $dir) { Join-Path $dir 'Falcon\Binaries\Win64\ue4ss\Mods\SpyroFpsProbe' }
 function Get-TracePath([string] $dir) { Join-Path (Get-ProbeDir $dir) "pad_$($takes[$dir])_ref.csv" }
 function Test-GameUp([string] $dir) { @(Get-GameProcesses -Names 'Spyro-Win64-Shipping' -Dir $dir).Count -gt 0 }
+# A copy of a game's newest save in the session folder. Without one the session still counts, only not its wins.
+function Save-Progress([string] $dir, [string] $name) {
+    try {
+        $save = Get-ChildItem (Join-Path $dir 'FalconSave*.sav') | Sort-Object LastWriteTime | Select-Object -Last 1
+        if ($save) { Copy-Item -LiteralPath $save.FullName (Join-Path $out $name) -Force }
+    } catch { Say "  save not kept ($name): $_" }
+}
 # A virtual pad that is not the first (another one is plugged in) has to be pointed out to the games.
 function Set-Pads {
     if (-not $padIndex) { return }
@@ -199,6 +206,8 @@ try {
     }
     # The session folder exists from GO, with the live traces in session.json, for whoever watches along.
     $out = New-ResultFolder 'mirror' $stamp
+    # What both games start from; their saves at the end show what each won (tools\SaveEggs.ps1).
+    Save-Progress $SaveGamesDir 'start.sav'
     $info.takeA = $takes[$a]; $info.takeB = $takes[$b]
     $info.traceA = Get-TracePath $a
     $info.traceB = Get-TracePath $b
@@ -305,6 +314,16 @@ try {
     if ($startedB) {
         foreach ($p in Get-GameProcesses -Dir $b) { $null = $p.CloseMainWindow() }
         foreach ($p in Get-GameProcesses -Dir $b) { if (-not $p.WaitForExit(20000)) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue } }
+    }
+    # Both games are closed, so their last saves are written.
+    if ($out) {
+        Save-Progress $SaveGamesDir 'A_end.sav'
+        Save-Progress $copySaves 'B_end.sav'
+        if (-not $Unattended) {
+            # On its own, so the test slot is free at once.
+            Start-Process powershell.exe -WindowStyle Hidden -RedirectStandardOutput (Join-Path $out 'coverage.log') -RedirectStandardError (Join-Path $out 'coverage.err.log') `
+                -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$(Join-Path $RepoRoot 'tools\Get-CoverageBoard.ps1')`"", '-Store'
+        }
     }
 }
 exit $code
