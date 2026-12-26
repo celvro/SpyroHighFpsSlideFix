@@ -130,7 +130,7 @@ H.property {
     end,
     breaks = {
         { file = EVENTS, old = 'add(w, "press", t)', new = "" },
-        { file = EVENTS, old = "if w.boxEnd then endBox(w) end", new = "" },
+        { file = EVENTS, old = "        endBox(w)\n    end\n    if w.file", new = "    end\n    if w.file" },
         { file = TALK, old = "if not box.shown then due, every = closeAt - PAGES_LEAD, PAGE_EVERY end", new = "" },
         { file = TALK, old = "replaytalk.cameraCue(rows, to - ROUGH, to) or ", new = "" },
         { file = TALK, old = "local due, every = closeAt - KEY_FRAMES * dt, CLOSE_EVERY", new = "local due, every = closeAt - 1, CLOSE_EVERY" },
@@ -161,7 +161,45 @@ H.property {
     breaks = {
         { file = TALK, old = " or p.closes[#p.closes]", new = " or math.huge" },
         { file = TALK, old = "plans.closedAt, p.done = true, t, p.done + 1", new = "plans.closedAt = true, t" },
-        { file = TALK, old = "more and before or ", new = "" },
+        { file = TALK, old = "more and not other and before or ", new = "" },
         { file = BOX, old = "if widget:IsValid() then follow(b, widget, true) end", new = "" },
+    },
+}
+
+H.property {
+    name = "an older take's closed box does not hide the next one's plan",
+    world = "probe", cases = 1,
+    gen = function() return {} end,
+    check = function(w)
+        local g = newGame(w, true)
+        local talk = w.require("lib.replaytalk")
+        local plans = talk.plans({ talks = { { kind = "box", t = 5, len = 2 }, { kind = "box", t = 8, len = 2 } } }, {})
+        talk.step(plans, 5, 0.1, { serial = 1, up = true, shown = true, replied = false })
+        talk.step(plans, 6.6, 0.1, { serial = 1, up = false, replied = true })
+        g.enters = 0
+        for t = 80, 85 do talk.step(plans, t / 10, 0.1, { serial = 2, up = true, shown = true, replied = false }) end
+        assert(g.enters == 0, "the second box was pressed as soon as it opened")
+    end,
+    breaks = {
+        { file = TALK, old = "if p.done < #p.closes then return p end", new = "if p.rough or p.done < #p.closes then return p end" },
+    },
+}
+
+H.property {
+    name = "a box still up when the recording stops is saved",
+    world = "probe", cases = 1,
+    gen = function() return {} end,
+    check = function(w)
+        local g = newGame(w, false)
+        local events = w.require("lib.replayevents")
+        g.open(1)
+        local ev = events.open(TAKE, true)
+        events.frame(ev, 3, nil)
+        events.frame(ev, 4, nil)
+        events.close(ev)
+        assert(w.files[FILE]:find("box,3.00000,1.000", 1, true), "the open box was not saved")
+    end,
+    breaks = {
+        { file = EVENTS, old = "w.boxEnd = w.boxEnd or w.lastT", new = "if not w.boxEnd then return end" },
     },
 }
