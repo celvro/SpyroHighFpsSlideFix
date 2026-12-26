@@ -81,9 +81,11 @@ Decided from the data on 2026-12-13:
 - **Mirror play** (`docs/mirror-play.md`), from 2026-12-26 on: a session keeps the save both games started from
   (`start.sav`) and each game's save at the end (`A_end.sav`, `B_end.sav`). `tools/SaveEggs.ps1` lists the Spyro 3 eggs
   and the flight levels with all five rewards that each game won in between, and names the boss or minigame that gives
-  them. An egg no row names is listed under the report's summary. A win counts only the first time: an
-  egg the starting save already holds proves nothing, and a minigame with two eggs needs both in one session. So beating Scorch again needs a save slot without his egg or a
-  manual entry. Not read: Spyro 1 and 2 bosses, orb challenges, and the enemies killed.
+  them. An egg no row names is listed under the report's summary. Not read: Spyro 1 and 2 bosses, orb challenges, and
+  the enemies killed.
+  - A win counts only the first time, because an egg the starting save already holds proves nothing: beating Scorch
+    again needs a save slot without his egg, or a manual entry.
+  - A minigame with two eggs needs both in one session.
 - **Not counted**: animtest (the test room plays death montages, nothing is defeated), and the probe log
   (it has no kill lines).
 
