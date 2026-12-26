@@ -4,7 +4,7 @@ const fs = require("node:fs"), os = require("node:os"), path = require("node:pat
 const { spawn, execFileSync } = require("node:child_process");
 const tools = path.join(__dirname, ".."), dir = fs.mkdtempSync(path.join(os.tmpdir(), "board_"));
 const read = f => fs.readFileSync(path.join(tools, f), "utf8");
-const SOURCE = { server: read("board/server.js"), store: read("board/store.js"), releases: read("board/releases.js") };
+const SOURCE = { server: read("board/server.js"), store: read("board/store.js"), releases: read("board/releases.js"), page: read("board/index.html") };
 // Keeps its sessions in agents.json and writes every call that changes something to calls.jsonl.
 const CLAUDE = `const fs = require("fs"), a = process.argv.slice(2), f = __dirname + "/agents.json", all = JSON.parse(fs.readFileSync(f, "utf8"));
 if (a[0] === "agents") return console.log(JSON.stringify(all));
@@ -48,6 +48,14 @@ const agent = x => ({ id: "aaaaaaaa", sessionId: "aaaaaaaa-1", kind: "background
 const asked = { state: "needs", session: "aaaaaaaa-1", prompt: "Do it", options: ["Red"] };
 
 const CHECKS = {
+  async taskCountsFollowTheReports(b, src) {
+    const code = src.page.slice(src.page.indexOf("function covCards"), src.page.indexOf("let COV=COV0"));
+    const by = { "high-kills": {}, "s2-tour": {} }, cards = new Function("by", "SP", code + "return covCards")(by, "");
+    const lv = [["LS101", 10, 10, 2], ["LS201", 9, 1, 0], ["LS202", 5, 1, 3], ["LS301", 6, 0, 0]].map(([id, t, c, o]) => ({ id, t, c, o }));
+    cards({ defeats: { enemy: { both: 9, only30: 3, none: 5 }, fodder: { both: 8, only30: 2, none: 4 } }, lv });
+    assert.match(by["high-kills"].w, /^3 enemy and 2 fodder .*Another 5 enemy and 4 fodder/); assert.match(by["high-kills"].p, /^3 enemy and 2 fodder/);
+    assert.match(by["s2-tour"].t, /of the 3 levels/); assert.match(by["s2-tour"].w, /^2 of the 4 levels .* in 3 of them/); assert.match(by["s2-tour"].p, /tour of LS202, LS201, LS301 at/);
+  },
   async startsOnce(b) {
     b.put("cards/x", go); await b.run();
     await Promise.all([b.post("start", { jobs: [job("x")] }), b.post("start", { jobs: [job("x")] })]);
@@ -232,10 +240,11 @@ const BREAKS = [
   ["reviewsComeBeforeTheMerge", "server", '(t.reviewed ? "" :', '(1 ? "" :'], ["mergeAsksTheSession", "server", '(t.reviewed ? "" :', '(0 ? "" :'], ["noMergeDuringWork", "server", "if (!/^(waiting|review|done)$/.test(t.status))", "if (0)"],
   ["mergeOnItsOwnCard", "server", "t.reviewed || wanted", "t.reviewed"], ["mergeOnItsOwnCard", "server", "...fields, done: null", "...fields"], ["mergeSkipsAnothersCard", "server", "own && (!t.session || sessionOf(t.card, own) === t.session)", "own"], ["mergeWithoutASession", "server", "(!t.session || ", "("],
   ["listsWhatIsUnreleased", "releases", "if (level && level <= heading.length) break;", ""], ["listsWhatIsUnreleased", "releases", 'since, "--", ...ships', 'since'], ["listsWhatIsUnreleased", "releases", "key = raw + refs", "key = raw"], ["listsWhatIsUnreleased", "releases", 'since = tag + ".." + branch', 'since = tag + "..HEAD"'],
+  ["taskCountsFollowTheReports", "page", "${e.only30} enemy and ${f.only30} fodder entries", "${e.both} enemy and ${f.only30} fodder entries"], ["taskCountsFollowTheReports", "page", "l.t>l.c", "l"], ["taskCountsFollowTheReports", "page", "l.t-l.c+2*l.o", "l.t-l.c"],
   ["bothWritersKeepTheirFields", "server", "store.patch(db, path, fields); return {};", "store.update(db, path, () => fields); return {};"], ["bothWritersKeepTheirFields", "store", 'if ("done" in fields)', "if (0)"],
 ];
 let failed = 0;
-async function attempt(name, src) { let b; try { b = await board(src, AGENTS[name]); await CHECKS[name](b); } catch (e) { return e; } finally { b?.stop(); } }
+async function attempt(name, src) { let b; try { b = await board(src, AGENTS[name]); await CHECKS[name](b, src); } catch (e) { return e; } finally { b?.stop(); } }
 (async () => {
   const say = (name, why) => { failed++; console.log(`FAIL ${name}: ${why}`); };
   const jobs = Object.keys(CHECKS).map(name => async () => { const e = await attempt(name, SOURCE); if (e) say(name, e.message); });
