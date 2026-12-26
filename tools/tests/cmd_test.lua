@@ -235,7 +235,6 @@ local function readMarks()
     mf:close()
     return lines
 end
-os.remove(tmp .. "\\record_marks.txt")
 write("@m1 replay take=LS102_a cap=320 record=1\n")
 frames(10)
 world.replayRunning = true
