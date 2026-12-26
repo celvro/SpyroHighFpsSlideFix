@@ -18,7 +18,7 @@ foreach ($turn in $Turns) {
     $wanted = Get-Sp3Value (@"
 local place, levels = require("lib.spyroplace"), require("lib.levels")
 local _, at = levels.current(pawn)
-local origin = { x = at.X, y = at.Y }
+local origin = { x = at.X, y = at.Y, z = at.Z }
 local s = place.read(pawn, pc, cmc, origin)
 s.yaw = (s.yaw + $turn + 180) % 360 - 180
 place.place(pawn, pc, cmc, s, origin, 1 / 320)

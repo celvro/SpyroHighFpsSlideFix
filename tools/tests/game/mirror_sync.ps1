@@ -136,7 +136,7 @@ try {
     }
     if ($Level -eq 'LS201') {
         # Both games read the one virtual pad; only the source acts on L2.
-        $spyro = "(function() local s = require('lib.spyroplace').read(pawn, pc, cmc, {x=0,y=0}) return string.format('mode=%d jumping=%s swimming=%s z=%.0f', s.mode, tostring(s.jumping), tostring(s.swimming), s.z) end)()"
+        $spyro = "(function() local s = require('lib.spyroplace').read(pawn, pc, cmc, {x=0,y=0,z=0}) return string.format('mode=%d jumping=%s swimming=%s z=%.0f', s.mode, tostring(s.jumping), tostring(s.swimming), s.z) end)()"
         $land = 'teleport -98.9 -3211.9 -170 rel'
         $water = 'teleport 777 -2248 -200 rel'
         function Sync-ByPad([string] $name) {
@@ -151,7 +151,7 @@ try {
         }
         Start-VirtualPad $a
         # Drift: both run by the one pad, stop, and the target is put onto the source; a large gap is only reported.
-        $place = "(function() local _, o = require('lib.levels').current(pawn) local s = require('lib.spyroplace').read(pawn, pc, cmc, {x=o.X,y=o.Y}) return string.format('%.2f %.2f %.2f %.2f %.2f', s.x, s.y, s.z, s.yaw, s.camYaw or 0) end)()"
+        $place = "(function() local _, o = require('lib.levels').current(pawn) local s = require('lib.spyroplace').read(pawn, pc, cmc, {x=o.X,y=o.Y,z=o.Z}) return string.format('%.2f %.2f %.2f %.2f %.2f', s.x, s.y, s.z, s.yaw, s.camYaw or 0) end)()"
         function Read-Place([string] $dir) { , @([regex]::Matches((Eval-In $dir $place), '-?\d+\.\d+') | ForEach-Object { [double] $_.Value }) }
         function Get-Gap { $p, $q = (Read-Place $a), (Read-Place $b); [Math]::Round([Math]::Sqrt([Math]::Pow($p[0] - $q[0], 2) + [Math]::Pow($p[1] - $q[1], 2) + [Math]::Pow($p[2] - $q[2], 2)), 2) }
         # camera_turn.ps1's spot: the widest flat ground in the player's recordings.
@@ -203,7 +203,7 @@ try {
 
     }
     if ($Level -eq 'LS302') {
-        $skate = "(function() local s = require('lib.spyroplace').read(pawn, pc, cmc, {x=0,y=0}) return string.format('mode=%d/%d skating=%s', s.mode, s.custom, tostring(s.skating)) end)()"
+        $skate = "(function() local s = require('lib.spyroplace').read(pawn, pc, cmc, {x=0,y=0,z=0}) return string.format('mode=%d/%d skating=%s', s.mode, s.custom, tostring(s.skating)) end)()"
         $lizards = "(function() local n = 0 for _, c in ipairs(FindAllOf('Character') or {}) do if c:IsValid() and c:GetClass():GetFName():ToString():find('ScarletLizard') and not c:IsDead() then n = n + 1 end end return 'lizards=' .. n end)()"
         $board = "(function() for _, v in ipairs(FindAllOf('BP_SkateboardTriggerVolume_C') or {}) do if v:IsValid() and not v:GetFName():ToString():find('^Default__') then pawn:K2_SetActorLocation(v:K2_GetActorLocation(), false, {}, true) v:ForceEnterTrigger(pawn) return 'on' end end return 'no volume' end)()"
         function Sync-ByKey([int] $presses = 1) {

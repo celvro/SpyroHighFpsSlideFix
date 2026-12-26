@@ -6,12 +6,15 @@ local FALL, WALK = 3, 1
 
 -- One landing: the game's own acceleration of the landing frame, then the ice (or not); returns the speed after it.
 local function land(w, c, dt)
-    M.mod(w, { FIX_ICE_LANDING = true })
-    local fix = w.require("fixes.icelanding")
+    M.mod(w, { FIX_ICE_LANDING = true, FIX_MOUSE_CHARGE_STEERING = false })
+    local charge, fix = w.require("fixes.charge"), w.require("fixes.icelanding") -- as main.lua orders them
+    local pawn = M.object { IGetIsCharging = function(_, out) out.IsCharging = c.charging end }
     local cmc = M.object { MaxWalkSpeed = c.charging and 358 or 185, GroundFriction = 8, MaxAcceleration = 1000, Velocity = M.vec(0, c.speed, -300) }
     local function tick(mode)
         w.frame(dt)
-        fix.update { cmc = cmc, mode = mode, vel = cmc.Velocity, dt = dt }
+        local ctx = { pawn = pawn, cmc = cmc, mode = mode, vel = cmc.Velocity, dt = dt }
+        charge.update(ctx)
+        fix.update(ctx)
     end
     tick(c.fromGround and WALK or FALL)
     cmc.Velocity = M.vec(0, c.charging and math.min(c.speed + 1000 * dt, 458.5) or c.speed)

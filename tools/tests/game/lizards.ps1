@@ -151,11 +151,11 @@ if LIZARDS_MODE == "spawn" then
     local pawn = controller.get().Pawn
     local _, at = levels.current(pawn)
     origin = at
-    local x, y = HOME.X + origin.X, HOME.Y + origin.Y
+    local x, y, z = HOME.X + origin.X, HOME.Y + origin.Y, HOME.Z + origin.Z
     local loc, rot = pawn:K2_GetActorLocation(), pawn:K2_GetActorRotation()
-    room = { centre = { X = x, Y = y }, top = HOME.Z, yaw = 0, arena = "level",
+    room = { centre = { X = x, Y = y }, top = z, yaw = 0, arena = "level",
         home = { X = loc.X, Y = loc.Y, Z = loc.Z }, homeRotation = { Pitch = 0, Yaw = rot.Yaw, Roll = 0 } }
-    held = { X = x, Y = y, Z = HOME.Z + ABOVE }
+    held = { X = x, Y = y, Z = z + ABOVE }
     pawn:K2_TeleportTo(held, { Pitch = 0, Yaw = 0, Roll = 0 })
     pawn.CharacterMovement:SetMovementMode(0, 0)
     add((testroom.spawn(pawn, room, PATH)))

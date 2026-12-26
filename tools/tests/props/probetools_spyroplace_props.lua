@@ -203,3 +203,18 @@ H.property {
     end,
     breaks = { { file = "probe:lib/spyroplace.lua", old = "if os.clock() - asked < ASK_EVERY then return end", new = "" } },
 }
+
+H.rule {
+    name = "an origin handed to lib/spyroplace.lua has a height",
+    files = function(path) return path:find("^tools/tests/game/") ~= nil or path:find("^ue4ss/DevMods/.*%.lua$") ~= nil end,
+    find = function(text, report)
+        if not text:find("lib.spyroplace", 1, true) then return end
+        local n = 0
+        for line in (text .. "\n"):gmatch("(.-)\r?\n") do
+            n = n + 1
+            if line:find("{%s*x%s*=[^,{}]+,%s*y%s*=[^,{}]+}") then report(n, "no z: " .. line:sub(1, 90)) end
+        end
+    end,
+    bad = { "require('lib.spyroplace').read(pawn, pc, cmc, {x=0,y=0})", 'local p = require("lib.spyroplace")\nlocal origin = { x = at.X, y = at.Y }' },
+    good = { "require('lib.spyroplace').read(pawn, pc, cmc, {x=o.X,y=o.Y,z=o.Z})", "local size = { x = 1, y = 2 }" },
+}
