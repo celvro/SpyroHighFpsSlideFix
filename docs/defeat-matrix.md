@@ -77,7 +77,12 @@ Decided from the data on 2026-12-13:
   within `-DefeatRadius` (2000 units) of the player. The recording's cap is read from the death frame's dt,
   a run's from its file name (`run0` = uncapped).
 - **Manual** (`tools/defeats-manual.json`): a hand-checked entry, for what no log shows yet (a minigame
-  finished, a boss beaten): level, `minigame` or `class`, cap (0 = uncapped), take. Empty so far.
+  finished, a boss beaten): level, `minigame` or `class`, cap (0 = uncapped), take, note (the proof).
+- **Mirror play** (`docs/mirror-play.md`), from 2026-12-26 on: a session keeps the save both games started from
+  (`start.sav`) and each game's save at the end (`A_end.sav`, `B_end.sav`). `tools/SaveEggs.ps1` lists the Spyro 3 eggs
+  and the flight levels with all five rewards that each game won in between, and names the boss or minigame that gives
+  them. An egg no row names is listed under the report's summary. Not read: Spyro 1 and 2 bosses, orb challenges,
+  and the enemies killed.
 - **Not counted**: animtest (the test room plays death montages, nothing is defeated), and the probe log
   (it has no kill lines).
 
@@ -279,6 +284,22 @@ second pass (`-Suffix r2`) over LS216, LS223 and LS225.
   since the script started counts (`gametest.md`), and `Queue-KillRuns.ps1 -Wait`, which threw, waits for the results.
 - LS223 part 2/2 crashed once in UE4SS (`FFieldClassVariant::GetFName`, a property read from Lua) right after
   "putting enemies back"; the rerun passed.
+
+## The player's own sessions (2026-12-25)
+
+The mirror-play sessions of 2026-12-25 and the hand takes of 2026-12-23 and -24 were not counted: the report read only
+`replay_LS*` traces and tours, and a mirror session writes `pad_*` traces, which log no deaths and no eggs. Their wins are
+in `tools/defeats-manual.json`, each with its proof: an egg in the copy's save (copied from the 30 FPS game's save at the
+start of the last session, so what was won before it was won at 30), the treasure count per segment, or the egg scene
+(game state 5) at the end of a fight.
+
+- **Bosses 0 → 4 at 30**: King Crawdad, Spike, Scorch, Sleepyhead. Crawdad also at 320, by the copy's own egg scene.
+  At 320 Scorch beat the copy on every try, and Spike and Sleepyhead ended without an egg scene.
+- **Minigames 0 → 9 at 30**, none at 320.
+- **Fought but not won in either game**: Buzz (left after 266 s) and the Fireworks Factory dragons (left after 106 s).
+  Sunny Villa's skating (700 s) has no egg either.
+- **Open**: whether the copy won Honey Speedway's boat chase. Its segments look like the 30 FPS game's, but nothing
+  proves the egg.
 
 ## First run (2026-12-13)
 

@@ -18,6 +18,7 @@ scripted pad, ends by itself). Output in the main checkout's `build\mirror\<stam
 | `A_cap30.csv`, `B_cap320.csv` | the two pad traces (`pad_<id>_ref.csv`, `docs/pad-replay.md`) |
 | `A_cap30_inputs.csv`, `B_cap320_inputs.csv` | the takes' `pad_<id>.csv`: a `# seg,n,level,char,...` line per segment, then the pad rows |
 | `session.json` | level, caps, take ids, trace paths, written at `GO` with the live traces in the probe folders; rewritten at the end with the copies here, character(s), framerate reached, frames with input and the share of samples with the same input (`inputSamples` only in the final write) |
+| `start.sav`, `A_end.sav`, `B_end.sav` | the save both games start from and each game's at the end: what each won counts in the defeat matrix (`docs/defeat-matrix.md`), and the board's coverage is refreshed after the session |
 
 - **Aligning the traces:** the `utc` column is Unix time in seconds, the same clock in every game: `os.clock()` plus an
   offset measured once by waiting for `os.time()` to tick at `pad-record start` (under a second). `wall` is `os.clock()`,

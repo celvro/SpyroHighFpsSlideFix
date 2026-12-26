@@ -55,7 +55,7 @@ Spyro jobs can run as a role from `.claude/agents/` (`ROLES` in the page, or `a`
 | `mail/<id>` | a message for the watcher: `kind` (message, feedback, session), `text`, `card`, `state` (new, taken, done, failed), `reply` | the page; the watcher closes it |
 | `joblog/<session>` | one finished job: `job`, `model`, `effort`, `steps`, `cost`, `price` (from `tools\Get-JobCost.ps1`), `result` (solved, partly, not solved, or matches 30 FPS when the suspected bug is not one), `found` (jobs about a bug only, below), `tries`, `back` (times the player sent it back), `at` | the job's session when it finishes |
 | `measures/<key>` | a measurement of the skills, tests or sessions: `value`, `detail`, `at`, `past`, `fix` or `ok` | sessions started by its Measure button |
-| `measures/coverage`, `measures/level-fps` | the coverage numbers and the framerate graph: `build\coverage\board.json` and `level-fps.json`, stored whole with `set` | a session, after high-cap tests |
+| `measures/coverage`, `measures/level-fps` | the coverage numbers and the framerate graph: `build\coverage\board.json` and `level-fps.json`, stored whole with `set` | `Get-CoverageBoard.ps1 -Store` (the page's "Refresh the coverage report", and the end of a mirror session); a session, after high-cap tests |
 
 `found` in the job log is how the job's bug was first noticed, not how it was fixed, so a bug a player reported and the
 test room confirmed is `report`. `Get-JobCost.ps1 -Found <word>` checks the word and prints it with the cost:

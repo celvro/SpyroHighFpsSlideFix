@@ -10,9 +10,10 @@
     Keys of a level: n name, c entries covered, t entries expected, o entries open; ab Spyro's moves (c covered, o open,
     p one cap only, n never); k [covered, expected] per kind, only the kinds expected there; r the characters and
     minigames to defeat (k kind: b e m f; n name; s b both caps, 3 only 30, h only high, n none; h how to fill the gap).
-    Offline, about half a minute. The board shows it once a session writes the file to measures/coverage in its
-    database (docs\phone-workflow.md).
+    Offline, about half a minute. -Store also writes it to measures/coverage in the board's database, which is what the
+    board shows (docs\phone-workflow.md).
 #>
+param([switch] $Store)
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\Config.ps1"
 
@@ -63,3 +64,7 @@ $out = Join-Path $dir 'board.json'
 $json = $board | ConvertTo-Json -Depth 6 -Compress
 [IO.File]::WriteAllText($out, $json)
 "$($board.entries.covered) of $($board.entries.total) entries, $($board.complete.done) of $($levels.Count) levels complete; $($defeats.summary) -> $out ($([math]::Round($json.Length / 1KB)) KB; the board takes 256)"
+if ($Store) {
+    & node "$PSScriptRoot\board\store.js" set measures/coverage $out
+    if ($LASTEXITCODE) { throw "the board did not take $out" }
+}

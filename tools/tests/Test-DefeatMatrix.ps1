@@ -15,7 +15,7 @@ function Put([string] $rel, [string] $text = '') {
     [IO.File]::WriteAllText($p, $text, $utf8)
 }
 
-foreach ($l in 'LS102_StoneHill', 'LS124_MetalHead', 'LS206_SunnyBeach', 'LS306_SheilasAlp') { Put "content\chunk1\Plugins\Levels\$l\Content\Maps\x.umap" }
+foreach ($l in 'LS102_StoneHill', 'LS124_MetalHead', 'LS206_SunnyBeach', 'LS306_SheilasAlp', 'LS313_SpookySwamp', 'LS317_SpikesArena') { Put "content\chunk1\Plugins\Levels\$l\Content\Maps\x.umap" }
 Put 'content\chunk1\Plugins\Characters\Enemy\CES1015_Ram\Blueprints\BP_CES1015_Ram.uasset'
 Put 'content\chunk1\Plugins\Characters\Enemy\CES1016_Shepherd\Blueprints\BP_CES1016_Shepherd.uasset'
 Put 'content\chunk1\Plugins\Characters\Enemy\CES1017_Bomber\Blueprints\BP_CES1017_Bomber.uasset'
@@ -24,6 +24,8 @@ Put 'content\chunk1\Plugins\Characters\Enemy\CES1018_Knight\Blueprints\BP_CES101
 Put 'content\chunk1\Plugins\Characters\Fodder\CFS1166_Sheep\BP_CFS1166_Sheep.uasset'
 Put 'content\chunk1\Plugins\Characters\Boss\CBS1003_Metalhead\BP_CBS1003_Metalhead.uasset'
 Put 'content\chunk1\Plugins\Characters\Boss\CBS1003_Metalhead\BP_CBS1003_TeslaCoil.uasset'
+Put 'content\chunk1\Plugins\Characters\Boss\CBS3004_SleepyHead\BP_CBS3004_SleepyHead.uasset'
+Put 'content\chunk1\Plugins\Characters\Boss\CBS3005_Spike\BP_CBS3005_Spike.uasset'
 
 $lv = Join-Path $root 'content\chunk1\Plugins\Levels'
 Put 'placements.tsv' (@(
@@ -37,6 +39,8 @@ Put 'placements.tsv' (@(
     "$lv\LS124_MetalHead\Content\Maps\LS124_Enemy.umap`tplaced`tBP_CBS1003_TeslaCoil_C`tCoil"
     "$lv\LS206_SunnyBeach\Content\Maps\LS206_Design.umap`tplaced`tBP_Orb_Turtle_Controller_C`tTurtles"
     "$lv\LS306_SheilasAlp\Content\Maps\LS306_Enemy.umap`tplaced`tBP_CES3010_Hopper_C`tHop"
+    "$lv\LS313_SpookySwamp\Content\Maps\LS313_Enemy.umap`tplaced`tBP_CBS3004_SleepyHead_C`tSleepy"
+    "$lv\LS317_SpikesArena\Content\Maps\LS317_Enemy.umap`tplaced`tBP_CBS3005_Spike_C`tSpike"
 ) -join "`r`n")
 
 Put 'routes.txt' ([string][char]0xFEFF + @"
@@ -77,6 +81,16 @@ Put 'probe\replay_LS102_20260101_000000_run30_20260101_020000_actors.csv' ("# ac
 Put 'defeats-manual.json' '{ "entries": [ { "level": "LS206", "minigame": "Turtle soup I", "cap": 30, "take": "LS206_x" },
                                            { "level": "LS206", "minigame": "Turtle soup I", "cap": 0, "take": "LS206_x run0" } ] }'
 
+# Mirror play: at 30 Spike and a flight level are won and an egg no row names; the copy at 320 has only what both started with.
+function Egg([string] $name, [int] $got) { "EInventoryType::EIT_S3Egg`0" + "1234collected`0" + "1234BoolProperty`0" + "12345678$([char]$got)`0" + "paramName`0" + "1234StrProperty`0" + "1234567890123$name`0" }
+function Reward([int] $got) { "EInventoryType::EIT_S2FlightReward`0" + "1234collected`0" + "1234BoolProperty`0" + "12345678$([char]$got)`0" }
+$started = '/LS313_SpookySwamp/Maps/' + (Egg 'Herbi' 1)
+Put 'build\mirror\20260102_000000\session.json' '{ "capA": 30, "capB": 320 }'
+Put 'build\mirror\20260102_000000\start.sav' $started
+Put 'build\mirror\20260102_000000\A_end.sav' ($started + '/LS317_SpikesArena/Maps/' + (Egg 'Monique' 1) + (Egg 'Nobody' 1) + (Egg 'Loser' 0) +
+    '/LS325_HoneySpeedway/Maps/' + ((Reward 1) * 5) + '/LS334_HarborSpeedway/Maps/' + ((Reward 1) * 4) + (Reward 0))
+Put 'build\mirror\20260102_000000\B_end.sav' $started
+
 # Random AI: the ram wanders, the shepherd has idle variants and a route draw (the stronger wins).
 Put 'weakness.lua' "return {`n    [`"BP_CES1015_Ram_C`"] = `"flame`",`n    [`"BP_CES1017_Bomber_C`"] = `"charge`",`n    [`"BP_CES1018_Knight_C`"] = `"powerup`",`n    [`"BP_CFS1166_Sheep_C`"] = `"flame`",`n}`n"
 Put 'random-ai.txt' "# class|kind`nBP_CES1015_Ram_C|wander`nBP_CES1016_Shepherd_C|idle`nBP_CES1016_Shepherd_C|moves`nBP_Base_Fodder_C|wander`n"
@@ -112,7 +126,11 @@ $soup = Row 'LS206|minigame|Turtle soup I'
 Check ($soup.Status -eq 'both' -and $soup.Evidence -eq 'BP_Orb_Turtle_Controller_C') 'manual entries finish a minigame; its game class is the evidence'
 Check ((Row 'LS206|minigame|Turtle boxes').Evidence -eq 'list (class not found)') 'a minigame whose class is missing stays, marked'
 Check ((Row 'LS206|minigame|Turtle soup II').How -eq 'minigame take') 'an unfinished minigame needs a minigame take'
-Check ($m.Summary -match '^enemies defeated at both caps: 2/5; bosses defeated at both caps: 0/1;') "summary line ($($m.Summary))"
+Check ((Row 'LS317|boss|CBS3005').Status -eq '30 only') 'an egg won between the two saves of a mirror game defeats its boss, at that game''s cap'
+Check ((Row 'LS313|boss|CBS3004').Status -eq 'none') 'an egg the session started with proves nothing'
+Check ((Row 'LS325|minigame|Time attack').Status -eq '30 only' -and (Row 'LS334|minigame|Time attack').Status -eq 'none') 'a flight level counts with all five rewards, not four'
+Check ((Get-Content $out -Raw) -match 'no row names .*: LS317 Nobody\r?\n') 'an egg without a row is listed, one not collected is not'
+Check ($m.Summary -match '^enemies defeated at both caps: 2/5; bosses defeated at both caps: 0/3;') "summary line ($($m.Summary))"
 Check ($ram.RandomAi -eq 'wander' -and $shep.RandomAi -eq 'moves' -and (Row 'LS102|enemy|CES1017').RandomAi -eq '') 'random AI per class, the strongest kind wins'
 Check ((Row 'LS102|fodder|CFS1166').RandomAi -eq 'wander') 'every fodder class wanders'
 $json = Get-Content ([IO.Path]::ChangeExtension($out, '.json')) -Raw | ConvertFrom-Json
