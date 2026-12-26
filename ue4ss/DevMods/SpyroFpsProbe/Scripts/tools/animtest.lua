@@ -45,10 +45,7 @@ local UNKNOWN_TIMEOUT = 10 -- seconds for a montage whose SequenceLength couldn'
 local CUT_SHORT = 0.1      -- ending this far before the montage's length means something interrupted it
 local RANGE = 30000       -- characters further than this are in a neighbouring level (as tools/scan.lua)
 local MAX_PER_CLASS = 200 -- a sanity limit, so one shared skeleton cannot swallow a whole run
--- Flight levels and speedways: Spyro never walks there, and a crash screen stops the run.
-local SKIP_LEVELS = { LS105 = true, LS111 = true, LS117 = true, LS123 = true, LS129 = true,
-                      LS209 = true, LS220 = true, LS221 = true, LS228 = true,
-                      LS307 = true, LS316 = true, LS325 = true, LS334 = true }
+local SKIP_LEVELS = require("lib.flightlevels")
 
 local TRIGGER = paths.modDir .. "\\animtest.txt"
 local STOP = paths.modDir .. "\\animtest.stop" -- an empty file that stops a run that is already going

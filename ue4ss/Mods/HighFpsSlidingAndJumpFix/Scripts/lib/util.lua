@@ -8,12 +8,22 @@ util.REFERENCE_DT = 1 / 30
 util.MOVE_WALKING = 1       -- EMovementMode values we care about
 util.MOVE_NAV_WALKING = 2   -- AI walking on the navmesh (Buzz's ChargeRun)
 util.MOVE_FALLING = 3
+util.MOVE_CUSTOM = 6
 -- Charging walks at 458.5 and charge-jumps at 358, running at 268.5.
 util.CHARGE_MIN_WALK_SPEED = 350
 
 -- Whether the frame is shorter than a 30 FPS one; others are left as the game runs them.
 function util.aboveReferenceFps(dt)
     return dt >= util.MIN_TICK_TIME and dt < util.REFERENCE_DT - 1e-4
+end
+
+-- The FInterpTo speed that trails a moving target by the 30 FPS lag at this dt.
+function util.referenceInterpSpeed(speed, dt)
+    if speed <= 0 then return speed end
+    local refDt = util.REFERENCE_DT
+    local refStep = math.min(speed * refDt, 1)
+    local ratio = (1 - refStep) / refStep * refDt / dt -- (1 - f) / f that gives the 30 FPS lag
+    return 1 / ((1 + ratio) * dt)
 end
 
 -- A native delay of `d` s counted in whole frames, next action a frame later: its 30 FPS gap.

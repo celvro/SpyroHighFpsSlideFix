@@ -207,6 +207,9 @@ disabled and his flappy jump has its own fix (`fixes/byrdjump.lua`).
   - Without a readable button, the fix judges a release from the native boost stopping early. That is right except
     for a release between 0.175 and 0.2 s, which gets the third kick it would not get at 30 FPS. The offline test
     prints both.
+- **Uneven frames (2026-12-25):** in mirror play at ~280 FPS Agent 9's held jump rose 55.9 units, twice, against 64.6 at 30
+  (`LS333_20261225_142715`). The native boost had ended a frame early, the fix took that for a release and left out the
+  third kick. A button that reads down now overrules it. The model gives 55.93 without this and 64.64 with it.
 - **Offline model test:** `lua tools\tests\subjump_test.lua`. It runs the native rule above at 60–320 against 30 FPS
   for Bentley, Agent 9 and Sheila: tap, release at 0.12, 0.15 and 0.19 s, and full hold. It fails beyond 2%. With
   the fix, every case is within 0.1 units of 30 FPS.

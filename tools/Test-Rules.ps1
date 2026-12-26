@@ -14,7 +14,14 @@ if (-not $lua) { $lua = Join-Path $env:LOCALAPPDATA 'Programs\Lua\bin\lua.exe' }
 if (-not (Test-Path $lua)) { Write-Host 'Lua 5.4 is missing: winget install --id DEVCOM.Lua --exact'; exit 1 }
 
 $jobs = [Collections.Generic.List[object]]::new()
+# All at once takes every core, which freezes a game someone is playing.
+$gameRuns = [bool] (Get-Process Spyro-Win64-Shipping -ErrorAction SilentlyContinue)
+$most = if ($gameRuns) { 3 } else { [int]::MaxValue }
+function Wait-Slot {
+    while (@($jobs | Where-Object { -not $_.Process.HasExited }).Count -ge $most) { Start-Sleep -Milliseconds 20 }
+}
 function Add-Job([string] $name, [string] $exe, [string] $arguments) {
+    Wait-Slot
     $info = [Diagnostics.ProcessStartInfo]::new($exe, $arguments)
     $info.WorkingDirectory = $repo
     $info.UseShellExecute = $false
@@ -22,6 +29,7 @@ function Add-Job([string] $name, [string] $exe, [string] $arguments) {
     $info.RedirectStandardOutput = $true
     $info.RedirectStandardError = $true
     $p = [Diagnostics.Process]::Start($info)
+    if ($gameRuns) { try { $p.PriorityClass = 'Idle' } catch { } } # already ended
     $jobs.Add(@{ Name = $name; Process = $p; Out = $p.StandardOutput.ReadToEndAsync(); Err = $p.StandardError.ReadToEndAsync() })
 }
 

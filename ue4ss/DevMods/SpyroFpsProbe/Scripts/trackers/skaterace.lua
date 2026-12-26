@@ -10,7 +10,7 @@ local FUNCTION = "/Script/Falcon.SkateboardRaceChallenge:CheckpointOverlapBegin"
 local TAG_INPUT = "Character.Disable.Input"
 local TAG_INVULN = "DamageSystem.CannotTakeDamage"
 local MAX_LINES = 5000 -- a race logs 43
-local SKATE_MODE = 4 -- MOVE_Custom
+local MOVE_CUSTOM, SKATE_MODE = 6, 4 -- the movement mode, and the custom mode within it
 local POLL_AFTER = 3 -- s: the crash state is still read this long after skating mode ends
 
 local hooked = false
@@ -69,7 +69,7 @@ local function onOverlap(context, component, other)
 end
 
 local function pollCrash(p, r)
-    if r.mode == SKATE_MODE then skatedAt = time end
+    if r.mode == MOVE_CUSTOM and r.customMode == SKATE_MODE then skatedAt = time end
     if not (skatedAt and time - skatedAt < POLL_AFTER) then crashing = false; return end
     local ok, now = pcall(function() return p.CharacterMovement:IsSkateboardCrashing() == true end)
     if not ok then

@@ -26,7 +26,8 @@ aiming, flying, slow walking. Raw frames count as off the standard.
 | Input | What the game gets |
 |---|---|
 | Left stick | off, or one of 8 directions at full tilt, axes exactly -1, 0, 1 (a keyboard's input). On above 50% tilt, off below 35%; a direction holds until 5 deg past its sector's edge |
-| Right stick | each axis off, half or full |
+| Right stick | each axis off, half or full. On from 50% tilt, off below 35%, full from 90%. The middle value of the last 36 ms counts, so a push is ~18 ms late |
+| Both sticks | a push goes out at once, then each value lasts a whole number of 1/30 s, so a 30 FPS game and a fast one see the same length |
 | Triggers | off or full |
 | Buttons, triggers | held 0.1 s at least, then to a whole 1/30 s; 2/30 s between two presses of one button (a second press inside that is kept) |
 | Camera | standing with both sticks let go and the camera at rest for 0.25 s (it coasts ~1 s after the stick), yaw eased to the nearest 5 deg. Only while recording with `std=1`; done by the probe (`updateStandard` in `padtake.lua`) |
@@ -35,8 +36,25 @@ Eight exact directions because the game picks a slow start's direction from the 
 (`docs/findings/sliding-walking.md`): an X of -0.05 under a full Y aims 45 deg off until 201 u/s, for longer at
 30 FPS than at 320. With an exact 0 there is nothing to snap.
 
+**Those whole 1/30 s need a 1 ms timer.** Windows 11 ignores `timeBeginPeriod` in a process without a visible window,
+so the filter, started hidden by a mirror session, woke 64 times a second and let go of the stick up to 15 ms late.
+`tools/PadPipe/Timer.cs` tells Windows not to (`SetProcessInformation`, `PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION`).
+Measured on the running filter (2026-12-25): 64 wakes/s before, 520 after. A short hidden run does not show
+the slow timer, so the property checks the setting. What it did to short steps: `docs/findings/mirror-sync.md`.
+
+A replay's virtual pad asks a running filter to quit, since two pads would both drive the game. During a recording (`recording.flag`)
+the filter stays: on 2026-12-25 another session's pad test ended it in the middle of a mirror session.
+
 Cost: a release reaches the game up to 1/30 s late, a push 25 ms late. What it hides: bugs that need a partly
 tilted or off-axis stick, the turn snap among them. Those need raw takes.
+
+## A worn stick (2026-12-25)
+
+The camera pulled left while the player aimed right. The DualSense's own reports (250 a second, read past the filter): in 85 s of
+moving the right stick its X jumped by 40 or more of 255 between two reports 208 times (225, 241, 199, 159, 126, 133, 187, 220), Y never
+and X at rest never. So the sensor, although the stick was new, not the filter. The filter made each jump last 1/30 s. With the
+middle value of 9 reports, a simulation on that log gives 144 changes of the camera stick instead of 330 and 6 short pushes instead of 61.
+Raw mode still passes the jumps on.
 
 ## Measured (2026-12-15, flat sky room over LS102, vsync off)
 

@@ -268,6 +268,72 @@ H.property {
     },
 }
 
+-- What UE4SS hands back for a property the object's class does not have.
+local NO_PROPERTY = { IsValid = function() return false end }
+
+H.property {
+    name = "an NPC freed by a level unload, its memory taken by other objects before the next look, neither stops the fix nor is written to",
+    world = "mod", cases = 60,
+    gen = function(r)
+        return { fps = highFps(r), who = r:int(1, #WALKERS), before = r:float(0, 2), asked = r:bool(),
+            actor = r:pick { "same", "object", "owned" } }
+    end,
+    check = function(w, c)
+        local p, dt = npc(w, WALKERS[c.who]), 1 / c.fps
+        local other = M.walker(w, { MaxWalkSpeed = 100, MaxAcceleration = 2048, BrakingDecelerationWalking = 2048 }, M.FAR, WALKERS[1].class)
+        w.created[PHASMID](other)
+        for _ = 1, math.floor(c.before * c.fps) do
+            if c.asked then request(p.body, p.cmc, 0, dt) end
+            p.frame(dt)
+        end
+        -- The wrappers the fix may have kept now answer for whatever lives at their addresses.
+        local written = {}
+        local function reuse(object)
+            for k in pairs(object) do
+                if k ~= "IsValid" and k ~= "GetAddress" then object[k] = nil end
+            end
+            object.valid = nil
+            object.IsValid = function() return true end
+            setmetatable(object, { __index = function() return NO_PROPERTY end, __newindex = function(_, k) written[#written + 1] = k end })
+        end
+        reuse(p.cmc)
+        local new
+        if c.actor == "same" then
+            p.body.CharacterMovement = NO_PROPERTY
+        else
+            reuse(p.body)
+        end
+        if c.actor == "owned" then -- by a character another fix corrects
+            new = M.walker(w, WALKERS[1], M.FAR, "BP_LavaLizard_C")
+            local address = p.body:GetAddress()
+            function new:GetAddress() return address end
+            setmetatable(p.body, { __index = new, __newindex = new })
+            w.created[PHASMID](new)
+        end
+        local t, from = 0, other.pos.X
+        while t < 0.6 do
+            request(other, other.CharacterMovement, 0, dt)
+            w.frame(dt)
+            other:step(dt)
+            local engine
+            if new then
+                request(new, new.CharacterMovement, 0, dt)
+                new:step(dt)
+                engine = new.CharacterMovement.Velocity
+            end
+            p.fix.update { pc = p.pc }
+            assert(not new or new.CharacterMovement.Velocity == engine, "corrected a character another fix owns")
+            t = t + dt
+        end
+        assert(#written == 0, "wrote " .. tostring(written[1]) .. " to an object that is not the NPC's")
+        assert(other.pos.X - from > 30, string.format("the other NPC lost its fix: %.1f units", other.pos.X - from))
+    end,
+    breaks = {
+        { file = NPC, old = "local cmc = actor.CharacterMovement", new = "if not (e.cmc and e.cmc:IsValid()) then e.cmc = actor.CharacterMovement end local cmc = e.cmc" },
+        { file = NPC, old = "entries[address] = nil -- a", new = "-- a" },
+    },
+}
+
 H.property {
     name = "Sheila reaches her speed around Buzz's arena as soon as at 30 FPS, and stops when her AI does",
     world = "mod", cases = 40,

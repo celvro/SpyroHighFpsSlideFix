@@ -70,8 +70,8 @@ end
 local function levelTranslation(sl, origin)
     return tryCall("LevelStreaming.LevelTransform", function()
         local t = sl.LevelTransform.Translation
-        if origin then return { X = t.X - origin.X, Y = t.Y - origin.Y } end
-        return { X = t.X, Y = t.Y }
+        if origin then return { X = t.X - origin.X, Y = t.Y - origin.Y, Z = t.Z - origin.Z } end
+        return { X = t.X, Y = t.Y, Z = t.Z }
     end)
 end
 levels.translation = levelTranslation
@@ -82,14 +82,14 @@ function levels.current(pawn)
     tryCall("World.StreamingLevels", function()
         local loc = pawn:K2_GetActorLocation()
         local origin = levels.worldOrigin(pawn)
-        if origin and origin.X == 0 and origin.Y == 0 then origin = nil end
+        if origin and origin.X == 0 and origin.Y == 0 and origin.Z == 0 then origin = nil end
         levels.each(pawn, function(sl, package)
             local prefix = levels.parts(package)
             if not prefix then return end
             if tryCall("LevelStreaming:IsLevelVisible", function() return sl:IsLevelVisible() end) == false then return end
             local t = levelTranslation(sl, origin)
             if not t then return end
-            local dist = (loc.X - t.X) ^ 2 + (loc.Y - t.Y) ^ 2
+            local dist = (loc.X - t.X) ^ 2 + (loc.Y - t.Y) ^ 2 + (loc.Z - t.Z) ^ 2 -- two levels can differ in height alone
             if not bestDist or dist < bestDist then best, bestDist, bestOrigin = prefix, dist, t end
         end)
     end)
@@ -97,6 +97,21 @@ function levels.current(pawn)
     return asString(tryCall("GetCurrentLevelName", function()
         return UEHelpers.GetGameplayStatics():GetCurrentLevelName(pawn, true)
     end))
+end
+
+-- "/LS103_DarkHollow/Maps/LS103_design" -> "Dark Hollow"; nil for a package of another level.
+function levels.readable(package, level)
+    local name = package and package:match("^/" .. level .. "_([^/]+)/")
+    return name and (name:gsub("_", " "):gsub("(%l)(%u)", "%1 %2"))
+end
+
+local names = {} -- level -> its readable name, once found
+
+function levels.name(pawn, level)
+    if not names[level] then
+        levels.each(pawn, function(_, package) names[level] = names[level] or levels.readable(package, level) end)
+    end
+    return names[level] or level
 end
 
 function levels.dump(pawn)

@@ -31,10 +31,7 @@ local SWITCH_TIMEOUT = 180  -- seconds for "start game" to land in the next game
 local CLEAR_SECONDS = 30.0  -- waiting for an intro cutscene to be pressed through before the scan
 local CLEAR_RETRY = 0.1     -- seconds between presses (lib/dialogue.lua spaces its own out)
 
--- Flight levels and speedways: nothing walks there, a travel never counts as arrived, and a crash screen stops the run.
-local SKIP = { LS105 = true, LS111 = true, LS117 = true, LS123 = true, LS129 = true,
-               LS209 = true, LS220 = true, LS221 = true, LS228 = true,
-               LS307 = true, LS316 = true, LS325 = true, LS334 = true }
+local SKIP = require("lib.flightlevels")
 
 local run = nil      -- the run in progress: levels, index, phase, options, counts
 local nextPoll = 0

@@ -50,3 +50,7 @@ When RollRetreat ends, car movement switches off and he brakes normally with no 
 ## Performance (2026-09-18 15:53–15:56, `PROFILE`, no probe)
 
 The hook is timed with `profiler.wrapHook`, because hook callbacks run outside the timed tick. In 10 s windows during the fight (uncapped, 1.5–1.9 ms frames), it cost 0.011–0.042 ms per frame (0.6–2.3% of a frame) and 0.013–0.043 ms per call. Most window maxima were 0.2–4.8 ms, with one of 11.3 ms, in line with the Lua GC spikes in `docs/ue4ss.md`. The whole tick's fixes averaged 0.10–0.18 ms in the same windows. With Buzz absent (15:55:54 onwards) the hook line is gone.
+
+## Related
+
+`buzz-standoff.md`: Buzz and a charging Spyro stand against each other for seconds. The same at 30 FPS, not a fault of this fix.

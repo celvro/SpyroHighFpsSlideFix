@@ -4,9 +4,12 @@ local log = require("lib.log")
 
 local overlay = {}
 
-local widget, textBlock = nil, nil
+local widget, textBlock, border, dot = nil, nil, nil, nil
 local built, failed = false, false
-local lastText = nil
+local lastText, lastRecording, shownNow = nil, nil, false
+
+local BACKGROUND = { [false] = 0.55, [true] = 0.0 } -- how dark the box behind the text is, by "recording"
+local INDENT = { [false] = 12.0, [true] = 34.0 }     -- room for the red dot left of the text
 
 -- ESlateVisibility
 local VIS_VISIBLE, VIS_COLLAPSED, VIS_HITTEST_INVISIBLE = 0, 1, 3
@@ -47,16 +50,17 @@ local function build(pc)
         -- A dark Border behind the text; without it the text goes straight on the canvas.
         local placed = false
         pcall(function()
-            local border = StaticConstructObject(findClass("/Script/UMG.Border"), tree)
-            border:SetBrushColor({ R = 0.0, G = 0.0, B = 0.0, A = 0.55 })
+            border = StaticConstructObject(findClass("/Script/UMG.Border"), tree)
+            border:SetBrushColor({ R = 0.0, G = 0.0, B = 0.0, A = BACKGROUND[false] })
             local bslot = canvas:AddChildToCanvas(border)
             bslot:SetAutoSize(true)
             bslot:SetPosition({ X = 40.0, Y = 130.0 })
-            border:SetPadding({ Left = 12.0, Top = 6.0, Right = 12.0, Bottom = 6.0 })
+            border:SetPadding({ Left = INDENT[false], Top = 6.0, Right = 12.0, Bottom = 6.0 })
             border:AddChild(textBlock)
             placed = true
         end)
         if not placed then
+            border = nil
             log("overlay: Border unavailable, text on canvas with no background")
             local slot = canvas:AddChildToCanvas(textBlock)
             pcall(function() slot:SetAutoSize(true) end)
@@ -74,6 +78,17 @@ local function build(pc)
             textBlock:SetColorAndOpacity({ SpecifiedColor = { R = 0.75, G = 0.95, B = 1.0, A = 1.0 }, ColorUseRule = 0 })
         end)
         textBlock:SetText(ftext("[replay] overlay ready"))
+        pcall(function()
+            local mark = StaticConstructObject(TextBlock, tree)
+            local slot = canvas:AddChildToCanvas(mark)
+            slot:SetAutoSize(true)
+            slot:SetPosition({ X = 44.0, Y = 116.0 })
+            mark:SetFont({ FontObject = StaticFindObject("/Engine/EngineFonts/Roboto.Roboto"), TypefaceFontName = FName("Regular"), Size = 48 })
+            mark:SetColorAndOpacity({ SpecifiedColor = { R = 1.0, G = 0.02, B = 0.02, A = 1.0 }, ColorUseRule = 0 })
+            mark:SetText(ftext("\226\128\162")) -- a round bullet
+            mark:SetVisibility(VIS_COLLAPSED)
+            dot = mark
+        end)
 
         widget:AddToViewport(10000)
         widget:SetVisibility(VIS_HITTEST_INVISIBLE)
@@ -120,11 +135,24 @@ function overlay.wrap(text, width)
 end
 
 -- Show `text` (multi-line, \\n), wrapped to the window. Builds the widget on first use.
-function overlay.set(pc, text)
+-- `recording`: a red dot before the text and no dark box behind it.
+function overlay.set(pc, text, recording)
+    recording = recording == true
     if failed then return end
     if not built and not build(pc) then return end
     if not (textBlock and textBlock:IsValid() and widget and widget:IsValid()) then return end
-    pcall(function() widget:SetVisibility(VIS_HITTEST_INVISIBLE) end)
+    if not shownNow then
+        shownNow = true
+        pcall(function() widget:SetVisibility(VIS_HITTEST_INVISIBLE) end)
+    end
+    if recording ~= lastRecording then
+        lastRecording = recording
+        pcall(function() dot:SetVisibility(recording and VIS_HITTEST_INVISIBLE or VIS_COLLAPSED) end)
+        pcall(function()
+            border:SetBrushColor({ R = 0.0, G = 0.0, B = 0.0, A = BACKGROUND[recording] })
+            border:SetPadding({ Left = INDENT[recording], Top = 6.0, Right = 12.0, Bottom = 6.0 })
+        end)
+    end
     if text ~= lastText then
         lastText = text
         local shown = overlay.wrap(text)
@@ -133,7 +161,8 @@ function overlay.set(pc, text)
 end
 
 function overlay.hide()
-    lastText = nil
+    if not shownNow then return end
+    shownNow = false
     if widget and widget:IsValid() then pcall(function() widget:SetVisibility(VIS_COLLAPSED) end) end
 end
 

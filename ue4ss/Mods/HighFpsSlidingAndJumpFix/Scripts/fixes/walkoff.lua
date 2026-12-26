@@ -1,5 +1,5 @@
 -- Walking off from a standstill turns as at 30 FPS (docs/findings/sliding-walking.md): the Blueprint's choice between the
--- 8-way snapped push and the smooth turn is made once per 1/30 s, and the smooth turn after it starts at the 30 FPS rate.
+-- 8-way snapped push and the smooth turn is made once per 1/30 s. A run on trails a turning stick as at 30 (camera-follow.md).
 
 local config = require("config")
 local engine = require("lib.engine")
@@ -16,7 +16,8 @@ local FAST_INTERP_SPEED = 5  -- RequestGroundMovement's MoveAlongActorForwardVec
 
 local SMOOTH_TURN_TIME = 0.3   -- s after the last snapped push: from then on the Blueprint's own smooth turn runs
 
-local fix = { name = "walk-off turn fix", enabled = config.FIX_WALK_OFF_TURN }
+-- runFrame: engine.frame of the last smooth turn trailed here; charge.lua corrects his path in those frames
+local fix = { name = "walk-off turn fix", enabled = config.FIX_WALK_OFF_TURN or config.FIX_WALK_TURN, runFrame = -2 }
 
 local requestHook = { registered = false, failed = false, retryIn = 0, lookups = 1 }
 local moveHook = { registered = false, failed = false, retryIn = 0, lookups = 1 }
@@ -59,6 +60,8 @@ end
 local function referenceFraction(dt)
     return 1 - (1 - FAST_INTERP_SPEED * REFERENCE_DT) ^ (dt / REFERENCE_DT)
 end
+-- The share that trails a steadily turning stick by as much as at 30 FPS: while he runs the camera, and so the stick, turns.
+local function trailFraction(dt) return util.referenceInterpSpeed(FAST_INTERP_SPEED, dt) * dt end
 
 -- The fast branch: his yaw turned toward the stick's world yaw by `fraction` of the gap, at length |stick|.
 local function fastVector(x, y, ctrlYaw, actorYaw, fraction)
@@ -113,8 +116,8 @@ local function sampledChoice(component, pawn, x, y, fast, lead)
     return math.cos(math.rad(angles.ctrlPitch)) * (math.cos(stick) * fx + math.sin(stick) * fy) >= -0.25
 end
 
--- Swaps the input this request added (`tookFast`: the Blueprint's choice) for the held choice's.
-local function swapInput(component, pawn, x, y, tookFast, wantFast)
+-- Swaps the input this request added (`tookFast`: the Blueprint's choice) for the held choice's; share(dt): of the smooth turn.
+local function swapInput(component, pawn, x, y, tookFast, wantFast, share)
     if not readAngles(component, pawn) then return end
     local dt = component.DeltaSeconds
     if dt <= 0 then return end
@@ -125,12 +128,12 @@ local function swapInput(component, pawn, x, y, tookFast, wantFast)
         tx, ty = slowVector(x, y, angles.ctrlYaw)
     end
     if wantFast then
-        wx, wy = fastVector(x, y, angles.ctrlYaw, angles.actorYaw, referenceFraction(dt))
+        wx, wy = fastVector(x, y, angles.ctrlYaw, angles.actorYaw, share(dt))
     else
         wx, wy = slowVector(x, y, angles.ctrlYaw)
     end
     INPUT.X, INPUT.Y = wx - tx, wy - ty
-    pawn:AddMovementInput(INPUT, 1, false)
+    if INPUT.X * INPUT.X + INPUT.Y * INPUT.Y > 1e-10 then pawn:AddMovementInput(INPUT, 1, false) end
     -- The turn anims follow the held choice too.
     if tookFast ~= wantFast then pawn:INotifyForwardVectorMovement(wantFast) end
 end
@@ -171,8 +174,12 @@ local function onRequest(context)
     -- The window's first frame takes the choice 30 FPS makes; the rest of the window keeps it.
     if frame == s.windowFrame then s.held = sampledChoice(component, pawn, x, y, fast, s.clock - s.windowStart) end
     if not (fast and s.held) then s.slowUntil = s.clock end
-    -- Not while he runs on: his velocity turns more slowly above 30 FPS too, and a faster smooth turn leads him off his path.
-    if (fast or s.held) and s.clock - s.slowUntil <= SMOOTH_TURN_TIME then swapInput(component, pawn, x, y, fast, s.held) end
+    if s.clock - s.slowUntil <= SMOOTH_TURN_TIME then
+        if config.FIX_WALK_OFF_TURN and (fast or s.held) then swapInput(component, pawn, x, y, fast, s.held, referenceFraction) end
+    elseif config.FIX_WALK_TURN then
+        fix.runFrame = frame
+        swapInput(component, pawn, x, y, true, true, trailFraction)
+    end
 end
 
 -- A hook error would repeat every frame, so the first one turns the fix off.

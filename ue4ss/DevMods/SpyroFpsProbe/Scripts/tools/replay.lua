@@ -98,9 +98,13 @@ local function takesFor(level)
     return list
 end
 
--- Shown while idle or with the picker open; keep it in step with main.lua's key binds. ASCII only (the widget's font).
+local keysShown = false -- F1
+local fps = { shown = 0, seconds = 0, frames = 0 }
+local recMark = nil     -- the recording's line on screen; read twice a second, as finding the level walks every sublevel
+
+-- Shown with F1; keep it in step with main.lua's key binds. ASCII only (the widget's font).
 local LEGEND = {
-    "-- replay keys --",
+    "-- replay keys (F1 hides) --",
     "Home    record a take (again to stop)",
     "End     take picker / play selected / abort",
     "PgUp    reset level to the take's start",
@@ -109,13 +113,48 @@ local LEGEND = {
     "F7      120 FPS     F8   uncapped",
 }
 
+-- The arrows and the stick move the picker, not the character, whose own time all but stands still meanwhile.
+-- Not 0: a zero-length frame leaves NaN in an animation. The keys still give speed, so that and the place are held too.
+local STILL = 0.001
+local stilled = nil -- { address of the pawn, its CustomTimeDilation before, where it stood }
+local function holdStill(pawn, cmc)
+    local address = pawn:GetAddress()
+    if stilled and not (menuOpen and stilled.address == address) then
+        if stilled.address == address then pawn.CustomTimeDilation = stilled.before end
+        stilled = nil
+    end
+    if menuOpen and not stilled then
+        local at = pawn:K2_GetActorLocation()
+        stilled = { address = address, before = pawn.CustomTimeDilation, at = { X = at.X, Y = at.Y, Z = at.Z } }
+        pawn.CustomTimeDilation = STILL
+    end
+    if stilled then
+        cmc.Velocity = { X = 0, Y = 0, Z = 0 }
+        local at = pawn:K2_GetActorLocation()
+        if math.abs(at.X - stilled.at.X) + math.abs(at.Y - stilled.at.Y) + math.abs(at.Z - stilled.at.Z) > 0.5 then
+            pawn:K2_SetActorLocation(stilled.at, false, {}, true)
+        end
+    end
+end
+
+local function recordingMark(pawn, dt, recording)
+    fps.seconds, fps.frames = fps.seconds + (dt or 0), fps.frames + 1
+    local due = fps.seconds >= 0.5
+    if due then fps.shown, fps.seconds, fps.frames = math.floor(fps.frames / fps.seconds + 0.5), 0, 0 end
+    if not recording then recMark = nil return end
+    if due or not recMark then
+        local level = levels.current(pawn)
+        recMark = string.format("%d FPS  %s", fps.shown, level and levels.name(pawn, level) or "")
+    end
+    return recMark
+end
+
 local function drawOverlay(pc, pawn, r)
     local lines = {}
-    if rec then
-        lines[#lines + 1] = string.format("[REC] %s   %d frames   %.1fs    (Home stops)",
-            rec.level, rec.frames, rec.lastT or 0)
-    elseif recordflag.current() then
-        lines[#lines + 1] = string.format("[REC] %s   (Home stops)", recordflag.current())
+    local recording = rec ~= nil or recordflag.current() ~= nil
+    local mark = recordingMark(pawn, r.dt, recording)
+    if recording then
+        lines[#lines + 1] = mark
     elseif run then
         local total = run.take.rows[#run.take.rows].t
         lines[#lines + 1] = string.format("[%s] %s  @%d fps   %s   %.1f/%.1fs    (End aborts)",
@@ -138,11 +177,11 @@ local function drawOverlay(pc, pawn, r)
         local cancelIdx = #menuTakes + 1
         lines[#lines + 1] = string.format("  %s [ cancel ]", menuIndex == cancelIdx and ">" or "  ")
     end
-    if #lines == 0 or menuOpen then
-        -- Idle, or the picker is open: every key this tool uses, one per line.
+    local onlyMark = recording and #lines == 1 and not keysShown
+    if keysShown then
         for _, text in ipairs(LEGEND) do lines[#lines + 1] = text end
     end
-    overlay.set(pc, table.concat(lines, "\n"))
+    if #lines == 0 then overlay.hide() else overlay.set(pc, table.concat(lines, "\n"), onlyMark) end
 end
 
 
@@ -1292,6 +1331,9 @@ end
 function replay.menuUp()   pendingMenu = "up" end
 function replay.menuDown() pendingMenu = "down" end
 
+-- F1: the list of keys on or off.
+function replay.toggleKeys() keysShown = not keysShown end
+
 -- The picker has #menuTakes entries plus a trailing cancel slot, so the count is one more.
 local function menuCount() return #menuTakes + 1 end
 
@@ -1355,6 +1397,7 @@ function replay.update(pawn, pc, cmc, r, setFpsCap)
     pending = nil
     local ok, err = pcall(function()
         if kind == "record" then
+            menuOpen = false
             if rec then
                 stopRecord("stopped with Home")
             elseif run and run.recordAfter then
@@ -1407,6 +1450,7 @@ function replay.update(pawn, pc, cmc, r, setFpsCap)
         end
         registerInjectHooks()
         handleMenu(pawn)
+        holdStill(pawn, cmc)
         -- Chests spawned for a replay live in the persistent level: clear them once Spyro has left.
         if config.REPLAY_CHEST_RESET and os.clock() >= nextChestCheck then
             nextChestCheck = os.clock() + 1

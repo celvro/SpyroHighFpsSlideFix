@@ -1,7 +1,8 @@
 -- Keys of the probe, which samples Spyro's movement every frame to compare framerates (docs/probe.md).
 --
 -- None may be F11, Ctrl+R or bound in DefaultInput.ini. `key <name>` in cmd.txt presses them too.
---   F1 / F2 / C        minigame recording: mark a glitch / retry / next one
+--   F1                 show or hide the replay keys; in a minigame recording: mark a glitch
+--   F2 / C             minigame recording: retry / next one
 --   F3 / F4            press Continue / cap 320; in a review tour: fine / wrong
 --   F5 / F6 / F7 / F8  cap 30 / 60 / 120 / uncapped
 --   F9 / F10 / K       dump the camera / rescan for flames / cycle the flame experiment
@@ -293,7 +294,9 @@ RegisterKeyBind(Key.M, function() requestRecord = true end)
 RegisterKeyBind(Key.F3, function()
     if worldtour.reviewing() then worldtour.rate("fine") else requestClose = true end
 end)
-RegisterKeyBind(Key.F1, minigame.mark)
+RegisterKeyBind(Key.F1, function()
+    if minigame.running() then minigame.mark() else replaytest.toggleKeys() end
+end)
 RegisterKeyBind(Key.F2, minigame.retry)
 RegisterKeyBind(Key.C, function() minigame.request("next") end)
 RegisterKeyBind(Key.H, scan.request)

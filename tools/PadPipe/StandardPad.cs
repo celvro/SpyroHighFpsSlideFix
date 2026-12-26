@@ -15,7 +15,9 @@ static class StandardPad
     [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode)] static extern int CM_Get_Device_Interface_List_SizeW(out int len, ref Guid g, string? id, int flags);
     [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode)] static extern int CM_Get_Device_Interface_ListW(ref Guid g, string? id, char[] buf, int len, int flags);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern SafeFileHandle CreateFileW(string n, uint access, uint share, IntPtr sec, uint disp, uint flags, IntPtr t);
-    [DllImport("winmm.dll")] static extern uint timeBeginPeriod(uint ms);
+
+    // Another virtual pad asks this one to quit; a person who is recording keeps theirs.
+    public static bool Ends(bool asked, bool recording) => asked && !recording;
 
     static FileStream? Open()
     {
@@ -56,7 +58,6 @@ static class StandardPad
         string? source = null; bool raw = args.Contains("--raw"), inv = args.Contains("--invert-ry");
         int si = Array.IndexOf(args, "--source"); if (si >= 0) source = args[si + 1];
         int wi = Array.IndexOf(args, "--standard-while"); string? flag = wi >= 0 ? args[wi + 1] : null; bool flagged = false; int look = 0;
-        timeBeginPeriod(1);
         using var quit = new EventWaitHandle(false, EventResetMode.AutoReset, QuitEvent);
         quit.Reset();
         bool ctrlC = false; Console.CancelKeyPress += (_, e) => { e.Cancel = true; ctrlC = true; };
@@ -93,7 +94,7 @@ static class StandardPad
         if (source != null) Focus.Game();
         var filter = new StandardFilter(); var clock = System.Diagnostics.Stopwatch.StartNew();
         Pad sent = default; bool first = true; int ri = 0;
-        while (!ctrlC && !quit.WaitOne(0))
+        while (!ctrlC && !Ends(quit.WaitOne(0), flagged))
         {
             double now = clock.Elapsed.TotalSeconds; Pad p; bool flip;
             if (rows != null)

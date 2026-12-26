@@ -9,7 +9,7 @@ local QUEST_LEVEL = "/Script/Falcon.QuestLevelActor"
 local READJUST_CLASS = "/Script/Falcon.SpyroReadjust"
 local TARGET_OFFSET = 0x104 -- FVector set by MovementReadjust; not reflected
 local RETRY_DISTANCE = 30   -- horizontal units from the target that count as stopped short
-local MAX_DISTANCE = 3000   -- farther than this, the target is not this walk's
+local MAX_DISTANCE = 500    -- farther than this, the target is not this walk's
 local RETRY_INTERVAL = 0.25 -- seconds between re-requests while standing short of the target
 local MAX_RETRIES = 8
 
@@ -46,6 +46,12 @@ local function horizontalDistance(pawn, x, y)
     return math.sqrt(dx * dx + dy * dy)
 end
 
+-- A talk's walk-in is a path move too, to somewhere else.
+local function headsFor(pawn, request, x, y)
+    local p = pawn:K2_GetActorLocation()
+    return request.X * (x - p.X) + request.Y * (y - p.Y) > 0
+end
+
 function fix.update(ctx)
     if not (quest and quest:IsValid()) then
         moving, known, walk = false, nil, nil
@@ -60,7 +66,7 @@ function fix.update(ctx)
         -- A path move started. If the readjust target moved, MovementReadjust started it.
         local x, y, z = readjustTarget()
         -- (a zero target is a QuestLevelActor whose readjust never ran)
-        if x and not (x == 0 and y == 0 and z == 0) and not (known and known.x == x and known.y == y and known.z == z) then
+        if x and not (x == 0 and y == 0 and z == 0) and headsFor(ctx.pawn, request, x, y) and not (known and known.x == x and known.y == y and known.z == z) then
             walk = { x = x, y = y, z = z, retries = 0, wait = 0 }
         end
         if x then known = { x = x, y = y, z = z } end

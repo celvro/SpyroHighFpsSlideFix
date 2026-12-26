@@ -45,7 +45,7 @@ local function write(st, utc, pawn, origin, now)
                 local l = e.root.RelativeLocation
                 local x, y, z = l.X, l.Y, l.Z
                 if (x - me.X) ^ 2 + (y - me.Y) ^ 2 + (z - me.Z) ^ 2 <= RADIUS * RADIUS then
-                    st.file:write(string.format("%.4f,%s,%s,%.1f,%.1f,%.1f\n", utc, e.name, e.class, x - origin.X, y - origin.Y, z))
+                    st.file:write(string.format("%.4f,%s,%s,%.1f,%.1f,%.1f\n", utc, e.name, e.class, x - origin.X, y - origin.Y, z - origin.Z))
                 end
             else
                 e.gone = true -- freed: never touched again

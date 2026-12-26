@@ -18,7 +18,7 @@ Investigation logs live in `docs/`; each fix module in `ue4ss/Mods/HighFpsSlidin
 - `docs/findings/replay-world-state.md`: what a level replay restores besides input (opened level, power-ups, random AI)
 - `docs/findings/onplayerready-handlers.md`: handlers a replay's sublevel reload skips
 - `docs/pad-standard.md`: rounds pad input before the game sees it
-- `docs/findings/mirror-sync.md`: mirror play's sync button (Insert, L3+R3): what the fast game takes over, what it can't
+- `docs/findings/mirror-sync.md`: mirror play's sync button (L2, Insert): what the fast game takes over, what it can't
 - `docs/findings/mirror-watcher.md`: judging mirror-play syncs offline (30 FPS and a fast copy on one pad)
 - `docs/restart-loop.md`: faster test restarts, `settle`, replay trims
 - `docs/video.md`: clips, side by side, contact sheets
@@ -38,8 +38,13 @@ Investigation logs live in `docs/`; each fix module in `ue4ss/Mods/HighFpsSlidin
 - `docs/findings/jump-glide.md`: jump and hover height, glide distance and start
 - `docs/findings/sliding-walking.md`: braking slide, acceleration, stuck from standstill, turn from rest, stick release
 - `docs/findings/braking.md`: stops from full speed
+- `docs/findings/camera-follow.md`: camera behind a walk, leveling out
 - `docs/findings/charge-turn-camera.md`: charge slip, steering, camera centering, stuck charge camera (one case open)
 - `docs/findings/super-charge.md`: matches 30 FPS
+- `docs/findings/skateboard-lizards.md`: skateboard lizards, gone after a mirror sync, framerate test open
+- `docs/findings/skateboard.md`: skateboard riding matches, wipeouts stop too soon
+- `docs/findings/ice-landing.md`: a charge landing on ice slides on slower at high FPS
+- `docs/findings/charge-release.md`: a tapped charge is shorter at high FPS
 - `docs/findings/charge-dust.md`: one-tick effects emit nothing
 - `docs/findings/druid-energize.md`: Alpine Ridge green druid
 - `docs/findings/fire-dragon.md`: Fireworks Factory dragon segments
@@ -53,6 +58,7 @@ Investigation logs live in `docs/`; each fix module in `ue4ss/Mods/HighFpsSlidin
 - `docs/findings/balloon-camera.md`: balloonist's and Spyro 3 rocket camera
 - `docs/findings/dino-mines-rocks.md`: falling tunnel rocks
 - `docs/findings/buzz-charge-run.md`: boss Buzz runs in place
+- `docs/findings/buzz-standoff.md`: Buzz and a charging Spyro block each other, matches 30 FPS
 - `docs/findings/sheila-buzz-walk.md`: Sheila stalls in Buzz's arena
 - `docs/findings/char-sheila.md`: Sheila as the player
 - `docs/findings/skelos-badlands.md`: lava lizard stuck, steam vent

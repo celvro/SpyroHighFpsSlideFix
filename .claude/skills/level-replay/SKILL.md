@@ -18,14 +18,14 @@ first real physics difference (a jump lands short, a glide falls low) the runs s
 **The first divergence is the finding; everything after it is drift.** That is by design — ask the
 user to record a shorter take straight to anything suspected later in the level.
 
-## Keys (the idle overlay lists them in game)
+## Keys (F1 lists them in game)
 
 | Key | Does |
 |---|---|
 | Home | record a take; again to stop |
 | End | take picker / play selected / abort a running replay |
 | PageUp | reset the level: reload gameplay sublevels, Spyro to the selected take's start (no playback) |
-| Up/Down | move through the picker (game-bound too — only with the picker open, standing still) |
+| Up/Down | move through the picker (Spyro ignores movement while it is open) |
 | F5/F6/F7/F8 | cap 30 / 60 / 120 / uncapped |
 
 ## Workflow

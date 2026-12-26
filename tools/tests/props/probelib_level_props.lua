@@ -14,7 +14,7 @@ local function world(w, list)
         local sl = P.object(w, "LevelStreamingKismet", {
             PackageNameToLoad = name("None"), PackageName = name(s.runtime and "None" or package),
             LoadedLevel = P.object(w, "Level", { GetFullName = function() return "Level " .. package .. ".PersistentLevel" end }),
-            LevelTransform = { Translation = { X = s.x or 0, Y = s.y or 0 } },
+            LevelTransform = { Translation = { X = s.x or 0, Y = s.y or 0, Z = s.z or 0 } },
             bShouldBeLoaded = s.wantLoaded ~= false, bShouldBeVisible = s.wantVisible ~= false,
             IsLevelLoaded = function() return s.loaded ~= false end, IsLevelVisible = function() return s.visible ~= false end,
         })
@@ -28,28 +28,31 @@ H.property {
     world = "probe",
     gen = function(r)
         local function place() return { x = r:int(-4, 4) * 100000, y = r:int(5, 9) * 100000 } end
-        return { x = r:int(-4, 4) * 100000, y = r:int(-9, -1) * 100000, other = place(), hidden = r:int(-9000, 9000), runtime = r:bool(),
-            origin = r:bool() and { X = r:int(-900000, 900000), Y = r:int(-900000, 900000), Z = 0 } or { X = 0, Y = 0, Z = 0 }, dx = r:int(-20000, 20000) }
+        return { x = r:int(-4, 4) * 100000, y = r:int(-9, -1) * 100000, z = r:int(-4, 4) * 100000, other = place(), hidden = r:int(-9000, 9000), runtime = r:bool(),
+            origin = r:bool() and { X = r:int(-900000, 900000), Y = r:int(-900000, 900000), Z = r:int(-900000, 900000) } or { X = 0, Y = 0, Z = 0 }, dx = r:int(-20000, 20000) }
     end,
     check = function(w, c)
         P.setup(w)
         local pawnX, pawnY = c.x + c.dx - c.origin.X, c.y - c.origin.Y
         local all = world(w, {
+            { level = "LS215", part = "Transport", x = c.x, y = c.y, z = c.z + 300000 },
             { level = "LS209", part = "Transport", x = c.other.x, y = c.other.y },
             { level = "LS104", part = "design", x = c.x + c.dx + c.hidden, y = c.y, visible = false },
-            { level = "LS213", part = "design", x = c.x, y = c.y, runtime = c.runtime },
+            { level = "LS213", part = "design", x = c.x, y = c.y, z = c.z, runtime = c.runtime },
+
         })
         function w.statics:GetWorldOriginLocation() return c.origin end
         local pawn = P.object(w, "BP_Spyro_C", { GetWorld = function() return all end,
-            K2_GetActorLocation = function() return { X = pawnX, Y = pawnY, Z = 0 } end })
+            K2_GetActorLocation = function() return { X = pawnX, Y = pawnY, Z = c.z - c.origin.Z + 50 } end })
         local level, at = w.require("lib.levels").current(pawn)
         assert(level == "LS213", "Spyro is in " .. tostring(level))
-        assert(at.X == c.x - c.origin.X and at.Y == c.y - c.origin.Y, "the level's origin is not in world space")
+        assert(at.X == c.x - c.origin.X and at.Y == c.y - c.origin.Y and at.Z == c.z - c.origin.Z, "the level's origin is not in world space")
     end,
     breaks = {
         { file = LEVELS, old = "if not bestDist or dist < bestDist then", new = "if not bestDist then" },
         { file = LEVELS, old = [[if tryCall("LevelStreaming:IsLevelVisible", function() return sl:IsLevelVisible() end) == false then return end]], new = "" },
-        { file = LEVELS, old = "return { X = t.X - origin.X, Y = t.Y - origin.Y }", new = "return { X = t.X, Y = t.Y }" },
+        { file = LEVELS, old = "return { X = t.X - origin.X, Y = t.Y - origin.Y, Z = t.Z - origin.Z }", new = "return { X = t.X, Y = t.Y, Z = t.Z }" },
+        { file = LEVELS, old = " + (loc.Z - t.Z) ^ 2", new = "" },
         { file = LEVELS, old = [[return (ok and full) and full:match("([^%s]+)%.[^%.]*$") or nil]], new = "return nil" },
     },
 }
@@ -335,4 +338,22 @@ H.property {
         { file = MOVES, old = "if not e.slowAccel or e.slowAccel * dt * dt >= GRID_STEP / 2 then return false end", new = "if true then return false end" },
         { file = MOVES, old = "local scale = (rowDt > 0 and dt > 0) and rowDt / dt or 1", new = "local scale = 1" },
     },
+}
+
+H.property {
+    name = "a level's readable name comes from its own package, with spaces",
+    world = "probe",
+    check = function(w)
+        w.stubs.UEHelpers = {}
+        w.stubs["lib.log"] = setmetatable({}, { __call = function() end })
+        local levels = w.require("lib.levels")
+        for _, c in ipairs {
+            { "/LS103_DarkHollow/Maps/LS103_design", "LS103", "Dark Hollow" }, { "/LS315_SgtByrdBase/Maps/LS315_art", "LS315", "Sgt Byrd Base" },
+            { "/LS201_SummerForest_Home/Maps/LS201_design", "LS201", "Summer Forest Home" }, { "/LS103_DarkHollow/Maps/LS103_design", "LS104", nil },
+        } do
+            local got = levels.readable(c[1], c[2])
+            assert(got == c[3], tostring(got))
+        end
+    end,
+    breaks = { { file = "probe:lib/levels.lua", old = '"^/" .. level .. "_([^/]+)/"', new = '"^/%w+_([^/]+)/"' } },
 }

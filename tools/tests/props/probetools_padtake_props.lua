@@ -19,7 +19,7 @@ end
 -- p.read is what the game read from the pad: { lx, ly, rx, ry, lt, rt, bits }.
 local function probe(w)
     M.files(w)
-    local p = { state = 3, commands = {}, sent = {}, n = 0, read = CENTRED, teleports = {}, plugged = false, origin = { X = 1000, Y = 2000 } }
+    local p = { state = 3, commands = {}, sent = {}, n = 0, read = CENTRED, teleports = {}, plugged = false, origin = { X = 1000, Y = 2000, Z = 0 } }
     w.files["D:\\PadPipe\\PadPipe.exe"] = "x"
     -- The pad helper: started through the key helper, spoken to on its own pipe; it ends after a "q", which a read waits for.
     w.env.io.popen = function() error("a terminal window opened") end
@@ -226,18 +226,22 @@ H.property {
 H.property {
     name = "a segment reached from elsewhere starts on the recorded spot with the recorded camera",
     world = "probe", cases = 20,
-    gen = function(r) return { off = r:float(5, 5000), yaw = r:float(-170, 170) } end,
+    gen = function(r) return { off = r:float(5, 5000), yaw = r:float(-170, 170), old = r:bool(), from = r:int(-4, 4) * 1e5, to = r:int(-4, 4) * 1e5 } end,
     check = function(w, c)
         local p = probe(w)
+        p.pos.Z = 10 + c.from
+        if not c.old then p.origin.Z = c.from end -- an older recording: world heights in the file
         p.record({ "start" }, script(H.rng(1), 30, 60, function() return CENTRED end, 0))
-        p.pos.X, p.follow.yaw, p.origin = 5500 + c.off, c.yaw, { X = 5000, Y = 2000 }
+        p.pos.X, p.pos.Z, p.follow.yaw, p.origin = 5500 + c.off, 10 + c.to, c.yaw, { X = 5000, Y = 2000, Z = c.to }
         p.play { cam = "0", hold = "0" }
         p.untilPlaying(1 / 30)
         p.frame(1 / 30)
         H.near(p.pos.X, 5500, 0.01, "X")
+        H.near(p.pos.Z, 10 + c.to, 0.01, "height")
         H.near(p.pc.yaw, 40, 0.01, "camera")
     end,
-    breaks = { { file = PAD, old = "if cam and cam:IsValid() then cam:SetCameraPitchYaw", new = "if false then cam:SetCameraPitchYaw" } },
+    breaks = { { file = PAD, old = "Z = seg.z + origin.Z", new = "Z = seg.z" }, { file = PAD, old = "z = heightInLevel(v[3])", new = "z = v[3]" },
+        { file = PAD, old = "if cam and cam:IsValid() then cam:SetCameraPitchYaw", new = "if false then cam:SetCameraPitchYaw" } },
 }
 
 H.property {

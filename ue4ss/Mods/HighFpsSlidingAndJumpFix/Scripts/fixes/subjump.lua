@@ -192,7 +192,9 @@ function fix.update(ctx)
         elseif not (j.releasedAt or j.completed) then
             if j.boosting then
                 -- the native window runs (holdRange.Y - holdRange.X) from its first boost frame, rounded up to frames
-                if frameStart < j.firstBoostStart + (p.y - p.x) - EPS then j.releasedAt = frameStart else j.completed = true end
+                -- On uneven frames it can end one early; a button still down is no release.
+                local held = j.button and not j.letGo
+                if not held and frameStart < j.firstBoostStart + (p.y - p.x) - EPS then j.releasedAt = frameStart else j.completed = true end
             elseif frameStart >= p.x + 2 * dt - EPS then
                 j.releasedAt = p.x -- let go before the boost began (a tap)
             end

@@ -4,8 +4,10 @@
 --   sync-export [<file or folder>]             writes the state file (default: sync_<stamp>.txt in the probe folder)
 --   sync-diff <file>                           what this game has otherwise than the file, per category
 --   sync-import [reload=auto|always|never] <file>   makes this game's level match the file
---   mirror role=source|target|off [dir=<folder>]    source: Insert, or both stick buttons, exports and asks the target;
---                                              target: imports what the source asks for (sync_request.txt in the folder)
+--   mirror role=source|target|off [nudge=off] [dir=<folder>]    source: L2, or Insert, exports and asks the target;
+--                                              target: imports what the source asks for (sync_request.txt in the folder;
+--                                              a newer request replaces the import in progress),
+--                                              and between syncs stands where the source stands (lib/nudge.lua)
 -- Log lines: "sync: ..." for every export, import step and difference left.
 -- Each export and import adds a line to sync_events.txt beside the state file:
 --   <seconds since 1970> <local time> <event> <game folder> <level> <state file> utc=<seconds> <details>
@@ -19,8 +21,11 @@ local levelreset = require("lib.levelreset")
 local playerready = require("lib.playerready")
 local chestreset = require("lib.chestreset")
 local replaystate = require("lib.replaystate")
-local invuln = require("lib.invuln")
+local spyroplace = require("lib.spyroplace")
+local nudge = require("lib.nudge")
 local syncstate = require("lib.syncstate")
+local skillpoints = require("lib.skillpoints")
+local controller = require("lib.controller")
 
 local sync = {}
 
@@ -31,27 +36,31 @@ local PARAM_ITEMS = { 19, 20, 37 }
 -- dragons, orbs, green orbs, talismans, Spyro 3 eggs and bonus eggs. Not the gem colours: docs/findings/mirror-sync.md.
 local RECORD_ITEMS = { 1, 15, 16, 17, 23, 28, 29, 50 }
 local LOOT_CLASS = "BP_Loot_BASE_C"
+local CHEST_CLASS = "BP_TreasureChest_BASE_C"
 local AGAIN_AFTER = 0.3       -- seconds after the first pass: the reloaded actors' own start-up has run by then
 local CHECK_AFTER = 0.3       -- then before the result is read: destroyed actors are gone by then
 local CHECK_AFTER_RELOAD = 1  -- reloaded prompts and icons have turned to the camera by then
-local SPYRO_FOR = 12          -- seconds after its export a mirror source goes on writing where Spyro is
 local SPYRO_FRESH = 0.5
+local CATCH_UP = 0.1          -- seconds he is held on the source's Spyro at the very end: a landing takes a frame
 local FOLLOW_FOR = 4          -- seconds after an import in which late gems of its kills and chests are collected
 local FOLLOW_EVERY = 0.25
 local GEM_ITEM = 1            -- EInventoryType::EIT_Treasure
 local DEATH_WAIT = 12         -- seconds a check waits for a character that was told to die
 local DEATH_POLL = 0.5
+local LEVEL_EVERY = 0.5       -- seconds between looks for the level while no import runs
 local POLL_EVERY = 0.1        -- seconds between a target's looks for a request, and between a source's notes on Spyro
-local COMBO = { "Gamepad_LeftThumbstick", "Gamepad_RightThumbstick" }
+local PAD_BUTTON = "Gamepad_LeftTrigger" -- L2, the game's own camera centering
 local GAME = paths.modDir:match("([^/\\]+)[/\\]Falcon[/\\]Binaries") or "game"
 
 local job = nil      -- the import in progress
-local mirror = nil   -- { role, dir }
-local wanted = false -- the source's key or pad combination was pressed
-local telling = nil  -- { dir, level, till }: a source writing where Spyro is
+local mirror = nil   -- { role, dir, drift = nudge.new() for a target that is nudged }
+local wanted = false -- the source's key or pad button was pressed
 local testJob = nil  -- sync-test's
-local comboKeys, comboDown = nil, false
+local padKey, padDown = nil, false
 local exports = 0
+local tried = {}     -- names a reload was run for in triedLevel and that may still be gone
+local triedLevel = nil
+local standins = {}  -- "sublevel/chest" -> the fresh chest an import put in place of that broken one
 local lastPoll, lastTold, lastFollowed = 0, 0, 0
 
 local function valid(o)
@@ -93,7 +102,18 @@ end
 -- The level Spyro is in and where it lies: every position in a state file is relative to that, which differs per load.
 local function levelOrigin(pawn)
     local level, o = levels.current(pawn)
-    return level, o and { x = o.X, y = o.Y } or nil
+    return level, o and { x = o.X, y = o.Y, z = o.Z } or nil
+end
+
+-- The same for reads many times a second: finding the level visits every sublevel.
+local soon = { address = nil, at = 0 }
+local function levelOriginSoon(pawn)
+    local now, address = os.clock(), pawn:GetAddress()
+    if address ~= soon.address or now >= soon.at then
+        soon.address, soon.at = address, now + LEVEL_EVERY
+        soon.level, soon.origin = levelOrigin(pawn)
+    end
+    return soon.level, soon.origin
 end
 
 local function gameState(pawn) return UEHelpers.GetGameplayStatics():GetGameState(pawn) end
@@ -131,7 +151,7 @@ local function characters(pawn, origin)
             local loc, rot = actor:K2_GetActorLocation(), actor:K2_GetActorRotation()
             local c = { actor = actor, name = name, class = nameOf(actor:GetClass()), placed = actor:HasAnyFlags(WAS_LOADED),
                         sublevel = playerready.sublevelOf(actor),
-                        x = loc.X - origin.x, y = loc.Y - origin.y, z = loc.Z, yaw = rot.Yaw, vx = 0, vy = 0, vz = 0, mode = 0 }
+                        x = loc.X - origin.x, y = loc.Y - origin.y, z = loc.Z - origin.z, yaw = rot.Yaw, vx = 0, vy = 0, vz = 0, mode = 0 }
             local okDead, dead = pcall(function() return actor:IsDead() end)
             c.dead = okDead and dead == true
             local cmc = actor.CharacterMovement
@@ -175,19 +195,20 @@ local function eachDropped(fn)
     end
 end
 
-local function readSpyro(pawn, pc, cmc, origin)
-    local loc, rot, vel, ctrl = pawn:K2_GetActorLocation(), pawn:K2_GetActorRotation(), cmc.Velocity, pc:GetControlRotation()
-    local spyro = { x = loc.X - origin.x, y = loc.Y - origin.y, z = loc.Z, pitch = rot.Pitch, yaw = rot.Yaw, roll = rot.Roll,
-                    vx = vel.X, vy = vel.Y, vz = vel.Z, mode = cmc.MovementMode, custom = cmc.CustomMovementMode,
-                    ctrlPitch = ctrl.Pitch, ctrlYaw = ctrl.Yaw }
-    pcall(function() spyro.camYaw = pawn.FollowCamera:GetCameraYaw() end)
-    spyro.health, spyro.healthMax = invuln.health(pawn)
-    return spyro
+-- The actor this one hangs on, and whether that is a dead character.
+local function holder(actor)
+    local ok, parent = pcall(function() return actor:GetAttachParentActor() end)
+    if not ok or not valid(parent) then return nil, false end
+    local okDead, dead = pcall(function() return parent:IsDead() end)
+    return parent, okDead and dead == true
 end
 
-local function attached(actor)
-    local ok, parent = pcall(function() return actor:GetAttachParentActor() end)
-    return ok and valid(parent)
+-- The chests spawned in place of broken ones: the level did not place them, so the walk over its actors has none.
+local function eachStandin(level, fn)
+    for id, chest in pairs(standins) do
+        if not valid(chest) or levelstate.destroyed(chest) then standins[id] = nil
+        elseif id:match("^LS%d+") == level then fn(id, chest) end
+    end
 end
 
 -- The state of the level Spyro is in, with the live actors it was read from (st.found, and each of st.chars).
@@ -197,7 +218,7 @@ local function snapshot(pawn, pc, cmc)
     local st = syncstate.new(level)
     st.clock, st.gameClock = os.time(), utc()
 
-    st.spyro = readSpyro(pawn, pc, cmc, origin)
+    st.spyro = spyroplace.read(pawn, pc, cmc, origin)
 
     local gs = gameState(pawn)
     for _, id in ipairs(PARAM_ITEMS) do st.items[id] = itemCount(gs, id) end
@@ -206,23 +227,33 @@ local function snapshot(pawn, pc, cmc)
 
     local captured = levelstate.capture(level, origin)
     if not captured then error("the level's actors could not be read") end
+    syncstate.dropUnseen(captured.found) -- the exported file is written from it too
     st.captured, st.found = captured, captured.found
     for id, e in pairs(captured.found) do
+        local held, byDead = nil, false
+        if e.keys then held, byDead = holder(e.actor) end
         -- What hangs on another actor (an enemy's shield) is where that one is.
-        if e.keys and (e.keys["@loc"] or e.keys["@rot"]) and attached(e.actor) then e.keys["@loc"], e.keys["@rot"] = nil, nil end
-        st.actors[id] = { class = e.class, keys = e.keys }
+        if held then e.keys["@loc"], e.keys["@rot"] = nil, nil end
         st.sublevels[id:match("^[^/]*")] = true
-        if e.chest then
-            st.chests[id] = { class = e.class, state = chestState(e.actor) }
-        elseif not e.character and playerready.derives(e.actor, LOOT_CLASS) then
-            if uncollected(e.actor) then st.loot[id] = e.class end
+        if byDead then
+            captured.found[id] = nil -- it goes with the body, which one game keeps and the other does not
+        else
+            st.actors[id] = { class = e.class, keys = e.keys }
+            if e.chest then
+                st.chests[id] = { class = e.class, state = chestState(e.actor) }
+            elseif not e.character and playerready.derives(e.actor, LOOT_CLASS) then
+                if uncollected(e.actor) then st.loot[id] = e.class end
+            end
         end
     end
+    eachStandin(level, function(id, chest)
+        if not st.chests[id] then st.chests[id] = { class = nameOf(chest:GetClass()), state = chestState(chest) } end
+    end)
     for _, c in ipairs(characters(pawn, origin)) do st.chars[c.name] = c end
     eachDropped(function(actor, name)
         local at = actor:K2_GetActorLocation()
         st.spawned[#st.spawned + 1] = { class = nameOf(actor:GetClass()), name = name, x = at.X - origin.x,
-                                        y = at.Y - origin.y, z = at.Z }
+                                        y = at.Y - origin.y, z = at.Z - origin.z }
     end)
     return st
 end
@@ -294,21 +325,26 @@ local function setCounters(pawn, source, notes)
     if set > 0 then notes[#notes + 1] = set .. " counter(s) set" end
 end
 
--- Placed characters only: a spawned one has another name in each game.
+-- Placed characters, and a challenge's spawned enemies: any other spawned one has another name in each game.
 local function setCharacters(pawn, source, origin, notes, pass, dying)
-    local removed, placed, states = 0, 0, 0
+    local removed, placed, states, caught = 0, 0, 0, 0
     for _, c in ipairs(characters(pawn, origin)) do
         local want = source.chars[c.name]
         -- Missing from a file that has nothing of its sublevel: not loaded in the source, not dead there.
         if c.placed and not c.dead and (want and want.dead or not want and source.sublevels[c.sublevel]) then
             -- The game's own death, so that its record and its gem are as in the source; a character without one is removed.
-            local killed = pass == 1 and c.fe ~= nil and pcall(function() c.fe:BP_ChangeState(FName("Death")) end)
+            local killed = pass == 1 and c.fe ~= nil and (dying[c.name] or pcall(function() c.fe:BP_ChangeState(FName("Death")) end))
             if killed or pcall(function() c.actor:K2_DestroyActor() end) then removed = removed + 1 end
             dying[c.name] = true
+        elseif want and want.dead and not c.dead and want.class == c.class and syncstate.spawnedEnemy(want) then
+            -- Only by the game's own death, which the challenge counts.
+            if pass == 1 and c.fe and not dying[c.name] and pcall(function() c.fe:BP_ChangeState(FName("Death")) end) then
+                caught, dying[c.name] = caught + 1, true
+            end
         elseif want and not want.dead and not c.dead and (c.placed or want.class == c.class) then
             pcall(function()
                 local rot = c.actor:K2_GetActorRotation()
-                c.actor:K2_SetActorLocationAndRotation({ X = want.x + origin.x, Y = want.y + origin.y, Z = want.z },
+                c.actor:K2_SetActorLocationAndRotation({ X = want.x + origin.x, Y = want.y + origin.y, Z = want.z + origin.z },
                     { Pitch = rot.Pitch, Yaw = want.yaw, Roll = rot.Roll }, false, {}, true)
                 if c.cmc then c.cmc.Velocity = { X = want.vx, Y = want.vy, Z = want.vz } end
                 placed = placed + 1
@@ -323,7 +359,8 @@ local function setCharacters(pawn, source, origin, notes, pass, dying)
             end
         end
     end
-    notes[#notes + 1] = string.format("%d character(s) killed, %d placed, %d state(s) set", removed, placed, states)
+    notes[#notes + 1] = string.format("%d character(s) killed, %d placed, %d state(s) set%s", removed, placed, states,
+        caught > 0 and ", " .. caught .. " of the challenge's enemies caught" or "")
     return removed
 end
 
@@ -355,66 +392,60 @@ local function setLoot(source, live, notes)
 end
 
 local function setChests(pawn, source, level, live, notes)
-    local brokenInSource, broken = {}, 0
+    local brokenInSource, broken, places = {}, 0, {}
+    eachStandin(level, function() end) -- forgets the ones that are gone
     for id, chest in pairs(source.chests) do
+        local actor = live[id] and live[id].actor or standins[id]
         if syncstate.chestBroken(chest.state) then
             brokenInSource[id:match("([^/]*)$")] = true
-            local e = live[id]
-            if e and valid(e.actor) and not syncstate.chestBroken(chestState(e.actor)) then
-                if pcall(function() e.actor["Treasure Chest - Force Break Now"](e.actor, false) end) then broken = broken + 1 end
+            if valid(actor) and not syncstate.chestBroken(chestState(actor)) then
+                if pcall(function() actor["Treasure Chest - Force Break Now"](actor, false) end) then broken = broken + 1 end
             end
+        elseif live[id] and valid(actor) and chestState(actor) == syncstate.CHEST_DEATH then
+            places[id] = actor:K2_GetActorLocation()
         end
     end
     -- The ones broken here and whole there come back as fresh chests.
     chestreset.respawnAndLog(level, brokenInSource, true, pawn)
+    if next(places) then
+        for _, chest in ipairs(FindAllOf(CHEST_CLASS) or {}) do
+            pcall(function()
+                if not chest:IsValid() or chest:HasAnyFlags(WAS_LOADED) or levelstate.destroyed(chest) then return end
+                local at = chest:K2_GetActorLocation()
+                for id, was in pairs(places) do
+                    if math.abs(at.X - was.X) + math.abs(at.Y - was.Y) + math.abs(at.Z - was.Z) < 3 then standins[id] = chest end
+                end
+            end)
+        end
+    end
     if broken > 0 then notes[#notes + 1] = broken .. " chest(s) broken" end
     return broken
 end
 
--- In mirror play: where the source's Spyro is now, if it said so within the last half second.
-local function followSource(j)
-    if not j.dir or os.clock() - lastFollowed < POLL_EVERY then return end
-    lastFollowed = os.clock()
-    local file = io.open(spyroPath(j.dir), "r")
-    if not file then return end -- being written: the last one read stands
+-- What the source last noted of its Spyro, if that was in this level; nil also while it is being written.
+local function readNote(dir, level)
+    local file = io.open(spyroPath(dir), "r")
+    if not file then return end
     local st = syncstate.read(file:lines())
     file:close()
-    if st and st.level == j.source.level and st.spyro.x and math.abs(utc() - (st.gameClock or 0)) < SPYRO_FRESH then
-        j.source.spyro, j.followed = st.spyro, true
+    return st and st.level == level and st.spyro.x and st or nil
+end
+
+-- In mirror play: where the source's Spyro is now, if it said so within the last half second. now: read it at once.
+local function followSource(j, now)
+    if not j.dir or not now and os.clock() - lastFollowed < POLL_EVERY then return end
+    lastFollowed = os.clock()
+    local st = readNote(j.dir, j.source.level) -- without one, the last one read stands
+    if st and math.abs(utc() - (st.gameClock or 0)) < SPYRO_FRESH then
+        j.source.spyro, j.noted = st.spyro, st.gameClock
+        return true
     end
 end
 
-local function setSpyro(pawn, pc, cmc, source, origin)
-    local s = source.spyro
-    if not s.x then return end
-    pawn:K2_SetActorLocationAndRotation({ X = s.x + origin.x, Y = s.y + origin.y, Z = s.z },
-        { Pitch = s.pitch or 0, Yaw = s.yaw or 0, Roll = s.roll or 0 }, false, {}, true)
-    if s.mode and (cmc.MovementMode ~= s.mode or cmc.CustomMovementMode ~= (s.custom or 0)) then
-        cmc:SetMovementMode(math.floor(s.mode), math.floor(s.custom or 0))
-    end
-    cmc.Velocity = { X = s.vx or 0, Y = s.vy or 0, Z = s.vz or 0 }
-    pcall(function() pc:SetControlRotation({ Pitch = s.ctrlPitch or 0, Yaw = s.ctrlYaw or 0, Roll = 0 }) end)
-    if s.camYaw then pcall(function() pawn.FollowCamera:SetCameraYaw(s.camYaw) end) end
-end
+local function sourceSpyro(j) return j.noted and syncstate.ahead(j.source.spyro, utc() - j.noted) or j.source.spyro end
+local function setSpyro(j, pawn, pc, cmc, dt) spyroplace.place(pawn, pc, cmc, sourceSpyro(j), j.origin, dt) end
 
--- Is something of the source gone here? Only a reload brings a placed actor back; a collected gem stays collected.
-local function needsReload(source, target)
-    local gone = 0
-    for name, c in pairs(source.chars) do
-        local here = target.chars[name]
-        if c.placed and not c.dead and (not here or here.dead) then gone = gone + 1 end
-    end
-    for name, e in pairs(source.actors) do
-        if e.keys and not target.actors[name] then gone = gone + 1 end
-    end
-    for id, chest in pairs(target.chests) do
-        local there = source.chests[id]
-        if there and syncstate.chestBroken(chest.state) and not syncstate.chestBroken(there.state) then gone = gone + 1 end
-    end
-    return gone
-end
-
-local function apply(j, pawn, pc, cmc, pass)
+local function apply(j, pawn, pc, cmc, pass, dt)
     local level, origin = levelOrigin(pawn)
     if level ~= j.source.level or not origin then error("Spyro is in " .. tostring(level) .. ", not " .. j.source.level) end
     j.origin = origin
@@ -427,15 +458,24 @@ local function apply(j, pawn, pc, cmc, pass)
     local set, removed, failed = levelstate.restore(j.source.take, level, origin)
     notes[#notes + 1] = string.format("%d level actor(s) set, %d removed, %d value(s) not set", #set, #removed, #failed)
     j.opened = (j.opened or 0) + opened -- killed enemies and broken chests drop their gems over the next seconds
-    setSpyro(pawn, pc, cmc, j.source, origin)
+    setSpyro(j, pawn, pc, cmc, dt)
     log("sync: pass %d: %s", pass, table.concat(notes, "; "))
+end
+
+-- Signs and enemies a sync breaks, or a reload takes away, count as the player's for the level's skill point.
+local function restorePoints(j)
+    local ok, ids = pcall(function() return skillpoints.restore(controller.get(), j.points) end)
+    if not ok then log("sync: skill points not checked: %s", tostring(ids))
+    elseif ids then log("sync: skill point(s) %s earned by the sync taken back", ids) end
 end
 
 local function finish(j, status, text)
     job = nil
     j.status, j.text = status, text
+    if status ~= "replaced" then restorePoints(j) end
     log("sync: import %s: %s", status, text)
-    event(j.path, status == "done" and "import-done" or "import-failed", j.source and j.source.level, text)
+    event(j.path, status == "done" and "import-done" or status == "replaced" and "import-replaced" or "import-failed",
+        j.source and j.source.level, text)
 end
 
 -- Spyro 3: a reload destroys the level's quest script, and with it every NPC's talk and walk. The quest manager
@@ -450,7 +490,7 @@ local function restartQuests()
     log("sync: quest script %s", ok and "asked to start again" or ("NOT restarted: " .. tostring(err)))
 end
 
--- "1/3": the level's quest actors with a running script, of all.
+-- The level's quest actors with a running script, and all of them.
 local function quests()
     local active, all = 0, 0
     for _, actor in ipairs(FindAllOf("QuestLevelActor") or {}) do
@@ -460,26 +500,56 @@ local function quests()
             if actor:IsActive() then active = active + 1 end
         end)
     end
-    return active .. "/" .. all
+    return active, all
 end
 
+-- Only a quest's start comes back after a reload, not how far the player got in it.
+local function questsRun() return quests() > 0 end
+local function questText() return string.format("%d/%d", quests()) end
+
+-- A press while an import runs: the newest file takes its place, also under a reload that is under way.
 local function startImport(pawn, pc, cmc, path, reload)
-    if job then return nil, "an import is running" end
+    local old = job
+    if old and not old.dir then return nil, "an import is running" end
     local source, why = readFile(path)
     if not source then return nil, why end
     local level = levels.current(pawn)
     if level ~= source.level then
         return nil, string.format("the file is of %s and Spyro is in %s: travel there first", source.level, tostring(level))
     end
-    local j = { path = path, source = source, started = os.clock(), phase = "apply", pass = 1, wait = 0, dying = {} }
-    taken = {}
-    local gone = needsReload(source, snapshot(pawn, pc, cmc))
-    local byTravel = levelreset.byTravel(level)
-    j.reloaded = reload == "always" or (reload ~= "never" and gone > 0 and not byTravel)
-    event(path, "import-start", level, string.format("reload=%s gone=%d", tostring(j.reloaded), gone))
-    log("sync: importing %s: %d thing(s) of the source are gone here%s", path, gone,
-        j.reloaded and "; reloading the sublevels first" or (gone > 0 and "; NOT reloading" or ""))
+    local here = snapshot(pawn, pc, cmc)
+    local over = syncstate.raceOver(source, here)
+    if over then return nil, over end
+    if old then
+        finish(old, "replaced", "by " .. fileOf(path))
+        if old.phase == "reload" then
+            -- Its callback moves `old` on: that table carries the new import from here.
+            old.path, old.source, old.status, old.text, old.noted = path, source, nil, nil, nil
+            event(path, "import-start", level, "reload=true, already under way")
+            job = old
+            return old
+        end
+    end
+    local j = { path = path, source = source, started = os.clock(), phase = "apply", pass = 1, wait = 0, dying = old and old.dying or {} }
+    if old then
+        j.points = old.points
+    else
+        taken = {}
+        pcall(function() j.points = skillpoints.note(pawn, level) end)
+    end
+    if triedLevel ~= level then tried, triedLevel = {}, level end
+    local gone = syncstate.missing(source, here)
+    local fresh = syncstate.worthReload(gone, tried)
+    local keep = #fresh > 0 and (levelreset.byTravel(level) and "a boss arena" or syncstate.challenge(source, here)
+        or questsRun() and "its quests would start over") or nil
+    j.reloaded = reload == "always" or (reload ~= "never" and #fresh > 0 and not keep)
+    local what = string.format("reload=%s gone=%d", tostring(j.reloaded), #gone)
+    if #gone > #fresh then what = what .. string.format(" (%d not brought back by the last reload)", #gone - #fresh) end
+    if keep and not j.reloaded then what = what .. ", not reloading: " .. keep end
+    event(path, "import-start", level, what)
+    log("sync: importing %s: %s%s", path, what, #gone > 0 and ": " .. table.concat(gone, ", ", 1, math.min(#gone, 8)) or "")
     if j.reloaded then
+        for _, name in ipairs(gone) do tried[name] = true end
         j.phase = "reload"
         chestreset.clearSpawned()
         local ok = levelreset.reload(pawn, level, function(_, failed)
@@ -504,6 +574,17 @@ local function stillDying(j, pawn)
     return left
 end
 
+local function conclude(j, pawn, pc, cmc)
+    local here = snapshot(pawn, pc, cmc)
+    j.source.spyro, j.noted = sourceSpyro(j), nil
+    syncstate.worthReload(syncstate.missing(j.source, here), tried) -- takes off what came back
+    local categories = compare(j.source, here)
+    for i, c in ipairs(categories) do if c.name == "characters" then categories[i] = j.characters end end
+    local text, bad = syncstate.summary(categories)
+    finish(j, "done", string.format("%.1f s%s, %d categor%s differ: %s; quests %s", os.clock() - j.started,
+        j.reloaded and " with a reload" or "", bad, bad == 1 and "y" or "ies", text, questText()))
+end
+
 local function updateImport(pawn, pc, cmc, r)
     local j, dt = job, r.dt or 0
     if j.failed then finish(j, "error", j.failed) return end
@@ -513,10 +594,10 @@ local function updateImport(pawn, pc, cmc, r)
         followSource(j)
         if j.wait > 0 then
             -- Held where the source has him while the level settles.
-            pcall(setSpyro, pawn, pc, cmc, j.source, j.origin)
+            pcall(setSpyro, j, pawn, pc, cmc, dt)
             return
         end
-        local ok, err = pcall(apply, j, pawn, pc, cmc, j.pass)
+        local ok, err = pcall(apply, j, pawn, pc, cmc, j.pass, dt)
         if not ok then finish(j, "error", tostring(err)) return end
         if j.pass == 1 then j.pass, j.wait = 2, AGAIN_AFTER return end
         -- Now, not after the wait for dropped gems: the characters walk on in both games.
@@ -533,49 +614,53 @@ local function updateImport(pawn, pc, cmc, r)
         j.wait = FOLLOW_EVERY
         j.late = (j.late or 0) + setLoot(j.source, {}, nil)
         local gs = gameState(pawn)
-        if j.left <= 0 or itemCount(gs, GEM_ITEM, true) == j.source.levelItems[GEM_ITEM] then
+        -- More than the source: this game collected some that no sync takes back, and waiting changes nothing.
+        if j.left <= 0 or (itemCount(gs, GEM_ITEM, true) or 0) >= (j.source.levelItems[GEM_ITEM] or 0) then
             log("sync: %d gem(s) dropped after the import collected", j.late)
             toCheck(j)
             j.free = true
         end
         return
     end
+    if j.phase == "catch up" then
+        j.wait = j.wait - dt
+        followSource(j, true)
+        setSpyro(j, pawn, pc, cmc, dt)
+        if j.wait <= 0 then conclude(j, pawn, pc, cmc) end
+        return
+    end
     j.wait = j.wait - dt
     followSource(j)
     -- With a source that says where it is, Spyro was let go after the second pass: holding him would leave him behind.
-    if not j.free and not j.followed then pcall(setSpyro, pawn, pc, cmc, j.source, j.origin) end
+    if not j.free and not j.noted then pcall(setSpyro, j, pawn, pc, cmc, dt) end
     if j.wait > 0 then return end
     if os.clock() - j.applied < DEATH_WAIT and stillDying(j, pawn) > 0 then
         j.free, j.wait = true, DEATH_POLL
         return
     end
-    local categories = compare(j.source, snapshot(pawn, pc, cmc))
-    for i, c in ipairs(categories) do if c.name == "characters" then categories[i] = j.characters end end
-    local text, bad = syncstate.summary(categories)
-    finish(j, "done", string.format("%.1f s%s, %d categor%s differ: %s; quests %s", os.clock() - j.started,
-        j.reloaded and " with a reload" or "", bad, bad == 1 and "y" or "ies", text, quests()))
+    -- Both have moved on since he was let go, a skater by hundreds of units.
+    if followSource(j, true) then j.phase, j.wait = "catch up", CATCH_UP return end
+    conclude(j, pawn, pc, cmc)
 end
 
 -- ---------------------------------------------------------------- mirror play
 
--- The source goes on while the target imports, so for a few seconds it writes where Spyro is now.
+-- The source goes on while the target imports and drifts from it between syncs, so it notes where Spyro is.
 local function tellSpyro(pawn, pc, cmc)
     local now = os.clock()
-    if now > telling.till then telling = nil return end
     if now - lastTold < POLL_EVERY then return end
     lastTold = now
-    local level, origin = levelOrigin(pawn)
-    if level ~= telling.level or not origin then return end
+    local level, origin = levelOriginSoon(pawn)
+    if not (level and origin) then return end
     local st = syncstate.new(level)
-    st.spyro, st.gameClock = readSpyro(pawn, pc, cmc, origin), utc()
-    writeAtomic(spyroPath(telling.dir), function(file) syncstate.write(file, st) end)
+    st.spyro, st.gameClock = spyroplace.read(pawn, pc, cmc, origin), utc()
+    writeAtomic(spyroPath(mirror.dir), function(file) syncstate.write(file, st) end)
 end
 
 local function sourcePressed(pawn, pc, cmc)
     local ok, err = pcall(function()
         local path = exportPath(mirror.dir)
-        local st = exportTo(pawn, pc, cmc, path)
-        telling = { dir = mirror.dir, level = st.level, till = os.clock() + SPYRO_FOR }
+        exportTo(pawn, pc, cmc, path)
         if not writeAtomic(requestPath(mirror.dir), function(file) file:write(path, "\n") end) then
             error("cannot write " .. requestPath(mirror.dir))
         end
@@ -584,9 +669,10 @@ local function sourcePressed(pawn, pc, cmc)
 end
 
 local function targetPoll(pawn, pc, cmc)
+    if job and not job.dir then return end
     local file = io.open(requestPath(mirror.dir), "r")
     if not file then return end
-    local path = (file:read("l") or ""):gsub("%s+$", "")
+    local path = (file:read("l") or ""):gsub("%s+$", "") -- the newest press's: each writes over the one before
     file:close()
     os.remove(requestPath(mirror.dir))
     local j, why = startImport(pawn, pc, cmc, path, "auto")
@@ -598,18 +684,26 @@ local function targetPoll(pawn, pc, cmc)
     end
 end
 
-local function comboPressed(pc)
-    if not comboKeys then
-        comboKeys = {}
-        for i, name in ipairs(COMBO) do comboKeys[i] = { KeyName = FName(name) } end
-    end
-    local down = true
-    for _, key in ipairs(comboKeys) do
-        local ok, held = pcall(pc.IsInputKeyDown, pc, key)
-        if not (ok and held) then down = false break end
-    end
-    local pressed = down and not comboDown
-    comboDown = down
+-- Between syncs: this Spyro stands where the source's does, once both stand.
+local function settleDrift(pawn, pc, cmc, dt)
+    local level, origin = levelOriginSoon(pawn)
+    local st = origin and readNote(mirror.dir, level)
+    if not st then return end
+    local here = spyroplace.read(pawn, pc, cmc, origin)
+    local what, gap, facing, camera = nudge.step(mirror.drift, st.spyro, st.gameClock, here, utc())
+    if not what then return end
+    event(spyroPath(mirror.dir), what, level, string.format("%.1f units, facing %.1f, camera %.1f", gap, facing, camera))
+    if what ~= "nudge" then return end
+    level, origin = levelOrigin(pawn)
+    if origin and level == st.level then spyroplace.place(pawn, pc, cmc, st.spyro, origin, dt) end
+end
+
+local function padPressed(pc)
+    padKey = padKey or { KeyName = FName(PAD_BUTTON) }
+    local ok, held = pcall(pc.IsInputKeyDown, pc, padKey)
+    held = ok and held == true
+    local pressed = held and not padDown
+    padDown = held
     return pressed
 end
 
@@ -623,7 +717,7 @@ function sync.describe(pawn, pc, cmc)
     for _, id in ipairs(RECORD_ITEMS) do if (st.levelItems[id] or 0) ~= 0 then items[#items + 1] = id .. ":" .. st.levelItems[id] end end
     for _, id in ipairs(PARAM_ITEMS) do items[#items + 1] = id .. "=" .. tostring(st.items[id]) end
     return string.format("%s gems=%d chests=%d/%d broken alive=%d/%d lying=%d spirit=%s health=%s quests=%s items=%s at=%.0f,%.0f,%.0f",
-        st.level, loot, broken, chests, alive, chars, #st.spawned, tostring(st.spirit), tostring(st.spyro.health), quests(),
+        st.level, loot, broken, chests, alive, chars, #st.spawned, tostring(st.spirit), tostring(st.spyro.health), questText(),
         table.concat(items, ","), st.spyro.x, st.spyro.y, st.spyro.z)
 end
 
@@ -718,13 +812,17 @@ function sync.request() wanted = true end
 -- Every frame with Spyro in a level.
 function sync.update(pawn, pc, cmc, r)
     if mirror and mirror.role == "source" then
-        if comboPressed(pc) then wanted = true end
+        if padPressed(pc) then wanted = true end
         if wanted then sourcePressed(pawn, pc, cmc) end
-        if telling then pcall(tellSpyro, pawn, pc, cmc) end
-    elseif mirror and mirror.role == "target" and not job and os.clock() - lastPoll >= POLL_EVERY then
+        pcall(tellSpyro, pawn, pc, cmc)
+    elseif mirror and mirror.role == "target" and os.clock() - lastPoll >= POLL_EVERY then
         lastPoll = os.clock()
         local ok, err = pcall(targetPoll, pawn, pc, cmc)
         if not ok then log("sync: mirror import not started: %s", tostring(err)) end
+        if not job and mirror.drift then
+            ok, err = pcall(settleDrift, pawn, pc, cmc, r.dt or 0)
+            if not ok then mirror.drift = nil log("sync: nudging stopped, error: %s", tostring(err)) end
+        end
     end
     wanted = false
     if job then
@@ -799,8 +897,8 @@ cmd.register("mirror", function(_, args, c)
     if not probe then return "error", "cannot write in " .. dir end
     probe:close()
     utc() -- its one wait happens here, not at the first press
-    mirror = { role = role, dir = dir }
+    mirror = { role = role, dir = dir, drift = role == "target" and args.nudge ~= "off" and nudge.new() or nil }
     return "ok", string.format("mirror role=%s dir=%s", role, dir)
-end, { help = "mirror role=source|target|off [dir=<folder>] - source: Insert or both stick buttons sync the target to this game" })
+end, { help = "mirror role=source|target|off [nudge=off] [dir=<folder>] - source: L2 or Insert syncs the target to this game; between syncs the target stands where the source stands" })
 
 return sync

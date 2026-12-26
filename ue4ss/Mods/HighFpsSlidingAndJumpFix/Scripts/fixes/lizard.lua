@@ -15,7 +15,6 @@ local hook = {
     hooked = nil, failures = 0, retryIn = 0, lookups = 1,
 }
 
-local MOVE_CUSTOM = 6          -- Phasmid spline and waypoint traversal, the only mode that stalls this way
 local STILL = 1e-3             -- horizontal displacement that counts as not having moved
 local WALK_STATE = "WalkToGuy"  -- the only state of this lizard that traverses waypoints
 local BLOCKED_FRAMES = 3       -- blocked frames in a row before the portions start
@@ -90,7 +89,7 @@ local function correct(lizard)
 
     local cmc = lizard.CharacterMovement
     if not cmc:IsValid() then return release(address, e, false) end
-    if cmc.MovementMode ~= MOVE_CUSTOM then return release(address, e, false) end
+    if cmc.MovementMode ~= util.MOVE_CUSTOM then return release(address, e, false) end
     -- The undilated frame time, which the portions are counted in.
     local dt = engine.worldDeltaSeconds(lizard)
     if not util.aboveReferenceFps(dt) then return release(address, e, true) end

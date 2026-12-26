@@ -12,14 +12,7 @@ $a = $GameDir
 $b = Join-Path $copyRoot $Copy
 $stamp = Get-Date -Format yyyyMMdd_HHmmss
 
-function Say([string] $t) { Write-Output ("[{0:HH:mm:ss}] {1}" -f (Get-Date), $t) }
-function Invoke-In([string] $dir, [string] $command, [int] $timeout = 30) {
-    $old = $env:SPYRO_GAME_DIR
-    $env:SPYRO_GAME_DIR = $dir
-    try { $text = (@(& $probe -Command $command -Timeout $timeout -Quiet 2>&1 | ForEach-Object { "$_" }) -join ' ').Trim() }
-    finally { $env:SPYRO_GAME_DIR = $old }
-    return [pscustomobject]@{ Ok = ($LASTEXITCODE -eq 0); Text = $text }
-}
+. "$PSScriptRoot\TwoCopies.ps1"
 function Get-ProbeDir([string] $dir) { Join-Path $dir 'Falcon\Binaries\Win64\ue4ss\Mods\SpyroFpsProbe' }
 function Get-TracePath([string] $dir) { Join-Path (Get-ProbeDir $dir) "pad_$($takes[$dir])_ref.csv" }
 function Test-GameUp([string] $dir) { @(Get-GameProcesses -Names 'Spyro-Win64-Shipping' -Dir $dir).Count -gt 0 }
@@ -181,15 +174,19 @@ try {
         if ($s.Text -notmatch 'level=(LS\d+) .*pos=([-\d.]+),([-\d.]+),[-\d.]+ rel=([-\d.]+),([-\d.]+),') { throw "could not read the level offset: $($s.Text)" }
         if ($Matches[1] -ne $Level) { throw "a game is in $($Matches[1]), not ${Level}: $($s.Text)" }
         $offset[$g] = @(([double]$Matches[2] - [double]$Matches[4]), ([double]$Matches[3] - [double]$Matches[5]))
+        $z = Invoke-In $g "eval (function() local _, o = require('lib.levels').current(pawn) return string.format('z %.3f', o.Z) end)()"
+        if ($z.Text -notmatch 'z (-?[\d.]+)') { throw "could not read the level's height: $($z.Text)" }
+        $offset[$g] += [double]$Matches[1]
     }
     $at[1] = '{0:F3}' -f ([double]$at[1] - $offset[$a][0] + $offset[$b][0])
     $at[2] = '{0:F3}' -f ([double]$at[2] - $offset[$a][1] + $offset[$b][1])
-    $r = Invoke-In $b ("eval pawn.CharacterMovement:StopMovementImmediately() pawn:K2_TeleportTo({{X={0},Y={1},Z={2}}}, {{Pitch=0,Yaw={3},Roll=0}}) pc:SetControlRotation({{Pitch={4},Yaw={5},Roll=0}}) pawn.FollowCamera:SetCameraPitchYaw({4},{5})" -f $at[1], $at[2], $at[3], $at[4], $at[5], $at[6])
+    $at[3] = '{0:F3}' -f ([double]$at[3] - $offset[$a][2] + $offset[$b][2])
+    $r = Invoke-In $b ("eval pawn.CharacterMovement:StopMovementImmediately() pawn:K2_TeleportTo({{X={0},Y={1},Z={2}}}, {{Pitch=0,Yaw={3},Roll=0}}) pc:SetControlRotation({{Pitch={4},Yaw={5},Roll=0}}) pawn.FollowCamera:SetCameraYaw({5})" -f $at[1], $at[2], $at[3], $at[4], $at[5], $at[6])
     if (-not $r.Ok) { throw "could not place the copy's Spyro: $($r.Text)" }
     Start-Sleep -Milliseconds 1500
     $s = Invoke-In $b 'state'
     if ($s.Text -notmatch "level=$Level .*pos=[-\d.]+,[-\d.]+,([-\d.]+) " -or [math]::Abs([double]$Matches[1] - [double]$at[3]) -gt 150) {
-        throw "the copy's Spyro is not standing where yours is (yours at z $($at[3])): $($s.Text)"
+        throw "the copy's Spyro is not standing where yours is (yours would be at z $($at[3])): $($s.Text)"
     }
 
     Set-Side $a 0

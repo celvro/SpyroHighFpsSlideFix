@@ -30,13 +30,13 @@ H.property {
         w.env.FindAllOf = function() return { me, ram, duck } end
         local nearby = w.require("lib.nearby")
         local st = nearby.open("x")
-        nearby.sample(st, 100, me, { X = c.origin, Y = 0 })
+        nearby.sample(st, 100, me, { X = c.origin, Y = 0, Z = -c.origin })
         ram.alive = false
         ram.RootComponent = setmetatable({}, { __index = function() error("read a freed actor") end })
-        nearby.sample(st, 101, me, { X = c.origin, Y = 0 })
+        nearby.sample(st, 101, me, { X = c.origin, Y = 0, Z = -c.origin })
         assert(not st.failed, "sampling stopped on an error")
         assert(#written == 2, "rows: " .. table.concat(written, "|"))
-        assert(written[2] == string.format("100.0000,Ram,Ram_C,%.1f,0.0,0.0\n", c.near), written[2])
+        assert(written[2] == string.format("100.0000,Ram,Ram_C,%.1f,0.0,%.1f\n", c.near, c.origin), written[2])
     end,
     breaks = {
         { file = FILE, old = "<= RADIUS * RADIUS then", new = "then" },
@@ -58,8 +58,8 @@ H.property {
         me.K2_GetActorLocation = function() asked = asked + 1 error("no location") end
         local nearby = w.require("lib.nearby")
         local st = nearby.open("x")
-        nearby.sample(st, 100, me, { X = 0, Y = 0 })
-        nearby.sample(st, 101, me, { X = 0, Y = 0 })
+        nearby.sample(st, 100, me, { X = 0, Y = 0, Z = 0 })
+        nearby.sample(st, 101, me, { X = 0, Y = 0, Z = 0 })
         assert(asked == 1, "asked " .. asked .. " times")
     end,
     breaks = {

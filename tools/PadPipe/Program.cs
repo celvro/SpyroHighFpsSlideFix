@@ -11,6 +11,7 @@ using System.Globalization;
 using System.IO.Pipes;
 
 if (args.Length > 0 && args[0] == "selftest") return FilterTest.Run();
+Timer1Ms.Start();
 var std = args.Length > 0 && args[0] == "std";
 if (!std) Focus.MinimizeConsole();
 if (!std && EventWaitHandle.TryOpenExisting(StandardPad.QuitEvent, out var running)) { running.Set(); running.Dispose(); Thread.Sleep(300); }
